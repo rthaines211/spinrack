@@ -60,6 +60,19 @@ LocalImportError _problem(ArchiveException e) => switch (e) {
       _ => LocalImportError.notAZip,
     };
 
+/// Whether [entries] declare more than [max] bytes in all. A negative size
+/// (a huge declared size that wrapped) counts as too much, and the sum
+/// stops at the first step past [max], so it can't wrap either.
+bool _over(Iterable<ArchiveEntry> entries, int max) {
+  var total = 0;
+  for (final e in entries) {
+    if (e.uncompressedSize < 0) return true;
+    total += e.uncompressedSize;
+    if (total > max) return true;
+  }
+  return false;
+}
+
 /// [unpackCbzSync] for a RAR: the same pages, names, record and exceptions.
 /// Pages are streamed to disk one at a time, counted against [maxBytes] as
 /// they arrive; a solid file whose entries total more than [maxSolidBytes]
@@ -96,9 +109,7 @@ Future<({int pageCount, int size, String firstPage})> unpackRar(
     if (files.any((e) => e.isEncrypted)) fail(LocalImportError.encrypted);
     // Every entry of a solid file is decoded, the skipped ones too (links
     // included, so count all of them, not only files).
-    if (isSolidRar(head) &&
-        archive.entries.fold<int>(0, (n, e) => n + e.uncompressedSize) >
-            maxSolidBytes) {
+    if (isSolidRar(head) && _over(archive.entries, maxSolidBytes)) {
       fail(LocalImportError.tooLarge);
     }
     final pages = files
@@ -106,7 +117,7 @@ Future<({int pageCount, int size, String firstPage})> unpackRar(
         .toList()
       ..sort((a, b) => compareNatural(a.path, b.path));
     if (pages.isEmpty) fail(LocalImportError.noImages);
-    if (pages.fold<int>(0, (n, e) => n + e.uncompressedSize) > maxBytes) {
+    if (_over(pages, maxBytes)) {
       fail(LocalImportError.tooLarge);
     }
 
