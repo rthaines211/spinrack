@@ -6,8 +6,16 @@ import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 
 import 'download_manager.dart' show isDownloadComplete;
+import 'rar_unpack.dart';
 
-enum LocalImportError { notAZip, noImages, alreadyImported, tooLarge }
+enum LocalImportError {
+  notAZip,
+  noImages,
+  alreadyImported,
+  tooLarge,
+  encrypted,
+  unsupported,
+}
 
 /// ponytail: one fixed ceiling on what a zip may unpack to (a zip bomb
 /// would fill the disk); compare with free space if 4 GB is ever too low.
@@ -103,7 +111,8 @@ bool isPageEntry(String entryName) {
   return _imageExts.contains(p.extension(parts.last).toLowerCase());
 }
 
-/// Unpacks the CBZ at [cbzPath] into the downloads layout
+/// Unpacks the CBZ or CBR at [cbzPath] (its first bytes decide which, not
+/// its extension) into the downloads layout
 /// (`<docsDir>/downloads/<sourceId>/<comicId>/pages/<n>.<ext>`, then
 /// `metadata.json` last), so the reader opens it like any downloaded comic.
 /// The first page becomes the series cover if the series has none. Runs in
@@ -118,10 +127,11 @@ Future<ImportedComic> importCbz({
   Map<String, dynamic>? extra,
 }) =>
     Isolate.run(
-        () => importCbzSync(cbzPath, docsDir, sourceId, extra: extra));
+        () => importCbzFile(cbzPath, docsDir, sourceId, extra: extra));
 
-ImportedComic importCbzSync(String cbzPath, String docsDir, String sourceId,
-    {int maxBytes = maxUnpackedBytes, Map<String, dynamic>? extra}) {
+Future<ImportedComic> importCbzFile(
+    String cbzPath, String docsDir, String sourceId,
+    {int maxBytes = maxUnpackedBytes, Map<String, dynamic>? extra}) async {
   final fileName = p.basename(cbzPath);
   Never fail(LocalImportError e) => throw LocalImportException(e, fileName);
 
@@ -139,8 +149,11 @@ ImportedComic importCbzSync(String cbzPath, String docsDir, String sourceId,
   if (dir.existsSync()) dir.deleteSync(recursive: true);
   try {
     final pagesDir = p.join(comicDir, 'pages');
-    final unpacked = unpackCbzSync(cbzPath, pagesDir,
-        maxBytes: maxBytes, fileName: fileName);
+    final unpacked = isRar(_head(cbzPath))
+        ? await unpackRar(cbzPath, pagesDir,
+            maxBytes: maxBytes, fileName: fileName)
+        : unpackCbzSync(cbzPath, pagesDir,
+            maxBytes: maxBytes, fileName: fileName);
     final size = unpacked.size;
 
     // ponytail: the first issue imported gives the series its cover, not
@@ -182,6 +195,16 @@ ImportedComic importCbzSync(String cbzPath, String docsDir, String sourceId,
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {}
     rethrow;
+  }
+}
+
+/// A file's first bytes, as many as there are up to [n].
+List<int> _head(String path, [int n = 8]) {
+  final f = File(path).openSync();
+  try {
+    return f.readSync(n);
+  } finally {
+    f.closeSync();
   }
 }
 
