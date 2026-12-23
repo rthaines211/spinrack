@@ -94,9 +94,11 @@ Future<({int pageCount, int size, String firstPage})> unpackRar(
     final files = archive.entries.where((e) => e.isFile).toList();
     // First: encrypted.rar has no images, and must not say "no pages".
     if (files.any((e) => e.isEncrypted)) fail(LocalImportError.encrypted);
-    // Every entry of a solid file is decoded, the skipped ones too.
+    // Every entry of a solid file is decoded, the skipped ones too (links
+    // included, so count all of them, not only files).
     if (isSolidRar(head) &&
-        files.fold<int>(0, (n, e) => n + e.uncompressedSize) > maxSolidBytes) {
+        archive.entries.fold<int>(0, (n, e) => n + e.uncompressedSize) >
+            maxSolidBytes) {
       fail(LocalImportError.tooLarge);
     }
     final pages = files
