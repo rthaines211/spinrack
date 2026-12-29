@@ -230,7 +230,7 @@ void main() {
     await t.tap(find.text('See SpinRack Pro'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
-    expect(find.text('Restore Purchases'), findsOneWidget);
+    expect(find.text('Restore purchases'), findsOneWidget);
     await _close(t);
   });
 
