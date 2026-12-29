@@ -54,6 +54,7 @@ Bangers for headings and main buttons (`lookDisplayStyle`), the system font for 
 
 - **iPhone and upright iPad:** the cover, the cut, title, place in the comic, the button, then Up next. The words take the height they need and the cover gets the rest, so a normal page fits without scrolling. A long title or large text makes the page scroll instead of squeezing the cover below about a third of the screen.
 - **Wider than tall:** the cover beside the words, with Up next and Just added at the bottom.
+- **Upright iPad** also has Just added under that, by scrolling: its title and the top of its covers peek in, so the page shows that it scrolls (Ryan's ask, Dec 29 2026).
 - **Reading orders** the user made follow under Up next.
 - **Cover:** the first page (sharp), else the cover thumbnail, else a plain page. It shows its top, where the title is. A landscape cover shows its right half, the front. `CoverAnchor.aspectRatio` tells the flight into the reader the cover's real shape, since the page crops it.
 - **Left Read:** the date, the streak chip and the This Week card. "70 pages this week, 3 day streak" shows on More, and on the Stats screen's Pro page (the iPad has no More), for everyone.

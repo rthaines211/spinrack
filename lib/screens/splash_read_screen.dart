@@ -47,6 +47,10 @@ class SplashReadScreen extends ConsumerWidget {
   /// rail). ponytail: goes with the bar in step 3.
   static const _tabBarRoom = 86.0;
 
+  /// How much of the row under the page an upright iPad shows: its title and
+  /// the top of its covers.
+  static const _peek = 96.0;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final offline = !ref.watch(connectivityProvider);
@@ -135,6 +139,8 @@ class SplashReadScreen extends ConsumerWidget {
     final bottom = LayoutBreakpoint.isTablet(context)
         ? MediaQuery.paddingOf(context).bottom + 12
         : _tabBarRoom;
+    final justAdded =
+        big ? data?.justAdded ?? const <Series>[] : const <Series>[];
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: EdgeInsets.only(bottom: bottom),
@@ -142,7 +148,10 @@ class SplashReadScreen extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _CoverAbove(
-            minHeight: box.maxHeight - bottom,
+            // Just added starts below the fold: its first row peeks in, so the
+            // page shows that it scrolls.
+            minHeight:
+                box.maxHeight - bottom - (justAdded.isEmpty ? 0 : _peek),
             // Large text or a small screen: the page scrolls rather than
             // squeeze the cover away.
             minCover: math.min(260, box.maxHeight * .35),
@@ -168,6 +177,12 @@ class SplashReadScreen extends ConsumerWidget {
             _ReadingOrders(
               offline: offline,
               width: big ? 98 : 72,
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+            ),
+          if (justAdded.isNotEmpty)
+            _JustAdded(
+              justAdded,
+              width: 98,
               padding: const EdgeInsets.symmetric(horizontal: 20),
             ),
         ],
@@ -220,7 +235,7 @@ class SplashReadScreen extends ConsumerWidget {
                             _UpNext(data.upNext, width: 88),
                           _ReadingOrders(offline: offline, width: 88),
                           if (data.justAdded.isNotEmpty)
-                            _JustAdded(data.justAdded),
+                            _JustAdded(data.justAdded, width: 88),
                         ],
                       ),
                   ],
@@ -669,7 +684,10 @@ class _UpNext extends ConsumerWidget {
 
 class _JustAdded extends ConsumerWidget {
   final List<Series> series;
-  const _JustAdded(this.series);
+  final double width;
+  final EdgeInsets padding;
+  const _JustAdded(this.series,
+      {required this.width, this.padding = EdgeInsets.zero});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -677,16 +695,17 @@ class _JustAdded extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const _RowTitle('Just added'),
+        Padding(padding: padding, child: const _RowTitle('Just added')),
         _CoverRow(
           count: series.length,
-          width: 88,
+          width: width,
+          padding: padding,
           builder: (context, i) {
             final s = series[i];
             return _SmallCover(
               url: s.coverUrl.isEmpty ? null : '$baseUrl${s.coverUrl}',
               label: 'Open ${s.name}',
-              width: 88,
+              width: width,
               onTap: () => _openSeries(context, s),
             );
           },

@@ -232,11 +232,30 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('upright iPad is the iPhone page, larger; no Just added',
+  testWidgets('upright iPad is the iPhone page, larger; scroll for Just added',
       (t) async {
     await _pump(t, size: _upright, series: [_s('Newest')]);
     expect(t.getRect(find.byType(SplashCover)).width, _upright.width);
+    // The title and the top of the covers peek in, so it reads as scrollable.
+    final title = find.text('Just added');
+    final cover = find.bySemanticsLabel('Open Newest');
+    expect(t.getRect(title).bottom, lessThan(_upright.height));
+    expect(t.getRect(cover).top, lessThan(_upright.height - 20));
+    expect(t.getRect(cover).bottom, greaterThan(_upright.height));
+    await t.drag(find.byType(SplashCover), const Offset(0, -400));
+    await t.pump();
+    expect(t.getRect(cover).bottom, lessThan(_upright.height));
+    await t.tap(cover);
+    expect(_routes.last, '/series-detail');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('upright iPad with nothing new fits without scrolling',
+      (t) async {
+    await _pump(t, size: _upright);
     expect(find.text('Just added'), findsNothing);
+    final scroll = t.state<ScrollableState>(find.byType(Scrollable).first);
+    expect(scroll.position.maxScrollExtent, 0);
     await t.pumpWidget(const SizedBox());
   });
 
