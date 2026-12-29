@@ -27,12 +27,15 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
     while let presented = top.presentedViewController {
       top = presented
     }
-    // .cbz has no system type: Info.plist imports one, and whatever the
-    // extension resolves to on this device (ours, another app's, or a
-    // dynamic type) is what the files are tagged with.
-    var types: [UTType] = [.zip]
-    if let cbz = UTType(filenameExtension: "cbz") {
-      types.insert(cbz, at: 0)
+    // .cbz and .cbr have no system type: Info.plist imports them, and
+    // whatever each extension resolves to on this device (ours, another
+    // app's, or a dynamic type) is what the files are tagged with. Plain
+    // .rar stays unpickable.
+    var types: [UTType] = [.zip, .pdf]
+    for ext in ["cbr", "cbz"] {
+      if let type = UTType(filenameExtension: ext) {
+        types.insert(type, at: 0)
+      }
     }
     let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
     picker.allowsMultipleSelection = true
@@ -60,6 +63,7 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var panelBridge: PanelBridge?
+  private var pdfBridge: PdfBridge?
   private var purchaseIntentBridge: PurchaseIntentBridge?
 
   override func application(
@@ -107,6 +111,7 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     panelBridge = PanelBridge(messenger: engineBridge.applicationRegistrar.messenger())
+    pdfBridge = PdfBridge(messenger: engineBridge.applicationRegistrar.messenger())
     purchaseIntentBridge = PurchaseIntentBridge(messenger: engineBridge.applicationRegistrar.messenger())
     PushBridge.shared.attach(messenger: engineBridge.applicationRegistrar.messenger())
     // Sleep timer -> Shortcuts app (shortcuts:// run-shortcut URL).

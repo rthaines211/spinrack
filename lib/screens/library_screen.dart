@@ -737,7 +737,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     children: [
                       Text(
                         'No comics on this ${LayoutBreakpoint.deviceNoun} yet.\n'
-                        'Import CBZ files to read them here.',
+                        'Import CBZ, CBR or PDF files to read them here.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: context.scheme.t2),
                       ),
