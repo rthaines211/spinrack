@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../config/platform.dart';
 import '../models/free_shelf.dart';
 import '../services/local_import.dart';
+import '../services/pdf_pages.dart';
 import 'cache_providers.dart';
 import 'download_provider.dart';
 import 'free_shelf_provider.dart';
@@ -48,11 +49,34 @@ class FreeShelfDownloadException implements Exception {
 typedef ImportOutcome = ({String fileName, String? problem});
 
 String importProblem(LocalImportError e) => switch (e) {
-      LocalImportError.notAZip => 'Not a CBZ file.',
+      LocalImportError.notAZip => 'Not a CBZ, CBR or PDF file.',
       LocalImportError.noImages => 'No pages found in it.',
       LocalImportError.alreadyImported => 'Already imported.',
-      LocalImportError.tooLarge => 'Too large (over 4 GB unpacked).',
+      LocalImportError.tooLarge =>
+        'Too large (over 4 GB unpacked, or 512 MB for a solid RAR).',
+      LocalImportError.encrypted =>
+        'Password-protected. Remove the password and try again.',
+      LocalImportError.unsupported =>
+        'This kind of RAR file isn\'t supported (it may be one part of a set, or a solid RAR).',
+      LocalImportError.damagedPdf =>
+        'This PDF is damaged. Download it again and try once more.',
     };
+
+/// Draws PDF pages for the import; tests give their own.
+final pdfPagesProvider = Provider<PdfPages>((ref) => const PdfPages());
+
+/// How far the PDF being imported is, or null when none is. Drawing a page
+/// takes a moment, so a long PDF counts its pages.
+final pdfImportProvider =
+    NotifierProvider<PdfImportNotifier, ({int page, int pages})?>(
+        PdfImportNotifier.new);
+
+class PdfImportNotifier extends Notifier<({int page, int pages})?> {
+  @override
+  ({int page, int pages})? build() => null;
+
+  void show(({int page, int pages})? at) => state = at;
+}
 
 /// How far a running import is, or null when none runs.
 final localImportProvider =
@@ -165,13 +189,18 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
               cbzPath: path,
               docsDir: docsDir,
               sourceId: sourceId,
-              extra: extra);
+              extra: extra,
+              pdf: ref.read(pdfPagesProvider),
+              onPage: (done, total) => ref
+                  .read(pdfImportProvider.notifier)
+                  .show((page: done, pages: total)));
           await ref.read(downloadManagerProvider)?.adopt(comic.comicId, sourceId);
         } on LocalImportException catch (e) {
           problem = importProblem(e.error);
         } catch (_) {
           problem = 'Could not be imported.';
         } finally {
+          ref.read(pdfImportProvider.notifier).show(null);
           // The picker's copy: don't keep the comic twice.
           try {
             await File(path).delete();
