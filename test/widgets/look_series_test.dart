@@ -300,7 +300,8 @@ void main() {
     expect(find.text('Download'), findsNothing);
   });
 
-  testWidgets('the credits are one line until tapped', (t) async {
+  testWidgets('everyone who made it is in the open, with the genres',
+      (t) async {
     await _pump(
         t,
         _detail([('1', 'unread'), ('2', 'unread')],
@@ -309,15 +310,81 @@ void main() {
               Creator(name: 'Ines Calder, Tomas Reyk', role: 'writer'),
               Creator(name: 'Ines Calder', role: 'cover'),
               Creator(name: 'Ada Quill', role: 'letterer'),
+              Creator(name: 'Bo Lind', role: 'production'),
             ],
-            genres: const ['Mystery']));
-    expect(find.text('By Ines Calder, Tomas Reyk and 1 more'), findsOneWidget);
-    expect(find.text('Mystery'), findsNothing);
-    await t.tap(find.text('By Ines Calder, Tomas Reyk and 1 more'));
+            genres: const ['Mystery', 'Sea']));
+    for (final (label, words) in const [
+      ('Written by', 'Ines Calder, Tomas Reyk'),
+      ('Covers by', 'Ines Calder'),
+      ('Letters by', 'Ada Quill'),
+      ('Also by', 'Bo Lind'),
+      ('Genres', 'Mystery, Sea'),
+    ]) {
+      expect(find.text(label), findsOneWidget);
+      expect(find.text(words), findsOneWidget);
+    }
+    // Nothing is known, so nothing is said.
+    expect(find.text('Art by'), findsNothing);
+    expect(find.text('Published'), findsNothing);
+  });
+
+  testWidgets('an issue shows its title, and the hold menu what it is about',
+      (t) async {
+    final plain = _detail([('1', 'unread'), ('2', 'unread')]);
+    await _pump(
+        t,
+        SeriesDetail(
+          id: 's',
+          name: 'Moth Season',
+          folderPath: '',
+          issueCount: 2,
+          readCount: 0,
+          coverUrl: '',
+          issues: [
+            SeriesIssue.fromJson(const {
+              'id': 'a',
+              'name': 'Moth Season 1.cbz',
+              'number': '1',
+              'title': 'The Lamp',
+              'cover_date': '2024-03-01',
+              'summary': 'A moth finds a lamp.',
+              'writer': 'Ines Calder [12], Tomas Reyk [13]',
+              'characters': ['Moth', 'Lamp'],
+              'penciller': 'Ada Quill',
+              'format': 'annual',
+            }),
+            // Komga gives the file's name as the title.
+            SeriesIssue.fromJson(const {
+              'id': 'b',
+              'name': 'Moth Season 2.cbz',
+              'number': '2',
+              'title': 'Moth Season 2',
+              'cover_date': '2025-01-01',
+            }),
+          ],
+        ));
+    expect(plain.issues.first.characters, isEmpty);
+    expect(find.text('The Lamp'), findsOneWidget);
+    expect(find.text('Moth Season 2'), findsNothing);
+    expect(find.text('Mar 2024 to Jan 2025'), findsOneWidget);
+    // Tiles match whether or not they have a title.
+    final sizes = t.renderObjectList<RenderBox>(find.byType(LookIssueCover));
+    expect({for (final b in sizes) b.size}, hasLength(1));
+    await t.longPress(find.byType(LookIssueTile).first);
     await _settle(t);
-    expect(find.text('Writer, cover'), findsOneWidget);
-    expect(find.text('Letterer'), findsOneWidget);
-    expect(find.text('Mystery'), findsOneWidget);
+    expect(find.text('A moth finds a lamp.'), findsOneWidget);
+    expect(find.text('Ines Calder, Tomas Reyk'), findsOneWidget);
+    expect(find.text('Moth, Lamp'), findsOneWidget);
+    expect(find.textContaining('The Lamp, Mar 2024, Annual'), findsOneWidget);
+    Navigator.pop(t.element(find.byType(LookIssueMenu)));
+    await _settle(t);
+    // The list says it too.
+    await t.tap(find.bySemanticsLabel('Show a list'));
+    await _settle(t);
+    expect(find.text('Mar 2024, Annual'), findsOneWidget);
+    expect(find.text('By Ines Calder, Tomas Reyk, art by Ada Quill'),
+        findsOneWidget);
+    expect(find.text('Jan 2025'), findsOneWidget);
   });
 
   testWidgets('the name moves to a bar once the cover has scrolled away',

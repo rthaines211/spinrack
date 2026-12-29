@@ -155,6 +155,57 @@ void main() {
     expect(find.byType(LookProgressFoot), findsNWidgets(2));
   });
 
+  testWidgets('covers carry the metadata, except the smallest', (t) async {
+    Series known(int i, Map<String, dynamic> json) => Series.fromJson(
+        {'id': 's$i', 'name': 'Series $i', 'issue_count': 3, ...json});
+    await _pump(t, size: const Size(600, 1300), series: [
+      known(1, {
+        'publisher': 'Lantern Press',
+        'start_year': 2024,
+        'genres': ['Mystery', 'Sea'],
+        'creators': [
+          {'name': 'Ines Calder', 'role': 'writer'},
+          {'name': 'Tomas Reyk', 'role': 'penciler, inker'},
+          {'name': 'Ada Quill', 'role': 'letterer'},
+        ],
+      }),
+      // Only what its files say.
+      known(2, {'writer': 'Ines Calder [12]'}),
+      known(3, const {}),
+    ]);
+    for (final line in [
+      '2024, Lantern Press', 'Art by Tomas Reyk', 'Mystery, Sea', //
+    ]) {
+      expect(find.text(line), findsOneWidget);
+    }
+    expect(find.text('By Ines Calder'), findsNWidgets(2));
+    expect(find.textContaining('Ada Quill'), findsNothing);
+    // One height, whatever is known.
+    expect({
+      for (final e in find.byType(LookSeriesTile).evaluate()) e.size!.height
+    }, hasLength(1));
+    _c.read(gridDensityProvider.notifier).select(4);
+    await _settle(t);
+    expect(find.text('2024, Lantern Press'), findsNothing);
+    // Grouped by publisher, the heading says who.
+    _c.read(gridDensityProvider.notifier).select(3);
+    _c.read(libraryModeProvider.notifier).select(LibraryMode.publisher);
+    await _settle(t);
+    expect(find.text('2024'), findsOneWidget);
+  });
+
+  testWidgets('Import is in the header with a server too', (t) async {
+    await _pump(t);
+    expect(find.byTooltip('Import comics'), findsOneWidget);
+    await _pump(t, size: const Size(1194, 834));
+    expect(find.text('Import'), findsOneWidget);
+    // Beside an open series there is only room for the icon.
+    await t.tap(find.byType(LookSeriesTile).first);
+    await _settle(t);
+    expect(find.text('Import'), findsNothing);
+    expect(find.byTooltip('Import comics'), findsOneWidget);
+  });
+
   testWidgets('the old look is untouched when look D is off', (t) async {
     newLook = false;
     await _pump(t);

@@ -469,10 +469,7 @@ class _RackCover extends ConsumerWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: series.isEmpty
-                  ? SpinRackMark(
-                      size: 220,
-                      accent: Scheme.onAccent(fill),
-                      rackColor: Scheme.onAccent(fill))
+                  ? const SpinRackMark.icon(size: 200)
                   : Row(
                       children: [
                         for (final (i, s) in series.indexed)

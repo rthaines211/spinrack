@@ -33,6 +33,10 @@ class SeriesGridTile extends ConsumerWidget {
   /// (see [Series.newBadgesUseful]).
   final bool showNewBadge;
 
+  /// Look D: see [LookSeriesTile.facts].
+  final List<String> facts;
+  final int factLines;
+
   const SeriesGridTile({
     super.key,
     required this.series,
@@ -44,6 +48,8 @@ class SeriesGridTile extends ConsumerWidget {
     this.localCoverPath,
     this.onDevice,
     this.showNewBadge = true,
+    this.facts = const [],
+    this.factLines = 0,
   });
 
   @override
@@ -55,6 +61,8 @@ class SeriesGridTile extends ConsumerWidget {
         density: density,
         onDevice: onDevice,
         showNewBadge: showNewBadge,
+        facts: facts,
+        factLines: factLines,
         onTap: onTap,
         onLongPress: onLongPress,
       );

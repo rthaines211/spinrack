@@ -39,6 +39,14 @@ class SpinRackMark extends StatelessWidget {
     this.radius = 8,
   });
 
+  /// The app icon, in its own colors whatever the theme and accent
+  /// (`assets/brand/spinrack-mark.svg`).
+  const SpinRackMark.icon({super.key, required this.size})
+      : accent = const Color(0xFF0A84FF),
+        rackColor = const Color(0xFFF8F0DD),
+        background = const Color(0xFF1B1720),
+        radius = size * .2;
+
   @override
   Widget build(BuildContext context) {
     final mark = CustomPaint(

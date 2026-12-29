@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:comic_reader_app/config/app_theme.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/scheme.dart';
@@ -6,6 +8,7 @@ import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/widgets/look_nav.dart';
+import 'package:comic_reader_app/widgets/spinrack_mark.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -88,6 +91,18 @@ void main() {
     expect(find.text('Creators'), findsNothing);
     expect(find.text('Review'), findsNothing);
     expect(find.text('More'), findsOneWidget);
+  });
+
+  testWidgets('the mark in the rail is the app icon, blue comic and all',
+      (t) async {
+    await _pump(t, const Row(children: [LookRail()]),
+        size: const Size(1194, 834));
+    final mark = t.widget<SpinRackMark>(find.byType(SpinRackMark));
+    final icon = File('assets/brand/spinrack-mark.svg').readAsStringSync();
+    for (final c in [mark.accent, mark.rackColor, mark.background!]) {
+      final hex = (c.toARGB32() & 0xFFFFFF).toRadixString(16).toUpperCase();
+      expect(icon, contains('#${hex.padLeft(6, '0')}'));
+    }
   });
 
   testWidgets('offline the rail hides what needs the server', (t) async {

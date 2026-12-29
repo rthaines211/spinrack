@@ -272,6 +272,17 @@ String _fileName(Map c) {
   return path.split('/').last;
 }
 
+/// Everyone in [field], comma-joined as ComicInfo has them; null for nobody.
+String? _names(Map c, String field) {
+  final names = _people(c, field);
+  return names.isEmpty ? null : names.join(', ');
+}
+
+List<String> _people(Map c, String field) => [
+      for (final p in (c[field] as List? ?? const []).cast<Map>())
+        ?p['name'] as String?,
+    ];
+
 String? _first(Map c, String field) {
   final people = c[field] as List? ?? const [];
   return people.isEmpty ? null : (people.first as Map)['name'] as String?;
@@ -338,8 +349,13 @@ Map<String, dynamic> kavitaSeriesToSync(
     'description': first['summary'],
     'year': year != null && year > 1 ? year : null,
     'start_year': year != null && year > 1 ? year : null,
-    'writer': _first(first, 'writers'),
-    'penciller': _first(first, 'pencillers'),
+    'writer': _names(first, 'writers'),
+    'penciller': _names(first, 'pencillers'),
+    'creators': [
+      for (final MapEntry(key: field, value: role) in _roles.entries)
+        for (final name in {for (final c in chapters) ..._people(c, field)})
+          {'name': name, 'role': role},
+    ],
     'issues': [
       for (final c in chapters)
         {
@@ -352,8 +368,9 @@ Map<String, dynamic> kavitaSeriesToSync(
           'summary': c['summary'],
           'cover_date': _utc(c['releaseDate'])?.substring(0, 10),
           'cover_url': '/api/Image/chapter-cover?chapterId=${c['id']}${_v(_utc(c['lastModifiedUtc']))}',
-          'writer': _first(c, 'writers'),
-          'penciller': _first(c, 'pencillers'),
+          'writer': _names(c, 'writers'),
+          'penciller': _names(c, 'pencillers'),
+          'characters': _people(c, 'characters'),
         },
     ],
   };

@@ -115,6 +115,7 @@ void main() {
     expect(s['cover_url'], startsWith('/api/v1/series/s1/thumbnail?v='));
     expect(s['publisher'], 'Image');
     expect(s['writer'], 'Brian K. Vaughan');
+    expect((s['creators'] as List).map((c) => c['role']), contains('writer'));
     expect(s['year'], 2012);
     final issues = (s['issues'] as List).cast<Map<String, dynamic>>();
     expect(issues.map((i) => i['id']), ['b1', 'b2']);

@@ -68,10 +68,10 @@ Bangers for headings and main buttons (`lookDisplayStyle`), the system font for 
 
 `LibraryScreen` keeps its scrolling, sections, index and split view, and takes look D's parts from `look_library.dart`.
 
-- **Header:** the name, the count, and Search, View and sort, Filter. Search opens in the header. Below: All, In progress, Unread and On iPad for every source, then the smart filters and collections of a Gutter server. Filters that are on get a chip each, with a way off.
+- **Header:** the name, the count, and Import, Search, View and sort, Filter. Import (a folder, with its name on an iPad) is there with a server too: its sheet then says the comics go to this device's own ones, and the note after it has Back to server. Search opens in the header. Below: All, In progress, Unread and On iPad for every source, then the smart filters and collections of a Gutter server. Filters that are on get a chip each, with a way off.
 - **View and sort** is one sheet: A–Z, Publisher or Grid, three cover sizes, and the sort with its direction in words. A–Z needs the name order, so picking it sorts by name, and any other sort shows as Grid.
 - **Filters** is one sheet: five lists with a search field. A list shows what could be picked instead (`openFacetProvider`), not only the value that is on.
-- **Tiles:** the whole cover in an ink frame, two lines of name, and how far you are. A read cover is softer with a tick, a series under way has a blue bar, and NEW is a tag. `LookGridDelegate` sizes a row as cover plus words, so the words grow with the text size.
+- **Tiles:** the whole cover in an ink frame, two lines of name, how far you are, then the metadata (Ryan, Dec 29: "Add all of it"): year and publisher, writer, artist, genres, a line each (`lookSeriesFacts`). A line with nothing to say is left out; every tile keeps room for the most lines any series has, so rows match. Small covers show none. A read cover is softer with a tick, a series under way has a blue bar, and NEW is a tag. `LookGridDelegate` sizes a row as cover plus words, so the words grow with the text size.
 - **A hold** opens a menu: read or unread, add to a queue, add to a collection.
 - A phone starts at three covers across (four in the old look). A size the user picked stays.
 - The list view is gone; its saved choice is ignored.
@@ -83,7 +83,9 @@ Bangers for headings and main buttons (`lookDisplayStyle`), the system font for 
 - **Header:** the cover of the issue the button opens, the cut leaning over it, and the name, publisher, how much is read and the time left. The name takes the largest size at which no word breaks (`FitHeading`). A comic on its own on a phone gets the splash: its cover on top, the cut under it.
 - **Button:** Start #1, Read #4, Read again. Keep reading or Start reading when there is no number.
 - Download and Mark read (or unread) sit under it. Marking a whole series offers Undo, which puts each issue back on its page. Mark unread asks first when bookmarks would go with it.
-- The summary is two lines and the credits one, so the issues start on the first screen. A tap opens either.
+- The summary is two lines, and a tap opens it. Under it, in the open (`LookSeriesFacts`): everyone who made it by what they did (`creditLines` in `series_people.dart`), when the issues came out, the genres. A name is underlined and opens that person where there is a Creators page.
+- **An issue** has its title under its cover; in the list also cover date, format, writer and artist; in the hold menu the summary, writer, artist and characters. A title that is only the file's name (Komga) is left out.
+- **What each source has:** LCS everything, once a series is matched (before that, writer, artist, publisher, genres and year from the files); Komga all but characters and format; Kavita all but format; the device's own comics what the ComicInfo.xml inside a CBZ said when it was imported (`comic_info_xml.dart`), and nothing for a CBR, a PDF or an import from before this; OPDS nothing.
 - **Issues** as covers (gaps dashed, "Page 14" highlighted) or a list with a box to tick each one read. The choice is kept.
 - A hold on an issue, and More, open the same kind of menu. Only a Gutter server has the edit and rename rows.
 - Left out: Favorite (it did nothing), the next-up card and the stat tiles, which the button and the header say.
@@ -140,7 +142,7 @@ Ryan's ask, Dec 29 2026: the new look includes how things move. The parts are in
 
 - **More** is a plain list under an ink line. Its Stats row carries the week and the streak. The rows that did nothing (Bookmarks, Recently Read, Rate, About) are gone. **Settings** is groups under headings, two columns from 760 points. Themes and the accent are picked where they are, not cycled. What both looks share (`SettingsSegRow`, `SettingsToggleRow`, `SettingsGroup`, the sleep rows) branches inside `reader_settings_form.dart`.
 - **Pro** and the **welcome** are `LookWallPage`: a wall of covers (`LookWall`) with the page cut over it, beside it on an iPad on its side. The covers are the ones on the device (`wallCoversProvider`, never the network); under six of them, `DrawnCover` draws made-up ones. `showProSheet` pushes a page in look D, so it closes with the button, not a swipe down.
-- **The server form** is `LookServerForm`. `OnboardingScreen` keeps the fields and the connecting. The welcome pushes the form instead of holding it.
+- **The server form** is `LookServerForm`. `OnboardingScreen` keeps the fields and the connecting. From 600 points wide it sits in the middle of the page, name and all. The welcome pushes the form instead of holding it.
 - **Edit sheets** (rename, metadata, new file names, smart filters) are `LookSheet`s. `showAppSheet` opens a sheet in the look that is on. A smart filter's conditions read as words, and its status is picked, not typed.
 - **`lookTheme`** (in `look_theme.dart`, applied in `app.dart`) draws Flutter's own dialogs, menus, fields and buttons square and in ink, for whatever has no part of its own.
 

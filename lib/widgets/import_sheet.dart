@@ -12,11 +12,13 @@ enum ImportFrom { files, folder }
 
 /// Asks what to import from Files, and says how to find a cloud there: the
 /// picker shows Dropbox, Google Drive and OneDrive only once each is turned on.
-/// [look]: in look D, here and below.
+/// [look]: in look D, here and below. [leaves]: the Library shows a server
+/// now, and these go to the device's own comics instead.
 Future<ImportFrom?> showImportSheet(BuildContext context,
-        {bool look = false}) =>
+        {bool look = false, bool leaves = false}) =>
     look
-        ? showLookSheet<ImportFrom>(context, (_) => const ImportSheet(look: true))
+        ? showLookSheet<ImportFrom>(
+            context, (_) => ImportSheet(look: true, leaves: leaves))
         : showModalBottomSheet<ImportFrom>(
             context: context,
             isScrollControlled: true,
@@ -26,11 +28,13 @@ Future<ImportFrom?> showImportSheet(BuildContext context,
 
 class ImportSheet extends StatelessWidget {
   final bool look;
-  const ImportSheet({super.key, this.look = false});
+  final bool leaves;
+  const ImportSheet({super.key, this.look = false, this.leaves = false});
 
   static const _files = 'One or more CBZ, CBR or PDF files.';
-  static const _folder = 'Every comic in it. Some clouds, like Google Drive '
-      'and OneDrive, only let you choose comics.';
+  static const _folder = 'Copies every comic in it, and in the folders inside '
+      "it, once. Comics you add to it later don't come along. Google Drive and "
+      'OneDrive may only let you choose comics.';
 
   @override
   Widget build(BuildContext context) {
@@ -45,13 +49,22 @@ class ImportSheet extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (leaves) ...[
+              const SizedBox(height: 8),
+              Text(
+                  'They stay on this ${LayoutBreakpoint.deviceNoun}, apart '
+                  'from your server, and the Library switches to them. '
+                  'To go back, open More, then Servers.',
+                  style: TextStyle(
+                      fontSize: 15.5, height: 1.35, color: context.scheme.tx)),
+            ],
             const SizedBox(height: 8),
             LookChoice('Choose comics',
                 line: _files,
                 main: true,
                 onTap: () => Navigator.pop(context, ImportFrom.files)),
             const SizedBox(height: 10),
-            LookChoice('Choose a folder',
+            LookChoice('Import a whole folder',
                 line: _folder,
                 onTap: () => Navigator.pop(context, ImportFrom.folder)),
             const SizedBox(height: 6),
@@ -90,7 +103,7 @@ class ImportSheet extends StatelessWidget {
             const SizedBox(height: 8),
             choice(ImportFrom.files, Icons.auto_stories_outlined,
                 'Choose comics', _files),
-            choice(ImportFrom.folder, Icons.folder_outlined, 'Choose a folder',
+            choice(ImportFrom.folder, Icons.folder_outlined, 'Import a whole folder',
                 _folder),
             _help(context, 20),
           ],
@@ -168,7 +181,7 @@ Future<bool> confirmFolderImport(
 /// the app has moved on.
 void showImportReport(ImportReport report, ScaffoldMessengerState messenger,
     BuildContext? context,
-    {bool look = false}) {
+    {bool look = false, SnackBarAction? action}) {
   final failed = report.outcomes.where((o) => o.problem != null).toList();
   final ended = switch (report.ended) {
     null || FetchProblem.stopped => null,
@@ -188,6 +201,8 @@ void showImportReport(ImportReport report, ScaffoldMessengerState messenger,
   if (lines.isEmpty) {
     final here = report.alreadyHere;
     messenger.showSnackBar(SnackBar(
+        action: n > 0 ? action : null,
+        duration: Duration(seconds: n > 0 && action != null ? 8 : 4),
         content: Text(report.ended == FetchProblem.stopped
             ? 'Stopped. Imported ${comicCount(n)}'
             : report.outcomes.isNotEmpty

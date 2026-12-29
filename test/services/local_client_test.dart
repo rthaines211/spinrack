@@ -72,6 +72,31 @@ void main() {
     expect(r.serverHasQueues, false);
   });
 
+  test('an import keeps what its ComicInfo.xml says', () async {
+    Future<void> tagged(String name, String xml) => importCbz(
+        cbzPath: writeZip(
+            tmp, name, {'1.jpg': [1], 'ComicInfo.xml': xml.codeUnits}),
+        docsDir: docs,
+        sourceId: 'local');
+    await tagged('Moth 1.cbz', '<ComicInfo><Series>Other</Series>'
+        '<Title>The Lamp</Title><Year>2024</Year><Writer>Ines Calder</Writer>'
+        '<Genre>Mystery</Genre><Publisher>Lantern Press</Publisher></ComicInfo>');
+    await tagged('Moth 2.cbz', '<ComicInfo><Year>2025</Year>'
+        '<Writer>Ines Calder</Writer><Genre>Mystery, Sea</Genre></ComicInfo>');
+    await add('Moth 3.cbz');
+    final s = (await client.fetchSync(since: 0)).series.single;
+    // The file's name still says which series it is.
+    expect(s['name'], 'Moth');
+    expect((s['publisher'], s['start_year']), ('Lantern Press', 2024));
+    expect(s['genres'], ['Mystery', 'Sea']);
+    expect(s['creators'], [
+      {'name': 'Ines Calder', 'role': 'writer'}
+    ]);
+    final issues = (s['issues'] as List).cast<Map<String, dynamic>>();
+    expect(issues.map((i) => i['title']), ['The Lamp', null, null]);
+    expect(issues.map((i) => i['cover_date']), ['2024', '2025', null]);
+  });
+
   test('fetchSync groups imports by series, issues in number order', () async {
     final s10 = await add('Saga 010.cbz');
     final s2 = await add('Saga 002.cbz', pages: 3);

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/server_source.dart';
+import 'connectivity_overlay.dart';
 import 'local_import_button.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
@@ -119,127 +120,169 @@ class LookServerForm extends ConsumerWidget {
     final s = context.scheme;
     final margin = lookMargin(context);
     final connect = onConnect;
-    return Scaffold(
-      backgroundColor: s.bg,
-      body: ListView(
-        padding:
-            EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 28),
+    final form = AutofillGroup(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LookPageHead(title),
-          Padding(
-            padding: EdgeInsets.fromLTRB(margin, 8, margin, 0),
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 520),
-                child: AutofillGroup(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      LookSegments(
-                        options: const [
-                          (SourceType.komga, 'Komga'),
-                          (SourceType.kavita, 'Kavita'),
-                          (SourceType.opds, 'OPDS'),
-                          (SourceType.custom, 'LCS'),
-                        ],
-                        value: type,
-                        onChanged: onType,
-                      ),
-                      // Fields come and go with the kind of server.
-                      AnimatedSize(
-                        duration: lookTime(context, lookMove),
-                        curve: lookCurve,
-                        alignment: Alignment.topCenter,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
+          LookSegments(
+            options: const [
+              (SourceType.komga, 'Komga'),
+              (SourceType.kavita, 'Kavita'),
+              (SourceType.opds, 'OPDS'),
+              (SourceType.custom, 'LCS'),
+            ],
+            value: type,
+            onChanged: onType,
+          ),
+          // Fields come and go with the kind of server.
+          AnimatedSize(
+            duration: lookTime(context, lookMove),
+            curve: lookCurve,
+            alignment: Alignment.topCenter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (onScan case final scan?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: LookPlainButton('Scan the code in LCS',
+                        icon: Icons.qr_code_scanner_rounded,
+                        onTap: busy ? null : scan),
+                  ),
+                for (final f in fields)
+                  LookTextBox(
+                    key: ValueKey(f.label),
+                    controller: f.controller,
+                    label: f.label,
+                    hint: f.hint,
+                    obscure: f.obscure,
+                    keyboard: f.keyboard,
+                    onChanged: f.onChanged,
+                    onSubmitted: (_) => connect?.call(),
+                  ),
+                if (note != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: Text(note!,
+                        style: TextStyle(
+                            fontSize: 15,
+                            height: 1.35,
+                            color: s.t2)),
+                  ),
+                if (keyLabel != null)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Transform.translate(
+                        offset: const Offset(-8, 0),
+                        child: LookWord(keyLabel!, onTap: onKey)),
+                  ),
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: LookEnter(
+                      key: ValueKey(error),
+                      from: const Offset(0, -6),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Row(
+                          crossAxisAlignment:
+                              CrossAxisAlignment.start,
                           children: [
-                            if (onScan case final scan?)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 14),
-                                child: LookPlainButton('Scan the code in LCS',
-                                    icon: Icons.qr_code_scanner_rounded,
-                                    onTap: busy ? null : scan),
-                              ),
-                            for (final f in fields)
-                              LookTextBox(
-                                key: ValueKey(f.label),
-                                controller: f.controller,
-                                label: f.label,
-                                hint: f.hint,
-                                obscure: f.obscure,
-                                keyboard: f.keyboard,
-                                onChanged: f.onChanged,
-                                onSubmitted: (_) => connect?.call(),
-                              ),
-                            if (note != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: Text(note!,
-                                    style: TextStyle(
-                                        fontSize: 15,
-                                        height: 1.35,
-                                        color: s.t2)),
-                              ),
-                            if (keyLabel != null)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Transform.translate(
-                                    offset: const Offset(-8, 0),
-                                    child: LookWord(keyLabel!, onTap: onKey)),
-                              ),
-                            if (error != null)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 10),
-                                child: LookEnter(
-                                  key: ValueKey(error),
-                                  from: const Offset(0, -6),
-                                  child: Semantics(
-                                    liveRegion: true,
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Icon(Icons.error_outline_rounded,
-                                            size: 21, color: lookBad(s)),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(error!,
-                                              style: TextStyle(
-                                                  fontSize: 15.5,
-                                                  height: 1.35,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: lookBad(s))),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            if (onCameraSettings case final open?)
-                              Align(
-                                alignment: Alignment.centerLeft,
-                                child: Transform.translate(
-                                    offset: const Offset(-8, 0),
-                                    child:
-                                        LookWord('Open Settings', onTap: open)),
-                              ),
+                            Icon(Icons.error_outline_rounded,
+                                size: 21, color: lookBad(s)),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(error!,
+                                  style: TextStyle(
+                                      fontSize: 15.5,
+                                      height: 1.35,
+                                      fontWeight: FontWeight.w600,
+                                      color: lookBad(s))),
+                            ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 18),
-                      LookButton(
-                        label: busy ? 'Checking…' : 'Connect',
-                        colors: highlightStripe(ref),
-                        busy: busy,
-                        onTap: connect,
+                    ),
+                  ),
+                if (onCameraSettings case final open?)
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: Transform.translate(
+                        offset: const Offset(-8, 0),
+                        child:
+                            LookWord('Open Settings', onTap: open)),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          LookButton(
+            label: busy ? 'Checking…' : 'Connect',
+            colors: highlightStripe(ref),
+            busy: busy,
+            onTap: connect,
+          ),
+        ],
+      ),
+    );
+    // On a phone it fills the page. With room around it, it sits in the
+    // middle, name and all.
+    if (MediaQuery.sizeOf(context).width < 600) {
+      return Scaffold(
+        backgroundColor: s.bg,
+        body: ListView(
+          padding: EdgeInsets.only(
+              bottom: MediaQuery.paddingOf(context).bottom + 28),
+          children: [
+            LookPageHead(title),
+            Padding(
+                padding: EdgeInsets.fromLTRB(margin, 8, margin, 0),
+                child: form),
+          ],
+        ),
+      );
+    }
+    final pad = MediaQuery.paddingOf(context);
+    final top = pad.top + offlineStripRoom(context, ref);
+    return Scaffold(
+      backgroundColor: s.bg,
+      body: Stack(
+        children: [
+          LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                    minHeight: box.maxHeight, minWidth: box.maxWidth),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(
+                      margin, top + 64, margin, pad.bottom + 64),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 520),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          LookHeading(title, fontSize: 50),
+                          const SizedBox(height: 14),
+                          form,
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
             ),
           ),
+          if (Navigator.canPop(context))
+            Positioned(
+              left: 8,
+              top: top + 14,
+              child: LookIconButton(Icons.arrow_back_ios_new_rounded,
+                  label: 'Back',
+                  size: 21,
+                  onTap: () => Navigator.pop(context)),
+            ),
         ],
       ),
     );

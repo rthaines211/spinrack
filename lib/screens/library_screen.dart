@@ -1,4 +1,5 @@
 // lib/screens/library_screen.dart
+import 'dart:math' as math;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
@@ -97,13 +98,38 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   SliverGridDelegate _gridDelegate(int columns) => _look
       ? lookLibraryGrid(context,
-          columns: columns, density: ref.watch(gridDensityProvider))
+          columns: columns,
+          density: ref.watch(gridDensityProvider),
+          facts: _factLines)
       : SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: columns,
           childAspectRatio: 0.55,
           crossAxisSpacing: columns == 3 ? 10 : 14,
           mainAxisSpacing: columns == 3 ? 10 : 14,
         );
+
+  /// Look D: the most lines of metadata any series has under its cover, so
+  /// covers in a row match. None at the smallest size, where a line is a few
+  /// letters.
+  int _factLines = 0;
+  List<Series>? _counted;
+  int _most = 0;
+
+  void _countFacts(List<Series>? series) {
+    if (!identical(series, _counted)) {
+      _counted = series;
+      _most = 0;
+      for (final s in series ?? const <Series>[]) {
+        _most = math.max(_most, lookSeriesFacts(s).length);
+      }
+    }
+    _factLines = ref.watch(gridDensityProvider) < 4 ? _most : 0;
+  }
+
+  List<String> _factsOf(Series s) => _factLines == 0
+      ? const []
+      : lookSeriesFacts(s,
+          publisher: ref.read(libraryModeProvider) != LibraryMode.publisher);
 
   /// The list's side margin, and the room under its end.
   double get _side => _look ? lookMargin(context) : 16;
@@ -205,7 +231,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   double _rowHeight(double availableWidth, int columns) {
     if (_look) {
       return lookLibraryGrid(context,
-              columns: columns, density: ref.read(gridDensityProvider))
+              columns: columns,
+              density: ref.read(gridDensityProvider),
+              facts: _factLines)
           .rowExtent(availableWidth);
     }
     final spacing = columns == 3 ? 10.0 : 14.0;
@@ -525,6 +553,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     bool isCustom,
     bool isOnline,
   ) {
+    if (_look) _countFacts(libraryAsync.value);
+
     // Pinned header: title, mode/sort, search, offline banner and chip row
     // stay put while the grid (and its section headers) scrolls beneath.
     final header = ListenableBuilder(
@@ -563,9 +593,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               count: _shownCount(
                   libraryAsync, activeCollection, collectionsAsync),
               narrow: _selectedSeriesId != null,
-              extra: ref.watch(isLocalSourceProvider) && !isMac
-                  ? const LocalImportButton(compact: true)
-                  : null,
+              // From a server too: it goes to this device's own comics.
+              extra: isAndroid || isMac
+                  ? null
+                  : LocalImportButton(
+                      compact: true,
+                      named: tablet && _selectedSeriesId == null,
+                      intoLocal: !ref.watch(isLocalSourceProvider)),
             )
           : Column(
         mainAxisSize: MainAxisSize.min,
@@ -896,6 +930,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     coversDir == null ? null : p.join(coversDir, '${series.id}.jpg'),
                 onDevice: onDevice(series.id),
                 showNewBadge: showNewBadge,
+                facts: _factsOf(series),
+                factLines: _factLines,
                 onTap: () {
                   if (tablet) {
                     _selectSeries(series.id);
@@ -976,6 +1012,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       coversDir == null ? null : p.join(coversDir, '${series.id}.jpg'),
                   onDevice: onDevice(series.id),
                   showNewBadge: showNewBadge,
+                  facts: _factsOf(series),
+                factLines: _factLines,
                   onTap: () {
                     if (tablet) {
                       _selectSeries(series.id);

@@ -41,6 +41,9 @@ Map<String, dynamic> chapter(int id,
       'coverArtists': [
         {'name': 'Fiona Staples'},
       ],
+      'characters': [
+        {'name': 'Alana'},
+      ],
       'publishers': [
         {'name': 'Image'},
       ],
@@ -128,6 +131,11 @@ void main() {
     expect(s['publisher'], 'Image');
     expect(s['genres'], ['Sci-Fi']);
     expect(s['writer'], 'Brian K. Vaughan');
+    expect(s['creators'], [
+      {'name': 'Brian K. Vaughan', 'role': 'writer'},
+      {'name': 'Fiona Staples', 'role': 'penciller'},
+      {'name': 'Fiona Staples', 'role': 'cover'},
+    ], reason: 'everyone in any chapter, once for each thing they did');
     expect(s['year'], 2012);
     final issues = (s['issues'] as List).cast<Map<String, dynamic>>();
     expect(issues.map((i) => i['id']), ['4', '1', '2', '5'],
@@ -135,6 +143,7 @@ void main() {
     expect(issues.map((i) => i['number']), ['1', '1', '2', null],
         reason: 'a volume file takes its volume name');
     expect(issues.last['title'], 'Annual');
+    expect(issues.first['characters'], ['Alana']);
     expect(issues[1]['cover_url'], startsWith('/api/Image/chapter-cover?chapterId=1'));
     expect(issues[1]['name'], 'Saga #1.cbz');
     expect(issues[1]['cover_date'], '2012-03-14');

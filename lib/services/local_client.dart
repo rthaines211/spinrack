@@ -80,10 +80,15 @@ class LocalClient extends ApiClient with LocalReaderData {
             // `local:` URLs are answered from the page files by
             // SourceAuthClient: the series cover is its first issue's.
             'cover_url': '/comics/${issues.first['comic_id']}/cover',
-            'genres': const [],
+            ..._seriesInfo(issues),
             'issues': [
               for (final i in issues)
                 {
+                  for (final key in const [
+                    'title', 'summary', 'cover_date', 'format', 'writer', //
+                    'penciller', 'characters',
+                  ])
+                    key: ?_info(i)[key],
                   'id': i['comic_id'],
                   'name': name(i),
                   'number': i['number'],
@@ -94,6 +99,39 @@ class LocalClient extends ApiClient with LocalReaderData {
           };
         }(),
     ];
+  }
+
+  /// What the comic's own ComicInfo.xml said when it was imported.
+  static Map<String, dynamic> _info(Map<String, dynamic> comic) =>
+      comic['info'] as Map<String, dynamic>? ?? const {};
+
+  /// A series' metadata, put together from its [issues].
+  static Map<String, dynamic> _seriesInfo(List<Map<String, dynamic>> issues) {
+    T? first<T>(String key) =>
+        issues.map((i) => _info(i)[key]).whereType<T>().firstOrNull;
+    List<Object?> all(String key) {
+      final seen = <String>{};
+      return [
+        for (final i in issues)
+          for (final v in _info(i)[key] as List<dynamic>? ?? const [])
+            if (seen.add(jsonEncode(v))) v,
+      ];
+    }
+
+    final years = [
+      for (final i in issues)
+        ?int.tryParse(
+            (_info(i)['cover_date'] as String? ?? '').split('-').first),
+    ]..sort();
+    return {
+      'publisher': first<String>('publisher') ??
+          issues.map((i) => i['publisher']).whereType<String>().firstOrNull,
+      'genres': all('genres'),
+      'creators': all('creators'),
+      'writer': first<String>('writer'),
+      'penciller': first<String>('penciller'),
+      'start_year': first<int>('start_year') ?? years.firstOrNull,
+    };
   }
 
   /// Disk is the truth: a deleted comic drops out of `series_ids` and the

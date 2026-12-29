@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/creator_profile.dart';
 import 'package:comic_reader_app/models/download_item.dart';
@@ -420,6 +421,38 @@ void main() {
     expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
   });
 
+  testWidgets('look D: importing from a server\'s Library says where it goes '
+      'and offers the way back', (t) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    final good = writeZip(tmp, 'Saga 001.cbz', {'1.png': png});
+    final c = await container(
+        picked: [good],
+        start: const ServerSource(
+            id: 'home',
+            name: 'comics.home',
+            type: SourceType.komga,
+            baseUrl: 'http://127.0.0.1:1',
+            authType: AuthType.none,
+            isDefault: true));
+    await t.pumpWidget(UncontrolledProviderScope(
+        container: c,
+        child: const MaterialApp(
+            home: Scaffold(
+                body: LocalImportButton(compact: true, intoLocal: true)))));
+    await t.tap(find.byTooltip('Import comics'));
+    await settle(t, until: shows(find.text('Choose comics')));
+    expect(find.textContaining('apart from your server'), findsOneWidget);
+    await t.tap(find.text('Choose comics'));
+    await settle(t, until: shows(find.text('Imported 1 comic')));
+    expect(c.read(activeSourceProvider).type, SourceType.local);
+    // It slides in.
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Back to server'));
+    await t.pump();
+    expect(c.read(activeSourceProvider).id, 'home');
+  });
+
   group('file picker channel', () {
     const channel = MethodChannel('app.comic_reader/files');
     final messenger =
@@ -677,7 +710,7 @@ void main() {
           container: c,
           child: const MaterialApp(home: Scaffold(body: LocalImportButton()))));
       await t.tap(find.text('Import comics'));
-      await choose(t, 'Choose a folder',
+      await choose(t, 'Import a whole folder',
           until: shows(find.text('Import 1 comic?')));
       expect(find.textContaining("Couldn't open the folder: Comics/Locked."),
           findsOneWidget);
@@ -798,8 +831,8 @@ void main() {
         await t.pumpAndSettle();
         expect(find.textContaining('Turn your cloud on'), findsOneWidget);
         expect(t.takeException(), isNull);
-        await t.ensureVisible(find.text('Choose a folder'));
-        await t.tap(find.text('Choose a folder'));
+        await t.ensureVisible(find.text('Import a whole folder'));
+        await t.tap(find.text('Import a whole folder'));
         await t.pumpAndSettle();
         expect(await chosen, ImportFrom.folder);
       });

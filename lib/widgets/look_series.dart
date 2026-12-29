@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +12,7 @@ import '../config/layout_breakpoint.dart';
 import '../config/reading_estimate.dart';
 import '../config/scheme.dart';
 import '../config/source_urls.dart';
-import '../models/creator.dart';
+import '../config/string_utils.dart';
 import '../models/download_item.dart';
 import '../models/reading_queue.dart';
 import '../models/series.dart';
@@ -25,6 +26,7 @@ import '../providers/queue_provider.dart';
 import '../providers/reading_pace_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/issue_gaps.dart';
+import '../services/series_people.dart';
 import '../services/mirror/library_view.dart' show splitCreators;
 import 'cover_flight_route.dart';
 import 'creator_detail_panel.dart' show openCreator;
@@ -219,9 +221,8 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
             _mainButton(context, stripe),
           const SizedBox(height: 4),
           if (!widget.loading) _actions(context),
-          if ((_detail.description ?? '').trim().isNotEmpty)
-            LookSummary(_detail.description!.trim()),
-          _Credits(detail: _detail),
+          if (_about case final about?) LookSummary(about),
+          LookSeriesFacts(detail: _detail, loading: widget.loading),
           if (one) SizedBox(height: MediaQuery.paddingOf(context).bottom + 28),
         ]),
       ),
@@ -269,6 +270,12 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
       ),
     );
   }
+
+  /// What it is about; a comic on its own may say so itself.
+  String? get _about => [
+        _detail.description,
+        if (_detail.issues.length == 1) _detail.issues.first.summary,
+      ].map((t) => (t ?? '').trim()).where((t) => t.isNotEmpty).firstOrNull;
 
   List<String> _facts() {
     final pace = ref.watch(readingPaceProvider);
@@ -586,6 +593,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     final riffle =
         DateTime.now().difference(from) < const Duration(milliseconds: 600);
     final t = lookTileScaler(context);
+    final titled = _detail.issues.any((i) => lookIssueTitle(i) != null);
     return SliverGrid(
       gridDelegate: LookGridDelegate(
         minWidth: width >= 700
@@ -593,7 +601,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
             : entries.length < 4
                 ? 100
                 : 78,
-        words: _issueWords(t),
+        words: _issueWords(t, titled),
         rowGap: 12,
       ),
       delegate: SliverChildBuilderDelegate(
@@ -603,13 +611,14 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
             index: index,
             play: riffle,
             child: issue == null
-                ? _MissingTile(entry.missingNumber!)
+                ? _MissingTile(entry.missingNumber!, titled: titled)
                 : PopIn(
                     play: arrived.contains(issue.id),
                     child: _dimmed(
                       issue,
                       LookIssueTile(
                         issue: issue,
+                        titled: titled,
                         onTap: () => _open(issue),
                         onLongPress: () => _openIssueMenu(issue),
                       ),
@@ -745,178 +754,214 @@ class _LookSummaryState extends State<LookSummary> {
   }
 }
 
-/// Who made it: one line with the first two names, so the issues stay near the
-/// top, and everyone with what they did (and the genres) on a tap. A name in
-/// there opens that person where the source has a Creators page.
-class _Credits extends ConsumerStatefulWidget {
-  final SeriesDetail detail;
-  const _Credits({required this.detail});
+const _months = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
+  'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+];
 
-  @override
-  ConsumerState<_Credits> createState() => _CreditsState();
+/// "Sep 2011" for "2011-09-01", "2011" for a year alone, null for neither.
+String? lookCoverDate(String? date) {
+  final m = RegExp(r'^(\d{4})(?:-(\d{2}))?').firstMatch(date ?? '');
+  if (m == null || int.parse(m[1]!) < 1800) return null;
+  final month = int.tryParse(m[2] ?? '') ?? 0;
+  if (month < 1 || month > 12) return m[1];
+  return '${_months[month - 1]} ${m[1]}';
 }
 
-typedef _Person = ({int id, String name, List<String> roles});
+/// An issue's own title, when it says more than its number or file name.
+String? lookIssueTitle(SeriesIssue i) {
+  final title = (i.title ?? '').trim();
+  if (title.isEmpty ||
+      title == i.displayName ||
+      title == stripComicExtension(i.name) ||
+      RegExp(r'^(issue|chapter|volume|vol\.?|no\.?)?\s*#?\s*\d+$',
+              caseSensitive: false)
+          .hasMatch(title)) {
+    return null;
+  }
+  return title;
+}
 
-class _CreditsState extends ConsumerState<_Credits> {
-  bool _open = false;
+/// A label and what it says, side by side; one over the other once the text
+/// is large. A name in [who] with a tap opens that person.
+class LookFact extends StatefulWidget {
+  final String label;
+  final List<(String, VoidCallback?)> who;
+  LookFact(this.label, String words, {super.key}) : who = [(words, null)];
+  const LookFact.people(this.label, this.who, {super.key});
 
-  List<_Person> _people() {
-    final d = widget.detail;
-    final creators = d.creators.isNotEmpty
-        ? d.creators
-        : [
-            if ((d.writer ?? '').isNotEmpty)
-              Creator(name: d.writer!, role: 'writer'),
-            if ((d.penciller ?? '').isNotEmpty)
-              Creator(name: d.penciller!, role: 'artist'),
-          ];
-    final people = <String, _Person>{};
-    for (final c in creators) {
-      // Older metadata puts several people in one entry.
-      final names = splitCreators(c.name);
-      for (final name in names.isEmpty ? [c.name] : names) {
-        if (name.trim().isEmpty) continue;
-        final p = people.putIfAbsent(
-            name.toLowerCase(), () => (id: c.id, name: name, roles: []));
-        for (final r in c.role.split(',')) {
-          final role = r.trim().toLowerCase();
-          if (role.isNotEmpty && !p.roles.contains(role)) p.roles.add(role);
-        }
-      }
+  @override
+  State<LookFact> createState() => _LookFactState();
+}
+
+class _LookFactState extends State<LookFact> {
+  final _taps = <TapGestureRecognizer>[];
+
+  void _drop() {
+    for (final t in _taps) {
+      t.dispose();
     }
-    return people.values.toList();
+    _taps.clear();
+  }
+
+  @override
+  void dispose() {
+    _drop();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final people = _people(), genres = widget.detail.genres;
-    if (people.isEmpty && genres.isEmpty) return const SizedBox.shrink();
+    _drop();
     final s = context.scheme;
-    final linked = ref.watch(libraryFeaturesProvider) &&
-        ref.watch(connectivityProvider);
-    final names = people.take(2).map((p) => p.name).join(', ');
-    final rest = people.length - 2;
-    final line = people.isEmpty
-        ? genres.join(', ')
-        : 'By $names${rest > 0 ? ' and $rest more' : ''}';
-    void toggle() => setState(() => _open = !_open);
-    return Padding(
-      padding: const EdgeInsets.only(top: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Semantics(
-            container: true,
-            button: true,
-            expanded: _open,
-            label: _open ? 'Made by' : line,
-            excludeSemantics: true,
-            onTap: toggle,
-            child: FocusTap(
-              onTap: toggle,
-              ring: s.tx,
-              radius: 0,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 44),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _open
-                          ? const LookHeading('Made by', fontSize: 21)
-                          : Text(line,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 15.5, height: 1.3, color: s.t2)),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(
-                        _open
-                            ? Icons.expand_less_rounded
-                            : Icons.expand_more_rounded,
-                        size: 23,
-                        color: s.tx),
-                  ],
-                ),
-              ),
-            ),
-          ),
-          if (_open) ...[
-            const LookRule(),
-            LayoutBuilder(builder: (context, box) {
-              final columns =
-                  MediaQuery.textScalerOf(context).scale(10) > 14 ? 1 : 2;
-              final width = (box.maxWidth - 16 * (columns - 1)) / columns;
-              return Wrap(
-                spacing: 16,
-                children: [
-                  for (final p in people)
-                    SizedBox(width: width, child: _person(context, p, linked)),
-                ],
-              );
-            }),
-            if (genres.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Text(genres.join(', '),
-                    style:
-                        TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
-              ),
-          ],
-        ],
-      ),
-    );
-  }
+    final linked = widget.who.any((w) => w.$2 != null);
+    // Room for a finger between lines of names that open.
+    final height = linked ? 1.75 : 1.35;
+    final large = MediaQuery.textScalerOf(context).scale(10) > 14;
+    TapGestureRecognizer? tap(VoidCallback? open) {
+      if (open == null) return null;
+      final t = TapGestureRecognizer()..onTap = open;
+      _taps.add(t);
+      return t;
+    }
 
-  Widget _person(BuildContext context, _Person p, bool linked) {
-    final s = context.scheme;
-    final roles = p.roles.join(', ');
-    final words = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 44),
-      child: Padding(
-        padding: const EdgeInsets.only(top: 7, bottom: 3),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(p.name,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                    fontSize: 15.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w600,
-                    color: s.tx)),
-            if (roles.isNotEmpty)
-              Text(roles[0].toUpperCase() + roles.substring(1),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, height: 1.3, color: s.t2)),
-          ],
-        ),
-      ),
+    final name = Text(widget.label,
+        style: TextStyle(fontSize: 15, height: height, color: s.t2));
+    final value = Text.rich(
+      TextSpan(children: [
+        for (final (i, (words, open)) in widget.who.indexed) ...[
+          if (i > 0) const TextSpan(text: ', '),
+          TextSpan(
+              text: words,
+              recognizer: tap(open),
+              style: open == null
+                  ? null
+                  : TextStyle(
+                      decoration: TextDecoration.underline,
+                      decorationColor: s.t3)),
+        ],
+      ]),
+      style: TextStyle(
+          fontSize: 15,
+          height: height,
+          fontWeight: FontWeight.w600,
+          color: s.tx),
     );
-    if (!linked || !p.roles.any((r) => roleGroup(r) != null)) return words;
-    void open() => openCreator(context, ref, id: p.id, name: p.name);
-    return Semantics(
-        container: true,
-        button: true,
-        child: FocusTap(onTap: open, ring: s.tx, radius: 0, child: words));
+    final row = Padding(
+      padding: EdgeInsets.symmetric(vertical: linked ? 0 : 3),
+      child: large
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [name, value])
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                    width: MediaQuery.textScalerOf(context).scale(98),
+                    child: name),
+                Expanded(child: value),
+              ],
+            ),
+    );
+    // Names that open are each their own to VoiceOver.
+    return linked ? row : MergeSemantics(child: row);
   }
 }
 
+/// What the metadata says about a series, in the open: everyone who made it by
+/// what they did, when it came out, and its genres. A line with nothing to say
+/// is left out. A name opens that person where the source has a Creators page.
+class LookSeriesFacts extends ConsumerWidget {
+  final SeriesDetail detail;
+
+  /// The issues aren't in yet: leaves out what comes from them.
+  final bool loading;
+  const LookSeriesFacts(
+      {super.key, required this.detail, this.loading = false});
+
+  /// When its issues came out, from their cover dates.
+  String? _published() {
+    final dates = [
+      for (final i in detail.issues)
+        if (lookCoverDate(i.coverDate) != null) i.coverDate!,
+    ]..sort();
+    if (dates.isEmpty) return null;
+    final first = lookCoverDate(dates.first)!, last = lookCoverDate(dates.last)!;
+    return first == last ? first : '$first to $last';
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final d = detail;
+    final credits = creditLines(seriesPeople(d.creators, d.writer, d.penciller));
+    final linked = ref.watch(libraryFeaturesProvider) &&
+        ref.watch(connectivityProvider);
+    final one = d.issues.length == 1 ? d.issues.first : null;
+    final title = one == null ? null : lookIssueTitle(one);
+    final lines = [
+      if (title != null && title != d.name) LookFact('Title', title),
+      for (final MapEntry(key: label, value: who) in credits.entries)
+        LookFact.people(label, [
+          for (final p in who)
+            (
+              p.name,
+              linked && p.roles.any((r) => roleGroup(r) != null)
+                  ? () => openCreator(context, ref, id: p.id, name: p.name)
+                  : null
+            ),
+        ]),
+      if (!loading)
+        if (_published() case final dates?) LookFact('Published', dates),
+      if (one != null)
+        if (lookFormat(one) case final format?) LookFact('Format', format),
+      if (d.genres.isNotEmpty) LookFact('Genres', d.genres.join(', ')),
+    ];
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch, children: lines),
+    );
+  }
+}
+
+/// "Single Issue", "Annual"; what the file says when it is none we know.
+String? lookFormat(SeriesIssue i) {
+  final format = (i.format ?? '').trim();
+  return format.isEmpty ? null : kFormatLabels[format.toLowerCase()] ?? format;
+}
+
+/// "By Ines Calder, art by Tomas Reyk", or as much of it as is known.
+String? _issueMakers(SeriesIssue i) {
+  final by = splitCreators(i.writer).join(', ');
+  final art = splitCreators(i.penciller).join(', ');
+  if (by.isEmpty && art.isEmpty) return null;
+  if (by == art) return 'By $by, story and art';
+  return [
+    if (by.isNotEmpty) 'By $by',
+    if (art.isNotEmpty) '${by.isEmpty ? 'Art' : 'art'} by $art',
+  ].join(', ');
+}
+
 /// Room under an issue's cover for its number and its state.
-double _issueWords(TextScaler t) =>
-    (5 + t.scale(14.5) * 1.2 + 2 + t.scale(12.5) * 1.3 + 6).ceilToDouble();
+double _issueWords(TextScaler t, bool titled) => (5 +
+        t.scale(14.5) * 1.2 +
+        2 +
+        t.scale(12.5) * 1.3 * (titled ? 2 : 1) +
+        6)
+    .ceilToDouble();
 
 /// The words under an issue's cover, at one height so covers in a row match.
 class _TileWords extends StatelessWidget {
   final List<Widget> children;
-  const _TileWords(this.children);
+
+  /// Some issue in this grid has a title.
+  final bool titled;
+  const _TileWords(this.children, {required this.titled});
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: _issueWords(lookTileScaler(context)),
+        height: _issueWords(lookTileScaler(context), titled),
         child: Padding(
           padding: const EdgeInsets.only(top: 5),
           child: Column(
@@ -978,11 +1023,15 @@ double? _pageProgress(SeriesIssue i) =>
 /// One issue as a cover: a tap reads it, a hold opens its menu.
 class LookIssueTile extends ConsumerWidget {
   final SeriesIssue issue;
+
+  /// With room for a title, so tiles in a row match.
+  final bool titled;
   final VoidCallback onTap, onLongPress;
 
   const LookIssueTile(
       {super.key,
       required this.issue,
+      this.titled = false,
       required this.onTap,
       required this.onLongPress});
 
@@ -1001,11 +1050,13 @@ class LookIssueTile extends ConsumerWidget {
                 ? 'Page ${(issue.currentPage ?? 0) + 1}'
                 : 'Unread');
     final fill = ref.watch(highlightProvider);
+    final title = lookIssueTitle(issue);
     return Semantics(
       container: true,
       button: true,
       excludeSemantics: true,
-      label: [issue.displayName, line, if (here) 'downloaded'].join(', '),
+      label: [issue.displayName, ?title, line, if (here) 'downloaded']
+          .join(', '),
       onTap: onTap,
       onLongPress: onLongPress,
       child: LookPress(
@@ -1038,6 +1089,13 @@ class LookIssueTile extends ConsumerWidget {
                     height: 1.2,
                     fontWeight: FontWeight.w700,
                     color: s.tx)),
+            if (title != null)
+              Text(title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textScaler: t,
+                  style:
+                      TextStyle(fontSize: 12.5, height: 1.3, color: s.tx)),
             const SizedBox(height: 2),
             Container(
               padding: reading
@@ -1054,7 +1112,7 @@ class LookIssueTile extends ConsumerWidget {
                       fontWeight: reading ? FontWeight.w700 : FontWeight.w400,
                       color: reading ? Scheme.onAccent(fill) : s.t2)),
             ),
-            ]),
+            ], titled: titled),
           ],
         ),
       ),
@@ -1065,7 +1123,8 @@ class LookIssueTile extends ConsumerWidget {
 /// A number the series skips.
 class _MissingTile extends StatelessWidget {
   final int number;
-  const _MissingTile(this.number);
+  final bool titled;
+  const _MissingTile(this.number, {required this.titled});
 
   @override
   Widget build(BuildContext context) {
@@ -1097,7 +1156,7 @@ class _MissingTile extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               textScaler: t,
               style: TextStyle(fontSize: 12.5, height: 1.3, color: s.t2)),
-          ]),
+          ], titled: titled),
         ],
       ),
     );
@@ -1133,10 +1192,11 @@ class LookIssueRow extends ConsumerWidget {
         : reading
             ? ['Page ${page + 1}', if (left.isNotEmpty) left].join(', ')
             : ['Unread', if (total > 0) '$total pages'].join(', ');
-    final title = [
-      issue.displayName,
-      if ((issue.title ?? '').isNotEmpty) issue.title!,
-    ].join(' ');
+    final about = [
+      [?lookCoverDate(issue.coverDate), ?lookFormat(issue)].join(', '),
+      ?_issueMakers(issue),
+    ].where((l) => l.isNotEmpty);
+    final title = [issue.displayName, ?lookIssueTitle(issue)].join(' ');
     return DecoratedBox(
       decoration:
           BoxDecoration(border: Border(bottom: BorderSide(color: s.hair))),
@@ -1146,7 +1206,7 @@ class LookIssueRow extends ConsumerWidget {
             child: Semantics(
               container: true,
               button: true,
-              label: '$title, $line',
+              label: [title, line, ...about].join(', '),
               excludeSemantics: true,
               onTap: onTap,
               onLongPress: onLongPress,
@@ -1189,6 +1249,14 @@ class LookIssueRow extends ConsumerWidget {
                                         ? FontWeight.w700
                                         : FontWeight.w400,
                                     color: reading ? s.tx : s.t2)),
+                            for (final words in about)
+                              Text(words,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                      fontSize: 14.5,
+                                      height: 1.35,
+                                      color: s.t2)),
                           ],
                         ),
                       ),
@@ -1427,14 +1495,28 @@ class LookIssueMenu extends ConsumerWidget {
     return LookSheet(
       title: number ? '$seriesName #${issue.number}' : issue.displayName,
       subtitle: [
-        if ((issue.title ?? '').isNotEmpty) issue.title!,
+        ?lookIssueTitle(issue),
+        ?lookCoverDate(issue.coverDate),
+        ?lookFormat(issue),
         if (total > 0) '$total pages',
         if (total > 0)
           formatReadingTime(total,
               secondsPerPage: ref.watch(readingPaceProvider)),
       ].join(', '),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if ((issue.summary ?? '').trim().isNotEmpty)
+            LookSummary(issue.summary!.trim()),
+          for (final (label, names) in [
+            ('Written by', issue.writer),
+            ('Art by', issue.penciller),
+          ])
+            if ((names ?? '').trim().isNotEmpty)
+              LookFact(label, splitCreators(names!).join(', ')),
+          if (issue.characters.isNotEmpty)
+            LookFact('Characters', issue.characters.join(', ')),
+          const SizedBox(height: 8),
           const LookRule(),
           if (!read)
             LookRow('Mark as read',
