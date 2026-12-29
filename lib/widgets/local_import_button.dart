@@ -9,6 +9,7 @@ import '../providers/local_import_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../services/local_import.dart' show LocalImportError;
 import 'look_controls.dart';
+import 'look_theme.dart';
 
 /// "Import comics" for the local source: picks files, imports them, and says
 /// what happened to each. [compact] is the Library header's icon button.
@@ -51,6 +52,20 @@ class LocalImportButton extends ConsumerWidget {
       return;
     }
     if (!navigator.mounted) return;
+    if (lookOn(navigator.context)) {
+      await showLookSheet<void>(
+        navigator.context,
+        (_) => LookSheet(
+          title: 'Imported $ok of ${outcomes.length}',
+          child: Column(children: [
+            const LookRule(),
+            for (final f in failed)
+              LookRow(f.fileName, subtitle: f.problem, onTap: null),
+          ]),
+        ),
+      );
+      return;
+    }
     await showDialog<void>(
       context: navigator.context,
       builder: (ctx) => AlertDialog(
@@ -145,6 +160,18 @@ class SampleComicButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final busy = ref.watch(localImportProvider) != null;
+    if (ref.watch(newLookProvider)) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LookWord('Try a sample comic',
+              onTap: () => busy ? null : _import(context, ref)),
+          Text(sampleComicCredit,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: context.scheme.t2)),
+        ],
+      );
+    }
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     return Column(
       mainAxisSize: MainAxisSize.min,

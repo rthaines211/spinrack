@@ -628,12 +628,8 @@ class _Views extends ConsumerWidget {
   }
 
   static void _openEditor(BuildContext context, [SmartFilter? existing]) =>
-      showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: Colors.transparent,
-        builder: (_) => SmartFilterEditor(existing: existing),
-      );
+      showLookSheet<void>(
+          context, (_) => SmartFilterEditor(existing: existing));
 
   void _editFilter(BuildContext context, WidgetRef ref, SmartFilter f) =>
       showLookSheet<void>(

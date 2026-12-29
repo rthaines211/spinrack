@@ -133,3 +133,11 @@ Ryan's ask, Dec 29 2026: the new look includes how things move. The parts are in
 | A cover that took a moment | fades in over the series' cover or a plain page |
 | Stats | the panels are drawn one after another, once |
 
+## The rest (step 7)
+
+- **More** is a plain list under an ink line. Its Stats row carries the week and the streak. The rows that did nothing (Bookmarks, Recently Read, Rate, About) are gone. **Settings** is groups under headings, two columns from 760 points. Themes and the accent are picked where they are, not cycled. What both looks share (`SettingsSegRow`, `SettingsToggleRow`, `SettingsGroup`, the sleep rows) branches inside `reader_settings_form.dart`.
+- **Pro** and the **welcome** are `LookWallPage`: a wall of covers (`LookWall`) with the page cut over it, beside it on an iPad on its side. The covers are the ones on the device (`wallCoversProvider`, never the network); under six of them, `DrawnCover` draws made-up ones. `showProSheet` pushes a page in look D, so it closes with the button, not a swipe down.
+- **The server form** is `LookServerForm`. `OnboardingScreen` keeps the fields and the connecting. The welcome pushes the form instead of holding it.
+- **Edit sheets** (rename, metadata, new file names, smart filters) are `LookSheet`s. `showAppSheet` opens a sheet in the look that is on. A smart filter's conditions read as words, and its status is picked, not typed.
+- **`lookTheme`** (in `look_theme.dart`, applied in `app.dart`) draws Flutter's own dialogs, menus, fields and buttons square and in ink, for whatever has no part of its own.
+
