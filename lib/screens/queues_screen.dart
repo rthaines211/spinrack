@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../models/reading_queue.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/queue_provider.dart';
+import '../widgets/look_queues.dart';
 import 'queue_detail_screen.dart';
 
 class QueuesScreen extends ConsumerWidget {
@@ -13,6 +15,7 @@ class QueuesScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(newLookProvider)) return const LookQueuesPage();
     final queuesAsync = ref.watch(queuesProvider);
     return Scaffold(
       backgroundColor: context.scheme.bg,

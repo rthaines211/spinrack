@@ -21,7 +21,8 @@ import 'issues_table.dart';
 import 'shop_parts.dart';
 
 /// Opens [issue] in the reader with the rest of [detail] as its run.
-void openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issue) {
+void openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issue,
+    {int? page}) {
   final i = detail.issues.indexOf(issue);
   Navigator.of(context).push(readerRoute<void>(
     context,
@@ -29,7 +30,7 @@ void openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issu
     builder: (_) => ReaderScreen(
       comicId: issue.id,
       comicPath: issue.name,
-      initialPage: issue.currentPage ?? 0,
+      initialPage: page ?? issue.currentPage ?? 0,
       seriesIssues: detail.issues,
       currentIssueIndex: i >= 0 ? i : 0,
       seriesId: detail.id,
