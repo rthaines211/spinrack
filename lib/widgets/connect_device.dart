@@ -165,8 +165,8 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
               _CodeChoice(
                 value: false,
                 title: 'Code with the address only',
-                line: 'You type the password on your device. Anyone who sees '
-                    'this code still needs it.',
+                line: 'You type the password on your device. This code alone '
+                    "doesn't let anyone in.",
               ),
             ]),
           ),
