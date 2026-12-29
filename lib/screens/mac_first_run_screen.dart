@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_theme.dart';
@@ -13,6 +12,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/mac_server.dart';
+import '../widgets/connect_device.dart';
 import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
 
@@ -312,85 +312,25 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
   }
 }
 
-class _IpadStep extends ConsumerStatefulWidget {
+class _IpadStep extends ConsumerWidget {
   final Color accent;
   final VoidCallback onContinue;
   const _IpadStep({required this.accent, required this.onContinue});
 
   @override
-  ConsumerState<_IpadStep> createState() => _IpadStepState();
-}
-
-class _IpadStepState extends ConsumerState<_IpadStep> {
-  bool _showPassword = false;
-  String? _qrFor;
-  Future<Uint8List>? _qr;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(macServerProvider);
-    final lan = s?.urls.where((u) => !u.contains('//127.0.0.1')).firstOrNull;
-    final address = lan ?? s?.localUrl ?? '';
-    final password = s?.password ?? '';
-    if (lan != null && lan != _qrFor) {
-      _qrFor = lan;
-      _qr = ref.read(macServerClientProvider).qrCode(lan);
-    }
-    final sc = context.scheme;
-    Widget field(String label, String value, List<Widget> actions) => Padding(
-          padding: const EdgeInsets.only(bottom: 14),
-          child: Row(children: [
-            SizedBox(
-              width: 90,
-              child: Text(label, style: TextStyle(fontSize: 13, color: sc.t3)),
-            ),
-            Expanded(
-              child: SelectableText(value,
-                  style: TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w600, color: sc.tx)),
-            ),
-            ...actions,
-          ]),
-        );
-    TextButton copy(String v) => TextButton(
-          onPressed: () => Clipboard.setData(ClipboardData(text: v)),
-          child: const Text('Copy'),
-        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const FirstRunHeading('Read on your iPad',
-            'In SpinRack on your iPad, add a server with this address and password.'),
-        field('Address', address, [copy(address)]),
-        field('Password', _showPassword ? password : '••••••', [
-          TextButton(
-            onPressed: () => setState(() => _showPassword = !_showPassword),
-            child: Text(_showPassword ? 'Hide' : 'Show'),
+        const FirstRunHeading('Read on your iPad', scanCodeSteps),
+        Expanded(
+          child: SingleChildScrollView(
+            child: s == null ? const SizedBox.shrink() : ConnectDevice(status: s),
           ),
-          copy(password),
-        ]),
-        const SizedBox(height: 8),
-        if (lan == null)
-          Text(
-            "This Mac isn't on a network right now. Connect it to Wi-Fi to read on your iPad.",
-            style: TextStyle(fontSize: 13, color: sc.t2),
-          )
-        else
-          FutureBuilder<Uint8List>(
-            future: _qr,
-            builder: (_, snap) => Container(
-              width: 196,
-              height: 196,
-              padding: const EdgeInsets.all(8),
-              color: Colors.white,
-              child: snap.hasData
-                  ? Image.memory(snap.data!,
-                      width: 180, height: 180, filterQuality: FilterQuality.none)
-                  : null,
-            ),
-          ),
-        const Spacer(),
-        _continue(widget.accent, widget.onContinue),
+        ),
+        const SizedBox(height: 12),
+        _continue(accent, onContinue),
       ],
     );
   }

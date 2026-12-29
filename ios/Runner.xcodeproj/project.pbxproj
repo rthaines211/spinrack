@@ -14,6 +14,7 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		B7E1D2C3A4F5061728394A5B /* PushBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E1D2C3A4F5061728394A5C /* PushBridge.swift */; };
 		C0A1B2C3D4E5F60718293A11 /* PurchaseIntentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A12 /* PurchaseIntentBridge.swift */; };
+		5C0DE5CA22E4A1B2C3D4E501 /* ServerCodeScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C0DE5CA22E4A1B2C3D4E502 /* ServerCodeScanner.swift */; };
 		C0A1B2C3D4E5F60718293A01 /* PanelBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */; };
 		C0A1B2C3D4E5F60718293A21 /* PdfBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A22 /* PdfBridge.swift */; };
 		C0A1B2C3D4E5F60718293A31 /* PdfPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A32 /* PdfPages.swift */; };
@@ -65,6 +66,7 @@
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		B7E1D2C3A4F5061728394A5C /* PushBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushBridge.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A12 /* PurchaseIntentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseIntentBridge.swift; sourceTree = "<group>"; };
+		5C0DE5CA22E4A1B2C3D4E502 /* ServerCodeScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerCodeScanner.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelBridge.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A22 /* PdfBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfBridge.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A32 /* PdfPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfPages.swift; sourceTree = "<group>"; };
@@ -161,6 +163,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				B7E1D2C3A4F5061728394A5C /* PushBridge.swift */,
 				C0A1B2C3D4E5F60718293A12 /* PurchaseIntentBridge.swift */,
+				5C0DE5CA22E4A1B2C3D4E502 /* ServerCodeScanner.swift */,
 				C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */,
 				C0A1B2C3D4E5F60718293A22 /* PdfBridge.swift */,
 				C0A1B2C3D4E5F60718293A32 /* PdfPages.swift */,
@@ -412,6 +415,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				B7E1D2C3A4F5061728394A5B /* PushBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A11 /* PurchaseIntentBridge.swift in Sources */,
+				5C0DE5CA22E4A1B2C3D4E501 /* ServerCodeScanner.swift in Sources */,
 				C0A1B2C3D4E5F60718293A01 /* PanelBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A21 /* PdfBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A31 /* PdfPages.swift in Sources */,

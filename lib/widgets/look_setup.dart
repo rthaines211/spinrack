@@ -90,6 +90,12 @@ class LookServerForm extends ConsumerWidget {
   final VoidCallback onKey;
   final bool busy;
 
+  /// Scans the code LCS shows; null where there is none to scan.
+  final VoidCallback? onScan;
+
+  /// Opens Settings, while [error] is about camera access.
+  final VoidCallback? onCameraSettings;
+
   /// Null until there is enough to connect with.
   final VoidCallback? onConnect;
 
@@ -103,6 +109,8 @@ class LookServerForm extends ConsumerWidget {
       this.error,
       this.keyLabel,
       required this.onKey,
+      this.onScan,
+      this.onCameraSettings,
       required this.busy,
       required this.onConnect});
 
@@ -146,6 +154,13 @@ class LookServerForm extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
+                            if (onScan case final scan?)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 14),
+                                child: LookPlainButton('Scan the code in LCS',
+                                    icon: Icons.qr_code_scanner_rounded,
+                                    onTap: busy ? null : scan),
+                              ),
                             for (final f in fields)
                               LookTextBox(
                                 key: ValueKey(f.label),
@@ -200,6 +215,14 @@ class LookServerForm extends ConsumerWidget {
                                     ),
                                   ),
                                 ),
+                              ),
+                            if (onCameraSettings case final open?)
+                              Align(
+                                alignment: Alignment.centerLeft,
+                                child: Transform.translate(
+                                    offset: const Offset(-8, 0),
+                                    child:
+                                        LookWord('Open Settings', onTap: open)),
                               ),
                           ],
                         ),

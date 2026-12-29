@@ -14,6 +14,7 @@ import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/onboarding_screen.dart';
 import 'package:comic_reader_app/screens/rename_templates_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
+import 'package:comic_reader_app/services/server_code_scanner.dart';
 import 'package:comic_reader_app/widgets/look_parts.dart';
 import 'package:comic_reader_app/widgets/look_pro.dart';
 import 'package:comic_reader_app/widgets/look_theme.dart';
@@ -82,7 +83,9 @@ late _Api _api;
 late FakeProStore _store;
 
 Future<ProviderContainer> _pump(WidgetTester t, Widget home,
-    {Size size = const Size(600, 1100), double text = 1}) async {
+    {Size size = const Size(600, 1100),
+    double text = 1,
+    Future<String?> Function()? scan}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -98,6 +101,7 @@ Future<ProviderContainer> _pump(WidgetTester t, Widget home,
     syncEngineProvider.overrideWithValue(null),
     proStoreProvider.overrideWithValue(_store = FakeProStore()),
     wallCoversProvider.overrideWith((ref) async => const []),
+    if (scan != null) serverCodeScannerProvider.overrideWithValue(scan),
   ]);
   addTearDown(container.dispose);
   await t.pumpWidget(UncontrolledProviderScope(
@@ -203,6 +207,46 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('This server needs a password'), findsOneWidget);
     expect(find.text('Password'), findsOneWidget);
+    // LCS takes any name, so it isn't asked for.
+    expect(find.text('Username'), findsNothing);
+    await t.tap(find.text('Use a username too'));
+    await t.pumpAndSettle();
+    expect(find.text('Username'), findsOneWidget);
+  });
+
+  testWidgets('the form scans the code in LCS, for LCS only', (t) async {
+    ServerSource? got;
+    await _pump(
+        t,
+        OnboardingScreen(
+          onConnected: (s) async => got = s,
+          probe: (s) async => s.password == 'made-up' ? 200 : 401,
+        ),
+        scan: () async =>
+            serverCodeText('http://192.168.1.5:8081', 'made-up'));
+    expect(find.text('Scan the code in LCS'), findsNothing);
+    await t.tap(find.text('LCS'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Scan the code in LCS'));
+    await t.pumpAndSettle();
+    expect((got!.type, got!.baseUrl, got!.password),
+        (SourceType.custom, 'http://192.168.1.5:8081', 'made-up'));
+  });
+
+  testWidgets('camera access off: the form offers Settings', (t) async {
+    await _pump(
+        t,
+        OnboardingScreen(onConnected: (_) async {}, probe: (_) async => 200),
+        scan: () async => throw PlatformException(code: 'denied'));
+    await t.tap(find.text('LCS'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Scan the code in LCS'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Camera access is off'), findsOneWidget);
+    expect(find.text('Open Settings'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'http://192.168.1.5:8081');
+    await t.pumpAndSettle();
+    expect(find.text('Open Settings'), findsNothing);
   });
 
   testWidgets('Pro: the reason, the price, Restore, and it closes once '
