@@ -17,6 +17,10 @@ class AppTheme {
   static const accent = Color(0xFF0A84FF);
   static const accentDim = Color(0xFF0862BE);
 
+  /// Look D's highlight for anyone who never picked an accent
+  /// (`highlightProvider`), and the Stripe of a cover with no color of its own.
+  static const shopYellow = Color(0xFFE9B44C);
+
   // Accent presets — selectable by user
   static const Map<String, Color> accentPresets = {
     'electric': Color(0xFF0A84FF),
