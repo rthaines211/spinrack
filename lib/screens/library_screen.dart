@@ -718,6 +718,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 return SliverFillRemaining(child: FirstScanProgress(scan: scan));
               }
             }
+            if (ref.watch(macNoFoldersProvider)) {
+              return SliverFillRemaining(
+                child: Center(
+                  child: Text(
+                    'No comics folders yet.\nAdd one on the Server page.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: context.scheme.t2),
+                  ),
+                ),
+              );
+            }
             if (unfiltered && ref.watch(isLocalSourceProvider)) {
               return SliverFillRemaining(
                 child: Center(

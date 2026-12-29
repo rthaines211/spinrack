@@ -140,3 +140,11 @@ class MacServerNotifier extends Notifier<MacServerStatus?> {
 
 final macServerProvider =
     NotifierProvider<MacServerNotifier, MacServerStatus?>(MacServerNotifier.new);
+
+/// The Mac's server has no comics folders. It stops when the last one is
+/// removed, so it can't tell the app that the series are gone: this does.
+/// False until the first status.
+final macNoFoldersProvider = Provider<bool>((ref) =>
+    isMac &&
+    ref.watch(macServerProvider
+        .select((s) => s != null && s.folders.isEmpty)));
