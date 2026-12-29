@@ -10,6 +10,11 @@ import '../config/flavor.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
 import '../widgets/local_import_button.dart';
+import '../widgets/look_controls.dart';
+import '../widgets/look_library.dart';
+import '../widgets/look_nav.dart';
+import '../widgets/look_parts.dart';
+import '../widgets/look_series.dart';
 import '../config/scheme.dart';
 import '../config/library_sections.dart';
 import '../models/library_filter.dart';
@@ -20,6 +25,7 @@ import '../providers/grid_density_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
@@ -82,6 +88,26 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final edge = _headerPinned && box != null && box.hasSize ? box.size.height : 0.0;
     if (edge != _refreshEdge) setState(() => _refreshEdge = edge);
   }
+  /// The width the list last had: the window without the rail or an open
+  /// series.
+  double _paneWidth = 0;
+
+  bool get _look => ref.read(newLookProvider);
+
+  SliverGridDelegate _gridDelegate(int columns) => _look
+      ? lookLibraryGrid(context,
+          columns: columns, density: ref.watch(gridDensityProvider))
+      : SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: columns,
+          childAspectRatio: 0.55,
+          crossAxisSpacing: columns == 3 ? 10 : 14,
+          mainAxisSpacing: columns == 3 ? 10 : 14,
+        );
+
+  /// The list's side margin, and the room under its end.
+  double get _side => _look ? lookMargin(context) : 16;
+  double get _end => _look ? 28 : 120;
+
   String? _selectedSeriesId;
   String get _viewMode => ref.watch(librarySmartFilterProvider);
 
@@ -176,6 +202,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   /// actual cross-axis extent (screen width minus the grid's horizontal
   /// padding, including the +14 right margin reserved for this rail).
   double _rowHeight(double availableWidth, int columns) {
+    if (_look) {
+      return lookLibraryGrid(context,
+              columns: columns, density: ref.read(gridDensityProvider))
+          .rowExtent(availableWidth);
+    }
     final spacing = columns == 3 ? 10.0 : 14.0;
     final tileWidth = (availableWidth - (columns - 1) * spacing) / columns;
     final tileHeight = tileWidth / 0.55; // childAspectRatio = width / height
@@ -220,7 +251,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
     const headerHeight = 36.0; // LibrarySectionHeaderDelegate's fixed extent
     const sectionPadding = 24.0; // top(8) + bottom(16) SliverPadding around each grid
-    final rowHeight = _rowHeight(MediaQuery.of(context).size.width - 16 - 16 - 14, columns);
+    final width = _look ? _paneWidth : MediaQuery.of(context).size.width;
+    final rowHeight = _rowHeight(width - _side * 2 - 14, columns);
 
     var estimate = anchorOffset;
     for (var i = 0; i < index; i++) {
@@ -294,8 +326,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     // The sidebar and the Server page open and close series too.
     final desktopSeries = desktop ? ref.watch(desktopSeriesProvider) : null;
     final density = ref.watch(gridDensityProvider);
+    final look = ref.watch(newLookProvider);
     final columns = columnsForWidth(
-      MediaQuery.of(context).size.width,
+      MediaQuery.of(context).size.width -
+          (look && tablet ? LookRail.width : 0),
       density: density,
       tablet: tablet,
     );
@@ -305,6 +339,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     return Scaffold(
       backgroundColor: context.scheme.bg,
       body: _underServerBanner(SafeArea(
+        // Look D: the header leaves that room itself, so an open series'
+        // cover reaches the top of the screen.
+        top: !look,
         bottom: false,
         child: Stack(
           children: [
@@ -376,7 +413,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                   decoration: BoxDecoration(
                                     border: Border(
                                       left: BorderSide(
-                                          color: context.scheme.ink, width: 1),
+                                          color: context.scheme.ink,
+                                          width: look ? 3 : 1),
                                     ),
                                   ),
                                   child: SeriesDetailPanel(
@@ -429,8 +467,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             // its own SliverGeometry, so a sliver placed after it can't see
             // the pinned headers and would mis-position (Task 4 review).
             if (_isSectioned(filter) &&
+                !(look && (libraryAsync.value?.isEmpty ?? false)) &&
                 !(tablet && _selectedSeriesId != null) &&
-                !(viewMode == 'list' && !tablet) &&
+                !(viewMode == 'list' && !tablet && !look) &&
                 !_viewMode.startsWith('smart:'))
               // Centred with Align rather than stretched top-to-bottom: a
               // full-height child would sit over the grid's right edge and
@@ -448,7 +487,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     child: LibraryIndexRail(
                       allKeys: _indexKeys,
                       presentKeys: presentKeys(_lastSections).toSet(),
-                      accent: accent,
+                      accent: look ? context.scheme.tx : accent,
                       onTap: (key) => _scrollToSection(key, _lastColumns),
                     ),
                   ),
@@ -494,9 +533,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             bottom: BorderSide(
               color: _scrollController.hasClients &&
                       _scrollController.offset > 0
-                  ? context.scheme.hair
+                  ? (_look ? context.scheme.ink : context.scheme.hair)
                   : Colors.transparent,
-              width: 0.5,
+              width: _look ? 2 : 0.5,
             ),
           ),
         ),
@@ -513,6 +552,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   child: SyncIndicator.strip(),
                 ),
             ])
+          : _look
+          ? LookLibraryHeader(
+              controller: _searchController,
+              count: _shownCount(
+                  libraryAsync, activeCollection, collectionsAsync),
+              narrow: _selectedSeriesId != null,
+              extra: ref.watch(isLocalSourceProvider) && !isMac
+                  ? const LocalImportButton(compact: true)
+                  : null,
+            )
           : Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -646,6 +695,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     // the keyboard up, a fixed header would squeeze the grid to nothing.
     return LayoutBuilder(builder: (context, box) {
       _headerPinned = box.maxHeight >= _minPinnedHeight;
+      _paneWidth = box.maxWidth;
       WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
       return _headerPinned
           ? Column(children: [header, Expanded(child: scrollView(true))])
@@ -718,6 +768,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 return SliverFillRemaining(child: FirstScanProgress(scan: scan));
               }
             }
+            if (_look &&
+                !(unfiltered &&
+                    FirstSyncCard.shows(ref.watch(syncProgressProvider)))) {
+              return _lookEmpty(filter, unfiltered: unfiltered);
+            }
             if (ref.watch(macNoFoldersProvider)) {
               return SliverFillRemaining(
                 child: Center(
@@ -780,7 +835,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             );
           }
 
-          if (viewMode == 'list' && !tablet) {
+          if (viewMode == 'list' && !tablet && !_look) {
             return _buildSeriesList(filteredList, serverUrl);
           }
 
@@ -823,7 +878,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     int? onDevice(String id) => offline ? (perSeries[id] ?? 0) : null;
     final showNewBadge = Series.newBadgesUseful(seriesList);
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+      padding: EdgeInsets.fromLTRB(_side, _look ? 4 : 0, _side, _end),
       sliver: SliverGrid(
         delegate: SliverChildBuilderDelegate(
           (context, index) {
@@ -854,12 +909,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           },
           childCount: seriesList.length,
         ),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          childAspectRatio: 0.55,
-          crossAxisSpacing: columns == 3 ? 10 : 14,
-          mainAxisSpacing: columns == 3 ? 10 : 14,
-        ),
+        gridDelegate: _gridDelegate(columns),
       ),
     );
   }
@@ -908,7 +958,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         // Right padding clears the index rail (Task 5); bottom padding only
         // on the last section so the floating tab bar has room.
         padding: EdgeInsets.fromLTRB(
-            16, 8, showRailPadding ? 16 + 14 : 16, isLast ? 120 : 16),
+            _side, 8, showRailPadding ? _side + 14 : _side, isLast ? _end : 16),
         sliver: SliverGrid(
           delegate: SliverChildBuilderDelegate(
             (context, index) {
@@ -939,12 +989,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             },
             childCount: section.series.length,
           ),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            childAspectRatio: 0.55,
-            crossAxisSpacing: columns == 3 ? 10 : 14,
-            mainAxisSpacing: columns == 3 ? 10 : 14,
-          ),
+          gridDelegate: _gridDelegate(columns),
         ),
       )]));
     }
@@ -995,6 +1040,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       loading: () => _buildShimmerGrid(tablet, columns),
       error: (err, _) => _buildErrorSliver(err),
       data: (seriesList) {
+        if (seriesList.isEmpty && _look) {
+          return const SliverToBoxAdapter(
+              child: LookMessage(
+                  title: 'Nothing matches',
+                  line: 'No series fits this filter yet.'));
+        }
         if (seriesList.isEmpty) {
           return SliverFillRemaining(
             child: Center(
@@ -1013,10 +1064,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   /// Shimmer loading grid.
   Widget _buildShimmerGrid(bool tablet, int columns) {
     return SliverPadding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 120),
+      padding: EdgeInsets.fromLTRB(_side, _look ? 4 : 0, _side, _end),
       sliver: SliverGrid(
         delegate: SliverChildBuilderDelegate(
-          (context, index) => Column(
+          (context, index) => _look ? const _LookPlaceholder() : Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
@@ -1030,18 +1081,38 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           ),
           childCount: columns * 5,
         ),
-        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-          crossAxisCount: columns,
-          childAspectRatio: 0.55,
-          crossAxisSpacing: columns == 3 ? 10 : 14,
-          mainAxisSpacing: columns == 3 ? 10 : 14,
-        ),
+        gridDelegate: _gridDelegate(columns),
       ),
     );
   }
 
   /// Error sliver with retry button.
   Widget _buildErrorSliver(Object err) {
+    void retry() {
+      // libraryProvider streams from the mirror — a "not in mirror" error
+      // only clears after a sync pull, so kick one off too.
+      unawaited(ref
+              .read(syncEngineProvider)
+              ?.sync(force: true)
+              .catchError((_) {}) ??
+          Future.value());
+      ref.invalidate(libraryProvider);
+    }
+
+    if (_look) {
+      return SliverToBoxAdapter(
+        child: LookMessage(
+          title: "Couldn't load your library",
+          line: '$err',
+          actions: [
+            LookButton(
+                label: 'Try again',
+                colors: highlightStripe(ref),
+                onTap: retry),
+          ],
+        ),
+      );
+    }
     return SliverFillRemaining(
       child: Center(
         child: Column(
@@ -1054,16 +1125,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               style: TextStyle(color: context.scheme.t2)),
             const SizedBox(height: 16),
             GestureDetector(
-              onTap: () {
-                // libraryProvider streams from the mirror — a "not in mirror"
-                // error only clears after a sync pull, so kick one off too.
-                unawaited(ref
-                        .read(syncEngineProvider)
-                        ?.sync(force: true)
-                        .catchError((_) {}) ??
-                    Future.value());
-                ref.invalidate(libraryProvider);
-              },
+              onTap: retry,
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                 decoration: BoxDecoration(
@@ -1081,6 +1143,20 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   void _showSeriesActions(BuildContext context, WidgetRef ref, Series series) {
     HapticFeedback.mediumImpact();
+    if (_look) {
+      showLookSheet<void>(
+        context,
+        (_) => LookSeriesMenu(
+          id: series.id,
+          name: series.name,
+          line: lookSeriesLine(series),
+          read: series.isCompleted,
+          unread: series.isUnread,
+          onRead: (read) => _setSeriesRead(ref, series, read: read),
+        ),
+      );
+      return;
+    }
     final collectionsAsync = ref.read(collectionsProvider);
     showModalBottomSheet(
       context: context,
@@ -1193,6 +1269,71 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
+  /// Look D's page for a list with nothing in it.
+  Widget _lookEmpty(LibraryFilter filter, {required bool unfiltered}) {
+    final Widget message;
+    if (!unfiltered) {
+      final offline = !ref.watch(connectivityProvider);
+      final nothingHere = filter.status == 'on_device' &&
+          filter.query.isEmpty &&
+          filter.activeFilterCount == 0;
+      message = LookMessage(
+        title: nothingHere
+            ? 'Nothing on this ${LayoutBreakpoint.deviceNoun}'
+            : 'Nothing matches',
+        line: nothingHere
+            ? offline
+                ? 'Comics you download can be read without a connection.'
+                : 'Download comics to read them without a connection.'
+            : filter.query.trim().isNotEmpty
+                ? 'No series called “${filter.query.trim()}” here.'
+                : 'No series fits what you picked.',
+        actions: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: LookPlainButton(
+              nothingHere ? 'Show all series' : 'Clear search and filters',
+              onTap: () {
+                ref.read(activeCollectionProvider.notifier).select(null);
+                ref.read(libraryFilterProvider.notifier)
+                  ..clearMetadataFilters()
+                  ..setStatus('all')
+                  ..setQuery('');
+              },
+            ),
+          ),
+        ],
+      );
+    } else if (ref.watch(isLocalSourceProvider)) {
+      message = LookMessage(
+        title: 'Add your first comic',
+        line: 'Import CBZ files to read them on this '
+            '${LayoutBreakpoint.deviceNoun}.',
+        actions: [
+          if (!isMac) ...[
+            const LocalImportButton(),
+            const SampleComicButton(),
+            if (freeShelfAvailable)
+              LookPlainButton('Browse free classics',
+                  onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          settings: const RouteSettings(name: '/free-classics'),
+                          builder: (_) => const FreeShelfScreen()))),
+          ],
+        ],
+      );
+    } else {
+      message = LookMessage(
+        title: 'No comics yet',
+        line: ref.read(isCustomSourceProvider)
+            ? 'No comics found in your library folder yet. Add some there, '
+                'then pull down to refresh.'
+            : 'Add comics to your server, then pull down to refresh.',
+      );
+    }
+    return SliverToBoxAdapter(child: message);
+  }
+
   Future<void> _markSeriesAsRead(WidgetRef ref, Series series) =>
       _setSeriesRead(ref, series, read: true);
 
@@ -1210,6 +1351,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     await setSeriesReadState(ref.read, detail, read: read);
   }
 
+}
+
+/// An empty frame where a cover will be.
+class _LookPlaceholder extends StatelessWidget {
+  const _LookPlaceholder();
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: Alignment.topCenter,
+        child: AspectRatio(
+          aspectRatio: 1 / lookCoverShape,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+                color: context.scheme.s1,
+                border: Border.all(color: context.scheme.hair)),
+          ),
+        ),
+      );
 }
 
 /// On the Mac, Series still lists what's in the mirror while the server is

@@ -10,6 +10,7 @@ import '../models/review_item.dart';
 import '../config/layout_breakpoint.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/review_provider.dart';
 import '../services/api_client.dart';
 import '../widgets/review_search_sheet.dart';
@@ -147,7 +148,9 @@ class _Deck extends ConsumerWidget {
         20,
         20,
         20,
-        LayoutBreakpoint.isTablet(context) ? 20 : 120,
+        LayoutBreakpoint.isTablet(context) || ref.watch(newLookProvider)
+            ? 20
+            : 120,
       ),
       child: Column(
         children: [

@@ -16,7 +16,18 @@ class SplashCover extends ConsumerStatefulWidget {
   final String comicId;
   final List<String> urls;
 
-  const SplashCover({super.key, required this.comicId, required this.urls});
+  /// Which part shows when the box crops a tall cover; its top when null.
+  final Alignment? alignment;
+
+  /// The widest it is ever shown, in image pixels.
+  final int width;
+
+  const SplashCover(
+      {super.key,
+      required this.comicId,
+      required this.urls,
+      this.alignment,
+      this.width = 1600});
 
   @override
   ConsumerState<SplashCover> createState() => _SplashCoverState();
@@ -53,7 +64,7 @@ class _SplashCoverState extends ConsumerState<SplashCover> {
     if (_at >= widget.urls.length) return;
     final image = ref.read(coverImageProvider(widget.urls[_at]));
     // A page can be a 4000 px scan; no iPad shows more than this of it.
-    _stream = ResizeImage(image, width: 1600, policy: ResizeImagePolicy.fit)
+    _stream = ResizeImage(image, width: widget.width, policy: ResizeImagePolicy.fit)
         .resolve(ImageConfiguration.empty)
       ..addListener(_listener);
   }
@@ -99,7 +110,9 @@ class _SplashCoverState extends ConsumerState<SplashCover> {
       );
     }
     final aspect = image.width / image.height;
-    final from = aspect > 1 ? Alignment.topRight : Alignment.topCenter;
+    final from = aspect > 1
+        ? Alignment.topRight
+        : widget.alignment ?? Alignment.topCenter;
     return CoverAnchor(
       comicId: widget.comicId,
       imageUrl: widget.urls[_at],

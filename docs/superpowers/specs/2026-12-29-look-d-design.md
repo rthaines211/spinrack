@@ -60,4 +60,46 @@ Bangers for headings and main buttons (`lookDisplayStyle`), the system font for 
 - **Left Read:** the date, the streak chip and the This Week card. "70 pages this week, 3 day streak" shows on More, and on the Stats screen's Pro page (the iPad has no More), for everyone.
 - **Nothing in progress:** the three newest series on yellow and Open Library. The first scan and first sync use `SyncCard`'s look D version, and the offline strip is ink on yellow.
 
-Still the old look until step 3: the tab bar and the rail. Both overflow at the largest text sizes, as they did before.
+## Tab bar and rail
+
+`LookTabBar` is a solid bar under the page, not a glass pill over it, so pages no longer leave room for it and nothing scrolls behind it. It hides while the keyboard is up. `LookRail` (88 wide, an ink line beside it) replaces `IconRail` and shares its destinations. The word under an icon shrinks to its place at the largest text sizes; the old bar and rail overflowed there.
+
+## Library
+
+`LibraryScreen` keeps its scrolling, sections, index and split view, and takes look D's parts from `look_library.dart`.
+
+- **Header:** the name, the count, and Search, View and sort, Filter. Search opens in the header. Below: All, In progress, Unread and On iPad for every source, then the smart filters and collections of a Gutter server. Filters that are on get a chip each, with a way off.
+- **View and sort** is one sheet: A–Z, Publisher or Grid, three cover sizes, and the sort with its direction in words. A–Z needs the name order, so picking it sorts by name, and any other sort shows as Grid.
+- **Filters** is one sheet: five lists with a search field. A list shows what could be picked instead (`openFacetProvider`), not only the value that is on.
+- **Tiles:** the whole cover in an ink frame, two lines of name, and how far you are. A read cover is softer with a tick, a series under way has a blue bar, and NEW is a tag. `LookGridDelegate` sizes a row as cover plus words, so the words grow with the text size.
+- **A hold** opens a menu: read or unread, add to a queue, add to a collection.
+- A phone starts at three covers across (four in the old look). A size the user picked stays.
+- The list view is gone; its saved choice is ignored.
+
+## Series
+
+`SeriesDetailPanel` hands over to `LookSeriesPage` (`look_series.dart`), full screen and beside the Library.
+
+- **Header:** the cover of the issue the button opens, the cut leaning over it, and the name, publisher, how much is read and the time left. The name takes the largest size at which no word breaks (`FitHeading`). A comic on its own on a phone gets the splash: its cover on top, the cut under it.
+- **Button:** Start #1, Read #4, Read again. Keep reading or Start reading when there is no number.
+- Download and Mark read (or unread) sit under it. Marking a whole series offers Undo, which puts each issue back on its page. Mark unread asks first when bookmarks would go with it.
+- The summary is two lines and the credits one, so the issues start on the first screen. A tap opens either.
+- **Issues** as covers (gaps dashed, "Page 14" highlighted) or a list with a box to tick each one read. The choice is kept.
+- A hold on an issue, and More, open the same kind of menu. Only a Gutter server has the edit and rename rows.
+- Left out: Favorite (it did nothing), the next-up card and the stat tiles, which the button and the header say.
+
+Still the old look until step 7: the edit, rename and smart filter dialogs those menus open.
+
+## Stats and reading history
+
+`StatsScreen` hands over to `LookStatsPage` (`look_stats.dart`). The page is a comic page: one panel per day you read, cut from the cover of the comic most of that day's pages came from.
+
+- **Week** is the last seven days, **Month** a panel per week (Monday to Sunday) of this month. A day with nothing read gets no panel, so the page never shows a gap to feel bad about. Rows and widths come from `panelRows` and `panelShares`; a bigger day is a bigger panel. The rules are pure functions in `reading_panels.dart`.
+- **All time** swaps the panels for six totals.
+- Under it: pages and time, the streak, the newest reading history, what you read most, genres, publishers and writers, and when in the day you read.
+- **iPad on its side:** the panels fill the left, the rest scrolls beside the cut.
+- **Without Pro:** the week line for everyone, an example page from the reader's own series marked Example, and the offer. Nothing is loaded for it.
+- **Share** draws the week in flat colors with numbers only. No cover and no name, as before.
+- **Reading history** (`LookHistoryScreen`) opens on the last comic read, with Keep reading while it's unfinished, then every sitting by day. A panel, a cover or a line opens the series.
+
+`LookCoverHeader` (cover, cut, name) is shared by a series and the history; `LookPageHead` is the plain page top with Back.

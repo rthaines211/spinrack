@@ -3,6 +3,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/comic_style.dart';
 import '../config/scheme.dart';
+import '../providers/new_look_provider.dart';
+import 'look_library.dart';
+import 'look_parts.dart';
 
 /// Pinned A–Z letter header for the library grid.
 class LibrarySectionHeaderDelegate extends SliverPersistentHeaderDelegate {
@@ -39,7 +42,7 @@ class LibrarySectionHeaderDelegate extends SliverPersistentHeaderDelegate {
       old.label != label || old.count != count || old.headerKey != headerKey;
 }
 
-class _SectionHeader extends StatelessWidget {
+class _SectionHeader extends ConsumerWidget {
   final String label;
   final int count;
   final Key? headerKey;
@@ -48,19 +51,23 @@ class _SectionHeader extends StatelessWidget {
   const _SectionHeader({required this.label, required this.count, this.headerKey, required this.accent});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final scheme = context.scheme;
+    final look = ref.watch(newLookProvider);
     return Container(
       key: headerKey,
       height: LibrarySectionHeaderDelegate._height,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.symmetric(horizontal: look ? lookMargin(context) : 16),
       alignment: Alignment.centerLeft,
       decoration: BoxDecoration(
         color: scheme.bg,
-        border: Border(bottom: BorderSide(color: scheme.hair, width: 0.5)),
+        border: look
+            ? null
+            : Border(bottom: BorderSide(color: scheme.hair, width: 0.5)),
       ),
       child: Consumer(
         builder: (context, ref, _) {
+          if (look) return _look(context);
           final comic = ComicTokens.watch(ref, context, accent);
           return Row(
             children: [
@@ -77,4 +84,30 @@ class _SectionHeader extends StatelessWidget {
       ),
     );
   }
+
+  /// Look D: the letter or publisher, then an ink line to the edge.
+  Widget _look(BuildContext context) => MediaQuery.withClampedTextScaling(
+        maxScaleFactor: 1.25,
+        child: LayoutBuilder(
+          builder: (context, box) => Row(
+          children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: box.maxWidth * .8),
+              child: Semantics(
+                header: true,
+                label: '$label, $count series',
+                excludeSemantics: true,
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: lookDisplayStyle(label,
+                        fontSize: 23, color: context.scheme.tx)),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(child: Container(height: 2, color: context.scheme.ink)),
+          ],
+        ),
+        ),
+      );
 }

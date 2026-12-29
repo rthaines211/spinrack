@@ -981,6 +981,20 @@ class MirrorDatabase extends _$MirrorDatabase {
     }).toList();
   }
 
+  /// The issues in [ids] that the mirror has, by id, for naming what a
+  /// reading session only gives the id of. Progress is not joined.
+  Future<Map<String, SeriesIssue>> issuesByIds(Set<String> ids) async {
+    final rows =
+        await (select(issueRows)..where((t) => t.id.isIn(ids))).get();
+    return {
+      for (final r in rows)
+        r.id: SeriesIssue.fromJson({
+          ...jsonDecode(r.payload) as Map<String, dynamic>,
+          'series_id': r.seriesId,
+        }),
+    };
+  }
+
   /// Local-first queue write: replace the queue row and its ordered membership.
   Future<void> upsertQueueLocal(ReadingQueue q) async {
     await transaction(() async {

@@ -5,13 +5,12 @@ import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/pro_provider.dart';
-import '../providers/read_tab_provider.dart';
 import '../providers/stats_provider.dart';
+import '../widgets/look_stats.dart';
 import '../widgets/pro_sheet.dart';
 import '../widgets/stats_dashboard.dart';
 import '../widgets/stats_history_list.dart';
 import '../widgets/stats_share_card.dart';
-import '../widgets/this_week_card.dart';
 import '../providers/accent_provider.dart';
 
 class StatsScreen extends ConsumerWidget {
@@ -19,12 +18,9 @@ class StatsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(newLookProvider)) return const LookStatsPage();
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     if (!ref.watch(proProvider)) {
-      // The iPad has no More screen: its week and streak show here instead.
-      final week = ref.watch(newLookProvider)
-          ? ref.watch(readTabProvider.select((d) => d.value?.stats))
-          : null;
       return Scaffold(
         backgroundColor: context.scheme.bg,
         body: Stack(children: [
@@ -36,13 +32,6 @@ class StatsScreen extends ConsumerWidget {
               children: [
                 Icon(Icons.insights_outlined, size: 40, color: accent),
                 const SizedBox(height: 12),
-                if (week != null) ...[
-                  Text(ThisWeekCard.weekLine(week),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 17, fontWeight: FontWeight.w600)),
-                  const SizedBox(height: 6),
-                ],
                 const Text('Reading stats are part of Pro.'),
                 const SizedBox(height: 12),
                 FilledButton(

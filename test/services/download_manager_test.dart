@@ -312,6 +312,28 @@ void main() {
     manager.dispose();
   });
 
+  test('Komga pages are asked for as pictures, the book itself is not', () async {
+    // Komga serves a PDF book's page as a PDF to a client that takes anything.
+    final accept = <String, String?>{};
+    final manager = DownloadManager(
+      baseDir: tempDir.path,
+      httpClient: MockClient((req) async {
+        accept[req.url.path] = req.headers['Accept'];
+        return req.url.path.endsWith('/b1')
+            ? http.Response(jsonEncode({'media': {'pagesCount': 1}}), 200)
+            : http.Response.bytes([1], 200);
+      }),
+    );
+    manager.enqueue(
+      comicId: 'b1', sourceId: 'src1', seriesId: 's1', seriesName: 'S',
+      comicName: 'B1', comicUrl: 'http://localhost/api/v1/books/b1',
+      headers: const {'X-API-Key': 'k'},
+    );
+    await pumpUntil(() => manager.isDownloaded('b1', 'src1'));
+    expect(accept, {'/api/v1/books/b1': null, '/api/v1/books/b1/pages/1': 'image/*'});
+    manager.dispose();
+  });
+
   test('Kavita layout: page count from the chapter, 0-based keyed page URLs', () async {
     final requests = <Uri>[];
     final manager = DownloadManager(
