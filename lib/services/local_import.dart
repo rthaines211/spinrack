@@ -114,6 +114,18 @@ bool isPageEntry(String entryName) {
   return _imageExts.contains(p.extension(parts.last).toLowerCase());
 }
 
+/// The id the comic in [fileName] gets.
+/// ponytail: it is the file name, so a different file with the same name
+/// counts as already imported.
+String importedComicId(String fileName) =>
+    localId('c', p.basenameWithoutExtension(fileName));
+
+/// Whether a comic called [fileName] is in the local source already, so it
+/// needn't be fetched to find that out.
+bool isImported(String docsDir, String sourceId, String fileName) =>
+    isDownloadComplete(
+        p.join(docsDir, 'downloads', sourceId, importedComicId(fileName)));
+
 /// Brings the CBZ, CBR or PDF at [cbzPath] (its first bytes decide which, not
 /// its extension) into the downloads layout
 /// (`<docsDir>/downloads/<sourceId>/<comicId>/pages/<n>.<ext>`, then
@@ -175,9 +187,7 @@ Future<ImportedComic> _importFile(
 
   final parsed = parseComicFileName(fileName);
   final comicName = p.basenameWithoutExtension(fileName);
-  // ponytail: the id is the file name, so a different file with the same
-  // name counts as already imported.
-  final comicId = localId('c', comicName);
+  final comicId = importedComicId(fileName);
   final seriesId = localId('s', parsed.series);
   final comicDir = p.join(docsDir, 'downloads', sourceId, comicId);
   if (isDownloadComplete(comicDir)) fail(LocalImportError.alreadyImported);
