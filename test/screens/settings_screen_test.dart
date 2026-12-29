@@ -1,3 +1,4 @@
+import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/settings_screen.dart';
@@ -57,6 +58,60 @@ void main() {
     final handle = t.ensureSemantics();
     await _pump(t, const SettingsScreen());
     expect(find.bySemanticsLabel('comic red accent'), findsOneWidget);
+    handle.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('without look D there is no Old look row, and two themes',
+      (t) async {
+    await _pump(t, const SettingsScreen());
+    expect(find.text('Old look'), findsNothing);
+    expect(find.bySemanticsLabel('yellow accent'), findsNothing);
+    expect(find.text('Sepia Paper'), findsOneWidget);
+    await t.tap(find.text('Theme'));
+    await t.pump();
+    expect(find.text('OLED Black'), findsOneWidget);
+    await t.tap(find.text('Theme'));
+    await t.pump();
+    expect(find.text('Sepia Paper'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('look D: four themes, a yellow swatch, and the way back',
+      (t) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    final handle = t.ensureSemantics();
+    await _pump(t, const SettingsScreen());
+    for (final name in ['White Paper', 'Dark', 'Automatic', 'Sepia Paper']) {
+      expect(find.text(name), findsOneWidget);
+      await t.tap(find.text('Theme'));
+      await t.pump();
+    }
+    expect(find.text('White Paper'), findsOneWidget);
+
+    Matcher selected(bool on) => isSemantics(isSelected: on);
+    final yellow = find.bySemanticsLabel('yellow accent');
+    final red = find.bySemanticsLabel('comic red accent');
+    expect(t.getSemantics(yellow), selected(true));
+    await t.tap(red);
+    await t.pump();
+    await t.pump();
+    expect(t.getSemantics(yellow), selected(false));
+    expect(t.getSemantics(red), selected(true));
+    await t.tap(yellow);
+    await t.pump();
+    await t.pump();
+    expect(t.getSemantics(yellow), selected(true));
+
+    await t.tap(find.descendant(
+        of: find.ancestor(
+            of: find.text('Old look'), matching: find.byType(Row)).first,
+        matching: find.byType(Switch)));
+    await t.pump();
+    expect(find.text('Sepia Paper'), findsOneWidget);
+    expect(yellow, findsNothing);
+    expect(find.text('Old look'), findsOneWidget, reason: 'the way back');
     handle.dispose();
     await t.pumpWidget(const SizedBox());
   });

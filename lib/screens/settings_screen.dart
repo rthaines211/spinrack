@@ -17,6 +17,7 @@ import '../providers/download_provider.dart';
 import '../providers/grid_density_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scan_status_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/source_provider.dart';
@@ -41,10 +42,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ref.read(scanStatusProvider.notifier).startScan();
   }
 
-  void _toggleScheme(SchemeId current) {
+  /// The next theme in the row's list (two in the old look, so it toggles).
+  void _nextScheme(SchemeId current) {
     HapticFeedback.selectionClick();
-    ref.read(schemeProvider.notifier).select(
-        current == SchemeId.oledBlack ? SchemeId.sepiaPaper : SchemeId.oledBlack);
+    final ids = SchemeId.choices(newLook: ref.read(newLookProvider));
+    ref
+        .read(schemeProvider.notifier)
+        .select(ids[(ids.indexOf(current) + 1) % ids.length]);
   }
 
   void _cycleGridDensity(int current) {
@@ -97,6 +101,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final currentPreset = _currentAccentPreset();
     final isOnline = ref.watch(connectivityProvider);
     final schemeId = ref.watch(schemeProvider);
+    final look = ref.watch(newLookProvider);
     final density = ref.watch(gridDensityProvider);
     final readerSettings = ref.watch(settingsProvider).value;
     final apiKey = ref
@@ -147,20 +152,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   children: [
                     _NavRow(
                       label: 'Theme',
-                      value: switch (schemeId) {
-                        SchemeId.oledBlack => 'OLED Black',
-                        SchemeId.sepiaPaper => 'Sepia Paper',
-                      },
-                      onTap: () => _toggleScheme(schemeId),
+                      value: schemeId.label(newLook: look),
+                      onTap: () => _nextScheme(schemeId),
                     ),
                     _AccentRow(
                       label: 'Accent Color',
-                      currentPreset: currentPreset,
+                      currentPreset: !look || ref.watch(accentChosenProvider)
+                          ? currentPreset
+                          : null,
+                      onDefault: look
+                          ? ref.read(accentProvider.notifier).clear
+                          : null,
                       accent: accent,
                       onSelect: (preset) {
                         ref.read(accentProvider.notifier).selectPreset(preset);
                       },
                     ),
+                    if (NewLookNotifier.available)
+                      _ToggleRow(
+                        label: 'Old look',
+                        value: !look,
+                        onChanged: ref.read(newLookProvider.notifier).useOldLook,
+                      ),
                   ],
                 ),
 
@@ -543,16 +556,49 @@ class _ActionRow extends StatelessWidget {
 
 class _AccentRow extends StatelessWidget {
   final String label;
-  final String currentPreset;
+
+  /// Null while none was ever picked (look D's yellow).
+  final String? currentPreset;
   final Color accent;
   final ValueChanged<String> onSelect;
+
+  /// Look D's yellow comes first: choosing it forgets the picked accent.
+  final VoidCallback? onDefault;
 
   const _AccentRow({
     required this.label,
     required this.currentPreset,
     required this.accent,
     required this.onSelect,
+    this.onDefault,
   });
+
+  Widget _swatch(String name, Color color,
+      {required bool active, required VoidCallback onTap}) {
+    return Semantics(
+      button: true,
+      selected: active,
+      label: '${name.replaceAll('-', ' ')} accent',
+      child: GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Container(
+          width: 20,
+          height: 20,
+          margin: const EdgeInsets.only(left: 4),
+          decoration: BoxDecoration(
+            color: color,
+            shape: BoxShape.circle,
+            border: active
+                ? Border.all(color: Scheme.onAccent(color), width: 2)
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -564,28 +610,15 @@ class _AccentRow extends StatelessWidget {
             fontSize: 15, fontWeight: FontWeight.w500))),
           Row(
             mainAxisSize: MainAxisSize.min,
-            children: AppTheme.accentPresets.entries.map((e) {
-              final isActive = e.key == currentPreset;
-              return Semantics(
-                button: true,
-                selected: isActive,
-                label: '${e.key.replaceAll('-', ' ')} accent',
-                child: GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onSelect(e.key);
-                },
-                child: Container(
-                  width: 20, height: 20,
-                  margin: const EdgeInsets.only(left: 4),
-                  decoration: BoxDecoration(
-                    color: e.value, shape: BoxShape.circle,
-                    border: isActive ? Border.all(color: Scheme.onAccent(e.value), width: 2) : null,
-                  ),
-                ),
-                ),
-              );
-            }).toList(),
+            children: [
+              if (onDefault != null)
+                _swatch('yellow', AppTheme.shopYellow,
+                    active: currentPreset == null, onTap: onDefault!),
+              for (final e in AppTheme.accentPresets.entries)
+                _swatch(e.key, e.value,
+                    active: e.key == currentPreset,
+                    onTap: () => onSelect(e.key)),
+            ],
           ),
           const SizedBox(width: 4),
           Icon(Icons.chevron_right, size: 12, color: context.scheme.t4),

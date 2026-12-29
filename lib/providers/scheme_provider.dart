@@ -1,29 +1,55 @@
+import 'package:flutter/material.dart' show ThemeMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
+import 'new_look_provider.dart';
 import 'providers.dart';
 
 const _prefsKey = 'theme_scheme';
 
+/// The theme choices, saved by name. Only look D offers [whitePaper] and
+/// [automatic]; under it [oledBlack] is its own dark page.
 enum SchemeId {
   oledBlack,
-  sepiaPaper;
+  sepiaPaper,
+  whitePaper,
+
+  /// White or dark, following the device.
+  automatic;
 
   /// The dark theme is Ink on the Mac ([Scheme.macInk]), saved under the same
   /// name.
   Scheme get scheme => switch (this) {
         SchemeId.oledBlack => isMac ? Scheme.macInk : Scheme.oledBlack,
         SchemeId.sepiaPaper => Scheme.sepiaPaper,
+        SchemeId.whitePaper || SchemeId.automatic => Scheme.whitePaper,
       };
+
+  /// As the Settings row names it.
+  String label({required bool newLook}) => switch (this) {
+        SchemeId.oledBlack => newLook ? 'Dark' : 'OLED Black',
+        SchemeId.sepiaPaper => 'Sepia Paper',
+        SchemeId.whitePaper => 'White Paper',
+        SchemeId.automatic => 'Automatic',
+      };
+
+  /// What the Settings row cycles through.
+  static List<SchemeId> choices({required bool newLook}) => newLook
+      ? const [whitePaper, oledBlack, automatic, sepiaPaper]
+      : const [sepiaPaper, oledBlack];
 }
 
 class SchemeNotifier extends Notifier<SchemeId> {
   @override
   SchemeId build() {
+    final look = ref.watch(newLookProvider);
     final stored = ref.watch(sharedPrefsProvider).getString(_prefsKey);
-    return SchemeId.values.firstWhere(
+    // A choice the look on screen doesn't have (Automatic, then "Old look")
+    // shows as that look's default and stays saved. Nobody who never chose a
+    // theme has one saved, so look D gives them white paper.
+    return SchemeId.choices(newLook: look).firstWhere(
       (e) => e.name == stored,
-      orElse: () => SchemeId.sepiaPaper,
+      orElse: () => look ? SchemeId.whitePaper : SchemeId.sepiaPaper,
     );
   }
 
@@ -35,3 +61,19 @@ class SchemeNotifier extends Notifier<SchemeId> {
 
 final schemeProvider =
     NotifierProvider<SchemeNotifier, SchemeId>(SchemeNotifier.new);
+
+/// The schemes `MaterialApp` gets, and which one it shows. [dark] is only used
+/// by [ThemeMode.system] (Automatic).
+typedef AppSchemes = ({Scheme light, Scheme dark, ThemeMode mode});
+
+final appSchemesProvider = Provider<AppSchemes>((ref) {
+  final id = ref.watch(schemeProvider);
+  final dark =
+      ref.watch(newLookProvider) ? Scheme.nightPage : SchemeId.oledBlack.scheme;
+  final shown = id == SchemeId.oledBlack ? dark : id.scheme;
+  return (
+    light: shown,
+    dark: dark,
+    mode: id == SchemeId.automatic ? ThemeMode.system : ThemeMode.light,
+  );
+});
