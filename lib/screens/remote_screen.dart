@@ -1,13 +1,17 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import '../providers/remote_provider.dart';
 import '../services/remote_session.dart';
+import '../widgets/look_remote.dart';
+import '../widgets/look_theme.dart' show noteBar;
 import '../widgets/shimmer_box.dart';
 
 /// Phone-side remote for the iPad reader. Renders the iPad's live state and
@@ -22,6 +26,11 @@ class RemoteScreen extends ConsumerWidget {
     // snapshot means nothing to control; not connected means what is on
     // screen may be stale. Showing only the former hid the latter entirely.
     final connected = ref.watch(remoteConnectedProvider).value ?? false;
+    if (ref.watch(newLookProvider)) {
+      return snapshot == null
+          ? LookRemoteIdle(connected: connected)
+          : _RemoteBody(snapshot: snapshot, connected: connected);
+    }
     return Scaffold(
       appBar: AppBar(title: const Text('Remote')),
       body: Column(
@@ -72,7 +81,9 @@ class _ReconnectingBanner extends StatelessWidget {
 
 class _RemoteBody extends ConsumerStatefulWidget {
   final RemoteSnapshot snapshot;
-  const _RemoteBody({required this.snapshot});
+  /// Look D's page says so itself when the line is down.
+  final bool connected;
+  const _RemoteBody({required this.snapshot, this.connected = true});
 
   @override
   ConsumerState<_RemoteBody> createState() => _RemoteBodyState();
@@ -130,7 +141,7 @@ class _RemoteBodyState extends ConsumerState<_RemoteBody> {
       // will never reach the previewed page either, so stop showing it.
       setState(() => _previewPage = null);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No iPad reading')),
+        noteBar(context, 'No iPad reading'),
       );
     }
   }
@@ -184,6 +195,35 @@ class _RemoteBodyState extends ConsumerState<_RemoteBody> {
     final atEnd = total > 0 && _shownPage >= total;
     final counter = atEnd ? total : _shownPage + 1;
 
+    void scrub(double v) {
+      setState(() => _dragPage = v);
+      _previewAfterDelay(v.round());
+    }
+
+    void scrubbed(double v) {
+      _previewDebounce?.cancel();
+      _send('goto', page: v.round());
+      setState(() {
+        _dragPage = null;
+        _previewPage = v.round();
+      });
+    }
+
+    final at = (_dragPage ?? snapshot.page.toDouble())
+        .clamp(0, math.max(0, total - 1).toDouble())
+        .toDouble();
+    if (ref.watch(newLookProvider)) {
+      return LookRemotePage(
+        snapshot: snapshot,
+        connected: widget.connected,
+        picture: _pageImage(atEnd),
+        counter: counter,
+        at: scrollMode || total < 2 ? null : at,
+        onScrub: scrub,
+        onScrubbed: scrubbed,
+        onSend: _send,
+      );
+    }
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Column(
@@ -230,8 +270,7 @@ class _RemoteBodyState extends ConsumerState<_RemoteBody> {
             const SizedBox(height: 8),
             if (total > 1)
               Slider(
-                value: (_dragPage ?? snapshot.page.toDouble())
-                    .clamp(0, (total - 1).toDouble()),
+                value: at,
                 min: 0,
                 max: (total - 1).toDouble(),
                 divisions: total - 1,
@@ -240,18 +279,8 @@ class _RemoteBodyState extends ConsumerState<_RemoteBody> {
                 // The command fires once, on release, in onChangeEnd. The
                 // thumbnail previews on a debounce so a fast scrub fetches
                 // only where the thumb settles.
-                onChanged: (v) {
-                  setState(() => _dragPage = v);
-                  _previewAfterDelay(v.round());
-                },
-                onChangeEnd: (v) {
-                  _previewDebounce?.cancel();
-                  _send('goto', page: v.round());
-                  setState(() {
-                    _dragPage = null;
-                    _previewPage = v.round();
-                  });
-                },
+                onChanged: scrub,
+                onChangeEnd: scrubbed,
               ),
           ],
           Row(

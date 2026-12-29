@@ -238,6 +238,7 @@ class LookButton extends StatelessWidget {
 
   /// What VoiceOver says, when [label] alone isn't enough.
   final String? semanticLabel;
+  final IconData icon;
 
   const LookButton({
     super.key,
@@ -246,6 +247,7 @@ class LookButton extends StatelessWidget {
     required this.onTap,
     this.busy = false,
     this.semanticLabel,
+    this.icon = Icons.arrow_forward_rounded,
   });
 
   @override
@@ -293,7 +295,7 @@ class LookButton extends StatelessWidget {
                         dimension: 22,
                         child: CircularProgressIndicator(
                             strokeWidth: 3, color: colors.text))
-                    : Icon(Icons.arrow_forward_rounded,
+                    : Icon(icon,
                         size: 26, color: colors.text),
               ],
             ),

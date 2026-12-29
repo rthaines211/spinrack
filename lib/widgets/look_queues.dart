@@ -218,10 +218,10 @@ class _LookQueuesPageState extends ConsumerState<LookQueuesPage> {
                   order.insert(to > from ? to - 1 : to, moved);
                   ref.read(queueActionsProvider).place(order);
                 },
-                proxyDecorator: _lifted,
+                proxyDecorator: lookLifted,
                 itemBuilder: (context, i) {
                   final q = queues[i];
-                  return _EditRow(
+                  return LookEditRow(
                     key: ValueKey(q.id),
                     index: i,
                     name: q.name,
@@ -250,22 +250,23 @@ class _LookQueuesPageState extends ConsumerState<LookQueuesPage> {
 }
 
 /// The row being dragged, over the others.
-Widget _lifted(Widget child, int index, Animation<double> animation) => Builder(
+Widget lookLifted(Widget child, int index, Animation<double> animation) => Builder(
     builder: (context) =>
         Material(color: context.scheme.s2, elevation: 0, child: child));
 
 /// A line while its list is being edited: remove, what it is, and a handle.
-class _EditRow extends StatelessWidget {
+class LookEditRow extends StatelessWidget {
   final int index;
-  final String name, line;
+  final String name;
+  final String? line;
   final Widget? picture, action;
   final VoidCallback onRemove;
 
-  const _EditRow(
+  const LookEditRow(
       {super.key,
       required this.index,
       required this.name,
-      required this.line,
+      this.line,
       this.picture,
       this.action,
       required this.onRemove});
@@ -706,11 +707,11 @@ class _LookQueuePageState extends ConsumerState<LookQueuePage> {
               SliverReorderableList(
                 itemCount: n,
                 onReorder: (from, to) => _reorder(q, from, to),
-                proxyDecorator: _lifted,
+                proxyDecorator: lookLifted,
                 itemBuilder: (context, i) {
                   final id = q.seriesIds[i], series = byId[id];
                   final name = series?.name ?? 'Unknown series';
-                  return _EditRow(
+                  return LookEditRow(
                     key: ValueKey(id),
                     index: i,
                     name: name,

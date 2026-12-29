@@ -5,6 +5,10 @@ import 'package:share_plus/share_plus.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../services/app_logger.dart';
+import '../widgets/look_controls.dart';
+import '../widgets/look_library.dart' show lookMargin;
+import '../widgets/look_stats.dart' show LookPageHead;
+import '../widgets/look_theme.dart';
 
 class LogViewerScreen extends StatefulWidget {
   const LogViewerScreen({super.key});
@@ -62,7 +66,7 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
     if (!mounted) return;
     if (text.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No logs to export')),
+        noteBar(context, 'No logs to export'),
       );
       return;
     }
@@ -77,6 +81,13 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
   }
 
   Color _levelColor(BuildContext context, LogLevel level) {
+    if (lookOn(context)) {
+      return switch (level) {
+        LogLevel.debug || LogLevel.info => context.scheme.t2,
+        LogLevel.warn => context.scheme.tx,
+        LogLevel.error => lookBad(context.scheme),
+      };
+    }
     switch (level) {
       case LogLevel.debug:
         return context.scheme.t3;
@@ -89,9 +100,77 @@ class _LogViewerScreenState extends State<LogViewerScreen> {
     }
   }
 
+  Widget _look(BuildContext context, List<LogEvent> shown) {
+    final margin = lookMargin(context);
+    return Scaffold(
+      backgroundColor: context.scheme.bg,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LookPageHead('Connection logs', actions: [
+            LookIconButton(
+                _paused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                label: _paused ? 'Resume' : 'Pause',
+                onTap: () => setState(() => _paused = !_paused)),
+            LookIconButton(Icons.ios_share_rounded,
+                label: 'Export', size: 23, onTap: _export),
+            LookIconButton(Icons.delete_outline_rounded,
+                label: 'Clear', onTap: _clear),
+          ]),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.symmetric(horizontal: margin - 11),
+            child: Row(children: [
+              LookChip('All',
+                  on: _category == null,
+                  onTap: () => setState(() => _category = null)),
+              for (final c in LogCategory.values)
+                LookChip(c.name,
+                    on: _category == c,
+                    onTap: () => setState(() => _category = c)),
+            ]),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(margin, 6, margin, 12),
+            child: LookPick<LogLevel?>(
+              label: 'Level',
+              options: [
+                (null, 'Every level'),
+                for (final l in LogLevel.values) (l, '${l.name} and up'),
+              ],
+              value: _minLevel,
+              onChanged: (l) => setState(() => _minLevel = l),
+            ),
+          ),
+          Padding(
+              padding: EdgeInsets.symmetric(horizontal: margin),
+              child: const LookRule()),
+          Expanded(
+            child: shown.isEmpty
+                ? const SingleChildScrollView(
+                    child: LookMessage(
+                        title: 'Nothing here',
+                        line: 'No events match this filter.'))
+                : ListView.separated(
+                    padding: EdgeInsets.fromLTRB(margin, 0, margin,
+                        MediaQuery.paddingOf(context).bottom + 20),
+                    itemCount: shown.length,
+                    separatorBuilder: (context, _) =>
+                        Divider(height: 1, color: context.scheme.hair),
+                    itemBuilder: (context, i) => _EventRow(
+                        event: shown[i],
+                        color: _levelColor(context, shown[i].level)),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final filtered = _filtered.toList();
+    if (lookOn(context)) return _look(context, filtered);
     return Scaffold(
       backgroundColor: context.scheme.bgRaised,
       appBar: AppBar(
@@ -233,6 +312,32 @@ class _EventRow extends StatelessWidget {
 
   void _showContext(BuildContext context) {
     if (event.context.isEmpty) return;
+    if (lookOn(context)) {
+      showLookSheet<void>(
+        context,
+        (sheet) => LookSheet(
+          title: '${event.category.name}, ${event.level.name}',
+          subtitle: event.message,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const LookRule(),
+              for (final entry in event.context.entries)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text('${entry.key}: ${entry.value}',
+                      style: TextStyle(
+                          fontSize: 14.5,
+                          height: 1.35,
+                          color: sheet.scheme.tx,
+                          fontFamily: 'monospace')),
+                ),
+            ],
+          ),
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: context.scheme.s1,

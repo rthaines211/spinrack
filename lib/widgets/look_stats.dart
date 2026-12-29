@@ -532,8 +532,17 @@ class LookPageHead extends ConsumerWidget {
             Expanded(
               child: MediaQuery.withClampedTextScaling(
                 maxScaleFactor: 1.35,
-                child: LookHeading(title,
-                    fontSize: tablet ? 50 : 38, maxLines: 1),
+                // A long title gets smaller before it is cut off.
+                child: LayoutBuilder(
+                  builder: (context, box) => FitHeading(title,
+                      width: box.maxWidth,
+                      height: MediaQuery.textScalerOf(context)
+                              .scale(tablet ? 50 : 38) *
+                          1.2,
+                      sizes: tablet
+                          ? const [50, 44, 38, 33]
+                          : const [38, 34, 30, 26]),
+                ),
               ),
             ),
             ...actions,
