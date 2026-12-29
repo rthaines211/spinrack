@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
 import 'sync_progress_view.dart';
@@ -183,6 +184,19 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
 
       case ScanPhase.idle:
         return const SizedBox.shrink();
+    }
+
+    if (ref.watch(newLookProvider)) {
+      return Container(
+        key: ValueKey(scanState.phase),
+        margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+        decoration: BoxDecoration(
+          color: scanState.phase == ScanPhase.error ? bg : context.scheme.bg,
+          border: Border.all(color: context.scheme.ink, width: 2),
+        ),
+        child: content,
+      );
     }
 
     return Container(

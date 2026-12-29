@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -148,6 +149,13 @@ class RootRouteObserver extends NavigatorObserver {
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) =>
       _update();
 }
+
+/// Room the offline strip takes under the status bar, for look D's pages and
+/// rail to start below it. Zero online.
+double offlineStripRoom(BuildContext context, WidgetRef ref) =>
+    ref.watch(connectivityProvider)
+        ? 0
+        : math.max(14, MediaQuery.textScalerOf(context).scale(12) * 1.3) + 16;
 
 String _offlineLabel(int n, {bool pretend = false}) {
   final what = switch (n) {
