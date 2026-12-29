@@ -15,6 +15,11 @@ class _Online extends ConnectivityNotifier {
   bool build() => true;
 }
 
+class _Offline extends ConnectivityNotifier {
+  @override
+  bool build() => false;
+}
+
 class _FakeApi extends ApiClient {
   _FakeApi(this.status) : super(baseUrl: 'http://t', deviceId: 'd');
   final int? status;
@@ -23,13 +28,13 @@ class _FakeApi extends ApiClient {
 }
 
 Future<void> _pump(WidgetTester t, int? status,
-    {DownloadManagerState? downloads}) async {
+    {DownloadManagerState? downloads, bool online = true}) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   await t.pumpWidget(ProviderScope(
     overrides: [
       sharedPrefsProvider.overrideWithValue(prefs),
-      connectivityProvider.overrideWith(_Online.new),
+      connectivityProvider.overrideWith(online ? _Online.new : _Offline.new),
       apiClientProvider.overrideWithValue(_FakeApi(status)),
       if (downloads != null)
         downloadStateProvider.overrideWith((_) => Stream.value(downloads)),
@@ -48,10 +53,20 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('unreachable shows offline', (t) async {
-    await _pump(t, null);
+  testWidgets('app offline shows offline', (t) async {
+    await _pump(t, null, online: false);
     expect(find.text('Offline'), findsOneWidget);
     expect(find.text('Wrong password'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  // The app goes offline after 3 failed checks; one slow probe must not
+  // make this tile disagree with Settings.
+  testWidgets('one failed probe while the app is online shows online',
+      (t) async {
+    await _pump(t, null);
+    expect(find.text('Online'), findsOneWidget);
+    expect(find.text('Offline'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
