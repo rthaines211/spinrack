@@ -103,3 +103,33 @@ Still the old look until step 7: the edit, rename and smart filter dialogs those
 - **Reading history** (`LookHistoryScreen`) opens on the last comic read, with Keep reading while it's unfinished, then every sitting by day. A panel, a cover or a line opens the series.
 
 `LookCoverHeader` (cover, cut, name) is shared by a series and the history; `LookPageHead` is the plain page top with Back.
+
+## Queues, Downloads and Servers
+
+Each screen hands over to its look D page and keeps the old one. Rows of covers cut at an angle are `LookShelf`, the word hung over one is `LookSign`, and empty frames are `LookBlank` (`look_shelf.dart`).
+
+- **Queues** (`LookQueuesPage`, `look_queues.dart`): the first queue is big, with the cover of the issue that's next in it. Edit turns the list into rows to rename, delete and drag. A hold opens Rename and Delete. On an iPad on its side the open queue is beside the list.
+- **One queue** (`LookQueuePage`): the cover, a button that opens the next issue, and the rest by number. Edit removes (with Undo) and reorders.
+- **Downloads** (`LookDownloadsPage`): the shelf at the top gives each series as much width as the room it takes. Under it: what is coming in (the cover fills from the bottom), what failed, and each series with Remove. A series opens on its page, where a hold on an issue removes just that one. When the device is full the page says so and offers the biggest series, one that is all read first.
+- **Servers** (`LookServersPage`): each server is a window with its covers and a sign: Open, No answer, Checking, or Always open for comics on the device. The covers come from what is saved on the device. A server that isn't in use is asked once when the page opens (`serverAnswersProvider`).
+- `confirmLook` asks before anything that can't be undone, and `askLookName` asks for a name.
+
+## Motion
+
+Ryan's ask, Dec 29 2026: the new look includes how things move. The parts are in `look_motion.dart`. Three rules: short (130 to 380 ms), never in the way (nothing waits for an animation before it takes a tap), and off with Reduce Motion (`lookStill`). Page turns in the reader stay with their own setting.
+
+| What | How |
+|---|---|
+| A new page | slides in with its ink edge leading (`LookPageTransitions`, 380 ms); swiping back is iOS's own |
+| A series, from the Library on a phone | its cover flies into the page's header and is cut as it lands, and flies back (`LookSeriesHero`); the page shows the name and cover on its first frame from what the Library knows (`LookSeriesPage.loading`) |
+| A series beside the Library, a queue beside the list | slides in a little and fades (`LookEnter`) |
+| A comic | the cover flight that was there (`readerRoute`) |
+| A tab | the page slides in from the side it is on (`LookTabs`), and the line under its name draws itself |
+| A sheet | up from the bottom, 260 ms; on an iPad it rises into the middle |
+| A choice of a few | the highlight slides to it (`LookSegments`) |
+| A press | covers and cards give (`LookPress`), rows and icons darken (`FocusTap.pressedColor`) |
+| Read, a tick, a server's sign | pops in (`LookPop`) |
+| Progress | bars and a cover coming in move to their new length |
+| A cover that took a moment | fades in over the series' cover or a plain page |
+| Stats | the panels are drawn one after another, once |
+

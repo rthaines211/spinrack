@@ -6,6 +6,7 @@ import '../config/layout_breakpoint.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import 'focus_tap.dart';
+import 'look_motion.dart';
 import 'look_parts.dart';
 
 /// Look D's controls: icon buttons, chips, segments, rows and the sheet they
@@ -20,6 +21,10 @@ StripeColors highlightStripe(WidgetRef ref) {
   final fill = ref.watch(highlightProvider);
   return StripeColors(fill, Scheme.onAccent(fill));
 }
+
+/// Over a control while a finger is on it.
+Color lookPressed(BuildContext context) =>
+    context.scheme.tx.withValues(alpha: .12);
 
 /// Short messages at the foot of the page: the highlight color in a black
 /// frame, square.
@@ -86,6 +91,7 @@ class LookIconButton extends ConsumerWidget {
           },
           ring: disc ? Colors.white : context.scheme.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: SizedBox.square(
             dimension: 44,
             child: ColoredBox(
@@ -136,11 +142,13 @@ class LookChip extends ConsumerWidget {
           },
           ring: context.scheme.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
             child: Center(
               widthFactor: 1,
-              child: Container(
+              child: AnimatedContainer(
+                duration: lookTime(context, lookQuick),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                 decoration: BoxDecoration(
@@ -192,7 +200,26 @@ class LookSegments<T> extends ConsumerWidget {
     return Container(
       decoration: BoxDecoration(border: Border.all(color: s.ink, width: 2)),
       child: IntrinsicHeight(
-        child: Row(
+        child: Stack(children: [
+          // The one that is on slides from choice to choice.
+          if (options.length > 1)
+            Positioned.fill(
+              child: AnimatedAlign(
+                duration: lookTime(context, lookMove),
+                curve: lookCurve,
+                alignment: Alignment(
+                    -1 +
+                        2 *
+                            options.indexWhere((o) => o.$1 == value) /
+                            (options.length - 1),
+                    0),
+                child: FractionallySizedBox(
+                    widthFactor: 1 / options.length,
+                    heightFactor: 1,
+                    child: ColoredBox(color: fill)),
+              ),
+            ),
+          Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (i, (v, label)) in options.indexed)
@@ -211,13 +238,14 @@ class LookSegments<T> extends ConsumerWidget {
                     },
                     ring: s.tx,
                     radius: 0,
+                    pressedColor: lookPressed(context),
                     child: Container(
                       constraints: const BoxConstraints(minHeight: 42),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 6),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: v == value ? fill : null,
+                        color: v == value && options.length == 1 ? fill : null,
                         border: i == 0
                             ? null
                             : Border(left: BorderSide(color: s.ink, width: 2)),
@@ -240,6 +268,7 @@ class LookSegments<T> extends ConsumerWidget {
               ),
           ],
         ),
+        ]),
       ),
     );
   }
@@ -268,6 +297,7 @@ class LookPlainButton extends StatelessWidget {
           },
           ring: context.scheme.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: Container(
             constraints: const BoxConstraints(minHeight: 50),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -326,6 +356,7 @@ class LookChoice extends ConsumerWidget {
           onTap: onTap ?? () {},
           ring: s.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: Container(
             constraints: const BoxConstraints(minHeight: 66),
             padding: const EdgeInsets.fromLTRB(15, 9, 12, 9),
@@ -369,7 +400,8 @@ class LookTick extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fill = ref.watch(highlightProvider);
-    return Container(
+    return AnimatedContainer(
+      duration: lookTime(context, lookQuick),
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -377,10 +409,14 @@ class LookTick extends ConsumerWidget {
         border: Border.all(
             color: on ? context.scheme.ink : context.scheme.t2, width: 2),
       ),
-      child: on
-          ? Icon(Icons.check_rounded,
-              size: size - 7, color: Scheme.onAccent(fill))
-          : null,
+      child: LookPop(
+        child: on
+            ? Icon(Icons.check_rounded,
+                key: const ValueKey(true),
+                size: size - 7,
+                color: Scheme.onAccent(fill))
+            : const SizedBox.shrink(key: ValueKey(false)),
+      ),
     );
   }
 }
@@ -456,6 +492,7 @@ class LookRow extends StatelessWidget {
           },
           ring: s.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: row),
     );
   }
@@ -468,7 +505,9 @@ Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder) {
     return showDialog<T>(
       context: context,
       barrierColor: const Color(0x80000000),
-      builder: (context) => Center(
+      builder: (context) => LookEnter(
+          from: const Offset(0, 26),
+          child: Center(
         child: Padding(
           padding: EdgeInsets.fromLTRB(
               24, 24, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
@@ -483,7 +522,7 @@ Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder) {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
   return showModalBottomSheet<T>(
@@ -492,6 +531,11 @@ Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder) {
     backgroundColor: Colors.transparent,
     elevation: 0,
     barrierColor: const Color(0x80000000),
+    sheetAnimationStyle: lookStill(context)
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 260),
+            reverseDuration: Duration(milliseconds: 180)),
     builder: (context) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
@@ -589,6 +633,213 @@ class LookSheet extends StatelessWidget {
                 padding: EdgeInsets.fromLTRB(20, 10, 20, bottom),
                 child: footer),
         ],
+      ),
+    );
+  }
+}
+
+/// Asks before something that can't be undone: [body], then [action] and
+/// Cancel. True only for [action].
+Future<bool> confirmLook(BuildContext context,
+        {required String title,
+        required String body,
+        required String action}) async =>
+    await showLookSheet<bool>(
+      context,
+      (sheet) => LookSheet(
+        title: title,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(body,
+                style: TextStyle(
+                    fontSize: 16.5, height: 1.35, color: sheet.scheme.tx)),
+            const SizedBox(height: 18),
+            LookPlainButton(action, onTap: () => Navigator.pop(sheet, true)),
+            const SizedBox(height: 10),
+            LookPlainButton('Cancel', onTap: () => Navigator.pop(sheet)),
+          ],
+        ),
+      ),
+    ) ??
+    false;
+
+/// Asks for a name. Null when it is closed or left empty.
+Future<String?> askLookName(BuildContext context,
+        {required String title,
+        required String action,
+        String hint = 'Name',
+        String value = ''}) =>
+    showLookSheet<String>(
+        context,
+        (_) => _NameSheet(
+            title: title, action: action, hint: hint, value: value));
+
+class _NameSheet extends StatefulWidget {
+  final String title, action, hint, value;
+  const _NameSheet(
+      {required this.title,
+      required this.action,
+      required this.hint,
+      required this.value});
+
+  @override
+  State<_NameSheet> createState() => _NameSheetState();
+}
+
+class _NameSheetState extends State<_NameSheet> {
+  late final _name = TextEditingController(text: widget.value)
+    ..selection =
+        TextSelection(baseOffset: 0, extentOffset: widget.value.length);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final name = _name.text.trim();
+    if (name.isNotEmpty) Navigator.pop(context, name);
+  }
+
+  @override
+  Widget build(BuildContext context) => LookSheet(
+        title: widget.title,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LookNameBox(
+                controller: _name, hint: widget.hint, onSubmitted: _done),
+            const SizedBox(height: 12),
+            LookPlainButton(widget.action, onTap: _done),
+          ],
+        ),
+      );
+}
+
+/// A framed box to type a name in; it has the keyboard at once.
+class LookNameBox extends StatelessWidget {
+  final TextEditingController controller;
+  final String hint;
+  final VoidCallback onSubmitted;
+  const LookNameBox(
+      {super.key,
+      required this.controller,
+      required this.hint,
+      required this.onSubmitted});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.scheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(border: Border.all(color: s.ink, width: 2)),
+      child: TextField(
+        controller: controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        cursorColor: s.tx,
+        style: TextStyle(fontSize: 17, color: s.tx),
+        decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(fontSize: 17, color: s.t2),
+            border: InputBorder.none),
+        onSubmitted: (_) => onSubmitted(),
+      ),
+    );
+  }
+}
+
+/// A word to tap, in a header or at the end of a row.
+class LookWord extends StatelessWidget {
+  final String label;
+
+  /// What VoiceOver says, when [label] alone isn't enough.
+  final String? semanticLabel;
+  final VoidCallback onTap;
+  const LookWord(this.label,
+      {super.key, this.semanticLabel, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        button: true,
+        label: semanticLabel ?? label,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: FocusTap(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          ring: context.scheme.tx,
+          radius: 0,
+          pressedColor: lookPressed(context),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(label,
+                    textScaler: MediaQuery.textScalerOf(context)
+                        .clamp(maxScaleFactor: 1.6),
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: context.scheme.tx)),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// A setting that is on or off: the whole line taps.
+class LookSwitchRow extends ConsumerWidget {
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const LookSwitchRow(this.title,
+      {super.key,
+      this.subtitle,
+      required this.value,
+      required this.onChanged});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fill = ref.watch(highlightProvider), s = context.scheme;
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    void tap() => onChanged(!value);
+    return MergeSemantics(
+      child: Semantics(
+        toggled: value,
+        child: LookRow(
+          title,
+          subtitle: subtitle,
+          onTap: tap,
+          trailing: Container(
+            width: 52,
+            height: 30,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+                color: value ? fill : null,
+                border:
+                    Border.all(color: value ? s.ink : s.t2, width: 2)),
+            child: AnimatedAlign(
+              duration:
+                  still ? Duration.zero : const Duration(milliseconds: 140),
+              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+              child: SizedBox.square(
+                dimension: 20,
+                child: ColoredBox(color: value ? Scheme.onAccent(fill) : s.t2),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }

@@ -5,6 +5,7 @@ import '../config/scheme.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/cover_color_provider.dart';
 import 'cover_flight_route.dart';
+import 'look_motion.dart';
 
 /// A cover filling its box from the top, where the title is. A landscape one
 /// (a wraparound) shows its right half, the front.
@@ -19,6 +20,9 @@ class SplashCover extends ConsumerStatefulWidget {
   /// Which part shows when the box crops a tall cover; its top when null.
   final Alignment? alignment;
 
+  /// Shown until the first picture is there; a plain page when null.
+  final Widget? meanwhile;
+
   /// The widest it is ever shown, in image pixels.
   final int width;
 
@@ -27,6 +31,7 @@ class SplashCover extends ConsumerStatefulWidget {
       required this.comicId,
       required this.urls,
       this.alignment,
+      this.meanwhile,
       this.width = 1600});
 
   @override
@@ -37,6 +42,9 @@ class _SplashCoverState extends ConsumerState<SplashCover> {
   int _at = 0;
   ImageInfo? _shown;
   ImageStream? _stream;
+
+  /// The picture took a moment, so it fades in rather than popping up.
+  bool _late = false;
   late final _listener = ImageStreamListener(_onImage, onError: _onError);
 
   @override
@@ -69,9 +77,10 @@ class _SplashCoverState extends ConsumerState<SplashCover> {
       ..addListener(_listener);
   }
 
-  void _onImage(ImageInfo info, bool _) {
+  void _onImage(ImageInfo info, bool now) {
     if (!mounted) return info.dispose();
     setState(() {
+      _late = !now;
       _shown?.dispose();
       _shown = info;
     });
@@ -99,6 +108,10 @@ class _SplashCoverState extends ConsumerState<SplashCover> {
       }
     });
     final image = _shown?.image;
+    final trying = _at < widget.urls.length;
+    if (image == null && trying && widget.meanwhile != null) {
+      return widget.meanwhile!;
+    }
     if (image == null) {
       return ColoredBox(
         color: context.scheme.s2,
@@ -119,11 +132,25 @@ class _SplashCoverState extends ConsumerState<SplashCover> {
       radius: 0,
       aspectRatio: aspect,
       alignment: from,
-      child: RawImage(
-        image: image,
-        fit: BoxFit.cover,
-        alignment: from,
-        filterQuality: FilterQuality.medium,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          if (_late) widget.meanwhile ?? ColoredBox(color: context.scheme.s2),
+          TweenAnimationBuilder<double>(
+            key: ValueKey((widget.comicId, _late)),
+            tween: Tween(begin: _late && !lookStill(context) ? 0 : 1, end: 1),
+            duration: lookMove,
+            child: RawImage(
+              image: image,
+              fit: BoxFit.cover,
+              alignment: from,
+              filterQuality: FilterQuality.medium,
+            ),
+            builder: (context, shown, child) => shown == 1
+                ? child!
+                : Opacity(opacity: shown, child: child),
+          ),
+        ],
       ),
     );
   }

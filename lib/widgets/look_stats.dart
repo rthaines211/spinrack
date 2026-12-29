@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,7 +15,6 @@ import '../models/stats_summary.dart';
 import '../providers/accent_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
-import '../providers/providers.dart';
 import '../providers/pro_provider.dart';
 import '../providers/read_tab_provider.dart';
 import '../providers/source_provider.dart';
@@ -29,8 +27,9 @@ import 'focus_tap.dart';
 import 'look_controls.dart';
 import 'look_cover_header.dart';
 import 'look_library.dart' show lookMargin;
+import 'look_motion.dart';
 import 'look_parts.dart';
-import 'missing_issue_slot.dart' show DashedFramePainter;
+import 'look_shelf.dart';
 import 'pro_sheet.dart';
 import 'spinrack_mark.dart';
 import 'splash_cover.dart';
@@ -50,6 +49,9 @@ class LookStatsPage extends ConsumerStatefulWidget {
 
 class _LookStatsPageState extends ConsumerState<LookStatsPage> {
   _Tab _tab = _Tab.week;
+
+  /// The pages that have drawn themselves; scrolling back shows them at once.
+  final _drawn = <_Tab>{};
   int _what = 0;
 
   Future<void> _refresh() async {
@@ -89,7 +91,8 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
               Padding(
                 padding:
                     EdgeInsets.symmetric(horizontal: lookMargin(context)),
-                child: _BlankPage(height: _pageHeight(box, 4)),
+                child: LookPulse(
+                    child: LookBlank.page(height: _pageHeight(box, 4))),
               ),
             ]),
         };
@@ -213,6 +216,8 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
           style: TextStyle(fontSize: 17, height: 1.35, color: context.scheme.t2));
     }
     return PanelPage(panels,
+        key: ValueKey(_tab),
+        draw: _drawn.add(_tab),
         height: _pageHeight(box, panelRows(panels.length).length),
         onOpen: _openSeries);
   }
@@ -266,6 +271,8 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
                             : LayoutBuilder(
                                 builder: (context, left) => PanelPage(
                                   panels,
+                                  key: ValueKey(_tab),
+                                  draw: _drawn.add(_tab),
                                   wide: true,
                                   height: math.min(
                                       left.maxHeight,
@@ -396,7 +403,7 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
   Widget _empty(BuildContext context, BoxConstraints box) => _notice(
         context,
         box,
-        art: (height) => _BlankPage(height: height),
+        art: (height) => LookBlank.page(height: height),
         title: 'Your page is blank',
         line: 'Read a few pages and the first panel gets drawn.',
         button: 'Pick a comic',
@@ -417,7 +424,7 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
       context,
       box,
       art: (height) => covers.length < 3
-          ? _BlankPage(height: height)
+          ? LookBlank.page(height: height)
           : _ExamplePage(covers, height: height),
       title: 'Draw your week',
       line: [
@@ -600,28 +607,6 @@ class _NumberPair extends StatelessWidget {
 
 // -- The comic page -----------------------------------------------------------
 
-/// A panel's outline: its sides lean where another panel is beside it.
-Path _panelPath(Size size, double inset, {double left = 0, double right = 0}) =>
-    Path()
-      ..moveTo(left + inset, inset)
-      ..lineTo(size.width - inset, inset)
-      ..lineTo(size.width - right - inset, size.height - inset)
-      ..lineTo(inset, size.height - inset)
-      ..close();
-
-class _PanelClip extends CustomClipper<Path> {
-  final double inset, left, right;
-  const _PanelClip(this.inset, this.left, this.right);
-
-  @override
-  Path getClip(Size size) =>
-      _panelPath(size, inset, left: left, right: right);
-
-  @override
-  bool shouldReclip(_PanelClip old) =>
-      old.inset != inset || old.left != left || old.right != right;
-}
-
 /// Rows of leaning boxes [height] tall in all, each built by [builder] with
 /// how far its sides lean.
 class _PanelRows extends StatelessWidget {
@@ -698,10 +683,14 @@ class PanelPage extends ConsumerWidget {
   final List<ReadingPanel> panels;
   final double height;
   final bool wide;
+
+  /// The panels come in one after another, as if they were being drawn.
+  final bool draw;
   final ValueChanged<String> onOpen;
 
   const PanelPage(this.panels,
       {super.key,
+      this.draw = false,
       required this.height,
       this.wide = false,
       required this.onOpen});
@@ -720,7 +709,12 @@ class PanelPage extends ConsumerWidget {
       wide: wide,
       builder: (i, left, right) {
         final p = panels[i], id = p.most.comicId;
-        return _Panel(
+        return LookEnter(
+          key: ValueKey(i),
+          play: draw,
+          delay: const Duration(milliseconds: 45) * i,
+          scale: .9,
+          child: _Panel(
           label: p.label,
           short: p.short,
           pages: p.pages,
@@ -738,7 +732,7 @@ class PanelPage extends ConsumerWidget {
             alignment: const Alignment(0, -.55),
             urls: [source.page(id, 0), ref.watch(issueCoverUrlProvider(id))],
           ),
-        );
+        ));
       },
     );
   }
@@ -773,9 +767,9 @@ class _Panel extends ConsumerWidget {
         fit: StackFit.expand,
         children: [
           ClipPath(
-              clipper: _PanelClip(0, left, right),
+              clipper: LeanClip(0, left, right),
               child: ColoredBox(color: ink)),
-          ClipPath(clipper: _PanelClip(3, left, right), child: art),
+          ClipPath(clipper: LeanClip(3, left, right), child: art),
           Positioned(
             left: left,
             top: 0,
@@ -822,8 +816,7 @@ class _Panel extends ConsumerWidget {
       label: semantics,
       excludeSemantics: true,
       onTap: tap,
-      child: GestureDetector(
-          behavior: HitTestBehavior.opaque, onTap: tap, child: panel),
+      child: LookPress(onTap: tap, child: panel),
     );
   }
 }
@@ -855,41 +848,6 @@ class _NumberBox extends CustomPainter {
   bool shouldRepaint(_NumberBox old) => false;
 }
 
-/// Empty frames where panels will be.
-class _BlankPage extends StatelessWidget {
-  final double height;
-  const _BlankPage({required this.height});
-
-  @override
-  Widget build(BuildContext context) => ExcludeSemantics(
-        child: SizedBox(
-          height: height,
-          child: Column(children: [
-            for (final (i, row) in const [
-              [4, 6],
-              [1],
-              [6, 4],
-            ].indexed) ...[
-              if (i > 0) const SizedBox(height: 9),
-              Expanded(
-                flex: i == 1 ? 4 : 3,
-                child: Row(children: [
-                  for (final (j, flex) in row.indexed) ...[
-                    if (j > 0) const SizedBox(width: 9),
-                    Expanded(
-                      flex: flex,
-                      child: CustomPaint(
-                          painter: DashedFramePainter(color: context.scheme.t3),
-                          child: const SizedBox.expand()),
-                    ),
-                  ],
-                ]),
-              ),
-            ],
-          ]),
-        ),
-      );
-}
 
 /// What Pro draws, from covers in the reader's own Library. The numbers are
 /// made up, so it says Example.
@@ -925,26 +883,14 @@ class _ExamplePage extends ConsumerWidget {
                   left: left,
                   right: right,
                   big: false,
-                  art: _SeriesCover('$base${covers[i % covers.length].coverUrl}'),
+                  art: LookPicture('$base${covers[i % covers.length].coverUrl}'),
                 );
               },
             ),
             Positioned(
               right: 14,
               top: height * .4,
-              child: Transform.rotate(
-                angle: -.1,
-                child: Container(
-                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-                  decoration: BoxDecoration(
-                      color: Colors.white,
-                      border: Border.all(color: lookInk, width: 2)),
-                  child: Text('Example',
-                      textScaler: TextScaler.noScaling,
-                      style: lookDisplayStyle('Example',
-                          fontSize: 23, color: const Color(0xFFB3261E))),
-                ),
-              ),
+              child: const LookSign('Example', color: LookSign.red),
             ),
           ],
         ),
@@ -953,29 +899,6 @@ class _ExamplePage extends ConsumerWidget {
   }
 }
 
-class _SeriesCover extends StatelessWidget {
-  final String url;
-  const _SeriesCover(this.url);
-
-  @override
-  Widget build(BuildContext context) {
-    final blank = ColoredBox(
-      color: context.scheme.s2,
-      child: Center(
-          child: Icon(Icons.menu_book_rounded,
-              size: 24, color: context.scheme.t4)),
-    );
-    if (Uri.tryParse(url)?.path.isEmpty ?? true) return blank;
-    return CachedNetworkImage(
-      imageUrl: url,
-      httpHeaders: imageHeadersOf(context, url),
-      fit: BoxFit.cover,
-      alignment: Alignment.topCenter,
-      placeholder: (_, _) => ColoredBox(color: context.scheme.s2),
-      errorWidget: (_, _, _) => blank,
-    );
-  }
-}
 
 // -- All time -----------------------------------------------------------------
 
@@ -1086,7 +1009,7 @@ class _MostRead extends ConsumerWidget {
                         aspectRatio: 1 / 1.54,
                         child: InkFrame(
                             child: SizedBox.expand(
-                                child: _SeriesCover('$base${s.coverUrl}'))),
+                                child: LookPicture('$base${s.coverUrl}'))),
                       ),
                       const SizedBox(height: 4),
                       Text(_grouped(s.pages),
@@ -1149,7 +1072,9 @@ class _Bars extends ConsumerWidget {
                         fit: StackFit.passthrough,
                         children: [
                           Positioned.fill(
-                            child: FractionallySizedBox(
+                            child: AnimatedFractionallySizedBox(
+                              duration: lookTime(context, lookMove),
+                              curve: lookCurve,
                               alignment: Alignment.centerLeft,
                               widthFactor:
                                   most == 0 ? 0 : (item.count / most).clamp(0, 1),
@@ -1449,7 +1374,7 @@ class _SessionRow extends ConsumerWidget {
                   width: 54,
                   height: 82,
                   child: InkFrame(
-                      child: SizedBox.expand(child: _SeriesCover(url)))),
+                      child: SizedBox.expand(child: LookPicture(url)))),
               const SizedBox(width: 13),
               Expanded(
                 child: Column(

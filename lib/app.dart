@@ -25,6 +25,7 @@ import 'services/breadcrumb_route_observer.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/connectivity_overlay.dart';
 import 'widgets/look_controls.dart';
+import 'widgets/look_motion.dart';
 import 'widgets/reduce_motion.dart';
 import 'widgets/spinrack_splash.dart';
 
@@ -84,6 +85,11 @@ class ComicReaderApp extends ConsumerWidget {
             child: ReduceMotion(
               child: Theme(
                 data: Theme.of(context).copyWith(
+                    pageTransitionsTheme: isAndroid
+                        ? null
+                        : const PageTransitionsTheme(builders: {
+                            TargetPlatform.iOS: LookPageTransitions(),
+                          }),
                     snackBarTheme:
                         lookSnackBars(ref.watch(highlightProvider))),
                 child: app,

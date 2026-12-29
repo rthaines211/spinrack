@@ -36,6 +36,11 @@ class LookCoverHeader extends StatelessWidget {
     required this.words,
   });
 
+  static const _cut = 34.0;
+
+  /// See [LookSeriesHero.landing].
+  static const landing = (axis: Axis.horizontal, cut: _cut, overlap: 24.0);
+
   static double _scale(BuildContext context) =>
       MediaQuery.textScalerOf(context).scale(100).clamp(100, 140) / 100;
 
@@ -51,7 +56,7 @@ class LookCoverHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const cut = 34.0, buttons = 52.0;
+    const cut = _cut, buttons = 52.0;
     final wide = width >= 600;
     final top = MediaQuery.paddingOf(context).top;
     final height = heightFor(context, width, panel: panel);

@@ -27,6 +27,7 @@ import '../providers/scan_status_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/arc_shelves.dart';
 import '../widgets/cover_flight_route.dart';
+import '../widgets/look_motion.dart';
 import '../widgets/look_parts.dart';
 import '../widgets/resume_hero_card.dart' show heroComicInfoProvider, heroTitle, trustedChapters;
 import '../widgets/scan_banner.dart';
@@ -554,7 +555,7 @@ class _SmallCover extends ConsumerWidget {
       label: label,
       excludeSemantics: true,
       onTap: onTap,
-      child: GestureDetector(
+      child: LookPress(
         onTap: onTap,
         child: SizedBox(
           width: width,
