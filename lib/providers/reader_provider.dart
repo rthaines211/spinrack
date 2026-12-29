@@ -67,6 +67,11 @@ class ReaderState {
     this.isOnLastPage = false,
   });
 
+  SeriesIssue? get currentIssue {
+    final i = currentIssueIndex ?? -1;
+    return i < 0 || i >= (seriesIssues?.length ?? 0) ? null : seriesIssues![i];
+  }
+
   SeriesIssue? get nextIssue {
     if (seriesIssues == null || currentIssueIndex == null) return null;
     final nextIdx = currentIssueIndex! + 1;
@@ -224,8 +229,8 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         try {
           final detail = await _client.fetchSeriesDetail(seriesId)
               .timeout(const Duration(seconds: 5));
-          resolvedIssues = detail.issues;
-          resolvedIndex = detail.issues.indexWhere((i) => i.id == comicId);
+          final run = resolvedIssues = detail.inReadingOrder;
+          resolvedIndex = run.indexWhere((i) => i.id == comicId);
           if (resolvedIndex < 0) resolvedIndex = null;
         } catch (e) {
           AppLogger.instance.reader(

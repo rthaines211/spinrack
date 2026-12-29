@@ -6,6 +6,7 @@ import '../models/series.dart';
 import '../models/stats_summary.dart';
 import '../services/mirror/library_view.dart';
 import '../services/mirror/mirror_database.dart';
+import 'annuals_provider.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
 import 'stats_provider.dart';
@@ -68,7 +69,7 @@ final readTabProvider = StreamProvider.autoDispose<ReadTabData>((ref) {
 
   return Rx.combineLatest3(
     db.watchReadingList(),
-    db.watchLibrary(),
+    db.watchLibrary(countAnnuals: ref.watch(countAnnualsProvider)),
     stats$,
     (List<ReadingProgress> reading, List<MirrorSeries> lib,
             StatsSummary? stats) =>

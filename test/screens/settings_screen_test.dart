@@ -1,4 +1,5 @@
 import 'package:comic_reader_app/config/flavor.dart';
+import 'package:comic_reader_app/providers/annuals_provider.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/settings_screen.dart';
@@ -119,4 +120,35 @@ void main() {
     handle.dispose();
     await t.pumpWidget(const SizedBox());
   });
+
+  for (final look in [true, false]) {
+    testWidgets('Count annuals starts on and stays off (${look ? 'look D' : 'old look'})',
+        (t) async {
+      newLook = look;
+      addTearDown(() => newLook = false);
+      t.view.physicalSize = const Size(800, 3000);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await _pump(t, const SettingsScreen());
+      final prefs = await SharedPreferences.getInstance();
+      final row = find.text(look ? 'Count annuals' : 'Count Annuals');
+      expect(prefs.getBool('count_annuals'), isNull);
+      final c = ProviderScope.containerOf(t.element(row));
+      expect(c.read(countAnnualsProvider), isTrue);
+      await t.tap(row);
+      await t.pump();
+      if (c.read(countAnnualsProvider)) {
+        // The old row only takes taps on its switch.
+        await t.tap(find
+            .descendant(
+                of: find.ancestor(of: row, matching: find.byType(Row)).first,
+                matching: find.byType(GestureDetector))
+            .last);
+        await t.pump();
+      }
+      expect(c.read(countAnnualsProvider), isFalse);
+      expect(prefs.getBool('count_annuals'), isFalse);
+      await t.pumpWidget(const SizedBox());
+    });
+  }
 }

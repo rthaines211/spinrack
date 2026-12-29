@@ -11,6 +11,7 @@ import '../config/layout_breakpoint.dart';
 import '../config/reading_estimate.dart';
 import '../config/scheme.dart';
 import '../config/string_utils.dart';
+import '../services/reading_order.dart';
 import '../models/comic_info.dart';
 import '../models/reading_progress.dart';
 import '../providers/providers.dart';
@@ -35,9 +36,10 @@ final heroComicInfoProvider = FutureProvider.family<ComicInfo?, String>((
 /// The hero's title: "Series #n" from ComicInfo, else the file's name.
 String heroTitle(ReadingProgress progress, ComicInfo? info) {
   final series = info?.series?.trim() ?? '';
-  final number = info?.number?.trim() ?? '';
-  if (series.isNotEmpty && number.isNotEmpty) return '$series #$number';
   final path = progress.issueName ?? comicIdToPath(progress.comicId);
+  if (series.isNotEmpty && (info?.number?.trim() ?? '').isNotEmpty) {
+    return issueTitle(series, info?.number, fileName: path);
+  }
   return stripComicExtension(
       path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path);
 }

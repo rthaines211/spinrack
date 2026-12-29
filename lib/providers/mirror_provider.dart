@@ -8,6 +8,7 @@ import '../services/mirror/cover_syncer.dart';
 import '../services/mirror/mirror_database.dart';
 import '../services/mirror/sync_engine.dart';
 import '../services/mirror/sync_progress.dart';
+import 'annuals_provider.dart';
 import 'mac_server_provider.dart';
 import 'cache_providers.dart';
 import 'providers.dart';
@@ -88,7 +89,9 @@ final coverSyncerProvider = Provider<CoverSyncer?>((ref) {
 /// and home shelves.
 final mirrorLibraryProvider = StreamProvider<List<MirrorSeries>>((ref) {
   if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
-  return ref.watch(mirrorDbProvider).watchLibrary();
+  return ref
+      .watch(mirrorDbProvider)
+      .watchLibrary(countAnnuals: ref.watch(countAnnualsProvider));
 });
 
 /// Synced cover path per issue id ([MirrorDatabase.watchIssueCoverPaths]).

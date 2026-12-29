@@ -28,6 +28,7 @@ import '../providers/source_provider.dart';
 import '../services/issue_gaps.dart';
 import '../services/series_people.dart';
 import '../services/mirror/library_view.dart' show splitCreators;
+import 'annual_sheets.dart';
 import 'cover_flight_route.dart';
 import 'creator_detail_panel.dart' show openCreator;
 import 'download_button.dart';
@@ -191,6 +192,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
         (widget.loading ? _detail.issueCount : _detail.issues.length) == 1;
     final splash = one && width < 600;
     final margin = width >= 600 ? 28.0 : 20.0;
+    final groups = _groups;
     // Lines and buttons stop short of an iPad's full width.
     Widget column(List<Widget> children) => Padding(
           padding: EdgeInsets.symmetric(horizontal: margin),
@@ -221,6 +223,9 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
             _mainButton(context, stripe),
           const SizedBox(height: 4),
           if (!widget.loading) _actions(context),
+          AnnualSuggestion(_detail,
+              padding: const EdgeInsets.only(top: 6, bottom: 8),
+              onMoved: _leave),
           if (_about case final about?) LookSummary(about),
           LookSeriesFacts(detail: _detail, loading: widget.loading),
           if (one) SizedBox(height: MediaQuery.paddingOf(context).bottom + 28),
@@ -228,11 +233,19 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
       ),
       if (!one && !widget.loading) ...[
         SliverToBoxAdapter(child: _issuesHeader(context, margin)),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(margin, _list ? 0 : 12, margin,
-              MediaQuery.paddingOf(context).bottom + 28),
-          sliver: _list ? _rows(context) : _covers(context, width),
-        ),
+        for (final (k, group) in groups.indexed) ...[
+          if (k > 0)
+            SliverToBoxAdapter(child: _annualsHeader(context, margin)),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(margin, _list ? 0 : 12, margin,
+                k == groups.length - 1
+                    ? MediaQuery.paddingOf(context).bottom + 28
+                    : 0),
+            sliver: _list
+                ? _rows(context, group)
+                : _covers(context, width, group),
+          ),
+        ],
       ],
     ];
   }
@@ -280,14 +293,14 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
   List<String> _facts() {
     final pace = ref.watch(readingPaceProvider);
     final known = [
-      for (final i in _detail.issues)
+      for (final i in _detail.counted)
         if ((i.totalPages ?? 0) > 0) i.totalPages!,
     ];
     final typical = known.isEmpty
         ? kTypicalIssuePages
         : known.reduce((a, b) => a + b) / known.length;
     var all = 0.0, left = 0.0;
-    for (final i in _detail.issues) {
+    for (final i in _detail.counted) {
       final pages = (i.totalPages ?? 0) > 0 ? i.totalPages! : typical;
       all += pages;
       if (i.status == 'completed') continue;
@@ -295,7 +308,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     }
     String time(double pages) =>
         formatReadingTime(pages.round(), secondsPerPage: pace);
-    final n = _detail.issues.length;
+    final n = _detail.counted.length;
     final year = _detail.startYear ?? _detail.year;
     final from = [
       if ((_detail.publisher ?? '').isNotEmpty) _detail.publisher!,
@@ -476,6 +489,10 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
         : Row(children: [for (final a in actions) Expanded(child: a)]);
   }
 
+  /// Leaves the page of a series that isn't one any more.
+  void _leave() =>
+      widget.onClose != null ? widget.onClose!() : Navigator.maybePop(context);
+
   void _openMenu(BuildContext context) => showLookSheet<void>(
         context,
         (_) => LookSeriesMenu(
@@ -485,6 +502,10 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
           read: _again,
           unread: _detail.issues.every((i) => i.status == 'unread'),
           onRead: (read) => markSeriesWithUndo(this.context, _detail, read: read),
+          onMove: !_detail.isAnnual || !ref.read(connectivityProvider)
+              ? null
+              : () => chooseAnnualParent(this.context, _detail,
+                  onMoved: _leave),
           edit: !ref.read(isCustomSourceProvider)
               ? null
               : (
@@ -508,6 +529,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
           issue: issue,
           seriesId: _detail.id,
           seriesName: _detail.name,
+          detail: _detail,
           page: context),
     );
   }
@@ -516,8 +538,9 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
 
   Widget _issuesHeader(BuildContext context, double margin) {
     final onDevice = ref.watch(onDeviceProvider).comicIds;
-    final here = _detail.issues.where((i) => onDevice.contains(i.id)).length;
-    final n = _detail.issues.length;
+    final issues = _groups.first;
+    final here = issues.where((i) => onDevice.contains(i.id)).length;
+    final n = issues.length;
     final local = ref.watch(isLocalSourceProvider);
     return Padding(
       padding: EdgeInsets.fromLTRB(margin, 18, margin - 10, 0),
@@ -530,7 +553,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
                 const LookHeading('Issues', fontSize: 24),
                 Text(
                     [
-                      '$n issues',
+                      n == 1 ? '1 issue' : '$n issues',
                       if (here > 0 && !local)
                         '$here on this ${LayoutBreakpoint.deviceNoun}',
                       if (_unreadFirst) 'unread first',
@@ -558,6 +581,47 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     );
   }
 
+  /// Over the annuals: how many, and the way to take one that isn't.
+  Widget _annualsHeader(BuildContext context, double margin) {
+    final annuals = _detail.annuals;
+    final n = annuals.length;
+    final read = annuals.where((i) => i.status == 'completed').length;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(margin, 26, margin - 10, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const LookHeading('Annuals', fontSize: 24),
+                Text(
+                    [
+                      n == 1 ? '1 annual' : '$n annuals',
+                      if (read > 0) read == n ? 'read' : '$read read',
+                      if (!_detail.countAnnuals) 'not counted',
+                    ].join(', '),
+                    style: TextStyle(
+                        fontSize: 15, height: 1.35, color: context.scheme.t2)),
+              ],
+            ),
+          ),
+          if (_detail.annualSeries.isNotEmpty &&
+              ref.watch(isCustomSourceProvider) &&
+              ref.watch(connectivityProvider))
+            LookIconButton(Icons.more_horiz_rounded,
+                label: 'Change annuals',
+                onTap: () => showAnnualSeries(this.context, _detail)),
+        ],
+      ),
+    );
+  }
+
+  /// The regular issues, then the annuals; one group when sorted by state.
+  List<List<SeriesIssue>> get _groups => _unreadFirst || _detail.annuals.isEmpty
+      ? [_sorted]
+      : [_detail.regular, _detail.annuals];
+
   List<SeriesIssue> get _sorted {
     if (!_unreadFirst) return _detail.issues;
     const order = {'in_progress': 0, 'unread': 1, 'completed': 2};
@@ -577,18 +641,21 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     return Opacity(opacity: .4, child: AbsorbPointer(child: child));
   }
 
-  Widget _covers(BuildContext context, double width) {
-    final missing =
-        _unreadFirst ? const <int>[] : missingIssueNumbers(_detail.issues);
-    final entries = withGaps(_sorted, missing);
+  Widget _covers(
+      BuildContext context, double width, List<SeriesIssue> issues) {
+    final annuals = issues.first.annual;
+    final missing = _unreadFirst || annuals
+        ? const <int>[]
+        : missingIssueNumbers(_detail.issues);
+    final entries = withGaps(issues, missing);
     // Issues that filled a gap since the last build pop into place.
     final arrived = <String>{
       if (_lastMissing.isNotEmpty)
-        for (final i in _detail.issues)
-          if (_lastMissing.contains(int.tryParse(i.number?.trim() ?? '') ?? -1))
+        for (final i in issues)
+          if (!i.annual && _lastMissing.contains(int.tryParse(i.number?.trim() ?? '') ?? -1))
             i.id,
     };
-    _lastMissing = missing.toSet();
+    if (!annuals) _lastMissing = missing.toSet();
     final from = _riffleFrom ??= DateTime.now();
     final riffle =
         DateTime.now().difference(from) < const Duration(milliseconds: 600);
@@ -596,9 +663,12 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     final titled = _detail.issues.any((i) => lookIssueTitle(i) != null);
     return SliverGrid(
       gridDelegate: LookGridDelegate(
-        minWidth: width >= 700
+        minWidth: annuals
+            // "2024 Annual" needs more room than "#4".
+            ? math.max(width >= 700 ? 112 : 0, t.scale(94))
+            : width >= 700
             ? 112
-            : entries.length < 4
+            : math.max(entries.length, _detail.regular.length) < 4
                 ? 100
                 : 78,
         words: _issueWords(t, titled),
@@ -631,8 +701,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     );
   }
 
-  Widget _rows(BuildContext context) {
-    final issues = _sorted;
+  Widget _rows(BuildContext context, List<SeriesIssue> issues) {
     return SliverList.builder(
       itemCount: issues.length,
       itemBuilder: (context, i) => _dimmed(
@@ -1308,11 +1377,11 @@ String resumeLabel(SeriesDetail detail, SeriesIssue? issue) {
   if (again || issue == null || issue.status == 'completed') {
     return 'Read again';
   }
-  if (detail.issues.length == 1 || (issue.number ?? '').isEmpty) {
+  if (detail.issues.length == 1 || !issue.isNumbered) {
     return reading ? 'Keep reading' : 'Start reading';
   }
   final first = detail.readCount == 0 && !reading;
-  return '${first ? 'Start' : 'Read'} #${issue.number}';
+  return '${first ? 'Start' : 'Read'} ${issue.displayName}';
 }
 
 /// Marks a whole series and offers Undo, which puts each issue back where it
@@ -1374,6 +1443,9 @@ class LookSeriesMenu extends ConsumerWidget {
   final String id, name, line;
   final bool read, unread;
   final ValueChanged<bool> onRead;
+
+  /// Set for annuals shown by themselves: puts them in another series.
+  final VoidCallback? onMove;
   final LookSeriesEdit? edit;
 
   const LookSeriesMenu({
@@ -1384,6 +1456,7 @@ class LookSeriesMenu extends ConsumerWidget {
     required this.read,
     required this.unread,
     required this.onRead,
+    this.onMove,
     this.edit,
   });
 
@@ -1419,6 +1492,11 @@ class LookSeriesMenu extends ConsumerWidget {
                 icon: Icons.bookmark_add_outlined,
                 onTap: () =>
                     _next(context, (_) => LookCollectionSheet(seriesId: id))),
+          if (onMove case final move?)
+            LookRow('Put in another series',
+                subtitle: 'Shows them as that series’ annuals',
+                icon: Icons.move_down_rounded,
+                onTap: () => then(move)),
           if (edit != null) ...[
             LookRow('Edit details',
                 icon: Icons.edit_outlined,
@@ -1465,6 +1543,9 @@ class LookIssueMenu extends ConsumerWidget {
   final SeriesIssue issue;
   final String seriesId, seriesName;
 
+  /// The series this opened from, for what only an annual can do.
+  final SeriesDetail? detail;
+
   /// The page under the menu.
   final BuildContext page;
 
@@ -1473,6 +1554,7 @@ class LookIssueMenu extends ConsumerWidget {
       required this.issue,
       required this.seriesId,
       required this.seriesName,
+      this.detail,
       required this.page});
 
   @override
@@ -1483,7 +1565,6 @@ class LookIssueMenu extends ConsumerWidget {
     final total = issue.totalPages ?? 0;
     final accent = ref.watch(highlightProvider);
     final reader = ProviderScope.containerOf(context, listen: false).read;
-    final number = (issue.number ?? '').isNotEmpty;
     void then(VoidCallback act) {
       Navigator.pop(context);
       if (page.mounted) act();
@@ -1493,7 +1574,7 @@ class LookIssueMenu extends ConsumerWidget {
         setIssueReadState(reader, issue, read: read, awaitServer: false);
 
     return LookSheet(
-      title: number ? '$seriesName #${issue.number}' : issue.displayName,
+      title: issue.isNumbered ? issue.nameIn(seriesName) : issue.displayName,
       subtitle: [
         ?lookIssueTitle(issue),
         ?lookCoverDate(issue.coverDate),
@@ -1542,6 +1623,19 @@ class LookIssueMenu extends ConsumerWidget {
                 onTap: () => then(() => downloadIssue(
                     page, _pageRef(page), issue,
                     seriesId: seriesId, seriesName: seriesName))),
+          if (detail case final detail?
+              when issue.movable && ref.watch(connectivityProvider)) ...[
+            LookRow('Choose when to read it',
+                subtitle: readAfterLabel(detail, issue),
+                icon: Icons.low_priority_rounded,
+                onTap: () =>
+                    then(() => chooseReadAfter(page, detail, issue))),
+            if (annualSeriesOf(detail, issue) case final own?)
+              LookRow('Show as its own series',
+                  subtitle: own.name,
+                  icon: Icons.move_up_rounded,
+                  onTap: () => then(() => takeAnnualOut(page, own, detail))),
+          ],
           if (ref.watch(isCustomSourceProvider)) ...[
             LookRow('Edit details',
                 icon: Icons.edit_outlined,

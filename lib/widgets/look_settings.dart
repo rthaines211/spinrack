@@ -10,6 +10,7 @@ import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/download_item.dart';
 import '../models/server_source.dart';
+import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
@@ -268,6 +269,12 @@ class LookSettingsPage extends ConsumerWidget {
             subtitle: 'SpinRack as it was before',
             value: false,
             onChanged: ref.read(newLookProvider.notifier).useOldLook),
+      ]),
+      LookGroup('Library', children: [
+        LookSwitchRow('Count annuals',
+            subtitle: 'A series is finished once its annuals are read too',
+            value: ref.watch(countAnnualsProvider),
+            onChanged: ref.read(countAnnualsProvider.notifier).set),
       ]),
       // Hidden until the reader's settings load, so that a save can't write
       // defaults over the rest of them.
