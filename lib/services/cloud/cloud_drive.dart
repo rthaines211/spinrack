@@ -241,7 +241,9 @@ Future<CloudTokens> requestTokens(
   } catch (_) {}
   // Only this says the permission is gone; anything else can pass.
   throw CloudException(
-      error == 'invalid_grant' ? CloudProblem.signIn : CloudProblem.other,
+      error == 'invalid_grant' || error == 'interaction_required'
+          ? CloudProblem.signIn
+          : CloudProblem.other,
       'token ${res.statusCode} $error');
 }
 
@@ -305,6 +307,13 @@ abstract class CloudDrive {
         _refresh().whenComplete(() => _refreshing = null);
   }
 
+  String? _handedOut;
+
+  /// A token to put in an address's headers. [fresh]: the one handed out last
+  /// was refused.
+  Future<String> bearer(bool fresh) async =>
+      _handedOut = await accessToken(not: fresh ? _handedOut : null);
+
   Future<String> _refresh() async {
     final refresh = await tokens.read(sourceId);
     if (refresh == null) {
@@ -326,17 +335,19 @@ abstract class CloudDrive {
 
   /// Sends what [build] makes with a token in it, and again after a refused
   /// token or the break a busy cloud asks for. Throws [CloudException] for
-  /// anything that isn't a success.
+  /// anything that isn't a success. With [redirects] being sent elsewhere is
+  /// one.
   Future<http.StreamedResponse> send(
       http.BaseRequest Function(String token) build,
-      {Duration timeout = const Duration(seconds: 30)}) async {
+      {Duration timeout = const Duration(seconds: 30),
+      bool redirects = false}) async {
     String? refused;
     var waits = 0;
     while (true) {
       final token = await accessToken(not: refused);
       final res = await sendOnce(build(token), timeout: timeout);
       final code = res.statusCode;
-      if (code >= 200 && code < 300) return res;
+      if (code >= 200 && code < (redirects ? 400 : 300)) return res;
       if (code == 401 && refused == null) {
         unawaited(res.stream.drain<void>().catchError((_) {}));
         refused = token;
@@ -353,8 +364,60 @@ abstract class CloudDrive {
         waits++;
         continue;
       }
-      throw await problemOf(res);
+      final e = await problemOf(res);
+      // Said in the body, not in the number.
+      if (e.problem == CloudProblem.busy && waits < 3) {
+        await pause(Duration(seconds: 1 << waits));
+        waits++;
+        continue;
+      }
+      throw e;
     }
+  }
+
+  /// Every comic below [top] for a cloud with no listing that goes all the way
+  /// down: folder by folder, a few at once.
+  Future<List<CloudFile>> crawl(CloudFolder top,
+      {void Function(int found)? onProgress, int atOnce = 4}) async {
+    final found = <CloudFile>[];
+    // A shortcut can lead back up.
+    final seen = {top.id};
+    var level = [(folder: top, below: '')];
+    while (level.isNotEmpty) {
+      final next = <({CloudFolder folder, String below})>[];
+      for (var i = 0; i < level.length; i += atOnce) {
+        final some = level.skip(i).take(atOnce).toList();
+        final listings = await Future.wait([
+          for (final f in some)
+            list(f.folder).then<CloudListing>((l) => l, onError: (Object e) {
+              // Deleted or locked since its parent was listed. Anything else
+              // ends it: half a library would take the rest off the shelf.
+              if (e is CloudException &&
+                  e.problem == CloudProblem.gone &&
+                  f.folder.id != top.id) {
+                return (folders: <CloudFolder>[], files: <CloudFile>[]);
+              }
+              throw e;
+            }),
+        ]);
+        for (final (n, l) in listings.indexed) {
+          final below = some[n].below;
+          found.addAll([for (final f in l.files) f.inFolder(below)]);
+          for (final f in l.folders) {
+            if (!seen.add(f.id)) continue;
+            next.add((
+              folder: f,
+              below: below.isEmpty ? f.name : '$below/${f.name}'
+            ));
+          }
+        }
+        onProgress?.call(found.length);
+      }
+      level = next;
+    }
+    // Two ways to one file: it is one comic.
+    final ids = <String>{};
+    return [for (final f in found) if (ids.add(f.id)) f];
   }
 
   /// Tests don't wait.
@@ -491,7 +554,13 @@ abstract class CloudDrive {
         waited = true;
         continue;
       }
-      throw await problemOf(res);
+      final e = await problemOf(res);
+      if (e.problem == CloudProblem.busy && !waited) {
+        await pause(const Duration(seconds: 2));
+        waited = true;
+        continue;
+      }
+      throw e;
     }
   }
 }

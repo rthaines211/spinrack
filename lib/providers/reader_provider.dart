@@ -11,7 +11,7 @@ import '../models/series.dart';
 import '../config/source_urls.dart';
 import '../models/server_source.dart';
 import '../services/download_manager.dart';
-import '../services/cloud/cloud_client.dart' show isCloudWholeFile;
+import '../services/cloud/cloud_client.dart';
 import '../services/cloud/cloud_drive.dart';
 import '../services/cloud/clouds.dart';
 import '../services/cloud/remote_zip.dart' show NotRemoteZip;
@@ -181,17 +181,16 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       }
     });
 
-    final source = ref.read(activeSourceProvider);
-    final manager = ref.read(downloadManagerProvider);
+    late final source = ref.read(activeSourceProvider);
 
     // A catalog that serves whole files, not pages (Calibre-Web, BookOrbit),
     // and a cloud's CBR or PDF: get the file first, then read it from the
     // device like a download. Free, unlike a download: it's the only way to
     // read these, and the copy goes when the reader closes (DownloadManager).
-    final cloud = source.type.isCloud;
+    final cloud = _client is CloudClient;
     var fileComic = cloud
         ? isCloudWholeFile(comicId)
-        : source.type == SourceType.opds && isOpdsFileComic(comicId);
+        : isOpdsFileComic(comicId) && source.type == SourceType.opds;
 
     ComicInfo? info;
     String? infoSource;
@@ -223,7 +222,8 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       }
     }
 
-    if (fileComic && manager != null && isOnline) {
+    final manager = fileComic ? ref.read(downloadManagerProvider) : null;
+    if (manager != null && isOnline) {
       try {
         await manager.fetchToRead(
           comicId: comicId,

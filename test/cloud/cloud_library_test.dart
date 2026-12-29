@@ -156,6 +156,15 @@ void main() {
       box.files['/Comics/Read/Saga #1.cbz'] = f;
       await engine.sync(force: true);
       expect((await e.db.watchComicProgress(id).first)?.currentPage, 1);
+      // Out of the folder and back in.
+      final moved = box.files.remove('/Comics/Read/Saga #1.cbz')!;
+      box.files['/Elsewhere/Saga #1.cbz'] = moved;
+      await engine.sync(force: true);
+      expect(await client(e).files(), hasLength(2));
+      expect(await e.db.watchReadingList(listedOnly: true).first, isEmpty);
+      box.files['/Comics/Read/Saga #1.cbz'] = moved;
+      await engine.sync(force: true);
+      expect((await e.db.watchComicProgress(id).first)?.currentPage, 1);
       // Deleted: gone from the library.
       box.files.remove('/Comics/Read/Saga #1.cbz');
       await engine.sync(force: true);

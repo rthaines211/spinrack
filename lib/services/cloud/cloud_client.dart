@@ -77,10 +77,18 @@ class CloudClient extends ApiClient with LocalReaderData {
     return files;
   }
 
+  /// Every comic this cloud ever listed. The mirror drops the progress of a
+  /// comic it isn't told about, and one that is out of the library folder for
+  /// now can come back.
+  final _seen = <String>{};
+
   Future<List<CloudFile>> _saved() async {
     try {
+      final j = jsonDecode(await File(indexPath!).readAsString())
+          as Map<String, dynamic>;
+      _seen.addAll((j['seen'] as List).cast());
       return [
-        for (final e in jsonDecode(await File(indexPath!).readAsString()) as List)
+        for (final e in j['files'] as List)
           CloudFile.fromJson(e as Map<String, dynamic>),
       ];
     } catch (_) {
@@ -93,7 +101,10 @@ class CloudClient extends ApiClient with LocalReaderData {
     if (path == null) return;
     final tmp = File('$path.tmp');
     await tmp.parent.create(recursive: true);
-    await tmp.writeAsString(jsonEncode([for (final f in files) f.toJson()]));
+    await tmp.writeAsString(jsonEncode({
+      'files': [for (final f in files) f.toJson()],
+      'seen': [..._seen],
+    }));
     await tmp.rename(path);
   }
 
@@ -113,6 +124,7 @@ class CloudClient extends ApiClient with LocalReaderData {
       }
     }
     _files = _know(found);
+    _seen.addAll(found.map(cloudComicId));
     await _save(found);
     final series = cloudSeries(found, folder);
     return SyncResponse(
@@ -120,7 +132,7 @@ class CloudClient extends ApiClient with LocalReaderData {
       series: series,
       progress: const [],
       seriesIds: [for (final s in series) s['id'] as String],
-      progressIds: [for (final f in found) cloudComicId(f)],
+      progressIds: [..._seen],
       serverHasQueues: false,
     );
   }

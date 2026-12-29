@@ -145,20 +145,14 @@ class DropboxDrive extends CloudDrive {
     ];
   }
 
-  String? _refused;
-
   @override
-  Future<CloudFileAddress> address(String id, {bool fresh = false}) async {
-    final token = await accessToken(not: fresh ? _refused : null);
-    _refused = token;
-    return (
-      url: _content,
-      headers: {
-        HttpHeaders.authorizationHeader: 'Bearer $token',
-        'Dropbox-API-Arg': asciiJson({'path': id}),
-      }
-    );
-  }
+  Future<CloudFileAddress> address(String id, {bool fresh = false}) async => (
+        url: _content,
+        headers: {
+          HttpHeaders.authorizationHeader: 'Bearer ${await bearer(fresh)}',
+          'Dropbox-API-Arg': asciiJson({'path': id}),
+        }
+      );
 
   @override
   Future<void> revoke() async {
