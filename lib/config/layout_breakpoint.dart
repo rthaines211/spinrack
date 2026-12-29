@@ -42,12 +42,17 @@ class LayoutBreakpoint {
   /// view still says iPad.
   static String get deviceNoun {
     final (tablet, phone) = isAndroid ? ('tablet', 'phone') : ('iPad', 'iPhone');
+    return isTabletDevice ? tablet : phone;
+  }
+
+  /// Whether the screen in use is a tablet's, however wide the app's window.
+  static bool get isTabletDevice {
     final views = PlatformDispatcher.instance.views;
-    if (views.isEmpty) return tablet;
+    if (views.isEmpty) return true;
     final d = views.first.display;
     // 700, not 600: the iPhone Duo's inner screen is 626pt; the smallest
     // iPad (mini) is 744pt. A foldable's outer screen is a phone, unfolded a
     // tablet: the display is the screen in use.
-    return d.size.shortestSide / d.devicePixelRatio >= 700 ? tablet : phone;
+    return d.size.shortestSide / d.devicePixelRatio >= 700;
   }
 }

@@ -116,6 +116,12 @@ class _DashedRRectPainter extends CustomPainter {
       old.color != color || old.radius != radius || old.strokeWidth != strokeWidth;
 }
 
+/// A square dashed frame, for look D's missing issues.
+class DashedFramePainter extends _DashedRRectPainter {
+  const DashedFramePainter({required super.color})
+      : super(radius: 0, strokeWidth: 2);
+}
+
 /// Pops a just-arrived issue into the slot its gap placeholder held.
 /// [play] is read once, when the tile first mounts.
 class PopIn extends StatefulWidget {

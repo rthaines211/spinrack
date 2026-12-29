@@ -7,6 +7,7 @@ import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/download_provider.dart';
 import '../config/layout_breakpoint.dart';
+import 'look_controls.dart';
 
 /// Before a series download: how many issues, roughly how big, and whether it
 /// fits. Returns the issues to queue, or null if cancelled.
@@ -17,7 +18,21 @@ Future<List<SeriesIssue>?> showSeriesDownloadSheet(
   required Map<String, String> headers,
   required Set<String> onDevice,
   required Color accent,
+  bool look = false,
 }) {
+  if (look) {
+    return showLookSheet<List<SeriesIssue>>(
+      context,
+      (_) => _SeriesDownloadSheet(
+        detail: detail,
+        source: source,
+        headers: headers,
+        onDevice: onDevice,
+        accent: accent,
+        look: true,
+      ),
+    );
+  }
   return showModalBottomSheet<List<SeriesIssue>>(
     context: context,
     backgroundColor: context.scheme.s1,
@@ -41,12 +56,16 @@ class _SeriesDownloadSheet extends StatefulWidget {
   final Set<String> onDevice;
   final Color accent;
 
+  /// Look D's sheet and options.
+  final bool look;
+
   const _SeriesDownloadSheet({
     required this.detail,
     required this.source,
     required this.headers,
     required this.onDevice,
     required this.accent,
+    this.look = false,
   });
 
   @override
@@ -120,6 +139,7 @@ class _SeriesDownloadSheetState extends State<_SeriesDownloadSheet> {
   @override
   Widget build(BuildContext context) {
     final measuring = _sizes == null;
+    if (widget.look) return _look(context, measuring);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
@@ -158,6 +178,61 @@ class _SeriesDownloadSheetState extends State<_SeriesDownloadSheet> {
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _look(BuildContext context, bool measuring) {
+    final some = _unread.isNotEmpty && _unread.length < _all.length;
+    return LookSheet(
+      title: 'Download',
+      subtitle: measuring
+          ? 'Checking sizes…'
+          : _free == null
+              ? null
+              : '${_fmt(_free!)} free on this ${LayoutBreakpoint.deviceNoun}',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_all.isEmpty)
+            Text('Every issue is already on this ${LayoutBreakpoint.deviceNoun}.',
+                style: TextStyle(
+                    fontSize: 16.5, height: 1.35, color: context.scheme.tx))
+          else ...[
+            if (some) _lookOption('Unread issues', _unread, main: true),
+            _lookOption(
+                _all.length == widget.detail.issues.length
+                    ? 'Every issue'
+                    : 'Everything not downloaded yet',
+                _all,
+                main: !some),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _lookOption(String label, List<SeriesIssue> issues,
+      {required bool main}) {
+    final total = _total(issues);
+    final tooBig = total != null && _free != null && total > _free!;
+    final n = issues.length;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6, bottom: 6),
+      child: LookChoice(
+        label,
+        line: [
+          '$n ${n == 1 ? 'issue' : 'issues'}',
+          if (total != null) 'about ${_fmt(total)}',
+          if (tooBig) 'more than fits on this ${LayoutBreakpoint.deviceNoun}',
+        ].join(', '),
+        main: main,
+        onTap: tooBig
+            ? null
+            : () {
+                HapticFeedback.mediumImpact();
+                Navigator.pop(context, issues);
+              },
       ),
     );
   }

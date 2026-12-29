@@ -1,5 +1,7 @@
 // lib/providers/grid_density_provider.dart
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/layout_breakpoint.dart';
+import 'new_look_provider.dart';
 import 'providers.dart';
 
 const _prefsKey = 'grid_density';
@@ -13,7 +15,11 @@ class GridDensityNotifier extends Notifier<int> {
   @override
   int build() {
     final stored = ref.watch(sharedPrefsProvider).getInt(_prefsKey);
-    return _valid.contains(stored) ? stored! : _default;
+    if (_valid.contains(stored)) return stored!;
+    // Look D shows whole covers: three across a phone, not four.
+    return ref.watch(newLookProvider) && !LayoutBreakpoint.isTabletDevice
+        ? 3
+        : _default;
   }
 
   void select(int columns) {

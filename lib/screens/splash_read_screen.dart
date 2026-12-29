@@ -43,10 +43,6 @@ import 'series_detail_screen.dart';
 class SplashReadScreen extends ConsumerWidget {
   const SplashReadScreen({super.key});
 
-  /// Room under the page for the floating tab bar (phones; the iPad has the
-  /// rail). ponytail: goes with the bar in step 3.
-  static const _tabBarRoom = 86.0;
-
   /// How much of the row under the page an upright iPad shows: its title and
   /// the top of its covers.
   static const _peek = 96.0;
@@ -136,9 +132,7 @@ class SplashReadScreen extends ConsumerWidget {
   Widget _tall(BuildContext context, BoxConstraints box, Widget cover,
       Widget words, ReadTabData? data, bool offline, StripeColors stripe) {
     final big = box.maxWidth >= 560;
-    final bottom = LayoutBreakpoint.isTablet(context)
-        ? MediaQuery.paddingOf(context).bottom + 12
-        : _tabBarRoom;
+    final bottom = MediaQuery.paddingOf(context).bottom + 12;
     const rows = EdgeInsets.symmetric(horizontal: 20);
     final justAdded =
         big ? data?.justAdded ?? const <Series>[] : const <Series>[];

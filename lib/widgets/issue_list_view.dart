@@ -231,31 +231,33 @@ class IssueListRow extends ConsumerWidget {
             DownloadButton(
               comicId: issue.id,
               sourceId: ref.read(activeSourceProvider).id,
-              onTap: () {
-                final source = ref.read(activeSourceProvider);
-                if (!requireProDownloads(
-                    context, ref, ['${source.id}/${issue.id}'])) {
-                  return;
-                }
-                ref.read(downloadManagerProvider)?.enqueue(
-                  comicId: issue.id,
-                  sourceId: source.id,
-                  seriesId: seriesId,
-                  seriesName: seriesName,
-                  comicName: issue.name,
-                  comicUrl: source.comicDownload(issue.id),
-                  headers: {
-                    'Content-Type': 'application/json',
-                    'X-Device-ID': ref.read(serverConfigProvider).deviceId,
-                  },
-                );
-              },
+              onTap: () => downloadIssue(context, ref, issue,
+                  seriesId: seriesId, seriesName: seriesName),
             ),
           ],
         ),
       ),
     );
   }
+}
+
+/// Starts one issue's download, or the Pro sheet once the free ones are used.
+void downloadIssue(BuildContext context, WidgetRef ref, SeriesIssue issue,
+    {required String seriesId, required String seriesName}) {
+  final source = ref.read(activeSourceProvider);
+  if (!requireProDownloads(context, ref, ['${source.id}/${issue.id}'])) return;
+  ref.read(downloadManagerProvider)?.enqueue(
+        comicId: issue.id,
+        sourceId: source.id,
+        seriesId: seriesId,
+        seriesName: seriesName,
+        comicName: issue.name,
+        comicUrl: source.comicDownload(issue.id),
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Device-ID': ref.read(serverConfigProvider).deviceId,
+        },
+      );
 }
 
 /// Asks, then deletes an imported comic from the device. The download
