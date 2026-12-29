@@ -9,7 +9,7 @@ The app works on Ryan's Macs. These are what it needs before anyone else can ins
 | # | What's missing | State |
 |---|---|---|
 | 1 | Signed with a Developer ID, hardened runtime, notarized by Apple | Scripts ready, not run yet |
-| 2 | Updates itself | Sparkle is wired in; waits for Ryan's update key |
+| 2 | Updates itself | Sparkle is wired in with the update key; an update not tried yet |
 | 3 | A disk image to download | `release.sh` makes it, not run yet |
 | 4 | Shows the licenses of its server, the code inside it (unarr is LGPL) and Sparkle | Done: LCS > Licenses |
 | 5 | A privacy text that is true for LCS | Done: LCS > Privacy, `PRIVACY.md` |
@@ -24,6 +24,8 @@ nobody has built; it isn't needed for a download. 7 is this. 8 (`gutter-server/m
 there and comes after 7.
 
 ## Once only (Ryan)
+
+Done on Dec 29, 2026, on the Mac mini. Kept for a new Mac.
 
 On the Mac mini, in `~/Projects/gutter`. No session should do these or see what you type.
 
@@ -42,7 +44,8 @@ On the Mac mini, in `~/Projects/gutter`. No session should do these or see what 
    xcrun notarytool store-credentials spinrack-notary --team-id N5CXCS4RMU
    ```
 
-   It also asks for your Apple Account email. If it first asks for an API key, press Return.
+   It also asks for your Apple Account email: the one that owns the developer team, and the password must
+   come from that account. If it first asks for an API key, press Return.
 
 3. **Update key.** This makes the key and prints its public half:
 
