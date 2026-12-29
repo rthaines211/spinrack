@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/reader_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/providers.dart';
+import '../providers/stats_provider.dart';
 import '../models/reader_settings.dart';
 import '../services/page_sound.dart';
 import '../models/series.dart';
@@ -2622,6 +2623,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _sessionTracker.updateCaptures(
       client: client,
       syncQueue: ref.watch(syncQueueProvider),
+      // Read before dispose: the session is posted after this screen is gone.
+      onRecorded: ref.read(sessionsRecordedProvider.notifier).bump,
     );
 
     // Wait for both reader data and settings before showing content

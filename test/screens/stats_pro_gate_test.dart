@@ -37,4 +37,56 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Restore Purchases'), findsOneWidget);
   });
+
+  // Pushed from More on the phone, Stats must offer a way back (it had none);
+  // as a rail tab it has nothing to go back to.
+  for (final pro in [false, true]) {
+    testWidgets('pushed Stats has a Back button (pro: $pro)', (t) async {
+      isStore = !pro;
+      addTearDown(() => isStore = false);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          proStoreProvider.overrideWithValue(FakeProStore()),
+          statsSummaryProvider.overrideWith((ref) => Completer<Never>().future),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const StatsScreen())),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await t.tap(find.text('open'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.byType(StatsScreen), findsOneWidget);
+      await t.tap(find.byTooltip('Back'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(find.byType(StatsScreen), findsNothing);
+      expect(find.text('open'), findsOneWidget);
+    });
+  }
+
+  testWidgets('Stats as a root screen shows no Back button', (t) async {
+    isStore = true;
+    addTearDown(() => isStore = false);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        proStoreProvider.overrideWithValue(FakeProStore()),
+      ],
+      child: const MaterialApp(home: StatsScreen()),
+    ));
+    await t.pump();
+    expect(find.byTooltip('Back'), findsNothing);
+  });
 }
