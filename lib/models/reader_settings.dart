@@ -9,7 +9,8 @@ class ReaderSettings {
   /// 'right' | 'left': the hand holding the device in the one-handed
   /// 'thumb' layout; its zones and long-press menu sit on that side.
   final String thumbHand;
-  /// 'single' | 'double' (Mac). Kept on the device, not in toJson.
+  /// 'single' | 'double' (the Mac, and an iPad held sideways). Kept on the
+  /// device, not in toJson.
   final String pageLayout;
   bool get leftHand => thumbHand == 'left';
   /// 'off' | 'panels' | 'bubbles'.
