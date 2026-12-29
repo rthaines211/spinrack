@@ -302,6 +302,14 @@ bool pageReady(WidgetTester tester) => tester
     )
     .any((o) => o.opacity == 1);
 
+/// Waits for the page on screen to be ready, then a few rounds more for its
+/// neighbours. Returns as soon as that's done, so a test with several of these
+/// doesn't run out of time on a busy machine, and waits longer when it must.
+Future<void> settlePage(WidgetTester tester) async {
+  await settleUntil(tester, () => pageReady(tester));
+  await settleImages(tester, rounds: 5);
+}
+
 /// Tear the reader down and burn residual timers (
 /// progress debounce, HTTP keepalive, _saveProgress timeout) so
 /// flutter_test's pending-timer check passes.
