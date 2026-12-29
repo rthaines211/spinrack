@@ -310,6 +310,7 @@ class LookSeriesTile extends StatelessWidget {
       ),
     );
     return Semantics(
+      container: true,
       button: true,
       excludeSemantics: true,
       label: [
@@ -692,6 +693,7 @@ class _Filters extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.only(right: 8),
                 child: Semantics(
+                  container: true,
                   button: true,
                   label: 'Remove filter $label',
                   excludeSemantics: true,
