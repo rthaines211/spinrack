@@ -4,6 +4,7 @@ import '../models/creator_profile.dart';
 import '../services/creator_view.dart';
 import '../services/mirror/mirror_database.dart';
 import 'connectivity_provider.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
 
@@ -21,8 +22,11 @@ final creatorsProvider =
     // recovers once the app comes back online, instead of being stuck.
     if (!ref.watch(libraryFeaturesProvider)) return const [];
     ref.watch(connectivityProvider);
+    final hidden = ref.watch(hiddenSeriesProvider);
     final client = ref.watch(apiClientProvider);
-    return client.fetchCreators();
+    return [
+      for (final c in await client.fetchCreators()) ?hidden.leaveOutOf(c),
+    ];
   },
   // See issueCreditsProvider: fail fast offline rather than retrying up to
   // 10x with backoff and showing shimmer for ~40s.
@@ -48,6 +52,7 @@ final creatorProfileProvider = FutureProvider.autoDispose
     return _ownedFallback(key, mirror, offline: false);
   }
 
+  final hidden = ref.watch(hiddenSeriesProvider).ids;
   final client = ref.watch(apiClientProvider);
   CreatorProfile? profile;
   try {
@@ -66,7 +71,10 @@ final creatorProfileProvider = FutureProvider.autoDispose
     final mirror = await ref.watch(mirrorLibraryProvider.future);
     return _ownedFallback(key, mirror, offline: false);
   }
-  return (profile: profile, offline: false);
+  return (
+    profile: hidden.isEmpty ? profile : profile.without(hidden),
+    offline: false
+  );
 });
 
 final volumeInfoProvider = FutureProvider.autoDispose.family<VolumeInfo, int>(

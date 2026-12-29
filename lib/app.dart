@@ -27,6 +27,7 @@ import 'widgets/connectivity_overlay.dart';
 import 'widgets/look_theme.dart';
 import 'widgets/look_motion.dart';
 import 'widgets/reduce_motion.dart';
+import 'widgets/series_lock.dart';
 import 'widgets/spinrack_splash.dart';
 
 /// Lets code outside the widget tree (notification taps) push routes.
@@ -69,9 +70,13 @@ class ComicReaderApp extends ConsumerWidget {
       builder: (context, child) {
         final splash = SpinRackSplash(child: child ?? const SizedBox.shrink());
         // On the Mac the Server page and Series' banner say it instead.
-        final app = needsServer || isMac
+        final page = needsServer || isMac
             ? splash
             : ConnectivityOverlay(child: splash);
+        // Over the splash and every route: a locked comic left open.
+        final app = isMac
+            ? page
+            : LockKeeper(navigator: navigatorKey, child: page);
         // Look D: the clock and battery follow the theme, except over a
         // screen that says otherwise (Read's cover).
         if (ref.watch(newLookProvider)) {

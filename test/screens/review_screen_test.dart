@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/services/push_service.dart';
@@ -37,6 +38,7 @@ void main() {
     container = ProviderContainer(
       overrides: [
         gutterFeaturesProvider.overrideWithValue(true),
+        hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
         apiClientProvider.overrideWithValue(ApiClient(
           baseUrl: 'http://test',
           deviceId: 'd',

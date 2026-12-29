@@ -11,6 +11,9 @@ class ReadingSessionTracker {
   final String comicId;
   final String Function() deriveSeriesId;
 
+  /// Reading privately: nothing is timed or sent while this is set.
+  bool private = false;
+
   ApiClient? client;
   SyncQueue? syncQueue;
   /// Called once a session is saved (not when it's queued offline).
@@ -52,6 +55,10 @@ class ReadingSessionTracker {
   }
 
   void endSessionWithPage(int currentPage) {
+    if (private) {
+      _sessionStart = null;
+      return;
+    }
     if (_sessionStart == null || client == null) return;
     final startedAt = _sessionStart!;
     final durationS = DateTime.now().difference(startedAt).inSeconds;

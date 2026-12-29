@@ -33,6 +33,10 @@ class ReaderMoreMenu extends StatelessWidget {
   /// Null hides the item.
   final VoidCallback? onCredits;
 
+  /// Starts or ends private reading. Null hides the item.
+  final VoidCallback? onPrivate;
+  final bool private;
+
   /// Look D on a phone: the menu is a [LookSheet] under this name instead of
   /// a list by its button.
   final String? sheetTitle;
@@ -51,12 +55,14 @@ class ReaderMoreMenu extends StatelessWidget {
     this.onFixPanels,
     this.onFixBalloons,
     this.onCredits,
+    this.onPrivate,
+    this.private = false,
     this.sheetTitle,
     this.onSleepTimer,
   });
 
   /// The most items worth a rail button each instead of a menu.
-  static const inlineMax = 3;
+  static const inlineMax = 4;
 
   List<MoreItem> get items => [
       if (onChapters case final chapters?) (Icons.toc, 'Chapters', chapters),
@@ -71,6 +77,10 @@ class ReaderMoreMenu extends StatelessWidget {
         (Icons.info_outline, 'Issue details', details),
       if (onCredits case final credits?)
         (Icons.people_alt_outlined, 'Credits', credits),
+      if (onPrivate case final turn?)
+        private
+            ? (Icons.visibility_rounded, 'Stop reading privately', turn)
+            : (Icons.visibility_off_outlined, 'Read privately', turn),
       if (onSleepTimer case final sleep?)
         (Icons.bedtime_outlined, 'Sleep timer', sleep),
       ];

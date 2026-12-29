@@ -30,6 +30,9 @@ class ReaderTopBar extends ConsumerWidget {
   /// Issue title or current chapter; shown uppercased before the time left.
   final String? subtitleLead;
 
+  /// Reading privately: marked beside the title.
+  final bool private;
+
   /// Pages after the current one; the time left comes from [formatMinutesLeft].
   final int pagesLeft;
   final bool isBookmarked;
@@ -71,6 +74,7 @@ class ReaderTopBar extends ConsumerWidget {
     super.key,
     required this.title,
     this.subtitleLead,
+    this.private = false,
     required this.pagesLeft,
     required this.isBookmarked,
     required this.isSettingsOpen,
@@ -103,6 +107,7 @@ class ReaderTopBar extends ConsumerWidget {
 
   String _subtitle(double secondsPerPage) {
     final parts = [
+      if (private) 'Private',
       subtitleLead?.trim() ?? '',
       // Empty at 0 pages.
       formatMinutesLeft(pagesLeft, secondsPerPage: secondsPerPage),
@@ -372,7 +377,9 @@ class ReaderTopBar extends ConsumerWidget {
                                 border:
                                     Border.all(color: Colors.black, width: 3)),
                             child: LookReaderTitle(title,
-                                fontSize: 24, onTap: onTitleTap),
+                                private: private,
+                                fontSize: 24,
+                                onTap: onTitleTap),
                           ),
                         ))
                     : glass(
@@ -404,9 +411,12 @@ class ReaderTopBar extends ConsumerWidget {
                   18 -
                   (sleepRemaining?.call() == null ? 0 : 34);
               final fits =
-                  LookReaderTitle.widthOf(context, title, size) <= room;
+                  LookReaderTitle.widthOf(context, title, size,
+                          private: private) <=
+                      room;
               final tag =
-                  LookReaderTitle(title, fontSize: size, onTap: onTitleTap);
+                  LookReaderTitle(title,
+                      private: private, fontSize: size, onTap: onTitleTap);
               final row = Row(children: [
                 back,
                 const SizedBox(width: 6),

@@ -166,6 +166,27 @@ class StatsSummary {
     required this.hourHistogram,
   });
 
+  StatsSummary copyWith({
+    List<SeriesPages>? topSeries,
+    List<NameCount>? topGenres,
+    List<NameCount>? topPublishers,
+    List<NameCount>? topWriters,
+  }) =>
+      StatsSummary(
+        allTime: allTime,
+        thisWeek: thisWeek,
+        thisMonth: thisMonth,
+        pagesPerDay: pagesPerDay,
+        topGenres: topGenres ?? this.topGenres,
+        topPublishers: topPublishers ?? this.topPublishers,
+        topSeries: topSeries ?? this.topSeries,
+        topWriters: topWriters ?? this.topWriters,
+        avgSessionS: avgSessionS,
+        completionRate: completionRate,
+        streak: streak,
+        hourHistogram: hourHistogram,
+      );
+
   factory StatsSummary.fromJson(Map<String, dynamic> json) {
     return StatsSummary(
       allTime: PeriodStats.fromJson(json['all_time'] as Map<String, dynamic>),

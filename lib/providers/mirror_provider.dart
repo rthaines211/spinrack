@@ -10,6 +10,7 @@ import '../services/mirror/sync_engine.dart';
 import '../services/mirror/sync_progress.dart';
 import 'mac_server_provider.dart';
 import 'cache_providers.dart';
+import 'lock_provider.dart';
 import 'providers.dart';
 import 'source_provider.dart';
 
@@ -84,11 +85,12 @@ final coverSyncerProvider = Provider<CoverSyncer?>((ref) {
   );
 });
 
-/// Unfiltered mirrored library — base stream for libraryProvider, facets,
-/// and home shelves.
+/// The mirrored library with no filter on it — base stream for facets, home
+/// shelves and every page that names series. Locked series are left out.
 final mirrorLibraryProvider = StreamProvider<List<MirrorSeries>>((ref) {
   if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
-  return ref.watch(mirrorDbProvider).watchLibrary();
+  final hidden = ref.watch(hiddenSeriesProvider);
+  return ref.watch(mirrorDbProvider).watchLibrary().map(hidden.leaveOut);
 });
 
 /// Synced cover path per issue id ([MirrorDatabase.watchIssueCoverPaths]).

@@ -13,6 +13,7 @@ import '../models/series.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/reading_pace_provider.dart';
@@ -79,21 +80,30 @@ class LookChromeBox extends StatelessWidget {
 class LookReaderTitle extends ConsumerWidget {
   final String title;
   final double fontSize;
+
+  /// Reading privately: an eye with a line through it, before the name.
+  final bool private;
   final VoidCallback? onTap;
   const LookReaderTitle(this.title,
-      {super.key, this.fontSize = 20, required this.onTap});
+      {super.key,
+      this.fontSize = 20,
+      this.private = false,
+      required this.onTap});
 
   static const _pad = 10.0;
+  static const _markGap = 7.0;
 
   /// How wide the tag is with all of its words.
-  static double widthOf(BuildContext context, String title, double fontSize) {
+  static double widthOf(BuildContext context, String title, double fontSize,
+      {bool private = false}) {
     final p = TextPainter(
         text: TextSpan(
             text: title, style: lookDisplayStyle(title, fontSize: fontSize)),
         textDirection: Directionality.of(context),
         textScaler: _scaler(context))
       ..layout();
-    final width = p.width + _pad * 2 + 1;
+    final width =
+        p.width + _pad * 2 + 1 + (private ? fontSize + _markGap : 0);
     p.dispose();
     return width;
   }
@@ -107,7 +117,7 @@ class LookReaderTitle extends ConsumerWidget {
     return Semantics(
       container: true,
       button: onTap != null,
-      label: title,
+      label: private ? '$title, reading privately' : title,
       hint: onTap == null ? null : 'Issue details',
       excludeSemantics: true,
       onTap: onTap,
@@ -122,12 +132,25 @@ class LookReaderTitle extends ConsumerWidget {
             child: Container(
               color: fill,
               padding: const EdgeInsets.fromLTRB(_pad, 6, _pad, 4),
-              child: Text(title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textScaler: _scaler(context),
-                  style: lookDisplayStyle(title,
-                      fontSize: fontSize, color: Scheme.onAccent(fill))),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (private)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: _markGap),
+                      child: Icon(Icons.visibility_off_rounded,
+                          size: fontSize, color: Scheme.onAccent(fill)),
+                    ),
+                  Flexible(
+                    child: Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textScaler: _scaler(context),
+                        style: lookDisplayStyle(title,
+                            fontSize: fontSize, color: Scheme.onAccent(fill))),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -180,9 +203,13 @@ final endPicksProvider = StreamProvider.autoDispose
     .family<List<ReadingProgress>, String>((ref, comicId) {
   final online = ref.watch(connectivityProvider);
   final here = online ? null : ref.watch(onDeviceProvider).comicIds;
+  final hidden = ref.watch(hiddenSeriesProvider).ids;
   return ref.watch(mirrorDbProvider).watchReadingList().map((all) => [
         for (final p in all)
-          if (p.comicId != comicId && (here?.contains(p.comicId) ?? true)) p,
+          if (p.comicId != comicId &&
+              !hidden.contains(p.seriesId) &&
+              (here?.contains(p.comicId) ?? true))
+            p,
       ].take(4).toList());
 });
 

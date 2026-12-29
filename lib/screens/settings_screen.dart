@@ -12,6 +12,7 @@ import '../widgets/look_controls.dart';
 import '../widgets/look_settings.dart';
 import '../widgets/privacy_sheet.dart';
 import '../widgets/spinrack_mark.dart';
+import '../services/device_lock.dart';
 import '../widgets/reader_settings_form.dart' show sleepSettingsRows;
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
@@ -346,7 +347,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       onTap: () => showProSheet(context),
                     ),
                     _NavRow(
-                      label: 'Privacy',
+                      label: 'Privacy policy',
                       onTap: () => showModalBottomSheet<void>(
                         context: context,
                         isScrollControlled: true,
@@ -356,6 +357,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ],
                 ),
+
+                if (canReadPrivately)
+                  _Section(
+                    icon: Icons.lock_outline,
+                    iconColor: context.scheme.t2,
+                    title: 'Privacy',
+                    children: const [
+                      Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 16),
+                          child: PrivacyRows()),
+                    ],
+                  ),
 
                 // Diagnostics (personal only: the log names servers and paths)
                 if (!isStore) Builder(builder: (context) {

@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/series.dart';
 import '../models/smart_filter.dart';
+import 'lock_provider.dart';
 import 'providers.dart';
 
 final smartFilterListProvider =
@@ -13,8 +14,12 @@ final smartFilterListProvider =
 
 final smartFilterSeriesProvider =
     FutureProvider.autoDispose.family<List<Series>, int>((ref, filterId) async {
+  final hidden = ref.watch(hiddenSeriesProvider);
   final client = ref.watch(apiClientProvider);
-  return client.fetchSmartFilterSeries(filterId);
+  final found = await client.fetchSmartFilterSeries(filterId);
+  return hidden.isEmpty
+      ? found
+      : found.where((s) => !hidden.covers(s)).toList();
 });
 
 class SmartFilterNotifier extends Notifier<AsyncValue<void>> {

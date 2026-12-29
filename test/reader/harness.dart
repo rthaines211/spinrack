@@ -211,6 +211,7 @@ Future<ReaderHarness> pumpReader(
   MirrorDatabase? mirrorDb,
   Map<String, Object> extraPrefs = const {},
   bool overRoute = false,
+  bool private = false,
 }) async {
   // The first-run tap-zone hint is covered by its own widget test; mark it
   // already-shown here so it never overlays the reader in these tests. The
@@ -234,6 +235,7 @@ Future<ReaderHarness> pumpReader(
     initialPage: initialPage,
     seriesIssues: seriesIssues,
     currentIssueIndex: currentIssueIndex,
+    private: private,
   );
   await tester.pumpWidget(ProviderScope(
     overrides: [

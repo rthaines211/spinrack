@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../providers/cache_providers.dart';
+import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/source_provider.dart';
 import 'look_controls.dart';
@@ -21,8 +22,10 @@ final wallCoversProvider = FutureProvider.autoDispose<List<File>>((ref) async {
     final docs = await ref.watch(docsDirProvider.future);
     final source = ref.watch(activeSourceProvider);
     if (source.baseUrl.isEmpty) return const [];
+    final hidden = ref.watch(hiddenSeriesProvider).ids;
     final found = <File>[];
     for (final id in await ref.read(mirrorDbProvider).recentSeriesIds()) {
+      if (hidden.contains(id)) continue;
       final file = File(p.join(docs, 'covers', source.id, '$id.jpg'));
       if (await file.exists()) found.add(file);
       if (found.length == _wallSize) break;

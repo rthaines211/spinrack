@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/scheme.dart';
 import '../models/series.dart';
+import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/user_arc_provider.dart';
 import '../services/arc_list_matcher.dart';
 import '../services/arc_shelves.dart';
+import '../services/series_locks.dart';
 import '../widgets/look_arcs.dart';
 import '../widgets/look_controls.dart' show showLookSheet;
 
@@ -44,8 +46,13 @@ class _ArcEditorScreenState extends ConsumerState<ArcEditorScreen> {
     super.dispose();
   }
 
-  Future<List<SeriesIssue>> _loadLibrary() async =>
-      _library ??= await ref.read(mirrorDbProvider).allIssuesWithSeries();
+  Future<List<SeriesIssue>> _loadLibrary() async {
+    final locked = ref.read(hiddenSeriesProvider).ids;
+    return _library ??= [
+      for (final i in await ref.read(mirrorDbProvider).allIssuesWithSeries())
+        if (!locked.contains(i.seriesId)) i,
+    ];
+  }
 
   void _add(SeriesIssue i) {
     if (_issues.any((e) => e.id == i.id)) return;
@@ -94,11 +101,19 @@ class _ArcEditorScreenState extends ConsumerState<ArcEditorScreen> {
     final name = _name.text.trim();
     if (name.isEmpty || _issues.isEmpty || _saving) return;
     _saving = true;
-    await ref.read(userArcActionsProvider).save(
-          _id,
-          name,
-          _issues.map((i) => i.id).toList(),
-        );
+    final actions = ref.read(userArcActionsProvider);
+    var ids = _issues.map((i) => i.id).toList();
+    // The locked series' issues weren't listed, and stay in the order.
+    final locked = ref.read(hiddenSeriesProvider).ids;
+    if (widget.arcId case final arc? when locked.isNotEmpty) {
+      final all = await ref.read(mirrorDbProvider).watchArcIssues(arc).first;
+      final kept = {
+        for (final i in all)
+          if (locked.contains(i.seriesId)) i.id,
+      };
+      ids = withHidden(ids, [for (final i in all) i.id], kept.contains);
+    }
+    await actions.save(_id, name, ids);
     if (mounted) Navigator.pop(context, true);
   }
 

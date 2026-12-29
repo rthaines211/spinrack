@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/local_stats.dart';
 import '../services/reading_panels.dart';
 import '../models/series.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import '../services/mirror/mirror_database.dart' show MirrorSeries;
 import 'cache_providers.dart';
@@ -25,30 +26,43 @@ class SessionsRecordedNotifier extends Notifier<int> {
 final statsSummaryProvider =
     FutureProvider.autoDispose<StatsSummary>((ref) async {
   ref.watch(sessionsRecordedProvider);
+  final hidden = ref.watch(hiddenSeriesProvider).ids;
   // Komga: sessions live on the device; names and covers from the mirror.
   if (!ref.watch(isCustomSourceProvider)) {
     final sessions = await ref.watch(localSessionStoreProvider)?.all() ?? [];
-    final library = await ref.watch(mirrorLibraryProvider.future);
-    return computeLocalStats(sessions, _byId(library), DateTime.now());
+    // All of it: the totals count the locked series too.
+    final library = _byId(await ref.watch(wholeLibraryProvider.future));
+    final all = computeLocalStats(sessions, library, DateTime.now());
+    return hidden.isEmpty ? all : hideFromStats(all, hidden, library.values);
   }
-  final client = ref.watch(apiClientProvider);
-  return client.fetchStatsSummary();
+  final all = await ref.watch(apiClientProvider).fetchStatsSummary();
+  if (hidden.isEmpty) return all;
+  final library = await ref.watch(wholeLibraryProvider.future);
+  return hideFromStats(all, hidden, library.map((m) => m.series));
 });
 
 /// Every session either of look D's Stats pages draws ([panelsSince]), newest
-/// first.
+/// first. A locked series' count, with no name.
 final recentSessionsProvider =
     FutureProvider.autoDispose<List<ReadingSession>>((ref) async {
   ref.watch(sessionsRecordedProvider);
+  final hidden = ref.watch(hiddenSeriesProvider).ids;
+  List<ReadingSession> shown(List<ReadingSession> all) => hidden.isEmpty
+      ? all
+      : [
+          for (final s in all)
+            hidden.contains(s.seriesId) ? withoutName(s) : s,
+        ];
   final since = panelsSince(DateTime.now());
   bool recent(ReadingSession s) => !s.startedAt.toLocal().isBefore(since);
   if (!ref.watch(isCustomSourceProvider)) {
     final sessions = await ref.watch(localSessionStoreProvider)?.all() ?? [];
     final library = await ref.watch(mirrorLibraryProvider.future);
-    return localHistory(sessions, _byId(library), limit: sessions.length)
-        .sessions
-        .where(recent)
-        .toList();
+    return shown(
+        localHistory(sessions, _byId(library), limit: sessions.length)
+            .sessions
+            .where(recent)
+            .toList());
   }
   final client = ref.watch(apiClientProvider);
   final all = <ReadingSession>[];
@@ -58,7 +72,7 @@ final recentSessionsProvider =
     all.addAll(got.sessions.where(recent));
     if (got.sessions.length < 200 || !recent(got.sessions.last)) break;
   }
-  return all;
+  return shown(all);
 });
 
 /// The issues behind some sessions, by id. The key is the ids, sorted and
@@ -77,15 +91,21 @@ Map<String, Series> _byId(List<MirrorSeries> library) =>
 class StatsHistoryNotifier extends Notifier<StatsHistoryState> {
   @override
   StatsHistoryState build() {
+    // A load for what was locked before must not land on this one.
+    _generation++;
     // Start over when the source changes (the iPad keeps Stats mounted).
     ref.watch(apiClientProvider);
     ref.watch(localSessionStoreProvider);
+    _hidden = ref.watch(hiddenSeriesProvider).ids;
     // Keeps the mirror library alive for local (Komga) history names.
     ref.listen(mirrorLibraryProvider, (_, _) {});
     // ponytail: _loadPage writes state, so it cannot run until build() returns.
     Future.microtask(() => _loadPage(1));
     return const StatsHistoryState();
   }
+
+  /// The locked series, whose rows are left out.
+  Set<String> _hidden = const {};
 
   /// Bumped by [refresh]; a load started before it drops its result.
   int _generation = 0;
@@ -104,11 +124,18 @@ class StatsHistoryNotifier extends Notifier<StatsHistoryState> {
       if (!ref.mounted) return;
       if (gen != _generation) return;
       state = state.copyWith(
-        sessions: [...state.sessions, ...result.sessions],
+        sessions: [
+          ...state.sessions,
+          for (final s in result.sessions)
+            if (!_hidden.contains(s.seriesId)) s,
+        ],
+        loaded: (state.loaded ?? 0) + result.sessions.length,
         total: result.total,
         currentPage: page,
         loading: false,
       );
+      // A page of nothing but locked series shows nothing: go on.
+      if (state.sessions.isEmpty && result.sessions.isNotEmpty) loadMore();
     } catch (e) {
       if (!ref.mounted) return;
       if (gen != _generation) return;
@@ -117,7 +144,7 @@ class StatsHistoryNotifier extends Notifier<StatsHistoryState> {
   }
 
   void loadMore() {
-    if (state.loading || state.sessions.length >= state.total) return;
+    if (state.loading || !state.hasMore) return;
     _loadPage(state.currentPage + 1);
   }
 
@@ -131,6 +158,9 @@ class StatsHistoryNotifier extends Notifier<StatsHistoryState> {
 class StatsHistoryState {
   final List<ReadingSession> sessions;
   final int total;
+
+  /// How many of [total] have come in, when some were left out of [sessions].
+  final int? loaded;
   final int currentPage;
   final bool loading;
   final String? error;
@@ -138,6 +168,7 @@ class StatsHistoryState {
   const StatsHistoryState({
     this.sessions = const [],
     this.total = 0,
+    this.loaded,
     this.currentPage = 0,
     this.loading = false,
     this.error,
@@ -146,6 +177,7 @@ class StatsHistoryState {
   StatsHistoryState copyWith({
     List<ReadingSession>? sessions,
     int? total,
+    int? loaded,
     int? currentPage,
     bool? loading,
     String? error,
@@ -153,13 +185,14 @@ class StatsHistoryState {
     return StatsHistoryState(
       sessions: sessions ?? this.sessions,
       total: total ?? this.total,
+      loaded: loaded ?? this.loaded,
       currentPage: currentPage ?? this.currentPage,
       loading: loading ?? this.loading,
       error: error,
     );
   }
 
-  bool get hasMore => sessions.length < total;
+  bool get hasMore => (loaded ?? sessions.length) < total;
 }
 
 final statsHistoryProvider =

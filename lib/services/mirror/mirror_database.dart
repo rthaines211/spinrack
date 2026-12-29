@@ -849,8 +849,9 @@ class MirrorDatabase extends _$MirrorDatabase {
   /// progress.updatedAt among the arc's members (null if none have
   /// progress); coverUrl = the arc's own image_url if set, else the
   /// cover_url from the lowest-position present item's issue payload, else
-  /// ''.
-  Stream<List<Arc>> watchArcs() {
+  /// ''. Issues of the [hidden] series don't count, and an arc that has only
+  /// those is left out.
+  Stream<List<Arc>> watchArcs({Set<String> hidden = const {}}) {
     final query = customSelect('''
       SELECT a.id AS id, a.name AS name, a.image_url AS image_url,
              a.self_contained AS self_contained, a.total AS total,
@@ -858,20 +859,28 @@ class MirrorDatabase extends _$MirrorDatabase {
              a.start_year AS start_year, a.end_year AS end_year,
              a.description AS description,
              COUNT(i.id) AS present,
+             EXISTS (SELECT 1 FROM arc_item_rows ai3
+                JOIN issue_rows i3 ON i3.id = ai3.issue_id
+               WHERE ai3.arc_id = a.id) AS has_any,
              SUM(CASE WHEN p.total_pages > 0 AND p.current_page >= p.total_pages
                       THEN 1 ELSE 0 END) AS read_count,
              MAX(p.updated_at) AS last_read_at,
              (SELECT i2.payload FROM arc_item_rows ai2
                 JOIN issue_rows i2 ON i2.id = ai2.issue_id
                WHERE ai2.arc_id = a.id
+                 AND i2.series_id NOT IN (SELECT value FROM json_each(?1))
                ORDER BY ai2.position ASC LIMIT 1) AS first_issue_payload
       FROM arc_rows a
       LEFT JOIN arc_item_rows ai ON ai.arc_id = a.id
       LEFT JOIN issue_rows i ON i.id = ai.issue_id
+        AND i.series_id NOT IN (SELECT value FROM json_each(?1))
       LEFT JOIN progress_rows p ON p.comic_id = i.id
       GROUP BY a.id
+      HAVING present > 0 OR NOT has_any
       ORDER BY (a.self_contained = 1) DESC, a.name ASC
-    ''', readsFrom: {arcRows, arcItemRows, issueRows, progressRows});
+    ''', variables: [
+      Variable.withString(jsonEncode(hidden.toList()))
+    ], readsFrom: {arcRows, arcItemRows, issueRows, progressRows});
     return query.watch().map((rows) => rows.map((r) {
           final sc = r.read<int?>('self_contained');
           final imageUrl = r.read<String>('image_url');

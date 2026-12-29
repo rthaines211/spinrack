@@ -19,6 +19,16 @@ class Collection {
     required this.updatedAt,
   });
 
+  Collection copyWith({List<String>? seriesIds}) => Collection(
+      id: id,
+      name: name,
+      icon: icon,
+      color: color,
+      position: position,
+      seriesIds: seriesIds ?? this.seriesIds,
+      createdAt: createdAt,
+      updatedAt: updatedAt);
+
   factory Collection.fromJson(Map<String, dynamic> json) {
     return Collection(
       id: json['id'] as int,

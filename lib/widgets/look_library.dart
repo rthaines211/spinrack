@@ -12,6 +12,7 @@ import '../models/series.dart';
 import '../models/smart_filter.dart';
 import '../providers/accent_provider.dart';
 import '../providers/collection_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/facet_provider.dart';
 import '../providers/grid_density_provider.dart';
@@ -613,7 +614,7 @@ class _Views extends ConsumerWidget {
         ? ref.watch(smartFilterListProvider).value ?? const <SmartFilter>[]
         : const <SmartFilter>[];
     final collections = online
-        ? ref.watch(collectionsProvider).value ?? const <Collection>[]
+        ? ref.watch(shownCollectionsProvider).value ?? const <Collection>[]
         : const <Collection>[];
     final smart = view.startsWith('smart:');
     final margin = lookMargin(context);

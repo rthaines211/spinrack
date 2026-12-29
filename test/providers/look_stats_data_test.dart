@@ -1,3 +1,4 @@
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/models/reading_session.dart';
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
@@ -37,6 +38,7 @@ class _Api extends Fake implements ApiClient {
 
 Future<List<ReadingSession>> _recent(_Api api) async {
   final c = ProviderContainer(overrides: [
+    hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
     isCustomSourceProvider.overrideWithValue(true),
     apiClientProvider.overrideWithValue(api),
   ]);

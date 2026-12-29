@@ -71,8 +71,7 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final state =
-        ref.watch(downloadStateProvider).value ?? const DownloadManagerState();
+    final (:state, :lockedBytes) = ref.watch(shownDownloadsProvider);
     _checkFree(state);
     // Only the active source's comics: rows open, name and order through it
     // (comic and series ids can collide across servers).
@@ -108,11 +107,14 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
     ];
     return Scaffold(
       backgroundColor: context.scheme.bg,
-      body: held.isEmpty && state.queue.isEmpty && failed.isEmpty
+      body: held.isEmpty &&
+              state.queue.isEmpty &&
+              failed.isEmpty &&
+              lockedBytes == 0
           ? _empty(context)
           : LayoutBuilder(
               builder: (context, box) =>
-                  _page(context, box, state.queue, failed, held)),
+                  _page(context, box, state.queue, failed, held, lockedBytes)),
     );
   }
 
@@ -161,7 +163,8 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
   }
 
   Widget _page(BuildContext context, BoxConstraints box,
-      List<DownloadItem> queue, List<DownloadItem> failed, List<_Held> held) {
+      List<DownloadItem> queue, List<DownloadItem> failed, List<_Held> held,
+      int locked) {
     final margin = lookMargin(context);
     final side = EdgeInsets.symmetric(horizontal: margin);
     final full = failed.any(_isFull);
@@ -169,7 +172,9 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
       if (queue.isNotEmpty) _queue(context, queue),
       if (failed.isNotEmpty) _failed(context, failed),
     ];
-    final here = held.isEmpty ? null : _here(context, held);
+    final here = held.isEmpty && locked == 0
+        ? null
+        : _here(context, held, locked);
     final auto = Padding(
       padding: const EdgeInsets.only(top: 24),
       child: Column(children: [
@@ -240,7 +245,12 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
                     : 'Waiting for your server'
               )
             : held.isEmpty
-                ? ('Nothing here yet', '${_n(failed.length, 'comic')} failed')
+                ? (
+                    'Nothing here yet',
+                    failed.isEmpty
+                        ? 'Nothing that is not locked'
+                        : '${_n(failed.length, 'comic')} failed'
+                  )
                 : (
                     _n(count, 'comic'),
                     '${formatDownloadBytes(bytes)} on this $_device'
@@ -446,7 +456,7 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
         ],
       );
 
-  Widget _here(BuildContext context, List<_Held> held) =>
+  Widget _here(BuildContext context, List<_Held> held, int locked) =>
       _section(context, 'On this $_device', [
         for (final h in held)
           LookRow(
@@ -469,6 +479,11 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
             trailing: LookWord('Remove',
                 semanticLabel: 'Remove ${h.name}', onTap: () => _remove(h)),
           ),
+        if (locked > 0)
+          LookRow('Locked series',
+              icon: Icons.lock_rounded,
+              subtitle: formatDownloadBytes(locked),
+              onTap: null),
       ]);
 
   void _open(_Held h) {
