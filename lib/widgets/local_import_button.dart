@@ -8,11 +8,12 @@ import '../config/app_theme.dart';
 import '../providers/local_import_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../services/local_import.dart' show LocalImportError;
+import 'import_sheet.dart';
 import 'look_controls.dart';
-import 'look_theme.dart';
 
-/// "Import comics" for the local source: picks files, imports them, and says
-/// what happened to each. [compact] is the Library header's icon button.
+/// "Import comics" for the local source: picks files or a folder in Files,
+/// imports the comics, and says what happened. A tap while it runs offers to
+/// stop. [compact] is the Library header's icon button.
 class LocalImportButton extends ConsumerWidget {
   final bool compact;
 
@@ -26,16 +27,25 @@ class LocalImportButton extends ConsumerWidget {
     HapticFeedback.selectionClick();
     final messenger = ScaffoldMessenger.of(context);
     // From onboarding, switching to the local source swaps the app's home to
-    // the shell mid-import, so this button is gone by the end: report on the
-    // navigator, which stays.
+    // the shell mid-import, so this button is gone by the end: ask and report
+    // on the navigator, which stays.
     final navigator = Navigator.of(context);
-    final List<ImportOutcome> outcomes;
+    final import = ref.read(localImportProvider.notifier);
+    final look = ref.read(newLookProvider);
+    final from = await showImportSheet(context, look: look);
+    if (from == null) return;
+    final ImportReport? report;
     try {
-      outcomes = await ref
-          .read(localImportProvider.notifier)
-          .pickAndImport(intoLocal: intoLocal);
+      report = await import.pickAndImport(
+          intoLocal: intoLocal,
+          folder: from == ImportFrom.folder,
+          confirm: (folder) async =>
+              navigator.mounted &&
+              await confirmFolderImport(navigator.context, folder, look: look));
       // From Servers (a pushed screen): back to the shell, on the Library.
-      if (intoLocal && outcomes.isNotEmpty && navigator.mounted) {
+      if (intoLocal &&
+          (report?.outcomes.isNotEmpty ?? false) &&
+          navigator.mounted) {
         navigator.popUntil((r) => r.isFirst);
       }
     } catch (_) {
@@ -43,53 +53,19 @@ class LocalImportButton extends ConsumerWidget {
           const SnackBar(content: Text('Could not open the file picker.')));
       return;
     }
-    if (outcomes.isEmpty) return;
-    final failed = outcomes.where((o) => o.problem != null).toList();
-    final ok = outcomes.length - failed.length;
-    if (failed.isEmpty) {
-      messenger.showSnackBar(SnackBar(
-          content: Text('Imported $ok ${ok == 1 ? 'comic' : 'comics'}')));
-      return;
+    if (report == null) return;
+    showImportReport(
+        report, messenger, navigator.mounted ? navigator.context : null,
+        look: look);
+  }
+
+  /// A tap while an import runs: a folder in a cloud can take a while.
+  Future<void> _stop(BuildContext context, WidgetRef ref) async {
+    final import = ref.read(localImportProvider.notifier);
+    if (import.canStop &&
+        await confirmStopImport(context, look: ref.read(newLookProvider))) {
+      await import.stop();
     }
-    if (!navigator.mounted) return;
-    if (lookOn(navigator.context)) {
-      await showLookSheet<void>(
-        navigator.context,
-        (_) => LookSheet(
-          title: 'Imported $ok of ${outcomes.length}',
-          child: Column(children: [
-            const LookRule(),
-            for (final f in failed)
-              LookRow(f.fileName, subtitle: f.problem, onTap: null),
-          ]),
-        ),
-      );
-      return;
-    }
-    await showDialog<void>(
-      context: navigator.context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ctx.scheme.s1,
-        title: Text('Imported $ok of ${outcomes.length}'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final f in failed)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text('${f.fileName}: ${f.problem}'),
-                ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
-        ],
-      ),
-    );
   }
 
   @override
@@ -97,20 +73,35 @@ class LocalImportButton extends ConsumerWidget {
     final progress = ref.watch(localImportProvider);
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final busy = progress != null;
-    final label = busy
-        ? 'Importing ${progress.done + 1 > progress.total ? progress.total : progress.done + 1} of ${progress.total}'
-        : intoLocal
-            ? 'Import comics from Files'
-            : 'Import comics';
-    final onPressed = busy ? null : () => _import(context, ref);
+    final pdf = ref.watch(pdfImportProvider);
+    final fetching = ref.watch(comicFetchingProvider);
+    final label = busy && pdf != null
+        ? 'Importing page ${pdf.page} of ${pdf.pages}'
+        : busy
+            ? progress.total == 0
+                ? 'Looking for comics'
+                : '${fetching ? 'Downloading' : 'Importing'} '
+                    '${progress.done + 1 > progress.total ? progress.total : progress.done + 1} of ${progress.total}'
+            : intoLocal
+                ? 'Import comics from Files'
+                : 'Import comics';
+    final onPressed = !busy
+        ? () => _import(context, ref)
+        : ref.read(localImportProvider.notifier).canStop
+            ? () => _stop(context, ref)
+            : null;
     if (compact) {
       return IconButton(
         tooltip: label,
         visualDensity: VisualDensity.compact,
         onPressed: onPressed,
         icon: busy
-            ? const SizedBox.square(
-                dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            ? SizedBox.square(
+                dimension: 18,
+                // A PDF takes a while: the ring fills as its pages are drawn.
+                child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: pdf == null ? null : pdf.page / pdf.pages))
             : Icon(Icons.add, color: accent),
       );
     }

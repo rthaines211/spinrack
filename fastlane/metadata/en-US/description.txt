@@ -1,7 +1,7 @@
-SpinRack is a comic reader for the comics you already own: CBZ files on your iPhone or iPad, or the library on your own Komga, Kavita, OPDS or Gutter server. Reading, file import and progress sync are free. Pro is one purchase, never a subscription.
+SpinRack is a comic reader for the comics you already own: CBZ, CBR and PDF files on your iPhone or iPad, or the library on your own Komga, Kavita, OPDS or Gutter server. Reading, file import and progress sync are free. Pro is one purchase, never a subscription.
 
 TRY IT IN SECONDS
-No comics yet? Tap Try a sample comic on the first screen and you're reading. Have CBZ files? Tap Import comics from Files and pick them. No account, nothing to set up.
+No comics yet? Tap Try a sample comic on the first screen and you're reading. Have CBZ, CBR or PDF files? Tap Import comics from Files and pick them, from your device or from Dropbox, Google Drive or OneDrive. No SpinRack account, nothing to set up.
 
 BRING YOUR SERVER
 Connect to Komga or Kavita with your username and password or an API key, to BookOrbit, Calibre-Web or any OPDS catalog with page streaming (OPDS-PSE) or CBZ downloads, or to a self-hosted Gutter server. Your series, covers and place in every issue show up. With Komga, Kavita or a Gutter server, progress syncs both ways.
@@ -35,6 +35,6 @@ One purchase covers every future version. No subscription, ever.
 PRIVACY
 SpinRack collects nothing. No accounts, analytics, ads or tracking. It talks only to the servers you add.
 
-SpinRack does not include or sell comics. Apart from the free sample, you need your own CBZ files, or your own Komga, Kavita, OPDS or Gutter server. The Gutter server is free and open source: github.com/rthaines211/local-comic-server
+SpinRack does not include or sell comics. Apart from the free sample, you need your own CBZ, CBR or PDF files, or your own Komga, Kavita, OPDS or Gutter server. The Gutter server is free and open source: github.com/rthaines211/local-comic-server
 
 SpinRack was called Gutter before version 1.0.9.
