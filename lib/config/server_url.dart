@@ -33,3 +33,43 @@ List<String> opdsCatalogCandidates(String url) {
     '$origin/opds/v1.2/catalog', // Komga
   ];
 }
+
+/// What LCS's code holds when it carries the password: its own `lcs://` link,
+/// not a web address, so a camera app has nothing to open (a browser would
+/// keep the password in its history).
+String serverCodeText(String url, String password) => Uri(
+    scheme: 'lcs',
+    host: 'connect',
+    queryParameters: {'url': url, 'password': password}).toString();
+
+/// The server in a scanned QR code, or null when it isn't one. LCS's code is
+/// its plain address (`http://192.168.1.5:8081`) or [serverCodeText]. An
+/// address with anything else in it that a link can carry (a login, a query, a
+/// fragment) is some other code.
+({String url, String? password})? scannedServer(String text) {
+  var u = Uri.tryParse(text.trim());
+  String? password;
+  if (u != null && u.isScheme('lcs')) {
+    if (u.host != 'connect') return null;
+    final Map<String, String> query;
+    try {
+      query = u.queryParameters;
+    } catch (_) {
+      return null; // broken %-encoding
+    }
+    password = query['password'];
+    u = Uri.tryParse(query['url'] ?? '');
+  }
+  if (u == null ||
+      !(u.isScheme('http') || u.isScheme('https')) ||
+      u.host.isEmpty ||
+      u.userInfo.isNotEmpty ||
+      u.hasQuery ||
+      u.hasFragment) {
+    return null;
+  }
+  return (
+    url: normalizeServerUrl(u.toString()),
+    password: password == null || password.isEmpty ? null : password,
+  );
+}

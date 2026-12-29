@@ -1,6 +1,5 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_theme.dart';
@@ -13,6 +12,7 @@ import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
+import '../widgets/connect_device.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
@@ -404,98 +404,27 @@ class _ProblemRow extends ConsumerWidget {
   }
 }
 
-/// The address, QR code and password a device needs. It never claims that one
-/// is connected: the server doesn't track devices.
-class _Connect extends ConsumerStatefulWidget {
+/// The scan code, address and password a device needs, or where they'll be.
+class _Connect extends ConsumerWidget {
   final MacServerStatus status;
   const _Connect({required this.status});
 
   @override
-  ConsumerState<_Connect> createState() => _ConnectState();
-}
-
-class _ConnectState extends ConsumerState<_Connect> {
-  bool _showPassword = false;
-  String? _qrFor;
-  Future<Uint8List>? _qr;
-
-  @override
-  Widget build(BuildContext context) {
-    final s = widget.status;
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
-    final quiet = TextStyle(fontSize: 13, height: 1.4, color: c.t2);
-    final address = s.urls.where((u) => !u.contains('//127.0.0.1')).firstOrNull;
-
-    Widget card(String line, [Widget? rest]) => ShopCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const ShopHeading('Read on your iPad'),
-              const SizedBox(height: 5),
-              Text(line, style: quiet),
-              if (rest != null) ...[const SizedBox(height: 14), rest],
-            ],
-          ),
-        );
-    if (!s.isUp) return card('Start the server to connect a device.');
-    if (address == null) {
-      return card("This Mac isn't on a network right now. Connect it to Wi-Fi "
-          'to read on your devices.');
-    }
-    if (address != _qrFor) {
-      _qrFor = address;
-      _qr = ref.read(macServerClientProvider).qrCode(address);
-    }
-
-    Widget field(String label, String value, List<Widget> actions) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: TextStyle(fontSize: 12, color: c.t2)),
-            const SizedBox(height: 1),
-            SelectableText(value,
-                style: TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
-            const SizedBox(height: 6),
-            Wrap(spacing: 6, runSpacing: 6, children: actions),
-          ],
-        );
-    ShopButton copy(String v) => ShopButton('Copy',
-        onPressed: () => Clipboard.setData(ClipboardData(text: v)));
-
-    return card(
-      'In SpinRack on your iPad or iPhone, add a server with this address and '
-      'password.',
-      Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        FutureBuilder<Uint8List>(
-          future: _qr,
-          builder: (_, snap) => Container(
-            width: 136,
-            height: 136,
-            padding: const EdgeInsets.all(7),
-            decoration: BoxDecoration(
-                color: Colors.white, borderRadius: BorderRadius.circular(6)),
-            child: snap.hasData
-                ? Image.memory(snap.data!,
-                    filterQuality: FilterQuality.none,
-                    gaplessPlayback: true,
-                    semanticLabel: 'QR code for the server address')
-                : null,
-          ),
-        ),
-        const SizedBox(width: 18),
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            field('Address', address, [copy(address)]),
-            const SizedBox(height: 10),
-            field('Password', _showPassword ? s.password : '••••••', [
-              ShopButton(_showPassword ? 'Hide' : 'Show',
-                  onPressed: () =>
-                      setState(() => _showPassword = !_showPassword)),
-              copy(s.password),
-            ]),
-          ]),
-        ),
-      ]),
+    return ShopCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ShopHeading('Read on your iPad'),
+          const SizedBox(height: 5),
+          if (status.isUp)
+            Text(scanCodeSteps,
+                style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+          const SizedBox(height: 12),
+          ConnectDevice(status: status),
+        ],
+      ),
     );
   }
 }

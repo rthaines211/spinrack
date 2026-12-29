@@ -89,6 +89,8 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSCameraUsageDescription</key>
+	<string>SpinRack uses the camera to scan the code LCS shows, so you don't have to type its address.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SpinRack connects to comic servers on your local network.</string>
 	<key>NSAppTransportSecurity</key>

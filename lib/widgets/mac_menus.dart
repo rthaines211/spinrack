@@ -13,12 +13,13 @@ import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
 import '../screens/mac_settings_screen.dart';
 import '../services/reader_intents.dart';
+import 'connect_device.dart';
 import 'desktop_sidebar.dart';
 import 'privacy_sheet.dart';
 
 /// What the Mac menus do; [macMenus] only lays them out.
 class MacMenuActions {
-  final VoidCallback checkForUpdates, settings, privacy, licenses;
+  final VoidCallback checkForUpdates, settings, privacy, licenses, scanCode;
   final VoidCallback addFolder, closeWindow, toggleSidebar;
   final void Function(NavDestination) go;
 
@@ -33,6 +34,7 @@ class MacMenuActions {
     required this.settings,
     required this.privacy,
     required this.licenses,
+    required this.scanCode,
     required this.addFolder,
     required this.closeWindow,
     required this.toggleSidebar,
@@ -68,6 +70,7 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
         PlatformMenuItem(label: 'Licenses…', onSelected: a.licenses),
       ]),
       PlatformMenuItemGroup(members: [
+        PlatformMenuItem(label: 'Show Scan Code…', onSelected: a.scanCode),
         PlatformMenuItem(
           label: 'Settings…',
           shortcut: const SingleActivator(LogicalKeyboardKey.comma, meta: true),
@@ -194,12 +197,18 @@ void _openLicenses() {
   showLicensePage(context: context, applicationName: macAppFullName);
 }
 
+void _openScanCode() {
+  final context = navigatorKey.currentContext;
+  if (context != null) showScanCode(context);
+}
+
 /// The menus' real actions.
 MacMenuActions macMenuActions(WidgetRef ref) => MacMenuActions(
       checkForUpdates: () => ref.read(macServerClientProvider).checkForUpdates(),
       settings: _openSettings,
       privacy: _openPrivacy,
       licenses: _openLicenses,
+      scanCode: _openScanCode,
       addFolder: () => ref.read(macServerClientProvider).addFolder(),
       newSmartList:
           ref.watch(libraryFeaturesProvider) && ref.watch(connectivityProvider)

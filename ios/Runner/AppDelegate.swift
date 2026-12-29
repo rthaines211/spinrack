@@ -17,15 +17,9 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
       result(FlutterError(code: "busy", message: "A file picker is already open", details: nil))
       return
     }
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let windows = scenes.flatMap { $0.windows }
-    let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first
-    guard var top = window?.rootViewController else {
+    guard let top = UIApplication.shared.topViewController else {
       result(FlutterError(code: "no_view", message: "No view controller to present from", details: nil))
       return
-    }
-    while let presented = top.presentedViewController {
-      top = presented
     }
     // .cbz has no system type: Info.plist imports one, and whatever the
     // extension resolves to on this device (ours, another app's, or a
@@ -57,10 +51,24 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
   }
 }
 
+extension UIApplication {
+  /// What to present a system screen (Files picker, code scanner) from: the
+  /// key window's topmost view controller, nil when there is no window.
+  var topViewController: UIViewController? {
+    let windows = connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    var top = (windows.first(where: { $0.isKeyWindow }) ?? windows.first)?.rootViewController
+    while let presented = top?.presentedViewController {
+      top = presented
+    }
+    return top
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var panelBridge: PanelBridge?
   private var purchaseIntentBridge: PurchaseIntentBridge?
+  private var serverCodeScanner: ServerCodeScanner?
 
   override func application(
     _ application: UIApplication,
@@ -108,6 +116,7 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     panelBridge = PanelBridge(messenger: engineBridge.applicationRegistrar.messenger())
     purchaseIntentBridge = PurchaseIntentBridge(messenger: engineBridge.applicationRegistrar.messenger())
+    serverCodeScanner = ServerCodeScanner(messenger: engineBridge.applicationRegistrar.messenger())
     PushBridge.shared.attach(messenger: engineBridge.applicationRegistrar.messenger())
     // Sleep timer -> Shortcuts app (shortcuts:// run-shortcut URL).
     FlutterMethodChannel(

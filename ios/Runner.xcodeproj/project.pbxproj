@@ -14,6 +14,7 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		B7E1D2C3A4F5061728394A5B /* PushBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = B7E1D2C3A4F5061728394A5C /* PushBridge.swift */; };
 		C0A1B2C3D4E5F60718293A11 /* PurchaseIntentBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A12 /* PurchaseIntentBridge.swift */; };
+		C0A1B2C3D4E5F60718293A21 /* ServerCodeScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A22 /* ServerCodeScanner.swift */; };
 		C0A1B2C3D4E5F60718293A01 /* PanelBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */; };
 		C0A1B2C3D4E5F60718293A03 /* PanelDetector.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A04 /* PanelDetector.mlpackage */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
@@ -61,6 +62,7 @@
 		74858FAE1ED2DC5600515810 /* AppDelegate.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		B7E1D2C3A4F5061728394A5C /* PushBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PushBridge.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A12 /* PurchaseIntentBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PurchaseIntentBridge.swift; sourceTree = "<group>"; };
+		C0A1B2C3D4E5F60718293A22 /* ServerCodeScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerCodeScanner.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelBridge.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A04 /* PanelDetector.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = PanelDetector.mlpackage; sourceTree = "<group>"; };
 		B7E1D2C3A4F5061728394A5D /* Runner.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = Runner.entitlements; sourceTree = "<group>"; };
@@ -153,6 +155,7 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				B7E1D2C3A4F5061728394A5C /* PushBridge.swift */,
 				C0A1B2C3D4E5F60718293A12 /* PurchaseIntentBridge.swift */,
+				C0A1B2C3D4E5F60718293A22 /* ServerCodeScanner.swift */,
 				C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */,
 				C0A1B2C3D4E5F60718293A04 /* PanelDetector.mlpackage */,
 				B7E1D2C3A4F5061728394A5D /* Runner.entitlements */,
@@ -400,6 +403,7 @@
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				B7E1D2C3A4F5061728394A5B /* PushBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A11 /* PurchaseIntentBridge.swift in Sources */,
+				C0A1B2C3D4E5F60718293A21 /* ServerCodeScanner.swift in Sources */,
 				C0A1B2C3D4E5F60718293A01 /* PanelBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A03 /* PanelDetector.mlpackage in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:comic_reader_app/config/platform.dart';
+import 'package:comic_reader_app/config/server_url.dart';
 import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
@@ -13,6 +14,7 @@ import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/screens/mac_server_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -333,11 +335,72 @@ void main() {
   });
 
   group('connect a device', () {
-    testWidgets('address, QR code and a hidden password', (t) async {
+    final withPassword = serverCodeText(_lan, 'secret-pw');
+    Iterable<String> codes(_Mac mac) =>
+        mac.calls.where((c) => c.startsWith('qr '));
+
+    testWidgets('the code with the password stays hidden until Show Code',
+        (t) async {
       final (mac, _) = await _pump(t, _status());
       expect(find.text(_lan), findsOneWidget);
-      expect(mac.calls, contains('qr $_lan'));
       expect(find.text('secret-pw'), findsNothing);
+      expect(find.byType(Image), findsNothing);
+      expect(codes(mac), isEmpty); // not even made
+      expect(find.textContaining('can get into your server'), findsOneWidget);
+
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      await t.pump();
+      expect(codes(mac), ['qr $withPassword']);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('secret-pw'), findsNothing);
+
+      await t.tap(find.text('Hide Code'));
+      await t.pump();
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('Show Code'), findsOneWidget);
+    });
+
+    testWidgets('it hides again by itself, and when another page opens',
+        (t) async {
+      final (_, c) = await _pump(t, _status());
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      expect(find.text('Hide Code'), findsOneWidget);
+      await t.pump(ConnectDevice.showFor);
+      expect(find.text('Hide Code'), findsNothing);
+
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      c.read(navigationProvider.notifier).go(NavDestination.library);
+      await t.pump();
+      expect(find.text('Hide Code'), findsNothing);
+      expect(find.byType(Image), findsNothing);
+    });
+
+    testWidgets('the address-only code shows at once, and the choice is kept',
+        (t) async {
+      final (mac, c) = await _pump(t, _status());
+      await t.tap(find.text('Code with the address only'));
+      await t.pump();
+      await t.pump();
+      expect(codes(mac), ['qr $_lan']);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('Show Code'), findsNothing);
+      final prefs = c.read(sharedPrefsProvider);
+      final saved = {for (final k in prefs.getKeys()) k: prefs.get(k)!};
+      await t.pumpWidget(const SizedBox());
+
+      final (again, _) = await _pump(t, _status(), saved: saved);
+      expect(codes(again), ['qr $_lan']);
+      await t.tap(find.text('Code with the password'));
+      await t.pump();
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('Show Code'), findsOneWidget);
+    });
+
+    testWidgets('the typed password has its own Show', (t) async {
+      await _pump(t, _status());
       await t.tap(find.text('Show'));
       await t.pump();
       expect(find.text('secret-pw'), findsOneWidget);
@@ -368,10 +431,41 @@ void main() {
       expect(mac.calls.where((c) => c.startsWith('qr')), isEmpty);
     });
 
-    testWidgets('a stopped server gives no address to connect to', (t) async {
-      await _pump(t, _status(state: 'stopped'));
-      expect(find.text('Start the server to connect a device.'), findsOneWidget);
+    testWidgets('a stopped server says the code is here and offers Start',
+        (t) async {
+      final (mac, _) = await _pump(t, _status(state: 'stopped'));
+      expect(find.textContaining('your scan code shows here'), findsOneWidget);
       expect(find.text(_lan), findsNothing);
+      expect(find.byType(Image), findsNothing);
+      expect(codes(mac), isEmpty);
+      await t.tap(find.text('Start Server'));
+      expect(mac.calls, contains('start'));
+    });
+
+    testWidgets('with no folders it offers Add Folder… instead', (t) async {
+      final (mac, _) =
+          await _pump(t, _status(state: 'stopped', folders: const []));
+      expect(find.text('Start Server'), findsNothing);
+      await t.tap(find.text('Add Folder…').first);
+      expect(mac.calls, contains('addFolder'));
+    });
+
+    testWidgets('Show Scan Code… opens it over any page, once', (t) async {
+      final (mac, _) = await _pump(t, _status());
+      final page = t.element(find.byType(MacServerScreen));
+      unawaited(showScanCode(page));
+      unawaited(showScanCode(page));
+      await t.pumpAndSettle();
+      final panel = find.byType(Dialog);
+      expect(panel, findsOneWidget);
+      await t.tap(
+          find.descendant(of: panel, matching: find.text('Show Code')));
+      await t.pump();
+      await t.pump();
+      expect(codes(mac), ['qr $withPassword']);
+      await t.tap(find.descendant(of: panel, matching: find.text('Close')));
+      await t.pumpAndSettle();
+      expect(panel, findsNothing);
     });
   });
 

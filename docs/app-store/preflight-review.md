@@ -61,7 +61,8 @@ This covers the store flavor only: `isStore`, bundle `com.ryanhaines.gutter`.
 
 - `ITSAppUsesNonExemptEncryption = false` (HTTPS only, exempt).
 - `NSLocalNetworkUsageDescription` is present and specific. No other usage
-  strings are needed (no camera, photos, location or contacts). There are no
+  strings are needed (no photos, location or contacts). Since Dec 29 2026
+  there is also `NSCameraUsageDescription`, for scanning the QR code LCS shows. There are no
   Bonjour services, so no `NSBonjourServices`.
 - No background modes are declared. `background_downloader` uses a
   background URLSession, which needs none.
