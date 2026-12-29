@@ -402,6 +402,7 @@ class _Accents extends ConsumerWidget {
         button: true,
         selected: on,
         label: '${name.replaceAll('-', ' ')} accent',
+        excludeSemantics: true,
         onTap: tap,
         child: FocusTap(
           onTap: tap,

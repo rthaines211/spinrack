@@ -462,7 +462,14 @@ class _NavRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    // One element for VoiceOver, with what it is set to.
+    return Semantics(
+      container: true,
+      button: true,
+      label: value == null ? label : '$label, $value',
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
@@ -482,6 +489,7 @@ class _NavRow extends StatelessWidget {
           ],
         ),
       ),
+      ),
     );
   }
 }
@@ -496,7 +504,9 @@ class _ToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    // The switch alone would be read without its name.
+    return MergeSemantics(
+      child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       child: Row(
         children: [
@@ -515,6 +525,7 @@ class _ToggleRow extends StatelessWidget {
           Switch.adaptive(value: value, onChanged: onChanged, activeThumbColor: AppTheme.green, activeTrackColor: AppTheme.green.withValues(alpha: 0.4)),
         ],
       ),
+      ),
     );
   }
 }
@@ -528,7 +539,8 @@ class _StatusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
+    return MergeSemantics(
+      child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
       child: Row(
         children: [
@@ -544,6 +556,7 @@ class _StatusRow extends StatelessWidget {
           Text(value, style: TextStyle(fontSize: 13, color: color, fontWeight: FontWeight.w600)),
         ],
       ),
+      ),
     );
   }
 }
@@ -557,7 +570,14 @@ class _ActionRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    // One element for VoiceOver, with what it is set to.
+    return Semantics(
+      container: true,
+      button: true,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: Padding(
@@ -568,6 +588,7 @@ class _ActionRow extends StatelessWidget {
               fontSize: 15, fontWeight: FontWeight.w500, color: color))),
           ],
         ),
+      ),
       ),
     );
   }

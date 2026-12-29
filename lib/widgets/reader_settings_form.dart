@@ -240,7 +240,9 @@ class SettingsToggleRow extends StatelessWidget {
       return LookSwitchRow(label,
           subtitle: sub, value: value, onChanged: onChanged);
     }
-    return Padding(
+    // The switch alone would be read without its name.
+    return MergeSemantics(
+      child: Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
         children: [
@@ -278,6 +280,7 @@ class SettingsToggleRow extends StatelessWidget {
                   },
           ),
         ],
+      ),
       ),
     );
   }

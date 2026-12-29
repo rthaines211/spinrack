@@ -74,7 +74,19 @@ class DownloadButton extends ConsumerWidget {
       }
     }
 
-    return GestureDetector(
+    return Semantics(
+      container: true,
+      button: tapHandler != null,
+      label: switch (item?.status) {
+        null => 'Download',
+        DownloadStatus.queued => 'Waiting to download',
+        DownloadStatus.downloading => 'Downloading',
+        DownloadStatus.completed => 'Downloaded',
+        DownloadStatus.failed => 'Download failed, try again',
+      },
+      excludeSemantics: true,
+      onTap: tapHandler,
+      child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: tapHandler,
       child: SizedBox(
@@ -88,6 +100,7 @@ class DownloadButton extends ConsumerWidget {
             child: KeyedSubtree(key: ValueKey(item?.status), child: icon),
           ),
         ),
+      ),
       ),
     );
   }

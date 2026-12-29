@@ -73,7 +73,9 @@ class LookCoverHeader extends StatelessWidget {
               top: 0,
               bottom: 0,
               width: left + cut,
-              child: GestureDetector(onTap: onCover, child: cover)),
+              // The button beside it does the same, and has words.
+              child: GestureDetector(
+                  onTap: onCover, excludeFromSemantics: true, child: cover)),
           Positioned.fill(
             left: left,
             child: CutPanel.beside(

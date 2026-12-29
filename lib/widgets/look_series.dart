@@ -368,6 +368,8 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
             child:
                 GestureDetector(
                     onTap: _mainAction(),
+                    // The button under it does the same, and has words.
+                    excludeFromSemantics: true,
                     child: _cover(context,
                         landing: (axis: Axis.vertical, cut: cut, overlap: 24)))),
         Padding(
@@ -719,7 +721,6 @@ class _LookSummaryState extends State<LookSummary> {
       return Semantics(
         container: true,
         button: true,
-        onTap: toggle,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: toggle,
@@ -809,6 +810,8 @@ class _CreditsState extends ConsumerState<_Credits> {
             container: true,
             button: true,
             expanded: _open,
+            label: _open ? 'Made by' : line,
+            excludeSemantics: true,
             onTap: toggle,
             child: FocusTap(
               onTap: toggle,
@@ -898,7 +901,6 @@ class _CreditsState extends ConsumerState<_Credits> {
     return Semantics(
         container: true,
         button: true,
-        onTap: open,
         child: FocusTap(onTap: open, ring: s.tx, radius: 0, child: words));
   }
 }
