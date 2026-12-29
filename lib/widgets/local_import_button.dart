@@ -82,11 +82,14 @@ class LocalImportButton extends ConsumerWidget {
     final progress = ref.watch(localImportProvider);
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final busy = progress != null;
-    final label = busy
-        ? 'Importing ${progress.done + 1 > progress.total ? progress.total : progress.done + 1} of ${progress.total}'
-        : intoLocal
-            ? 'Import comics from Files'
-            : 'Import comics';
+    final pdf = ref.watch(pdfImportProvider);
+    final label = busy && pdf != null
+        ? 'Importing page ${pdf.page} of ${pdf.pages}'
+        : busy
+            ? 'Importing ${progress.done + 1 > progress.total ? progress.total : progress.done + 1} of ${progress.total}'
+            : intoLocal
+                ? 'Import comics from Files'
+                : 'Import comics';
     final onPressed = busy ? null : () => _import(context, ref);
     if (compact) {
       return IconButton(
@@ -94,8 +97,12 @@ class LocalImportButton extends ConsumerWidget {
         visualDensity: VisualDensity.compact,
         onPressed: onPressed,
         icon: busy
-            ? const SizedBox.square(
-                dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+            ? SizedBox.square(
+                dimension: 18,
+                // A PDF takes a while: the ring fills as its pages are drawn.
+                child: CircularProgressIndicator(
+                    strokeWidth: 2,
+                    value: pdf == null ? null : pdf.page / pdf.pages))
             : Icon(Icons.add, color: accent),
       );
     }
