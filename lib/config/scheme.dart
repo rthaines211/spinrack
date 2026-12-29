@@ -115,6 +115,48 @@ class Scheme extends ThemeExtension<Scheme> {
     dots: false,
   );
 
+  /// Look D's light theme: white paper, black ink.
+  static const whitePaper = Scheme(
+    bg: Color(0xFFFFFFFF),
+    bgRaised: Color(0xFFFFFFFF),
+    s1: Color(0xFFF7F7F8),
+    s2: Color(0xFFECECEE),
+    s3: Color(0xFFD9D9DC),
+    tx: Color(0xFF111111),
+    t2: Color(0xFF55555A),
+    t3: Color(0xFF6C6C72),
+    t4: Color(0xFFA3A3A9),
+    hair: Color(0xFFD9D9DC),
+    hairStrong: Color(0xFFB8B8BE),
+    borderFaint: Color(0xFFE4E4E7),
+    glass: Color(0xE0FFFFFF),
+    ink: Color(0xFF111111),
+    scrim: Color(0x80000000),
+    dark: false,
+    dots: false,
+  );
+
+  /// Look D's dark theme, in place of [oledBlack] while the new look is on.
+  static const nightPage = Scheme(
+    bg: Color(0xFF0C0C0F),
+    bgRaised: Color(0xFF121216),
+    s1: Color(0xFF17171B),
+    s2: Color(0xFF212126),
+    s3: Color(0xFF34343A),
+    tx: Color(0xFFF4F1E8),
+    t2: Color(0xFFABA9A4),
+    t3: Color(0xFF918F8B),
+    t4: Color(0xFF5E5D5C),
+    hair: Color(0xFF34343A),
+    hairStrong: Color(0xFF4A4A52),
+    borderFaint: Color(0xFF26262B),
+    glass: Color(0xD117171B),
+    ink: Color(0xFFF4F1E8),
+    scrim: Color(0x80000000),
+    dark: true,
+    dots: false,
+  );
+
   static const sepiaPaper = Scheme(
     bg: Color(0xFFEFE4CC),
     bgRaised: Color(0xFFF3EAD4),

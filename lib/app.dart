@@ -34,7 +34,7 @@ class ComicReaderApp extends ConsumerWidget {
     ref.watch(sourceAuthSyncProvider);
     ref.watch(readingPaceLearnerProvider);
     final breadcrumbs = ref.read(appBreadcrumbsProvider.notifier);
-    final scheme = ref.watch(schemeProvider).scheme;
+    final schemes = ref.watch(appSchemesProvider);
     // The Mac runs its own server, so it never asks for one.
     final needsServer = !isMac &&
         ref.watch(activeSourceProvider.select((s) => s.baseUrl.isEmpty));
@@ -42,7 +42,11 @@ class ComicReaderApp extends ConsumerWidget {
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: isMac ? macAppFullName : appName,
-      theme: AppTheme.themeData(scheme),
+      // themeMode picks between them only for the Automatic theme; any other
+      // choice, dark ones too, is `theme`.
+      theme: AppTheme.themeData(schemes.light),
+      darkTheme: AppTheme.themeData(schemes.dark),
+      themeMode: schemes.mode,
       navigatorObservers: [
         // The Navigator reports its initial route while it is first built
         // (from runApp's root attach, outside any frame), and Riverpod
