@@ -71,8 +71,13 @@ name.
 - **What the public sees**: a personal account shows the legal name, country
   and developer email, and the **full legal address once the app sells
   anything**, which Pro does. (…/answer/13628312)
-- **Organization account**: no 12-tester test, but needs a D-U-N-S number
-  (free, up to 30 days) for a registered business. (same page)
+- **Organization account** (Ryan's pick, Dec 29): no 12-tester test. Needs a
+  D-U-N-S number, an organization website and phone number, and may ask for
+  an organization document and a government ID. The name and address in the
+  Google payments profile must match the Dun & Bradstreet record. The public
+  sees the legal name, legal address, developer email and developer phone.
+  D-U-N-S is free; Google says up to 30 days, Dun & Bradstreet up to 30
+  business days. (same page, and …/answer/10841920)
 - **Fee**: US$25 once; no prepaid cards. (…/answer/6112435)
 - **Google's share** of a sale, first $1M a year: 10% plus 5% for Google's
   billing. (…/answer/16954621)
