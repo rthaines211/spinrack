@@ -2,11 +2,13 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/services/local_import.dart';
+import 'package:comic_reader_app/services/pdf_pages.dart';
 import 'package:comic_reader_app/services/rar_unpack.dart';
 
 /// Writes a zip named [name] with [entries] (entry name → bytes).
@@ -15,6 +17,34 @@ String writeZip(Directory dir, String name, Map<String, List<int>> entries) {
   entries.forEach((n, bytes) => archive.addFile(ArchiveFile.bytes(n, bytes)));
   final path = p.join(dir.path, name);
   File(path).writeAsBytesSync(ZipEncoder().encodeBytes(archive));
+  return path;
+}
+
+/// A stand-in for the PDF engine: [pages] pages, each drawn as its number.
+/// [error] is the code it fails with, on page [failAt] or (null) on opening.
+class FakePdfPages extends PdfPages {
+  final int pages;
+  final String? error;
+  final int? failAt;
+  const FakePdfPages(this.pages, {this.error, this.failAt});
+
+  @override
+  Future<int> pageCount(String path) async {
+    if (error != null && failAt == null) throw PlatformException(code: error!);
+    return pages;
+  }
+
+  @override
+  Future<void> render(String path, int index, String out) async {
+    if (index == failAt) throw PlatformException(code: error!);
+    await File(out).writeAsBytes([index + 1]);
+  }
+}
+
+/// A file that starts like a PDF.
+String writePdf(Directory dir, String name) {
+  final path = p.join(dir.path, name);
+  File(path).writeAsStringSync('%PDF-1.7\nrest');
   return path;
 }
 
@@ -208,6 +238,109 @@ void main() {
         throwsA(isA<FileSystemException>()));
     expect(Directory(p.join(docs, 'downloads', 'local', localId('c', 'Saga 001')))
         .existsSync(), false);
+  });
+
+  group('PDF', () {
+    String comicDir(String name) =>
+        p.join(docs, 'downloads', 'local', localId('c', name));
+
+    Future<LocalImportError> pdfError(PdfPages pdf) async {
+      try {
+        await importCbz(
+            cbzPath: writePdf(tmp, 'Saga 001.pdf'),
+            docsDir: docs,
+            sourceId: 'local',
+            pdf: pdf);
+      } on LocalImportException catch (e) {
+        expect(e.fileName, 'Saga 001.pdf');
+        expect(Directory(comicDir('Saga 001')).existsSync(), false,
+            reason: 'nothing is left behind');
+        return e.error;
+      }
+      fail('the import succeeded');
+    }
+
+    test('a PDF imports its pages in order and counts them', () async {
+      final seen = <(int, int)>[];
+      final got = await importCbz(
+          cbzPath: writePdf(tmp, 'Saga 001.pdf'),
+          docsDir: docs,
+          sourceId: 'local',
+          pdf: const FakePdfPages(12),
+          onPage: (done, total) => seen.add((done, total)));
+      expect((got.seriesName, got.number, got.pageCount), ('Saga', '1', 12));
+      expect(seen, [for (var i = 1; i <= 12; i++) (i, 12)]);
+      final dir = comicDir('Saga 001');
+      expect(isDownloadComplete(dir), true);
+      for (var i = 0; i < 12; i++) {
+        expect(
+            File(p.join(dir, 'pages', '${pageFileName(i)}.jpg'))
+                .readAsBytesSync(),
+            [i + 1]);
+      }
+      expect(
+          File(p.join(docs, 'covers', 'local', '${got.seriesId}.jpg'))
+              .readAsBytesSync(),
+          [1]);
+    });
+
+    test('the first bytes decide, not the extension', () async {
+      final got = await importCbz(
+          cbzPath: writePdf(tmp, 'Saga 001.cbz'),
+          docsDir: docs,
+          sourceId: 'local',
+          pdf: const FakePdfPages(2));
+      expect(got.pageCount, 2);
+      final zip = writeZip(tmp, 'Saga 002.pdf', {'1.jpg': [1]});
+      expect(
+          (await importCbz(
+                  cbzPath: zip,
+                  docsDir: docs,
+                  sourceId: 'local',
+                  pdf: const FakePdfPages(9)))
+              .pageCount,
+          1);
+    });
+
+    test('isPdf', () {
+      expect(isPdf('%PDF-1.4'.codeUnits), true);
+      expect(isPdf('\n\n%PDF-2.0'.codeUnits), true);
+      expect(isPdf('PK\x03\x04book.pdf%PDF-1.4'.codeUnits), false,
+          reason: 'a zip holding a PDF is a zip');
+      expect(isPdf(const []), false);
+    });
+
+    test('locked, damaged and empty PDFs say so and leave nothing', () async {
+      expect(await pdfError(const FakePdfPages(3, error: 'locked')),
+          LocalImportError.encrypted);
+      expect(await pdfError(const FakePdfPages(3, error: 'damaged')),
+          LocalImportError.damagedPdf);
+      expect(await pdfError(const FakePdfPages(3, error: 'page', failAt: 2)),
+          LocalImportError.damagedPdf);
+      expect(await pdfError(const FakePdfPages(0)), LocalImportError.noImages);
+    });
+
+    test('a full disk is not blamed on the file', () async {
+      await expectLater(
+          importCbz(
+              cbzPath: writePdf(tmp, 'Saga 001.pdf'),
+              docsDir: docs,
+              sourceId: 'local',
+              pdf: const FakePdfPages(3, error: 'write', failAt: 1)),
+          throwsA(isA<PlatformException>()));
+      expect(Directory(comicDir('Saga 001')).existsSync(), false);
+    });
+
+    test('a PDF that draws past the ceiling is too large', () async {
+      final pages = p.join(tmp.path, 'pages');
+      await expectLater(
+          drawPdf(writePdf(tmp, 'Saga 001.pdf'), pages, const FakePdfPages(5),
+              maxBytes: 3),
+          throwsA(isA<LocalImportException>()
+              .having((e) => e.error, 'error', LocalImportError.tooLarge)));
+      expect(Directory(pages).listSync(), hasLength(4),
+          reason: 'it stops at the page that went over');
+    });
   });
 
   group('CBR', () {

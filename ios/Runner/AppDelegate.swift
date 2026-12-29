@@ -31,7 +31,7 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
     // whatever each extension resolves to on this device (ours, another
     // app's, or a dynamic type) is what the files are tagged with. Plain
     // .rar stays unpickable.
-    var types: [UTType] = [.zip]
+    var types: [UTType] = [.zip, .pdf]
     for ext in ["cbr", "cbz"] {
       if let type = UTType(filenameExtension: ext) {
         types.insert(type, at: 0)
@@ -63,6 +63,7 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var panelBridge: PanelBridge?
+  private var pdfBridge: PdfBridge?
   private var purchaseIntentBridge: PurchaseIntentBridge?
 
   override func application(
@@ -110,6 +111,7 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     panelBridge = PanelBridge(messenger: engineBridge.applicationRegistrar.messenger())
+    pdfBridge = PdfBridge(messenger: engineBridge.applicationRegistrar.messenger())
     purchaseIntentBridge = PurchaseIntentBridge(messenger: engineBridge.applicationRegistrar.messenger())
     PushBridge.shared.attach(messenger: engineBridge.applicationRegistrar.messenger())
     // Sleep timer -> Shortcuts app (shortcuts:// run-shortcut URL).
