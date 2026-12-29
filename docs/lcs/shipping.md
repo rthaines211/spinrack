@@ -149,6 +149,9 @@ Replace it only after the test account passes, and with Ryan's yes.
     book than the rest or with its own typed-in details, and the same series folder in a second
     library folder.
   - A joined series can't be renamed or organized yet.
+  - Two things a device keeps by series don't move to the joined one: comics it downloaded before
+    (they still open from Downloads, but the Library doesn't count them offline) and a series' own
+    reading direction on the Mac.
   - An older LCS splits the folders again. Progress stays, but matches of those series can be lost,
     so copy the database before going back.
 
