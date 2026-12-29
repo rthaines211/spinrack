@@ -52,7 +52,7 @@ Bangers for headings and main buttons (`lookDisplayStyle`), the system font for 
 
 `ReadScreen` hands over to `SplashReadScreen` when the look is on.
 
-- **iPhone and upright iPad:** the cover, the cut, title, place in the comic, the button, then Up next. The words take the height they need and the cover gets the rest, so a normal page fits without scrolling. A long title or large text makes the page scroll instead of squeezing the cover below about a third of the screen.
+- **iPhone and upright iPad:** the cover, the cut, title, place in the comic, the button, then Up next, its title above its covers like every row. The words take the height they need and the cover gets the rest, so a normal page fits without scrolling. A long title or large text makes the page scroll instead of squeezing the cover below about a third of the screen.
 - **Wider than tall:** the cover beside the words, with Up next and Just added at the bottom.
 - **Upright iPad** also has Just added under that, by scrolling: its title and the top of its covers peek in, so the page shows that it scrolls (Ryan's ask, Dec 29 2026).
 - **Reading orders** the user made follow under Up next.

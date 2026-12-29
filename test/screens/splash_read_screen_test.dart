@@ -250,6 +250,23 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('every row has its title above its covers', (t) async {
+    for (final size in [_phone, _upright, _landscape]) {
+      await _pump(t, size: size, series: [_s('Newest')], orders: true);
+      for (final (title, cover) in [
+        ('Up next', RegExp('^Read b')),
+        ('Ultimate Endgame', RegExp('^Read .*20')),
+        if (size != _phone) ('Just added', RegExp('^Open Newest')),
+      ]) {
+        final words = t.getRect(find.text(title));
+        final row = t.getRect(find.bySemanticsLabel(cover).first);
+        expect(words.bottom, lessThan(row.top), reason: '$title at $size');
+        expect(words.left, row.left, reason: '$title at $size');
+      }
+      await t.pumpWidget(const SizedBox());
+    }
+  });
+
   testWidgets('upright iPad with nothing new fits without scrolling',
       (t) async {
     await _pump(t, size: _upright);

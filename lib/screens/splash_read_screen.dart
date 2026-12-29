@@ -139,6 +139,7 @@ class SplashReadScreen extends ConsumerWidget {
     final bottom = LayoutBreakpoint.isTablet(context)
         ? MediaQuery.paddingOf(context).bottom + 12
         : _tabBarRoom;
+    const rows = EdgeInsets.symmetric(horizontal: 20);
     final justAdded =
         big ? data?.justAdded ?? const <Series>[] : const <Series>[];
     return SingleChildScrollView(
@@ -160,14 +161,14 @@ class SplashReadScreen extends ConsumerWidget {
             panel: CutPanel.below(
               color: stripe.fill,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 76, 20, 8),
+                padding: const EdgeInsets.only(top: 76, bottom: 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    words,
+                    Padding(padding: rows, child: words),
                     if (data != null && data.upNext.isNotEmpty)
-                      _UpNext(
-                          data.upNext, width: big ? 98 : 44, inline: true),
+                      _UpNext(data.upNext,
+                          width: big ? 98 : 44, padding: rows),
                   ],
                 ),
               ),
@@ -177,13 +178,13 @@ class SplashReadScreen extends ConsumerWidget {
             _ReadingOrders(
               offline: offline,
               width: big ? 98 : 72,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: rows,
             ),
           if (justAdded.isNotEmpty)
             _JustAdded(
               justAdded,
               width: 98,
-              padding: const EdgeInsets.symmetric(horizontal: 20),
+              padding: rows,
             ),
         ],
       ),
@@ -632,54 +633,37 @@ class _RowTitle extends StatelessWidget {
       );
 }
 
-/// The other comics in progress. [inline] puts the words beside small covers,
-/// as on iPhone, unless the text is too large for that.
-class _UpNext extends ConsumerWidget {
+/// The other comics in progress.
+class _UpNext extends StatelessWidget {
   final List<ReadingProgress> comics;
   final double width;
-  final bool inline;
-  const _UpNext(this.comics, {required this.width, this.inline = false});
+  final EdgeInsets padding;
+  const _UpNext(this.comics,
+      {required this.width, this.padding = EdgeInsets.zero});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final row = _CoverRow(
-      count: comics.length,
-      width: width,
-      builder: (context, i) => Consumer(builder: (context, ref, _) {
-        final p = comics[i];
-        return _SmallCover(
-          comicId: p.comicId,
-          url: ref.watch(issueCoverUrlProvider(p.comicId)),
-          label: 'Read ${heroTitle(p, null)}, '
-              'page ${p.currentPage + 1} of ${p.totalPages}',
-          width: width,
-          onTap: () => ReadScreen.openReader(context, ref, p),
-        );
-      }),
-    );
-    if (!inline || MediaQuery.textScalerOf(context).scale(15) > 20) {
-      return Column(
+  Widget build(BuildContext context) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [const _RowTitle('Up next'), row],
-      );
-    }
-    return Padding(
-      padding: const EdgeInsets.only(top: 12),
-      child: Row(
         children: [
-          SizedBox(
-            width: 68,
-            child: Text('Up next',
-                style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: context.scheme.tx)),
+          Padding(padding: padding, child: const _RowTitle('Up next')),
+          _CoverRow(
+            count: comics.length,
+            width: width,
+            padding: padding,
+            builder: (context, i) => Consumer(builder: (context, ref, _) {
+              final p = comics[i];
+              return _SmallCover(
+                comicId: p.comicId,
+                url: ref.watch(issueCoverUrlProvider(p.comicId)),
+                label: 'Read ${heroTitle(p, null)}, '
+                    'page ${p.currentPage + 1} of ${p.totalPages}',
+                width: width,
+                onTap: () => ReadScreen.openReader(context, ref, p),
+              );
+            }),
           ),
-          Expanded(child: row),
         ],
-      ),
-    );
-  }
+      );
 }
 
 class _JustAdded extends ConsumerWidget {
