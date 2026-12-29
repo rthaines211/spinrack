@@ -1,7 +1,7 @@
 #!/bin/sh
 # Xcode build phase: builds gutter-server from GUTTER_SERVER_REF of the repo at
 # GUTTER_SERVER_DIR (never its working tree) as a universal CGO binary, puts it
-# in Contents/MacOS and signs it (hardened runtime, no entitlements).
+# in Contents/MacOS and signs it (hardened runtime, Helper.entitlements).
 set -eu
 export PATH="/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH"
 DIR="${GUTTER_SERVER_DIR:-$HOME/Projects/gutter-server}"
@@ -25,7 +25,8 @@ done
 DEST="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/gutter-server"
 mkdir -p "$(dirname "$DEST")"
 lipo -create "$OUT/gutter-server-arm64" "$OUT/gutter-server-amd64" -output "$DEST"
-codesign -f -s "${EXPANDED_CODE_SIGN_IDENTITY:--}" -o runtime --timestamp=none "$DEST"
+codesign -f -s "${EXPANDED_CODE_SIGN_IDENTITY:--}" -o runtime --timestamp=none \
+	--entitlements "$SRCROOT/Runner/Helper.entitlements" "$DEST"
 
 # What the app must show for the code it bundles (LCS > Licenses).
 RES="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"

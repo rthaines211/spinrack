@@ -16,6 +16,14 @@ TMP="$OUT.new"
 	echo
 	cat LICENSE
 	echo
+	# Code the server embeds without its being a Go module: LICENSE-pdfium.txt.
+	for f in LICENSE-*.txt; do
+		[ -f "$f" ] || continue
+		name=${f#LICENSE-}
+		echo "=== LCS server (${name%.txt})"
+		cat "$f"
+		echo
+	done
 } >"$TMP"
 MODS=$(go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . | sort -u)
 [ -n "$MODS" ] || { echo "error: go list named no modules" >&2; exit 1; }
