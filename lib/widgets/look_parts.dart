@@ -47,6 +47,7 @@ class LookHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+        container: true,
         header: true,
         child: Text(
           text,
@@ -188,12 +189,13 @@ class _RenderCut extends RenderProxyBox {
   _RenderCut(this.panel, this.ink, this.page);
 
   /// The panel's shape with its cut edge moved out by [out].
-  Path _shape(double out) => panel.axis == Axis.vertical
+  /// [grow] pushes the plain edges out, so the last shape hides the ones under it.
+  Path _shape(double out, [double grow = 0]) => panel.axis == Axis.vertical
       ? (Path()
         ..moveTo(0, panel.cut - out)
         ..lineTo(size.width, -out)
-        ..lineTo(size.width, size.height)
-        ..lineTo(0, size.height)
+        ..lineTo(size.width, size.height + grow)
+        ..lineTo(0, size.height + grow)
         ..close())
       : (Path()
         ..moveTo(panel.cut - out, 0)
@@ -210,7 +212,9 @@ class _RenderCut extends RenderProxyBox {
       (panel.line, ink),
       (0.0, page),
     ]) {
-      context.canvas.drawPath(_shape(out).shift(offset), Paint()..color = fill);
+      // On half a pixel the ink's bottom edge would show as a hairline.
+      context.canvas.drawPath(
+          _shape(out, out == 0 ? 1 : 0).shift(offset), Paint()..color = fill);
     }
     super.paint(context, offset);
   }
@@ -240,6 +244,7 @@ class LookButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+        container: true,
         button: true,
         label: semanticLabel ?? label,
         excludeSemantics: true,
@@ -343,6 +348,7 @@ class LookTag extends ConsumerWidget {
     );
     if (onTap == null) return tag;
     return Semantics(
+      container: true,
       button: true,
       label: text,
       excludeSemantics: true,

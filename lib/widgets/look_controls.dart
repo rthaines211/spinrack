@@ -72,6 +72,7 @@ class LookIconButton extends ConsumerWidget {
       message: label,
       excludeFromSemantics: true,
       child: Semantics(
+        container: true,
         button: true,
         enabled: tap != null,
         label: label,
@@ -119,6 +120,7 @@ class LookChip extends ConsumerWidget {
     final fill = ref.watch(highlightProvider);
     final color = on ? Scheme.onAccent(fill) : context.scheme.tx;
     return Semantics(
+      container: true,
       button: true,
       selected: on,
       label: label,
@@ -196,6 +198,7 @@ class LookSegments<T> extends ConsumerWidget {
             for (final (i, (v, label)) in options.indexed)
               Expanded(
                 child: Semantics(
+                  container: true,
                   button: true,
                   selected: v == value,
                   label: label,
@@ -253,6 +256,7 @@ class LookPlainButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+        container: true,
         button: true,
         label: label,
         excludeSemantics: true,
@@ -310,6 +314,7 @@ class LookChoice extends ConsumerWidget {
     final fill = main && !off ? ref.watch(highlightProvider) : null;
     final color = fill == null ? s.tx : Scheme.onAccent(fill);
     return Semantics(
+      container: true,
       button: true,
       enabled: !off,
       label: '$title, $line',
@@ -440,6 +445,7 @@ class LookRow extends StatelessWidget {
     final tap = onTap;
     if (tap == null) return row;
     return Semantics(
+      container: true,
       button: true,
       selected: selected,
       onTap: tap,

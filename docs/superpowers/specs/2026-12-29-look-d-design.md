@@ -89,3 +89,17 @@ Bangers for headings and main buttons (`lookDisplayStyle`), the system font for 
 - Left out: Favorite (it did nothing), the next-up card and the stat tiles, which the button and the header say.
 
 Still the old look until step 7: the edit, rename and smart filter dialogs those menus open.
+
+## Stats and reading history
+
+`StatsScreen` hands over to `LookStatsPage` (`look_stats.dart`). The page is a comic page: one panel per day you read, cut from the cover of the comic most of that day's pages came from.
+
+- **Week** is the last seven days, **Month** a panel per week (Monday to Sunday) of this month. A day with nothing read gets no panel, so the page never shows a gap to feel bad about. Rows and widths come from `panelRows` and `panelShares`; a bigger day is a bigger panel. The rules are pure functions in `reading_panels.dart`.
+- **All time** swaps the panels for six totals.
+- Under it: pages and time, the streak, the newest reading history, what you read most, genres, publishers and writers, and when in the day you read.
+- **iPad on its side:** the panels fill the left, the rest scrolls beside the cut.
+- **Without Pro:** the week line for everyone, an example page from the reader's own series marked Example, and the offer. Nothing is loaded for it.
+- **Share** draws the week in flat colors with numbers only. No cover and no name, as before.
+- **Reading history** (`LookHistoryScreen`) opens on the last comic read, with Keep reading while it's unfinished, then every sitting by day. A panel, a cover or a line opens the series.
+
+`LookCoverHeader` (cover, cut, name) is shared by a series and the history; `LookPageHead` is the plain page top with Back.

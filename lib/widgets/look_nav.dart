@@ -157,6 +157,7 @@ class _LookNavItem extends ConsumerWidget {
     }
 
     return Semantics(
+      container: true,
       button: true,
       selected: on,
       label: badge > 0 ? '$label, $badge' : label,
