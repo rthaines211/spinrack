@@ -215,7 +215,7 @@ class LookRemotePage extends StatelessWidget {
                               activeTickMarkColor: Colors.transparent,
                               inactiveTickMarkColor: Colors.transparent,
                               thumbColor: on,
-                              thumbShape: const _SquareThumb(),
+                              thumbShape: const LookSliderThumb(),
                               overlayShape: SliderComponentShape.noOverlay,
                               trackShape: const RectangularSliderTrackShape(),
                               valueIndicatorColor: lookInk,
@@ -419,29 +419,6 @@ class _Small extends StatelessWidget {
           ),
         ),
       );
-}
-
-class _SquareThumb extends SliderComponentShape {
-  const _SquareThumb();
-
-  @override
-  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(24, 28);
-
-  @override
-  void paint(PaintingContext context, Offset center,
-          {required Animation<double> activationAnimation,
-          required Animation<double> enableAnimation,
-          required bool isDiscrete,
-          required TextPainter labelPainter,
-          required RenderBox parentBox,
-          required SliderThemeData sliderTheme,
-          required TextDirection textDirection,
-          required double value,
-          required double textScaleFactor,
-          required Size sizeWithOverflow}) =>
-      context.canvas.drawRect(
-          Rect.fromCenter(center: center, width: 20, height: 28),
-          Paint()..color = sliderTheme.thumbColor ?? lookInk);
 }
 
 /// "Previously on…", for before the next issue. There is no recap to show

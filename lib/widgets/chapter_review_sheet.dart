@@ -3,11 +3,17 @@ import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../models/chapter_candidate.dart';
+import 'look_controls.dart';
+import 'look_theme.dart';
 
 Future<List<ChapterCandidate>?> showChapterReviewSheet(
   BuildContext context, {
   required List<ChapterCandidate> candidates,
 }) {
+  if (lookOn(context)) {
+    return showLookSheet<List<ChapterCandidate>>(
+        context, (_) => _ReviewSheet(candidates: candidates));
+  }
   return showModalBottomSheet<List<ChapterCandidate>>(
     context: context,
     backgroundColor: context.scheme.s1,
@@ -34,8 +40,62 @@ class _ReviewSheetState extends State<_ReviewSheet> {
     _titles = {for (final c in widget.candidates) c.page: c.title};
   }
 
+  void _confirm() {
+    final out = widget.candidates
+        .where((c) => _accepted[c.page] ?? false)
+        .map((c) => ChapterCandidate(
+            page: c.page,
+            title: _titles[c.page] ?? c.title,
+            source: c.source,
+            confidence: c.confidence))
+        .toList();
+    Navigator.pop(context, out);
+  }
+
+  Widget _look(BuildContext context) {
+    final picked = _accepted.values.where((on) => on).length;
+    if (widget.candidates.isEmpty) {
+      return LookSheet(
+        title: 'Check the chapters',
+        child: Text('No chapters found.',
+            style: TextStyle(fontSize: 16.5, color: context.scheme.t2)),
+      );
+    }
+    return LookSheet(
+      title: 'Check the chapters',
+      subtitle: 'Untick the ones that are wrong.',
+      footer: LookPlainButton(
+          key: const Key('review-confirm'),
+          picked == 1 ? 'Add 1 chapter' : 'Add $picked chapters',
+          onTap: picked == 0 ? null : _confirm),
+      child: Column(children: [
+        for (final c in widget.candidates)
+          LookRow(
+            _titles[c.page] ?? c.title,
+            key: Key('dismiss-${c.page}'),
+            subtitle: 'Page ${c.page + 1}',
+            selected: _accepted[c.page] ?? false,
+            leading: LookTick(_accepted[c.page] ?? false),
+            trailing: LookIconButton(Icons.edit_rounded,
+                key: Key('edit-${c.page}'),
+                label: 'Edit title',
+                size: 21, onTap: () async {
+              final t = await askLookName(context,
+                  title: 'Chapter name',
+                  action: 'Save',
+                  value: _titles[c.page] ?? c.title);
+              if (t != null && mounted) setState(() => _titles[c.page] = t);
+            }),
+            onTap: () => setState(
+                () => _accepted[c.page] = !(_accepted[c.page] ?? false)),
+          ),
+      ]),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (lookOn(context)) return _look(context);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 12),
@@ -96,17 +156,7 @@ class _ReviewSheetState extends State<_ReviewSheet> {
                 const Spacer(),
                 FilledButton(
                   key: const Key('review-confirm'),
-                  onPressed: () {
-                    final out = widget.candidates
-                        .where((c) => _accepted[c.page] ?? false)
-                        .map((c) => ChapterCandidate(
-                            page: c.page,
-                            title: _titles[c.page] ?? c.title,
-                            source: c.source,
-                            confidence: c.confidence))
-                        .toList();
-                    Navigator.pop(context, out);
-                  },
+                  onPressed: _confirm,
                   child: const Text('Add chapters'),
                 ),
               ]),

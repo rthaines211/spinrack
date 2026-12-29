@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/scheme.dart';
 import 'liquid_glass.dart';
+import 'look_controls.dart';
+import 'look_theme.dart';
 
 /// The reasons the reader offers per zoom mode; the server accepts the same.
 const flagReasons = <String, List<(String, String)>>{
@@ -21,6 +23,18 @@ const flagReasons = <String, List<(String, String)>>{
 Future<String?> showFlagReasonCard(BuildContext context,
     {required String zoom, required int page}) {
   final reasons = flagReasons[zoom] ?? const [];
+  if (lookOn(context)) {
+    return showLookSheet<String>(
+      context,
+      (sheet) => LookSheet(
+        title: "What's wrong on page ${page + 1}?",
+        child: Column(children: [
+          for (final (code, label) in reasons)
+            LookRow(label, onTap: () => Navigator.of(sheet).pop(code)),
+        ]),
+      ),
+    );
+  }
   return showDialog<String>(
     context: context,
     barrierColor: context.scheme.scrim,

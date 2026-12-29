@@ -132,6 +132,9 @@ Ryan's ask, Dec 29 2026: the new look includes how things move. The parts are in
 | Progress | bars and a cover coming in move to their new length |
 | A cover that took a moment | fades in over the series' cover or a plain page |
 | Stats | the panels are drawn one after another, once |
+| The reader's bars | slide in from their own edge, on an iPad the rail from its side and Close and the name from the top; with Reduce Motion they fade |
+| The reader's end page | the panel comes in over the next cover, and the series' bar fills |
+| A page turn | the reader's own setting, untouched |
 
 ## The rest (step 7)
 
@@ -149,3 +152,12 @@ Ryan's ask, Dec 29 2026: the new look includes how things move. The parts are in
 - **Remote and Recap** (`look_remote.dart`): whole pages in the highlight color. Back and Next take the cover's color, or black where that is too close to the page's.
 - **Connection logs** take the look inside `log_viewer_screen.dart`. The labeller keeps its own page; `lookTheme` squares its controls.
 
+## The reader (step 7, last part)
+
+Layouts, gestures, keys and the page turn are the old reader's; what lies over the page is redrawn. Most of it branches inside the old widgets (`lookOn`), so both looks share one set of behavior and keys. New parts are in `look_reader.dart`.
+
+- **Bars** (`LookChrome`): black with white ink in both themes (`Scheme.oledBlack`), from edge to edge like the bars around a page. The comic's name is a tag in the highlight color; on a phone a name that doesn't fit between the buttons gets a line of its own. The chapter and the time left moved down beside "Page 14 of 28", which still opens the page field. On a phone the moon is in More until the timer runs.
+- **iPad**: the rail, Close and the name stay where they were (`ReaderTopBar.railTop`, Close across from the rail). A big phone on its side has the bar instead (`_hasRail`: a rail needs 600 points of height).
+- **Menus**: Aa still pops its cards out of the button, now framed and square, under "Page view". More is a sheet on a phone (`lookSheetRoute`, held so a page turn can close it) and a framed list beside the rail on an iPad. Chapters, Credits, the flag card and the chapter check are `LookSheet`s.
+- **End page** (`LookEndPage`): the next cover, the cut, and a panel in that cover's color with one button. The last issue fills the page with the highlight color, or is plain when the next issue isn't on the device, and offers up to four comics you have open (`endPicksProvider`). It says "All caught up" only when the whole series is read.
+- **`LiquidGlass`** is a framed panel in look D, for whatever has no part of its own.

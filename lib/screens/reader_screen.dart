@@ -18,6 +18,12 @@ import '../models/reader_settings.dart';
 import '../services/page_sound.dart';
 import '../models/series.dart';
 import '../widgets/cover_flight_route.dart';
+import '../config/reading_estimate.dart';
+import '../providers/reading_pace_provider.dart';
+import '../widgets/look_controls.dart';
+import '../widgets/look_motion.dart';
+import '../widgets/look_reader.dart';
+import '../widgets/look_theme.dart';
 import '../widgets/end_card_page.dart';
 import '../widgets/jump_back_chip.dart';
 import '../services/review_prompt.dart';
@@ -152,7 +158,9 @@ class ReaderScreen extends ConsumerStatefulWidget {
 
 class ReaderScreenState extends ConsumerState<ReaderScreen>
     with TickerProviderStateMixin, WidgetsBindingObserver {
-  Color get accent => ref.watch(accentProvider).value ?? AppTheme.accent;
+  Color get accent => lookOn(context)
+      ? ref.watch(highlightProvider)
+      : ref.watch(accentProvider).value ?? AppTheme.accent;
 
   bool _showToolbar = false;
   // Mac: the page-jump field is open (⌘G opens it, Esc closes it).
@@ -1932,6 +1940,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       MaterialPageRoute(
         fullscreenDialog: true,
         builder: (_) => PageGridOverlay(
+          accent: lookOn(context)
+              ? ref.read(highlightProvider)
+              : AppTheme.accent,
           totalPages: pageCount,
           currentPage: state.currentPage,
           pageUrlBuilder: (p) => client.pageUrl(widget.comicId, p),
@@ -2088,7 +2099,26 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onNext: _advanceToNextIssue,
       onBackToSeries: _leaveFinished,
       onClose: _leaveFinished,
+      comicId: state.comicId,
+      currentNumber: info?.number,
+      onPick: _openPick,
     );
+  }
+
+  /// Look D, at the end of a series: another comic that is being read.
+  Future<void> _openPick(ReadingProgress pick) async {
+    await _markCurrentCompletedAndFlushSession();
+    if (!mounted) return;
+    final path = comicIdToPath(pick.comicId);
+    unawaited(Navigator.of(context).pushReplacement(readerRoute(
+      context,
+      comicId: pick.comicId,
+      builder: (_) => ReaderScreen(
+        comicId: pick.comicId,
+        comicPath: path != pick.comicId ? path : pick.issueName ?? path,
+        initialPage: pick.currentPage,
+      ),
+    )));
   }
 
   /// Leaves a finished issue, then asks for a rating when due, or else
@@ -2411,18 +2441,24 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     );
   }
 
+  /// Whether the controls stand in a rail. A big phone on its side is wide
+  /// enough for one but not tall enough: look D keeps the bar there.
+  bool get _hasRail =>
+      LayoutBreakpoint.isTablet(context) &&
+      (!lookOn(context) || MediaQuery.sizeOf(context).height >= 600);
+
   /// Phone: popovers hang 6pt below the 52pt top bar (8pt under the safe
   /// area), inset 12pt plus the bar's 8pt end padding. iPad: they open
   /// beside the rail, level with its top.
-  double get _popoverTop => LayoutBreakpoint.isTablet(context)
+  double get _popoverTop => _hasRail
       ? MediaQuery.paddingOf(context).top + ReaderTopBar.railTop
       : MediaQuery.paddingOf(context).top + 66;
-  double? get _popoverRight => !LayoutBreakpoint.isTablet(context)
+  double? get _popoverRight => !_hasRail
       ? 20
       : _railOnLeft
           ? null
           : MediaQuery.paddingOf(context).right + _besideRail;
-  double? get _popoverLeft => LayoutBreakpoint.isTablet(context) && _railOnLeft
+  double? get _popoverLeft => _hasRail && _railOnLeft
       ? MediaQuery.paddingOf(context).left + _besideRail
       : null;
   static const _besideRail =
@@ -2444,7 +2480,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
 
-  ReaderMoreMenu _moreMenu() {
+  ReaderMoreMenu _moreMenu({String? sheetTitle}) {
     final hasSeries = _seriesId != null && _seriesId!.isNotEmpty;
     final scrollMode =
         ref.read(settingsProvider).value?.readingMode == 'scroll';
@@ -2465,15 +2501,31 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onFixBalloons:
           fixPage == null ? null : () => _fixPage(fixPage, LabelMode.balloons),
       onCredits: _showCredits,
+      sheetTitle: sheetTitle,
+      // The bar shows the moon only while the timer runs.
+      onSleepTimer:
+          sheetTitle != null && SleepTimer.instance.remaining == null
+              ? _onMoonTap
+              : null,
     );
   }
 
   void _showMoreMenu() {
     setState(() => _moreOpen = true);
-    final menu = _moreMenu();
+    final sheet = lookOn(context) && !_hasRail;
+    final menu = _moreMenu(
+        sheetTitle: sheet
+            ? _topBarTitle(ref.read(readerProvider(_readerKey)).value?.info)
+            : null);
+    // Look D's list grows out of the bar beside it.
+    final from = !lookOn(context) || lookStill(context)
+        ? Offset.zero
+        : Offset(_railOnLeft ? -.1 : .1, 0);
     // A route we hold, so hideChrome can close it (showGeneralDialog's
     // RawDialogRoute, built directly).
-    final route = _moreRoute = RawDialogRoute<void>(
+    final Route<void> route = _moreRoute = sheet
+        ? lookSheetRoute<void>(context, (_) => menu)
+        : RawDialogRoute<void>(
       barrierDismissible: true,
       barrierLabel: 'Close menu',
       barrierColor: context.scheme.scrim,
@@ -2488,8 +2540,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           ),
         ],
       ),
-      transitionBuilder: (_, anim, _, child) =>
-          FadeTransition(opacity: anim, child: child),
+      transitionBuilder: (_, anim, _, child) => FadeTransition(
+          opacity: anim,
+          child: SlideTransition(
+              position: anim.drive(Tween(begin: from, end: Offset.zero)
+                  .chain(CurveTween(curve: lookCurve))),
+              child: child)),
     );
     Navigator.of(context).push(route).whenComplete(() {
       if (_moreRoute == route) _moreRoute = null;
@@ -2652,6 +2708,20 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final reader = ref.read(readerProvider(_readerKey)).value;
     final fallbackTitle =
         stripComicExtension((reader?.comicPath ?? _comicPath).split('/').last);
+    if (lookOn(context)) {
+      showLookSheet<void>(
+        context,
+        (_) => IssueCreditsSheet(
+          comicId: _comicId,
+          info: reader?.info,
+          title: fallbackTitle,
+          onOpen: ref.read(isCustomSourceProvider)
+              ? (id, name) => _openCreatorFromSheet(id, name)
+              : null,
+        ),
+      );
+      return;
+    }
     showModalBottomSheet(
       context: context,
       backgroundColor: Colors.transparent,
@@ -2731,7 +2801,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         backgroundColor: Colors.black,
         body: Center(
           child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const CircularProgressIndicator(),
+            LookChrome(builder: (_) => const CircularProgressIndicator()),
             if (fetching) ...[
               const SizedBox(height: 16),
               const Text('Downloading this comic…',
@@ -2750,13 +2820,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       // the panel ends above it on its own.
       resizeToAvoidBottomInset: false,
       body: readerAsync.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
+        loading: () => Center(
+            child: LookChrome(
+                builder: (_) => const CircularProgressIndicator())),
         // Store users get plain words; personal builds keep the raw error.
         error: (e, _) => _deadEnd(context, e is ReaderOpenException
             ? e.message
             : isStore
             ? 'Couldn\'t open this comic. Check your connection and try again.'
-            : 'Couldn\'t open this comic.\n$e'),
+            : 'Couldn\'t open this comic.\n$e',
+            retry: true),
         data: (readerState) {
           final pageCount = readerState.info?.pageCount ?? 0;
           // Its file just landed: read the pages from it, never the network.
@@ -2767,7 +2840,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               _relookedForPages = true;
               _checkLocalDownload();
             }
-            return const Center(child: CircularProgressIndicator());
+            return Center(
+                child: LookChrome(
+                    builder: (_) => const CircularProgressIndicator()));
           }
           if (pageCount == 0) {
             return _deadEnd(
@@ -2784,8 +2859,30 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   /// A reader that can't show pages never strands you: why, and a way out.
-  Widget _deadEnd(BuildContext context, String message) {
+  Widget _deadEnd(BuildContext context, String message, {bool retry = false}) {
     CoverReveal.of(context)?.ready();
+    if (lookOn(context)) {
+      final here = LayoutBreakpoint.deviceNoun;
+      final online = ref.watch(connectivityProvider);
+      return ColoredBox(
+        color: Colors.black,
+        child: LookDeadEnd(
+          title: retry
+              ? "This comic won't open"
+              : online
+                  ? 'No pages here'
+                  : 'Not on this $here',
+          line: retry || online
+              ? message
+              : "You're offline. Download comics before a trip and they open "
+                  'anywhere.',
+          onRetry: retry
+              ? () => ref.invalidate(readerProvider(_readerKey))
+              : null,
+          onBack: () => Navigator.of(context).pop(),
+        ),
+      );
+    }
     return SafeArea(
       child: Center(
         child: Padding(
@@ -2811,6 +2908,27 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       ),
     );
   }
+
+  /// The bars slide in from their own edge; with look D and Reduce Motion they
+  /// fade.
+  Widget _slideChrome(Offset from, Widget child) =>
+      lookOn(context) && lookStill(context)
+          ? FadeTransition(opacity: _overlayAnim, child: child)
+          : SlideTransition(
+              position: _overlayAnim.drive(
+                  Tween<Offset>(begin: from, end: Offset.zero)
+                      .chain(CurveTween(curve: Curves.easeOut))),
+              child: child,
+            );
+
+  /// Look D: what the old bars wrote under the title, by the page count. The
+  /// time left first: a long chapter name is what gets cut.
+  String _scrubberLine(ReaderState state, int pageCount) => [
+        formatMinutesLeft(
+            (pageCount - state.currentPage - 1).clamp(0, pageCount),
+            secondsPerPage: ref.watch(readingPaceProvider)),
+        _topBarLead(state)?.trim() ?? '',
+      ].where((p) => p.isNotEmpty).join(', ');
 
   Widget _buildReaderBody(
     BuildContext context,
@@ -2936,10 +3054,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
     final jumpChip = _buildJumpChip();
     final isTablet = LayoutBreakpoint.isTablet(context);
+    final rail = _hasRail;
     final railOnLeft = ref.watch(railSideProvider) == RailSide.left;
     final topBar = _holdsChrome(ReaderTopBar(
-      rail: isTablet,
+      rail: rail,
       railOnLeft: railOnLeft,
+      entrance: _overlayAnim,
       title: _topBarTitle(readerState.info),
       subtitleLead: _topBarLead(readerState),
       pagesLeft: (pageCount - readerState.currentPage - 1)
@@ -2963,7 +3083,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       // A short menu isn't worth a tap: its items go straight on the rail.
       // On the phone's bar they would push the title off it.
       inlineMore: switch (_moreMenu().items) {
-        final items when isTablet && items.length <= ReaderMoreMenu.inlineMax => items,
+        final items when rail && items.length <= ReaderMoreMenu.inlineMax => items,
         _ => null,
       },
       sleepRemaining: () => SleepTimer.instance.remaining,
@@ -3130,8 +3250,13 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             child: IgnorePointer(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  border: Border.all(color: Theme.of(context).colorScheme.primary, width: 3),
-                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                      color: lookOn(context)
+                          ? accent
+                          : Theme.of(context).colorScheme.primary,
+                      width: lookOn(context) ? 5 : 3),
+                  borderRadius:
+                      lookOn(context) ? null : BorderRadius.circular(4),
                 ),
               ),
             ),
@@ -3217,15 +3342,19 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               },
             ),
           ),
+          // Look D's end page is not page 29 of 28.
+          if (!lookOn(context) || readerState.currentPage < pageCount) ...[
           AmbientProgressRail(
             progress: pageCount > 0 ? (readerState.currentPage + 1) / pageCount : 0,
             totalPages: pageCount,
+            accent: lookOn(context) ? accent : AppTheme.accent,
             bookmarkPages: readerState.bookmarks.map((b) => b.pageNum).toList(),
           ),
           FloatingPagePill(
             currentPage: readerState.currentPage,
             totalPages: pageCount,
           ),
+          ],
           // Above the page pill; with chrome up it rides on the bottom bar.
           if (jumpChip != null)
             Positioned(
@@ -3244,15 +3373,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             bottom: 0,
             left: 0,
             right: 0,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, 1),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(
-                parent: _overlayAnim,
-                curve: Curves.easeOut,
-              )),
-              child: Column(
+            child: _slideChrome(
+              const Offset(0, 1),
+              Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (jumpChip != null)
@@ -3291,6 +3414,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                     onPageSelected: _jumpToPage,
                     accent: accent,
                     jumpEditing: isMac ? _jumpEditing : null,
+                    line: lookOn(context) ? _scrubberLine(readerState, pageCount) : '',
                   )),
                 ],
               ),
@@ -3335,7 +3459,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
         // Top info bar; on iPad the same controls as a right-edge rail,
         // faded rather than slid (rail and title tag sit on opposite sides).
-        if (_showToolbar && isTablet)
+        if (_showToolbar && rail)
           Positioned.fill(
             child: FadeTransition(opacity: _overlayAnim, child: topBar),
           )
@@ -3344,21 +3468,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             top: 0,
             left: 0,
             right: 0,
-            child: SlideTransition(
-              position: Tween<Offset>(
-                begin: const Offset(0, -1),
-                end: Offset.zero,
-              ).animate(CurvedAnimation(
-                parent: _overlayAnim,
-                curve: Curves.easeOut,
-              )),
-              child: topBar,
-            ),
+            child: _slideChrome(const Offset(0, -1), topBar),
           ),
 
         // Claude panel: over the chrome so the filmstrip can't cover its reply
         // box; it starts below the title tag, under the Aa menu.
-        if (_claudeOpened && isTablet && ref.watch(connectivityProvider))
+        if (_claudeOpened && rail && ref.watch(connectivityProvider))
           ClaudePanel(
             mode: _claudeMode,
             railOnLeft: railOnLeft,
@@ -3373,7 +3488,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             onDismiss: _closeSettings,
             top: _popoverTop,
             left: _popoverLeft,
-            right: isTablet ? _popoverRight : 12,
+            right: rail ? _popoverRight : 12,
             width: math.min(360, MediaQuery.sizeOf(context).width - 24),
             child: ReaderAaPanel(
               comicId: _comicId,

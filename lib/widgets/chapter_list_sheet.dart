@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import '../config/scheme.dart';
 import '../services/chapter_merge.dart';
+import 'look_controls.dart';
+import 'look_reader.dart' show LookChapterList;
+import 'look_theme.dart';
 
 /// Modal sheet listing merged chapters. Callbacks delegate mutations and
 /// navigation to the reader. Returns when dismissed.
@@ -14,6 +17,20 @@ Future<void> showChapterListSheet(
   required void Function(String id) onDelete,
   VoidCallback? onDetect,
 }) {
+  if (lookOn(context)) {
+    return showLookSheet<void>(
+      context,
+      (_) => LookChapterList(
+        chapters: chapters,
+        currentPage: currentPage,
+        onJump: onJump,
+        onAdd: onAdd,
+        onRename: onRename,
+        onDelete: onDelete,
+        onDetect: onDetect,
+      ),
+    );
+  }
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: context.scheme.s1,

@@ -6,8 +6,11 @@ import 'package:flutter/material.dart';
 
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
+import '../models/reading_progress.dart';
 import '../models/series.dart';
 import '../config/layout_breakpoint.dart';
+import 'look_reader.dart';
+import 'look_theme.dart';
 
 /// End-of-issue "what's next" card — Direction A (Spotlight).
 ///
@@ -43,6 +46,12 @@ class EndCard extends StatefulWidget {
   /// ("#15 isn't on this iPad"). [nextIssue] is then the next one that is.
   final String? offlineNote;
 
+  /// Look D: the issue just read, its number, and opening another comic from
+  /// the end of a series. The old card shows none of them.
+  final String comicId;
+  final String? currentNumber;
+  final ValueChanged<ReadingProgress>? onPick;
+
   const EndCard({
     super.key,
     required this.currentIssueTitle,
@@ -55,6 +64,9 @@ class EndCard extends StatefulWidget {
     required this.onBackToSeries,
     required this.onClose,
     this.offlineNote,
+    this.comicId = '',
+    this.currentNumber,
+    this.onPick,
   });
 
   @override
@@ -122,6 +134,10 @@ class _EndCardState extends State<EndCard> with SingleTickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
+    if (lookOn(context)) {
+      return Material(
+          type: MaterialType.transparency, child: LookEndPage(widget));
+    }
     return Material(
       color: context.scheme.bg,
       child: Stack(
