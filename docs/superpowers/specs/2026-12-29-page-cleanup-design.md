@@ -21,11 +21,12 @@ A blue sky is never a border. A rim of 0.6% stays. A page stays taller than wide
 
 ## Where the switches are
 
-Aa → Clean up: "Crop borders" and "Sharpen soft scans", both on. Kept on the device, for every comic. Turning one off puts the page on screen back at once.
+Aa → More reader settings → Clean up: "Crop borders" and "Sharpen soft scans", both on. Kept on the device, for every comic. Turning one off puts the page on screen back at once. They sit under More, because a longer menu would leave no page to tap beside it on a phone.
 
 ## Known limits
 
 - Art on flat white or cream that stops short of three edges looks like a bordered page, and is cut to the art.
 - Pages can differ a little in size from one to the next, as their borders do.
 - An animated page (GIF, WebP) shows its first frame.
+- Not tried on Android.
 - The page thumbnails and the page grid show whole pages.

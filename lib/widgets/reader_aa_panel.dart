@@ -296,9 +296,11 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
         ]),
         between,
         card([
-          section(
-            'CLEAN UP',
-            Column(
+          _MoreRow(open: _more, onTap: () => setState(() => _more = !_more)),
+          if (_more) ...[
+            SettingsGroup(
+              title: 'Clean up',
+              accent: accent,
               children: [
                 SettingsToggleRow(
                   label: 'Crop borders',
@@ -314,12 +316,6 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
                 ),
               ],
             ),
-          ),
-        ]),
-        between,
-        card([
-          _MoreRow(open: _more, onTap: () => setState(() => _more = !_more)),
-          if (_more) ...[
             ControlsGroup(settings: _s, onChanged: _update, accent: accent),
             if (_s.tapZoneLayout != 'disabled')
               SettingsGroup(
@@ -415,7 +411,7 @@ class _MoreRow extends StatelessWidget {
             Expanded(
               flex: 2,
               child: Text(
-                'Tap zones, controls, page turn…',
+                'Clean up, tap zones, page turn…',
                 textAlign: TextAlign.end,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: context.scheme.t3),

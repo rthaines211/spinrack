@@ -1278,7 +1278,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     ui.Image? image;
     try {
       try {
-        image = await _resolvePageImage(_wholePage(provider)).timeout(const Duration(seconds: 10));
+        image = await _wholePageImage(provider).timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('bubbles: page $page image unavailable, using the stored mask: $e');
       }
@@ -1328,7 +1328,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         (_localPagesPath == null ? CachedNetworkImageProvider(ref.read(apiClientProvider).pageUrl(_comicId, page)) : null);
     if (provider == null) return null;
     try {
-      return await _resolvePageImage(_wholePage(provider)).timeout(const Duration(seconds: 10));
+      return await _wholePageImage(provider).timeout(const Duration(seconds: 10));
     } catch (e) {
       debugPrint('panels: page $page image unavailable: $e');
       return null;
@@ -1336,9 +1336,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   /// The page as it comes from the server or the disk, for what is stored per
-  /// whole page (panels, balloon cut-outs).
-  ImageProvider _wholePage(ImageProvider shown) =>
-      shown is CleanPageImage ? shown.page : shown;
+  /// whole page (panels, balloon cut-outs). Not left in the image cache beside
+  /// the cleaned one.
+  Future<ui.Image> _wholePageImage(ImageProvider shown) async {
+    if (shown is! CleanPageImage) return _resolvePageImage(shown);
+    try {
+      return await _resolvePageImage(shown.page);
+    } finally {
+      shown.page.evict().ignore();
+    }
+  }
 
   Future<ui.Image> _resolvePageImage(ImageProvider provider) {
     final done = Completer<ui.Image>();

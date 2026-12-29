@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:ui' show Size;
 
 import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/services/clean_page_image.dart';

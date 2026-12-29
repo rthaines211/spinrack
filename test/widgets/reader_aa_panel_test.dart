@@ -89,6 +89,8 @@ void main() {
     await pump(t,
         size: const Size(360, 1400),
         settings: const ReaderSettings(cropBorders: true, sharpenPages: true));
+    await t.tap(find.text('More reader settings'));
+    await t.pump();
     await t.tap(find.descendant(
         of: find.widgetWithText(SettingsToggleRow, 'Crop borders'),
         matching: find.byType(Switch)));
