@@ -10,6 +10,8 @@ import '../providers/cache_providers.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../services/api_client.dart';
+import 'look_controls.dart';
+import 'look_theme.dart';
 import 'metadata_edit_sheet.dart';
 import 'rename_preview_sheet.dart';
 
@@ -316,57 +318,13 @@ void showRenameDialog({
       ? issue.name.substring(0, issue.name.lastIndexOf('.'))
       : issue.name;
 
-  final controller = TextEditingController(text: nameWithoutExt);
-  String? errorText;
-
-  showDialog(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        backgroundColor: ctx.scheme.s2,
-        title: Text('Rename File',
-            style: TextStyle(color: ctx.scheme.tx, fontSize: 17, fontWeight: FontWeight.w600)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: controller,
-              autofocus: true,
-              style: TextStyle(color: ctx.scheme.tx),
-              decoration: InputDecoration(
-                suffixText: ext,
-                suffixStyle: TextStyle(color: ctx.scheme.t2),
-                errorText: errorText,
-                enabledBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: ctx.scheme.hairStrong),
-                ),
-                focusedBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: accent),
-                ),
-              ),
-              onChanged: (value) {
-                if (value.contains('/') || value.contains('\\')) {
-                  setDialogState(() => errorText = 'Name cannot contain / or \\');
-                } else if (errorText != null) {
-                  setDialogState(() => errorText = null);
-                }
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel',
-                style: TextStyle(color: ctx.scheme.t2)),
-          ),
-          TextButton(
-            onPressed: () async {
-              final newName = controller.text.trim();
-              if (newName.isEmpty || newName == nameWithoutExt) return;
-              if (newName.contains('/') || newName.contains('\\')) return;
-
+  _askNewName(
+    context,
+    title: 'Rename File',
+    value: nameWithoutExt,
+    suffix: ext,
+    accent: accent,
+    onSave: (ctx, newName, _) async {
               Navigator.pop(ctx);
 
               try {
@@ -381,46 +339,23 @@ void showRenameDialog({
 
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Renamed to ${result['name']}',
-                          style: TextStyle(color: context.scheme.tx)),
-                      backgroundColor: context.scheme.s2,
-                      behavior: SnackBarBehavior.floating,
-                    ),
+                    noteBar(context, 'Renamed to ${result['name']}'),
                   );
                 }
               } on ApiException catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text(
-                          e.statusCode == 409
-                              ? 'A file with that name already exists'
-                              : 'Rename failed: ${e.message}',
-                          style: const TextStyle(color: Colors.white)),
-                      backgroundColor: Colors.red.shade800,
-                      behavior: SnackBarBehavior.floating,
-                    ),
+                    noteBar(context, e.statusCode == 409 ? 'A file with that name already exists' : 'Rename failed: ${e.message}', bad: true),
                   );
                 }
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Rename failed: $e',
-                          style: const TextStyle(color: Colors.white)),
-                      backgroundColor: Colors.red.shade800,
-                      behavior: SnackBarBehavior.floating,
-                    ),
+                    noteBar(context, 'Rename failed: $e', bad: true),
                   );
                 }
               }
-            },
-            child: Text('Save', style: TextStyle(color: accent)),
-          ),
-        ],
-      ),
-    ),
+    },
   );
 }
 
@@ -543,59 +478,12 @@ void showRenameFolderDialog({
   required Color accent,
   VoidCallback? onRenamed,
 }) {
-  final controller = TextEditingController(text: seriesName);
-  String? errorText;
-
-  showDialog(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        backgroundColor: ctx.scheme.s2,
-        title: Text('Rename Folder',
-            style: TextStyle(
-                color: ctx.scheme.tx,
-                fontSize: 17,
-                fontWeight: FontWeight.w600)),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TextField(
-              controller: controller,
-              autofocus: true,
-              style: TextStyle(color: ctx.scheme.tx),
-              decoration: InputDecoration(
-                errorText: errorText,
-                enabledBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: ctx.scheme.hairStrong),
-                ),
-                focusedBorder: UnderlineInputBorder(
-                  borderSide: BorderSide(color: accent),
-                ),
-              ),
-              onChanged: (value) {
-                if (value.contains('/') || value.contains('\\')) {
-                  setDialogState(
-                      () => errorText = 'Name cannot contain / or \\');
-                } else if (errorText != null) {
-                  setDialogState(() => errorText = null);
-                }
-              },
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text('Cancel',
-                style: TextStyle(color: ctx.scheme.t2)),
-          ),
-          TextButton(
-            onPressed: () async {
-              final newName = controller.text.trim();
-              if (newName.isEmpty || newName == seriesName) return;
-              if (newName.contains('/') || newName.contains('\\')) return;
-
+  _askNewName(
+    context,
+    title: 'Rename Folder',
+    value: seriesName,
+    accent: accent,
+    onSave: (ctx, newName, setError) async {
               try {
                 final client = ref.read(apiClientProvider);
                 await client.renameSeriesFolder(seriesId, newName);
@@ -615,45 +503,145 @@ void showRenameFolderDialog({
                   // Clear stale iPad split-view panel if one is open.
                   try { onRenamed?.call(); } catch (_) {}
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Folder renamed',
-                          style: TextStyle(color: context.scheme.tx)),
-                      backgroundColor: context.scheme.s2,
-                      behavior: SnackBarBehavior.floating,
-                    ),
+                    noteBar(context, 'Folder renamed'),
                   );
                 }
               } on ApiException catch (e) {
                 if (e.statusCode == 409) {
                   // Keep dialog open, show inline error
-                  setDialogState(() => errorText = 'A folder with that name already exists');
+                  setError('A folder with that name already exists');
                 } else if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Rename failed: ${e.message}',
-                          style: const TextStyle(color: Colors.white)),
-                      backgroundColor: Colors.red.shade800,
-                      behavior: SnackBarBehavior.floating,
-                    ),
+                    noteBar(context, 'Rename failed: ${e.message}', bad: true),
                   );
                 }
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(
-                      content: Text('Rename failed: $e',
-                          style: const TextStyle(color: Colors.white)),
-                      backgroundColor: Colors.red.shade800,
-                      behavior: SnackBarBehavior.floating,
-                    ),
+                    noteBar(context, 'Rename failed: $e', bad: true),
                   );
                 }
               }
-            },
-            child: Text('Save', style: TextStyle(color: accent)),
-          ),
-        ],
-      ),
-    ),
+    },
   );
+}
+
+typedef _SaveName = Future<void> Function(
+    BuildContext dialog, String name, ValueChanged<String> setError);
+
+/// Asks for a new file or folder name. [onSave] gets one that differs from
+/// [value] and holds no slash; it closes the dialog, or says what is wrong.
+void _askNewName(
+  BuildContext context, {
+  required String title,
+  required String value,
+  String suffix = '',
+  required Color accent,
+  required _SaveName onSave,
+}) {
+  Widget box(BuildContext _) => _NewName(
+      title: title,
+      value: value,
+      suffix: suffix,
+      accent: accent,
+      onSave: onSave);
+  lookOn(context)
+      ? showLookSheet<void>(context, box)
+      : showDialog<void>(context: context, builder: box);
+}
+
+class _NewName extends StatefulWidget {
+  final String title, value, suffix;
+  final Color accent;
+  final _SaveName onSave;
+  const _NewName(
+      {required this.title,
+      required this.value,
+      required this.suffix,
+      required this.accent,
+      required this.onSave});
+
+  @override
+  State<_NewName> createState() => _NewNameState();
+}
+
+class _NewNameState extends State<_NewName> {
+  late final _name = TextEditingController(text: widget.value);
+  String? _error;
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  bool _slash(String name) => name.contains('/') || name.contains('\\');
+
+  void _typed(String name) {
+    final error = _slash(name) ? 'Name cannot contain / or \\' : null;
+    if (error != _error) setState(() => _error = error);
+  }
+
+  Future<void> _save() async {
+    final name = _name.text.trim();
+    if (name.isEmpty || name == widget.value || _slash(name)) return;
+    await widget.onSave(context, name, (error) {
+      if (mounted) setState(() => _error = error);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.scheme;
+    if (lookOn(context)) {
+      return LookSheet(
+        title: widget.title,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LookNameBox(
+                controller: _name,
+                hint: 'Name',
+                suffix: widget.suffix,
+                error: _error,
+                onChanged: _typed,
+                onSubmitted: _save),
+            const SizedBox(height: 12),
+            LookPlainButton('Save', onTap: _save),
+          ],
+        ),
+      );
+    }
+    return AlertDialog(
+      backgroundColor: s.s2,
+      title: Text(widget.title,
+          style: TextStyle(
+              color: s.tx, fontSize: 17, fontWeight: FontWeight.w600)),
+      content: TextField(
+        controller: _name,
+        autofocus: true,
+        style: TextStyle(color: s.tx),
+        decoration: InputDecoration(
+          suffixText: widget.suffix.isEmpty ? null : widget.suffix,
+          suffixStyle: TextStyle(color: s.t2),
+          errorText: _error,
+          enabledBorder: UnderlineInputBorder(
+              borderSide: BorderSide(color: s.hairStrong)),
+          focusedBorder: UnderlineInputBorder(
+              borderSide: BorderSide(color: widget.accent)),
+        ),
+        onChanged: _typed,
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: Text('Cancel', style: TextStyle(color: s.t2)),
+        ),
+        TextButton(
+          onPressed: _save,
+          child: Text('Save', style: TextStyle(color: widget.accent)),
+        ),
+      ],
+    );
+  }
 }

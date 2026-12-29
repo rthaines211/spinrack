@@ -8,6 +8,8 @@ import '../config/flavor.dart';
 import '../config/comic_style.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
+import '../widgets/look_controls.dart';
+import '../widgets/look_settings.dart';
 import '../widgets/privacy_sheet.dart';
 import '../widgets/spinrack_mark.dart';
 import '../widgets/reader_settings_form.dart' show sleepSettingsRows;
@@ -45,7 +47,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   /// The next theme in the row's list (two in the old look, so it toggles).
   void _nextScheme(SchemeId current) {
     HapticFeedback.selectionClick();
-    final ids = SchemeId.choices(newLook: ref.read(newLookProvider));
+    final ids = SchemeId.choices(newLook: false);
     ref
         .read(schemeProvider.notifier)
         .select(ids[(ids.indexOf(current) + 1) % ids.length]);
@@ -64,6 +66,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _editApiKey(String current) async {
+    if (ref.read(newLookProvider)) {
+      final key = await askLookName(context,
+          title: 'API key',
+          action: 'Save',
+          hint: 'register_secret from the server config',
+          value: current,
+          canBeEmpty: true);
+      if (key != null) {
+        ref.read(sourceListProvider.notifier).updateDefaultApiKey(key);
+      }
+      return;
+    }
     final controller = TextEditingController(text: current);
     try {
       final result = await showDialog<String>(
@@ -98,10 +112,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) {
+      return LookSettingsPage(
+        onApiKey: () => _editApiKey(ref
+                .read(sourceListProvider)
+                .where((s) => s.isDefault)
+                .firstOrNull
+                ?.apiKey ??
+            ''),
+        onRefresh: _refreshLibrary,
+      );
+    }
     final currentPreset = _currentAccentPreset();
     final isOnline = ref.watch(connectivityProvider);
     final schemeId = ref.watch(schemeProvider);
-    final look = ref.watch(newLookProvider);
     final density = ref.watch(gridDensityProvider);
     final readerSettings = ref.watch(settingsProvider).value;
     final apiKey = ref
@@ -152,17 +176,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   children: [
                     _NavRow(
                       label: 'Theme',
-                      value: schemeId.label(newLook: look),
+                      value: schemeId.label(newLook: false),
                       onTap: () => _nextScheme(schemeId),
                     ),
                     _AccentRow(
                       label: 'Accent Color',
-                      currentPreset: !look || ref.watch(accentChosenProvider)
-                          ? currentPreset
-                          : null,
-                      onDefault: look
-                          ? ref.read(accentProvider.notifier).clear
-                          : null,
+                      currentPreset: currentPreset,
                       accent: accent,
                       onSelect: (preset) {
                         ref.read(accentProvider.notifier).selectPreset(preset);
@@ -171,7 +190,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     if (NewLookNotifier.available)
                       _ToggleRow(
                         label: 'Old look',
-                        value: !look,
+                        value: true,
                         onChanged: ref.read(newLookProvider.notifier).useOldLook,
                       ),
                   ],
@@ -557,20 +576,15 @@ class _ActionRow extends StatelessWidget {
 class _AccentRow extends StatelessWidget {
   final String label;
 
-  /// Null while none was ever picked (look D's yellow).
-  final String? currentPreset;
+  final String currentPreset;
   final Color accent;
   final ValueChanged<String> onSelect;
-
-  /// Look D's yellow comes first: choosing it forgets the picked accent.
-  final VoidCallback? onDefault;
 
   const _AccentRow({
     required this.label,
     required this.currentPreset,
     required this.accent,
     required this.onSelect,
-    this.onDefault,
   });
 
   Widget _swatch(String name, Color color,
@@ -611,9 +625,6 @@ class _AccentRow extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (onDefault != null)
-                _swatch('yellow', AppTheme.shopYellow,
-                    active: currentPreset == null, onTap: onDefault!),
               for (final e in AppTheme.accentPresets.entries)
                 _swatch(e.key, e.value,
                     active: e.key == currentPreset,

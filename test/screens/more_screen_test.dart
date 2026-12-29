@@ -6,6 +6,7 @@ import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/download_provider.dart';
 import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/providers/providers.dart';
+import 'package:comic_reader_app/providers/queue_provider.dart';
 import 'package:comic_reader_app/screens/more_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:flutter/material.dart';
@@ -39,6 +40,7 @@ Future<void> _pump(WidgetTester t, int? status,
       sharedPrefsProvider.overrideWithValue(prefs),
       connectivityProvider.overrideWith(online ? _Online.new : _Offline.new),
       apiClientProvider.overrideWithValue(_FakeApi(status)),
+      queuesProvider.overrideWith((_) => Stream.value(const [])),
       if (downloads != null)
         downloadStateProvider.overrideWith((_) => Stream.value(downloads)),
     ],
@@ -110,6 +112,7 @@ void main() {
           sharedPrefsProvider.overrideWithValue(prefs),
           connectivityProvider.overrideWith(_Online.new),
           apiClientProvider.overrideWithValue(_FakeApi(200)),
+          queuesProvider.overrideWith((_) => Stream.value(const [])),
           readTabProvider.overrideWith((ref) => Stream.value(ReadTabData(
                 continueReading: const [],
                 recentSeries: const [],
@@ -129,11 +132,32 @@ void main() {
       ));
       await t.pump();
       await t.pump();
-      await t.drag(find.byType(ListView), const Offset(0, -400));
+      if (!look) await t.drag(find.byType(ListView), const Offset(0, -400));
       await t.pump();
       expect(find.text('70 pages this week, 3 day streak'),
           look ? findsOneWidget : findsNothing);
       await t.pumpWidget(const SizedBox());
     }
+  });
+
+  testWidgets('look D: a refused login is said on the Servers row', (t) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    await _pump(t, 401);
+    expect(find.text('Signed out: wrong password'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(Duration.zero);
+  });
+
+  testWidgets('look D offline: no Stats or Remote, the rest stays', (t) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    await _pump(t, null, online: false);
+    expect(find.text('Stats'), findsNothing);
+    expect(find.text('Remote'), findsNothing);
+    expect(find.text('Queues'), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(Duration.zero);
   });
 }

@@ -209,31 +209,66 @@ Future<bool> confirmLeaveServer(
       : pending;
   while (left > 0) {
     if (!context.mounted) return false;
-    final choice = await showDialog<String>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ctx.scheme.s1,
-        title: Text('$left ${left == 1 ? 'change' : 'changes'} not synced to '
-            '${s.name}'),
-        content: const Text(
-            'Reading progress made offline has not reached the server yet.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, 'cancel'),
-              child: const Text('Cancel')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, 'discard'),
-              child: const Text('Discard and continue')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, 'retry'),
-              child: const Text('Try again')),
-        ],
-      ),
-    );
+    final choice = await _askUnsent(context, s.name, left,
+        look: ref.read(newLookProvider));
     if (choice == 'discard') return true;
     if (choice != 'retry') return false;
     left = await actions.flushOutbox(s);
   }
   return true;
+}
+
+/// 'retry', 'discard' or 'cancel' for changes that haven't reached [name].
+Future<String?> _askUnsent(BuildContext context, String name, int left,
+    {required bool look}) {
+  final what = '$left ${left == 1 ? 'change' : 'changes'} not synced to '
+      '$name';
+  const why = 'Reading progress made offline has not reached the server yet.';
+  return look
+      ? showLookSheet<String>(
+          context,
+          (sheet) => LookSheet(
+            title: what,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(why,
+                    style: TextStyle(
+                        fontSize: 16.5,
+                        height: 1.35,
+                        color: sheet.scheme.tx)),
+                const SizedBox(height: 18),
+                for (final (i, (word, answer)) in const [
+                  ('Try again', 'retry'),
+                  ('Discard and continue', 'discard'),
+                  ('Cancel', 'cancel'),
+                ].indexed) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  LookPlainButton(word,
+                      onTap: () => Navigator.pop(sheet, answer)),
+                ],
+              ],
+            ),
+          ),
+        )
+      : showDialog<String>(
+    context: context,
+    barrierDismissible: false,
+    builder: (ctx) => AlertDialog(
+      backgroundColor: ctx.scheme.s1,
+      title: Text(what),
+      content: const Text(why),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: const Text('Cancel')),
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, 'discard'),
+            child: const Text('Discard and continue')),
+        TextButton(
+            onPressed: () => Navigator.pop(ctx, 'retry'),
+            child: const Text('Try again')),
+      ],
+    ),
+  );
 }
