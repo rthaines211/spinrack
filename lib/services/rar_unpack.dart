@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:koni_archive/io.dart';
@@ -106,6 +107,20 @@ bool _over(Iterable<int> sizes, int max) {
   return false;
 }
 
+/// Whether koni can't read a run of solid files in [headers]: in a RAR5 it
+/// gives up where the run gets longer than its dictionary (at least 128 KB).
+bool _solidTooLong(Iterable<Rar5FileHeader> headers) {
+  var total = 0, dictionary = 0x20000;
+  for (final h in headers) {
+    if (h.version == 29) return false; // RAR4: koni makes room for the run
+    if (!h.solid) (total, dictionary) = (0, 0x20000);
+    total += h.unpackedSize;
+    dictionary = max(dictionary, h.windowSize);
+    if (h.solid && total > dictionary) return true;
+  }
+  return false;
+}
+
 /// [unpackCbzSync] for a RAR: the same pages, names, record and exceptions.
 /// Pages are streamed to disk one at a time, counted against [maxBytes] as
 /// they arrive. Refused before anything is decoded: a solid file whose entries
@@ -160,6 +175,9 @@ Future<({int pageCount, int size, String firstPage})> unpackRar(
         (solid ? headers : pages.map((f) => f.header))
             .any((h) => h.windowSize > maxDictionaryBytes)) {
       fail(LocalImportError.tooLarge);
+    }
+    if (_solidTooLong(headers.take(pages.map((f) => f.at).reduce(max) + 1))) {
+      fail(LocalImportError.unsupported);
     }
 
     Directory(pagesDir).createSync(recursive: true);

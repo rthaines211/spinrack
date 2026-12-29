@@ -121,6 +121,12 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
   Widget build(BuildContext context) {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final gutter = ref.watch(isCustomSourceProvider);
+    // Two pages on screen now (not the Mac, where the reader keeps zoom and
+    // Two Pages from being on together).
+    final twoUp = !isMac &&
+        _s.pageLayout == 'double' &&
+        _s.readingMode == 'page' &&
+        LayoutBreakpoint.fitsTwoPages(context);
 
     Widget section(String title, Widget child) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -195,9 +201,11 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               'ZOOM',
               ['Off', 'Panels', if (gutter) 'Bubbles'],
               ['off', 'panels', if (gutter) 'bubbles'],
-              _s.zoomMode,
+              // Two pages have no zoom steps, so what shows now is Off, and
+              // turning zoom on goes to single pages.
+              twoUp ? 'off' : _s.zoomMode,
               (v) => v == 'off' || _zoomAllowed()
-                  ? _s.copyWith(zoomMode: v)
+                  ? _s.copyWith(zoomMode: v, pageLayout: twoUp && v != 'off' ? 'single' : null)
                   : null,
             ),
           ],
@@ -250,8 +258,8 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               ),
             ],
           ),
-          // Two pages side by side: the Mac only (its window is wide).
-          if (isMac && _s.readingMode == 'page') ...[
+          // Two pages side by side: not on a phone.
+          if (LayoutBreakpoint.offersTwoPages(context) && _s.readingMode == 'page') ...[
             gap,
             seg(
               'PAGES',
@@ -260,6 +268,13 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               _s.pageLayout,
               (v) => _s.copyWith(pageLayout: v),
             ),
+            if (!isMac) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Two pages show when the ${LayoutBreakpoint.deviceNoun} is sideways.',
+                style: TextStyle(fontSize: 13, color: context.scheme.t3),
+              ),
+            ],
           ],
         ]),
         between,

@@ -87,7 +87,7 @@ String importProblem(LocalImportError e) => switch (e) {
       LocalImportError.encrypted =>
         'Password-protected. Remove the password and try again.',
       LocalImportError.unsupported =>
-        'This kind of RAR file isn\'t supported (it may be one part of a set).',
+        'This kind of RAR file isn\'t supported (it may be one part of a set, or a solid RAR).',
       LocalImportError.damagedPdf =>
         'This PDF is damaged. Download it again and try once more.',
     };

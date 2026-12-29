@@ -145,7 +145,9 @@ Future<ImportedComic> importCbz({
   PdfPages pdf = const PdfPages(),
   void Function(int done, int total)? onPage,
 }) async =>
-    isPdf(_head(cbzPath, 1024))
+    // The same pick twice in one batch: the first import deleted the copy,
+    // and [_importFile] must still get to say "already imported".
+    File(cbzPath).existsSync() && isPdf(_head(cbzPath, 1024))
         ? _importFile(cbzPath, docsDir, sourceId, extra,
             (pagesDir) => drawPdf(cbzPath, pagesDir, pdf, onPage: onPage))
         : _importArchive(cbzPath, docsDir, sourceId, extra);
