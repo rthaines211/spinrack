@@ -150,7 +150,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
               borderRadius: BorderRadius.circular(99),
             ),
             child: Text(
-              '${_formatBytes(_storageBytes)} used',
+              '${formatBytes(_storageBytes)} used',
               style: TextStyle(color: context.scheme.t2, fontSize: 12),
             ),
           ),
@@ -350,13 +350,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   }
 }
 
-String _formatBytes(int bytes) {
-  final mb = bytes / (1024 * 1024);
-  return mb >= 1024
-      ? '${(mb / 1024).toStringAsFixed(1)} GB'
-      : '${mb.toStringAsFixed(0)} MB';
-}
-
 /// One series: header with size and "Remove all", then its downloaded issues.
 /// Read state and the issue list for next/previous come from the local
 /// mirror, so this works offline.
@@ -400,7 +393,7 @@ class _SeriesSection extends ConsumerWidget {
               Expanded(
                 child: Text(
                   '$name · ${items.length} '
-                  '${items.length == 1 ? 'issue' : 'issues'} · ${_formatBytes(size)}',
+                  '${items.length == 1 ? 'issue' : 'issues'} · ${formatBytes(size)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

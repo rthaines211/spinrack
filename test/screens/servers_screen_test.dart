@@ -20,6 +20,7 @@ import 'package:comic_reader_app/providers/server_actions.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/onboarding_screen.dart';
 import 'package:comic_reader_app/screens/servers_screen.dart';
+import 'package:comic_reader_app/widgets/import_sheet.dart';
 import 'package:comic_reader_app/widgets/pro_sheet.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
@@ -191,11 +192,15 @@ void main() {
       isStore = true;
       addTearDown(() => isStore = false);
       final c = await _pump(t, [_one], noDownloads: true);
-      // No picker under test: the tap is free (no Pro sheet), and with no
-      // file picked no source is made.
+      // The tap is free (no Pro sheet), and with nothing picked no source is
+      // made.
       await t.tap(add);
       await t.pumpAndSettle();
       expect(find.byType(ProSheet), findsNothing);
+      expect(find.byType(ImportSheet), findsOneWidget);
+      await t.tapAt(const Offset(10, 10));
+      await t.pumpAndSettle();
+      expect(find.byType(ImportSheet), findsNothing);
       expect(c.read(sourceListProvider).length, 1);
 
       // Once a file is picked, the import calls this.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
@@ -5,8 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
-import '../config/platform.dart';
 import '../models/free_shelf.dart';
+import '../models/server_source.dart';
+import '../services/comic_files.dart';
 import '../services/local_import.dart';
 import '../services/pdf_pages.dart';
 import 'cache_providers.dart';
@@ -17,16 +19,8 @@ import 'navigation_provider.dart';
 import 'server_actions.dart';
 import 'source_provider.dart';
 
-/// Lets the person pick comic files (the system Files picker; iOS only, see
-/// `ComicPicker` in AppDelegate.swift). Returns the paths of *copies* in the
-/// app's temp directory, empty when they cancel; the import deletes each
-/// copy when it is done with it.
-final comicFilePickerProvider = Provider<Future<List<String>> Function()>(
-    (ref) => () async => isMac
-        ? const <String>[]
-        : await const MethodChannel('app.comic_reader/files')
-            .invokeListMethod<String>('pickComics') ??
-        const []);
+/// The Files picker and the comics picked in it; tests give their own.
+final comicFilesProvider = Provider<ComicFiles>((ref) => const ComicFiles());
 
 /// Pepper&Carrot #1 by David Revoy (CC BY 4.0), for a first read with no
 /// server and no files. Show [sampleComicCredit] wherever it is offered.
@@ -47,6 +41,42 @@ class FreeShelfDownloadException implements Exception {
 
 /// One picked file: [problem] is null when it was imported.
 typedef ImportOutcome = ({String fileName, String? problem});
+
+/// What came of a pick. [alreadyHere] comics of a folder were on the device
+/// and left alone. An import that ended early says why in [ended], with the
+/// [notTried] comics that were left. [unread] names folders inside the picked
+/// one that couldn't be opened.
+class ImportReport {
+  final List<ImportOutcome> outcomes;
+  final int alreadyHere;
+  final FetchProblem? ended;
+  final int notTried;
+  final List<String> unread;
+
+  const ImportReport({
+    this.outcomes = const [],
+    this.alreadyHere = 0,
+    this.ended,
+    this.notTried = 0,
+    this.unread = const [],
+  });
+
+  int get imported => outcomes.where((o) => o.problem == null).length;
+}
+
+/// A picked folder, before anything in it is fetched: [comics] are new here,
+/// and take about [bytes] (null when a cloud didn't give every size).
+typedef FolderImport = ({
+  int comics,
+  int alreadyHere,
+  int? bytes,
+  int? freeBytes,
+  List<String> unread,
+});
+
+/// One comic to import: [fetch] gives the path of a temp file, called [name],
+/// that is the import's to delete.
+typedef _Job = ({String name, Future<String> Function() fetch});
 
 String importProblem(LocalImportError e) => switch (e) {
       LocalImportError.notAZip => 'Not a CBZ, CBR or PDF file.',
@@ -78,7 +108,19 @@ class PdfImportNotifier extends Notifier<({int page, int pages})?> {
   void show(({int page, int pages})? at) => state = at;
 }
 
-/// How far a running import is, or null when none runs.
+/// Whether the comic whose turn it is is still on its way from a cloud.
+final comicFetchingProvider =
+    NotifierProvider<ComicFetchingNotifier, bool>(ComicFetchingNotifier.new);
+
+class ComicFetchingNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+
+  void show(bool on) => state = on;
+}
+
+/// How far a running import is, or null when none runs. A total of 0: still
+/// looking through a folder.
 final localImportProvider =
     NotifierProvider<LocalImportNotifier, ({int done, int total})?>(
         LocalImportNotifier.new);
@@ -87,15 +129,110 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
   @override
   ({int done, int total})? build() => null;
 
-  /// Picks files and imports them into the active (local) source, one by
-  /// one, then lists them in Downloads and syncs so the Library shows them.
+  bool _picking = false;
+  bool _stopped = false;
+
+  /// Whether [stop] has something to end: an import from Files.
+  bool get canStop => _picking && state != null;
+
+  /// Ends the import from Files: the comic on its way is dropped, one being
+  /// unpacked is finished, and the rest aren't fetched.
+  Future<void> stop() async {
+    if (!canStop) return;
+    _stopped = true;
+    await ref.read(comicFilesProvider).stop();
+  }
+
+  /// Picks comics in Files, or a [folder] of them, and imports them into the
+  /// active (local) source, one by one, then lists them in Downloads and syncs
+  /// so the Library shows them. A comic in a cloud is fetched when its turn
+  /// comes, and one that is on the device already isn't. A folder can hold
+  /// hundreds: [confirm] is asked first. Null: cancelled, at the picker or
+  /// there.
   /// [intoLocal] is the one-step path from onboarding and Servers: the local
   /// source becomes active (made if there is none) and the Library opens,
-  /// but only once a file is picked, so a cancel changes nothing.
+  /// but only once there is something to import, so a cancel changes nothing.
   /// Free: no Pro gate, never [DownloadManager.enqueue].
-  Future<List<ImportOutcome>> pickAndImport({bool intoLocal = false}) async {
-    if (state != null) return const [];
-    return _import(await ref.read(comicFilePickerProvider)(), intoLocal);
+  Future<ImportReport?> pickAndImport({
+    bool intoLocal = false,
+    bool folder = false,
+    Future<bool> Function(FolderImport)? confirm,
+  }) async {
+    if (state != null || _picking) return null;
+    final files = ref.read(comicFilesProvider);
+    _picking = true;
+    _stopped = false;
+    try {
+      if (folder) state = (done: 0, total: 0);
+      final ComicPick? pick;
+      try {
+        pick = await files.pick(folder: folder);
+      } on ComicFetchException catch (e) {
+        if (e.problem == FetchProblem.stopped) return null;
+        rethrow;
+      }
+      if (pick == null) return null;
+      try {
+        return await _importPick(files, pick,
+            intoLocal: intoLocal, confirm: folder ? confirm : null);
+      } finally {
+        files.close().ignore();
+      }
+    } finally {
+      _picking = false;
+      state = null;
+    }
+  }
+
+  Future<ImportReport?> _importPick(ComicFiles files, ComicPick pick,
+      {required bool intoLocal,
+      Future<bool> Function(FolderImport)? confirm}) async {
+    final names = importNames(pick.comics);
+    var comics = [
+      for (final (i, c) in pick.comics.indexed) (comic: c, name: names[i])
+    ];
+    var alreadyHere = 0;
+    if (confirm != null) {
+      final docsDir = await ref.read(docsDirProvider.future);
+      final sourceId = intoLocal
+          ? ref
+              .read(sourceListProvider)
+              .where((s) => s.type == SourceType.local)
+              .firstOrNull
+              ?.id
+          : ref.read(activeSourceProvider).id;
+      if (sourceId != null) {
+        comics = [
+          for (final c in comics)
+            if (!isImported(docsDir, sourceId, c.name)) c
+        ];
+      }
+      alreadyHere = pick.comics.length - comics.length;
+      if (comics.isEmpty) {
+        return ImportReport(alreadyHere: alreadyHere, unread: pick.unread);
+      }
+      final sizes = [for (final c in comics) c.comic.size];
+      final go = await confirm((
+        comics: comics.length,
+        alreadyHere: alreadyHere,
+        bytes: sizes.contains(null)
+            ? null
+            : sizes.fold<int>(0, (sum, size) => sum + size!),
+        freeBytes: await deviceFreeBytes(),
+        unread: pick.unread,
+      ));
+      if (!go) return null;
+    }
+    final report = await _import([
+      for (final c in comics)
+        (name: c.name, fetch: () => files.fetch(c.comic, name: c.name))
+    ], intoLocal);
+    return ImportReport(
+        outcomes: report.outcomes,
+        alreadyHere: alreadyHere,
+        ended: report.ended,
+        notTried: comics.length - report.outcomes.length,
+        unread: pick.unread);
   }
 
   /// The bundled sample ([sampleComicAsset]), imported like a picked file
@@ -103,11 +240,20 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
   /// imported: the import says so and the Library still opens.
   Future<List<ImportOutcome>> importSample() async {
     if (state != null) return const [];
-    final data = await rootBundle.load(sampleComicAsset);
     // The temp copy's name is what the import parses: Pepper&Carrot, #1.
-    final path = p.join(Directory.systemTemp.path, 'Pepper&Carrot 001.cbz');
-    await File(path).writeAsBytes(data.buffer.asUint8List(), flush: true);
-    return _import([path], true);
+    const name = 'Pepper&Carrot 001.cbz';
+    final report = await _import([
+      (
+        name: name,
+        fetch: () async {
+          final data = await rootBundle.load(sampleComicAsset);
+          final path = p.join(Directory.systemTemp.path, name);
+          await File(path).writeAsBytes(data.buffer.asUint8List(), flush: true);
+          return path;
+        }
+      )
+    ], true);
+    return report.outcomes;
   }
 
   /// A free shelf book: downloads its CBZ to a temp file, then imports it
@@ -137,7 +283,10 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
       state = null;
     }
     try {
-      return await _import([path], true, extra: book.importMetadata);
+      final report = await _import(
+          [(name: book.fileName, fetch: () async => path)], true,
+          extra: book.importMetadata);
+      return report.outcomes;
     } finally {
       try {
         await dir.delete(recursive: true);
@@ -170,21 +319,53 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
     }
   }
 
-  Future<List<ImportOutcome>> _import(List<String> paths, bool intoLocal,
+  /// [job]'s temp file. A download that lost its connection gets one more try:
+  /// iOS cuts it off when the app is left for long. A slow one shows in
+  /// [comicFetchingProvider].
+  Future<String> _fetch(_Job job) async {
+    final fetching = ref.read(comicFetchingProvider.notifier);
+    final slow =
+        Timer(const Duration(milliseconds: 400), () => fetching.show(true));
+    try {
+      try {
+        return await job.fetch();
+      } on ComicFetchException catch (e) {
+        if (e.problem != FetchProblem.network) rethrow;
+        return await job.fetch();
+      }
+    } finally {
+      slow.cancel();
+      fetching.show(false);
+    }
+  }
+
+  Future<({List<ImportOutcome> outcomes, FetchProblem? ended})> _import(
+      List<_Job> jobs, bool intoLocal,
       {Map<String, dynamic>? extra}) async {
-    if (paths.isEmpty) return const [];
+    if (jobs.isEmpty) return (outcomes: const <ImportOutcome>[], ended: null);
     if (intoLocal) {
       ref.read(navigationProvider.notifier).go(NavDestination.library);
       ref.read(serverActionsProvider).useLocal();
     }
     final sourceId = ref.read(activeSourceProvider).id;
     final outcomes = <ImportOutcome>[];
-    state = (done: 0, total: paths.length);
+    FetchProblem? ended;
+    state = (done: 0, total: jobs.length);
     try {
       final docsDir = await ref.read(docsDirProvider.future);
-      for (final path in paths) {
+      for (final job in jobs) {
+        if (_picking && _stopped) {
+          ended = FetchProblem.stopped;
+          break;
+        }
         String? problem;
+        String? path;
         try {
+          if (isImported(docsDir, sourceId, job.name)) {
+            throw LocalImportException(
+                LocalImportError.alreadyImported, job.name);
+          }
+          path = await _fetch(job);
           final comic = await importCbz(
               cbzPath: path,
               docsDir: docsDir,
@@ -195,19 +376,25 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
                   .read(pdfImportProvider.notifier)
                   .show((page: done, pages: total)));
           await ref.read(downloadManagerProvider)?.adopt(comic.comicId, sourceId);
+        } on ComicFetchException catch (e) {
+          if (e.problem != FetchProblem.read) {
+            ended = e.problem;
+            break;
+          }
+          problem = 'Files couldn\'t open it.';
         } on LocalImportException catch (e) {
           problem = importProblem(e.error);
         } catch (_) {
           problem = 'Could not be imported.';
         } finally {
           ref.read(pdfImportProvider.notifier).show(null);
-          // The picker's copy: don't keep the comic twice.
+          // The fetched copy: don't keep the comic twice.
           try {
-            await File(path).delete();
+            if (path != null) await File(path).delete();
           } catch (_) {}
         }
-        outcomes.add((fileName: p.basename(path), problem: problem));
-        state = (done: outcomes.length, total: paths.length);
+        outcomes.add((fileName: job.name, problem: problem));
+        state = (done: outcomes.length, total: jobs.length);
       }
       try {
         // ponytail: right after a source switch the engine can still be
@@ -222,6 +409,6 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
     } finally {
       state = null;
     }
-    return outcomes;
+    return (outcomes: outcomes, ended: ended);
   }
 }
