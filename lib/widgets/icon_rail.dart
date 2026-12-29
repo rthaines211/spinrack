@@ -7,6 +7,7 @@ import '../config/scheme.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
+import 'lcs_mark.dart';
 import 'spinrack_mark.dart';
 
 /// 76pt-wide iPad navigation rail — the tablet shell's navigation (the Mac
@@ -46,13 +47,16 @@ class IconRail extends ConsumerWidget {
       child: Column(
         children: [
           SizedBox(height: MediaQuery.of(context).padding.top + 12),
-          // The SpinRack mark, on its Ink tile — the same geometry that
+          // The app's mark, on its Ink tile — the same geometry that
           // generates the app icon, so the two cannot drift.
-          SpinRackMark(
-            size: 32,
-            accent: accent,
-            background: const Color(0xFF1B1720),
-          ),
+          if (isMac)
+            const LcsMark(size: 32, background: Color(0xFF1B1720))
+          else
+            SpinRackMark(
+              size: 32,
+              accent: accent,
+              background: const Color(0xFF1B1720),
+            ),
           const SizedBox(height: 20),
           Expanded(
             child: ListView(
