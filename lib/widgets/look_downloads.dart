@@ -24,6 +24,7 @@ import '../services/mirror/mirror_database.dart' show MirrorSeries;
 import 'cover_flight_route.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
+import 'look_motion.dart';
 import 'look_parts.dart';
 import 'look_shelf.dart';
 import 'look_stats.dart' show LookPageHead;
@@ -554,6 +555,7 @@ class _Arriving extends ConsumerWidget {
               CachedNetworkImage(
                 imageUrl: url,
                 httpHeaders: imageHeadersOf(context, url),
+                fadeInDuration: lookTime(context, lookMove),
                 fit: BoxFit.cover,
                 alignment: Alignment.topCenter,
                 placeholder: (_, _) => blank,
@@ -561,7 +563,8 @@ class _Arriving extends ConsumerWidget {
               ),
             Align(
               alignment: Alignment.topCenter,
-              child: FractionallySizedBox(
+              child: AnimatedFractionallySizedBox(
+                duration: lookTime(context, lookMove),
                 heightFactor: (1 - got).clamp(0, 1),
                 widthFactor: 1,
                 child: ColoredBox(

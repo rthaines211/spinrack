@@ -103,6 +103,38 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   Widget _buildLoadingState() {
     // The mirror answers in a frame or two: hold the page's shape, no more.
     if (ref.watch(newLookProvider)) {
+      // What the Library knows already: the name and the cover are there on
+      // the first frame, so the cover has somewhere to fly to.
+      final known = !ref.exists(mirrorLibraryProvider)
+          ? null
+          : ref
+              .read(mirrorLibraryProvider)
+              .value
+              ?.where((m) => m.series.id == widget.seriesId)
+              .firstOrNull
+              ?.series;
+      if (known != null) {
+        return LookSeriesPage(
+          key: ValueKey(widget.seriesId),
+          loading: true,
+          detail: SeriesDetail(
+            id: known.id,
+            name: known.name,
+            folderPath: known.folderPath,
+            issueCount: known.issueCount,
+            readCount: known.readCount,
+            coverUrl: known.coverUrl,
+            publisher: known.publisher,
+            year: known.year,
+            startYear: known.startYear,
+            issues: const [],
+          ),
+          resume: null,
+          onClose: widget.onClose,
+          onOpen: (_, {page}) {},
+          onDownload: () {},
+        );
+      }
       return Align(
         alignment: Alignment.topCenter,
         child: Container(

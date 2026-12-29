@@ -6,6 +6,7 @@ import '../config/layout_breakpoint.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import 'focus_tap.dart';
+import 'look_motion.dart';
 import 'look_parts.dart';
 
 /// Look D's controls: icon buttons, chips, segments, rows and the sheet they
@@ -20,6 +21,10 @@ StripeColors highlightStripe(WidgetRef ref) {
   final fill = ref.watch(highlightProvider);
   return StripeColors(fill, Scheme.onAccent(fill));
 }
+
+/// Over a control while a finger is on it.
+Color lookPressed(BuildContext context) =>
+    context.scheme.tx.withValues(alpha: .12);
 
 /// Short messages at the foot of the page: the highlight color in a black
 /// frame, square.
@@ -86,6 +91,7 @@ class LookIconButton extends ConsumerWidget {
           },
           ring: disc ? Colors.white : context.scheme.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: SizedBox.square(
             dimension: 44,
             child: ColoredBox(
@@ -136,11 +142,13 @@ class LookChip extends ConsumerWidget {
           },
           ring: context.scheme.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44),
             child: Center(
               widthFactor: 1,
-              child: Container(
+              child: AnimatedContainer(
+                duration: lookTime(context, lookQuick),
                 padding:
                     const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
                 decoration: BoxDecoration(
@@ -192,7 +200,26 @@ class LookSegments<T> extends ConsumerWidget {
     return Container(
       decoration: BoxDecoration(border: Border.all(color: s.ink, width: 2)),
       child: IntrinsicHeight(
-        child: Row(
+        child: Stack(children: [
+          // The one that is on slides from choice to choice.
+          if (options.length > 1)
+            Positioned.fill(
+              child: AnimatedAlign(
+                duration: lookTime(context, lookMove),
+                curve: lookCurve,
+                alignment: Alignment(
+                    -1 +
+                        2 *
+                            options.indexWhere((o) => o.$1 == value) /
+                            (options.length - 1),
+                    0),
+                child: FractionallySizedBox(
+                    widthFactor: 1 / options.length,
+                    heightFactor: 1,
+                    child: ColoredBox(color: fill)),
+              ),
+            ),
+          Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             for (final (i, (v, label)) in options.indexed)
@@ -211,13 +238,14 @@ class LookSegments<T> extends ConsumerWidget {
                     },
                     ring: s.tx,
                     radius: 0,
+                    pressedColor: lookPressed(context),
                     child: Container(
                       constraints: const BoxConstraints(minHeight: 42),
                       padding: const EdgeInsets.symmetric(
                           horizontal: 6, vertical: 6),
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
-                        color: v == value ? fill : null,
+                        color: v == value && options.length == 1 ? fill : null,
                         border: i == 0
                             ? null
                             : Border(left: BorderSide(color: s.ink, width: 2)),
@@ -240,6 +268,7 @@ class LookSegments<T> extends ConsumerWidget {
               ),
           ],
         ),
+        ]),
       ),
     );
   }
@@ -268,6 +297,7 @@ class LookPlainButton extends StatelessWidget {
           },
           ring: context.scheme.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: Container(
             constraints: const BoxConstraints(minHeight: 50),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -326,6 +356,7 @@ class LookChoice extends ConsumerWidget {
           onTap: onTap ?? () {},
           ring: s.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: Container(
             constraints: const BoxConstraints(minHeight: 66),
             padding: const EdgeInsets.fromLTRB(15, 9, 12, 9),
@@ -369,7 +400,8 @@ class LookTick extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fill = ref.watch(highlightProvider);
-    return Container(
+    return AnimatedContainer(
+      duration: lookTime(context, lookQuick),
       width: size,
       height: size,
       decoration: BoxDecoration(
@@ -377,10 +409,14 @@ class LookTick extends ConsumerWidget {
         border: Border.all(
             color: on ? context.scheme.ink : context.scheme.t2, width: 2),
       ),
-      child: on
-          ? Icon(Icons.check_rounded,
-              size: size - 7, color: Scheme.onAccent(fill))
-          : null,
+      child: LookPop(
+        child: on
+            ? Icon(Icons.check_rounded,
+                key: const ValueKey(true),
+                size: size - 7,
+                color: Scheme.onAccent(fill))
+            : const SizedBox.shrink(key: ValueKey(false)),
+      ),
     );
   }
 }
@@ -456,6 +492,7 @@ class LookRow extends StatelessWidget {
           },
           ring: s.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: row),
     );
   }
@@ -468,7 +505,9 @@ Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder) {
     return showDialog<T>(
       context: context,
       barrierColor: const Color(0x80000000),
-      builder: (context) => Center(
+      builder: (context) => LookEnter(
+          from: const Offset(0, 26),
+          child: Center(
         child: Padding(
           padding: EdgeInsets.fromLTRB(
               24, 24, 24, 24 + MediaQuery.viewInsetsOf(context).bottom),
@@ -483,7 +522,7 @@ Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder) {
             ),
           ),
         ),
-      ),
+      )),
     );
   }
   return showModalBottomSheet<T>(
@@ -492,6 +531,11 @@ Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder) {
     backgroundColor: Colors.transparent,
     elevation: 0,
     barrierColor: const Color(0x80000000),
+    sheetAnimationStyle: lookStill(context)
+        ? AnimationStyle.noAnimation
+        : const AnimationStyle(
+            duration: Duration(milliseconds: 260),
+            reverseDuration: Duration(milliseconds: 180)),
     builder: (context) => Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
@@ -731,6 +775,7 @@ class LookWord extends StatelessWidget {
           },
           ring: context.scheme.tx,
           radius: 0,
+          pressedColor: lookPressed(context),
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
             child: Padding(

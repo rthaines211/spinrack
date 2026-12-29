@@ -21,6 +21,7 @@ import '../providers/providers.dart';
 import '../providers/smart_filter_provider.dart';
 import 'connectivity_overlay.dart';
 import 'look_controls.dart';
+import 'look_motion.dart';
 import 'look_parts.dart';
 import 'smart_filter_editor.dart';
 import 'sort_picker_sheet.dart';
@@ -133,7 +134,9 @@ class LookProgressFoot extends StatelessWidget {
           color: Colors.white,
           border: Border(top: BorderSide(color: lookInk, width: 2)),
         ),
-        child: FractionallySizedBox(
+        child: AnimatedFractionallySizedBox(
+          duration: lookTime(context, lookMove),
+          curve: lookCurve,
           // Just started still shows.
           widthFactor: value.clamp(.04, 1),
           child: const ColoredBox(
@@ -209,20 +212,26 @@ class LookCover extends StatelessWidget {
           fit: StackFit.expand,
           children: [
             // Read is softer, so what's left to read stands out.
-            read ? Opacity(opacity: .6, child: image) : image,
+            AnimatedOpacity(
+                duration: lookTime(context, lookMove),
+                opacity: read ? .6 : 1,
+                child: image),
             if (isNew)
               const Positioned(
                   top: -2, left: -2, child: LookMark.word('NEW')),
-            if (read)
-              const Positioned(
-                  top: -2,
-                  right: -2,
-                  child: LookMark.icon(Icons.check_rounded, plain: true))
-            else if (downloaded)
-              const Positioned(
-                  top: -2,
-                  right: -2,
-                  child: LookMark.icon(Icons.arrow_downward_rounded)),
+            Positioned(
+              top: -2,
+              right: -2,
+              child: LookPop(
+                child: read
+                    ? const LookMark.icon(Icons.check_rounded,
+                        key: ValueKey('read'), plain: true)
+                    : downloaded
+                        ? const LookMark.icon(Icons.arrow_downward_rounded,
+                            key: ValueKey('here'))
+                        : const SizedBox.shrink(key: ValueKey('none')),
+              ),
+            ),
             if (corner != null) Positioned(left: 0, bottom: 0, child: corner!),
             if (progress != null)
               Positioned(
@@ -262,19 +271,21 @@ class LookSeriesTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = context.scheme, t = lookTileScaler(context);
     final line = lookSeriesLine(series, onDevice: onDevice);
-    final tile = GestureDetector(
-      behavior: HitTestBehavior.opaque,
+    final tile = LookPress(
       onTap: onTap,
       onLongPress: onLongPress,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: LookCover(
-              image: cover,
-              read: series.isCompleted,
-              isNew: showNewBadge && series.isNew,
-              progress: series.isInProgress ? series.progress : null,
+            child: LookSeriesHero(
+              seriesId: series.id,
+              child: LookCover(
+                image: cover,
+                read: series.isCompleted,
+                isNew: showNewBadge && series.isNew,
+                progress: series.isInProgress ? series.progress : null,
+              ),
             ),
           ),
           // A fixed height, so covers in a row match whatever their names.

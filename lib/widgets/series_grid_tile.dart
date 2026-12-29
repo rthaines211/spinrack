@@ -51,7 +51,7 @@ class SeriesGridTile extends ConsumerWidget {
     if (ref.watch(newLookProvider)) {
       return LookSeriesTile(
         series: series,
-        cover: _coverImage(context),
+        cover: _coverImage(context, top: true),
         density: density,
         onDevice: onDevice,
         showNewBadge: showNewBadge,
@@ -197,12 +197,15 @@ class SeriesGridTile extends ConsumerWidget {
   // memory and removes decode jank while scrolling.
   static const int _decodeWidth = coverDecodeWidth;
 
-  Widget _coverImage(BuildContext context) {
+  /// [top]: a crop keeps the title, also while look D flies it to its page.
+  Widget _coverImage(BuildContext context, {bool top = false}) {
+    final alignment = top ? Alignment.topCenter : Alignment.center;
     final Widget network = series.coverUrl.isNotEmpty
         ? CachedNetworkImage(
             imageUrl: '$serverUrl${series.coverUrl}',
             httpHeaders: imageHeadersOf(context, '$serverUrl${series.coverUrl}'),
             fit: BoxFit.cover,
+            alignment: alignment,
             memCacheWidth: _decodeWidth,
             placeholder: (_, _) => Container(color: context.scheme.s1),
             errorWidget: (_, _, _) => _fallback(context),
@@ -212,6 +215,7 @@ class SeriesGridTile extends ConsumerWidget {
     return Image.file(
       File(localCoverPath!),
       fit: BoxFit.cover,
+      alignment: alignment,
       cacheWidth: _decodeWidth,
       // Cover not downloaded yet (or deleted) — fall back to network.
       errorBuilder: (_, _, _) => network,
