@@ -21,6 +21,19 @@ class ReadTabData {
     this.stats,
   });
 
+  /// Offline, only what can open: comics on the device, and series with at
+  /// least one.
+  ReadTabData onDevice(
+          ({Set<String> comicIds, Map<String, int> perSeries}) on) => ReadTabData(
+        continueReading: continueReading
+            .where((p) => on.comicIds.contains(p.comicId))
+            .toList(),
+        recentSeries: recentSeries
+            .where((s) => on.perSeries.containsKey(s.id))
+            .toList(),
+        stats: stats,
+      );
+
   ReadingProgress? get heroProgress =>
       continueReading.isNotEmpty ? continueReading.first : null;
 

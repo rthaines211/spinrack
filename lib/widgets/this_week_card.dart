@@ -27,6 +27,18 @@ class ThisWeekCard extends StatelessWidget {
     required this.accent,
   });
 
+  /// Pages read in the last seven days, as the card counts them.
+  static int pagesInWeek(List<DailyPages> pagesPerDay) =>
+      _lastSevenPadded(pagesPerDay).fold(0, (sum, d) => sum + d.pages);
+
+  /// "245 pages this week", then the streak when there is one.
+  static String weekLine(StatsSummary stats) {
+    final pages = pagesInWeek(stats.pagesPerDay);
+    final days = stats.streak.current;
+    return '$pages ${pages == 1 ? 'page' : 'pages'} this week'
+        '${days > 0 ? ', $days day streak' : ''}';
+  }
+
   /// Last 7 entries of [pagesPerDay], padded at the front with zero-page
   /// days if there are fewer than 7. Dates for padding are back-filled from
   /// the earliest real entry (or today, if the list is empty) so the padded
