@@ -13,6 +13,7 @@ import 'package:comic_reader_app/providers/server_actions.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/onboarding_screen.dart';
+import 'package:comic_reader_app/services/server_code_scanner.dart';
 
 const _secureStorage =
     MethodChannel('plugins.it_nomads.com/flutter_secure_storage');
@@ -27,6 +28,7 @@ Future<ProviderContainer> _pump(
     void Function(ServerSource)? onProbe,
     ServerSource? initial,
     Future<String?> Function(ServerSource)? kavitaLogin,
+    Future<String?> Function()? scan,
     Future<void> Function(ServerSource)? onConnected}) async {
   // Tall enough that Connect is on screen with four server types (the
   // segment labels wrap in the test font).
@@ -43,7 +45,10 @@ Future<ProviderContainer> _pump(
       .instance.defaultBinaryMessenger
       .setMockMethodCallHandler(_secureStorage, null));
   final container = ProviderContainer(
-      overrides: [sharedPrefsProvider.overrideWithValue(prefs)]);
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        if (scan != null) serverCodeScannerProvider.overrideWithValue(scan),
+      ]);
   addTearDown(container.dispose);
   await t.pumpWidget(UncontrolledProviderScope(
     container: container,
@@ -263,17 +268,39 @@ void main() {
     await t.pump();
   }
 
-  testWidgets('401 reveals username + password fields, then connects with Basic',
+  testWidgets('401 asks for a password only, then connects with Basic',
       (t) async {
     final probed = <String>[];
-    final c = await _pump(t, (u, h) {
+    // As LCS does: any username, the password must match.
+    final c = await _pump(t, (u, h) async {
       probed.add(u);
-      return authed(u, h);
+      final auth = h['Authorization'];
+      if (auth == null) return 401;
+      return utf8.decode(base64Decode(auth.substring(6))).endsWith(':pw')
+          ? 200
+          : 401;
     });
     await typeUrlAndConnect(t);
     expect(find.textContaining('needs a password'), findsOneWidget);
+    expect(find.text('Username'), findsNothing);
     expect(probed, ['https://comics.example.com']); // http not tried
     expect(c.read(activeSourceProvider).baseUrl, isEmpty);
+    await t.enterText(find.widgetWithText(TextField, 'Password'), 'pw');
+    await t.pump();
+    await t.tap(find.text('Connect'));
+    await t.pump();
+    final s = c.read(activeSourceProvider);
+    expect(s.authType, AuthType.basic);
+    expect(s.username, 'spinrack');
+    expect(s.password, 'pw');
+    expect(s.baseUrl, 'https://comics.example.com');
+  });
+
+  testWidgets('a proxy with its own login: a username can be added', (t) async {
+    final c = await _pump(t, authed);
+    await typeUrlAndConnect(t);
+    await t.tap(find.text('Use a username too'));
+    await t.pump();
     await t.enterText(find.widgetWithText(TextField, 'Username'), 'me');
     await t.enterText(find.widgetWithText(TextField, 'Password'), 'pw');
     await t.pump();
@@ -286,11 +313,17 @@ void main() {
     expect(s.baseUrl, 'https://comics.example.com');
   });
 
-  testWidgets('401 again shows "Wrong username or password"', (t) async {
+  testWidgets('401 again says what is wrong', (t) async {
     final c = await _pump(t, (_, _) async => 401);
     await typeUrlAndConnect(t);
-    await t.enterText(find.widgetWithText(TextField, 'Username'), 'me');
     await t.enterText(find.widgetWithText(TextField, 'Password'), 'bad');
+    await t.pump();
+    await t.tap(find.text('Connect'));
+    await t.pump();
+    expect(find.text('Wrong password'), findsOneWidget);
+    await t.tap(find.text('Use a username too'));
+    await t.pump();
+    await t.enterText(find.widgetWithText(TextField, 'Username'), 'me');
     await t.pump();
     await t.tap(find.text('Connect'));
     await t.pump();
@@ -333,10 +366,142 @@ void main() {
     expect(s.authHeaders, {'Authorization': 'Bearer baked'});
   });
 
-  testWidgets('username field explains any name works', (t) async {
-    await _pump(t, (_, _) async => 401);
-    await typeUrlAndConnect(t);
-    expect(find.text('Any name works for LCS'), findsOneWidget);
+  group('scan the code', () {
+    const lan = 'http://192.168.1.5:8081';
+    final button = find.text('Scan the code in LCS');
+
+    testWidgets('fills in the address, then asks for the password only',
+        (t) async {
+      final c = await _pump(t, (_, h) async => h.isEmpty ? 401 : 200,
+          scan: () async => lan);
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.text(lan), findsOneWidget);
+      expect(find.text('This server needs a password'), findsOneWidget);
+      expect(find.text('Username'), findsNothing);
+      await t.enterText(find.widgetWithText(TextField, 'Password'), 'pw');
+      await t.pump();
+      await t.tap(find.text('Connect'));
+      await t.pump();
+      final s = c.read(activeSourceProvider);
+      expect((s.type, s.baseUrl, s.password), (SourceType.custom, lan, 'pw'));
+    });
+
+    testWidgets('a scanned address never gets a saved login', (t) async {
+      final sent = <Map<String, String>>[];
+      await _pump(t, (_, h) async {
+        sent.add(h);
+        return null;
+      },
+          initial: const ServerSource(
+              id: 'g',
+              name: 'My Server',
+              type: SourceType.custom,
+              baseUrl: 'https://comics.example.com',
+              authType: AuthType.basic,
+              username: 'me',
+              password: 'secret'),
+          scan: () async => 'http://10.0.0.9:8081',
+          onConnected: (_) async {});
+      await t.tap(button);
+      await t.pumpAndSettle();
+      // Unreachable at first: trying again must not send it either.
+      await t.ensureVisible(find.text('Connect'));
+      await t.tap(find.text('Connect'));
+      await t.pumpAndSettle();
+      expect(sent, [isEmpty, isEmpty]);
+    });
+
+    testWidgets('some other code: says so, address left alone', (t) async {
+      var probes = 0;
+      await _pump(t, (_, _) async {
+        probes++;
+        return 200;
+      }, scan: () async => 'WIFI:S:home;T:WPA;P:pw;;');
+      await t.enterText(_url, 'typed.example.com');
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.textContaining("isn't a server address"), findsOneWidget);
+      expect(find.text('typed.example.com'), findsOneWidget);
+      expect(probes, 0);
+    });
+
+    testWidgets('Cancel changes nothing', (t) async {
+      await _pump(t, (_, _) async => 200, scan: () async => null);
+      await t.enterText(_url, 'typed.example.com');
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.text('typed.example.com'), findsOneWidget);
+      expect(find.textContaining('camera', findRichText: true), findsNothing);
+    });
+
+    testWidgets('camera access off: offers Settings, typing still works',
+        (t) async {
+      const channel = MethodChannel('app.comic_reader/scan');
+      final calls = <String>[];
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call.method);
+        if (call.method == 'scanCode') throw PlatformException(code: 'denied');
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final c = await _pump(t, (_, _) async => 200);
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.textContaining('Camera access is off'), findsOneWidget);
+      await t.tap(find.text('Open Settings'));
+      expect(calls, ['scanCode', 'openSettings']);
+      await t.enterText(_url, lan);
+      await t.pump();
+      expect(find.text('Open Settings'), findsNothing);
+      await t.tap(find.text('Connect'));
+      await t.pump();
+      expect(c.read(activeSourceProvider).baseUrl, lan);
+    });
+
+    testWidgets('no camera: says to type, no Settings button', (t) async {
+      await _pump(t, (_, _) async => 200,
+          scan: () async => throw PlatformException(code: 'unavailable'));
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.textContaining("camera isn't available"), findsOneWidget);
+      expect(find.text('Open Settings'), findsNothing);
+    });
+
+    testWidgets('only for LCS, and not on Android', (t) async {
+      await _pump(t, (_, _) async => 200, gutter: false);
+      expect(button, findsNothing); // Komga
+      await t.tap(find.text('LCS'));
+      await t.pump();
+      expect(button, findsOneWidget);
+      isAndroid = true;
+      addTearDown(() => isAndroid = false);
+      await t.tap(find.text('Kavita'));
+      await t.pump();
+      await t.tap(find.text('LCS'));
+      await t.pump();
+      expect(button, findsNothing);
+    });
+
+    test('scannedServerUrl takes a plain http(s) address only', () {
+      expect(scannedServerUrl(' $lan/ '), lan);
+      expect(scannedServerUrl('https://x.example.com/lcs'),
+          'https://x.example.com/lcs');
+      for (final bad in [
+        '',
+        'hello',
+        '192.168.1.5:8081',
+        'ftp://192.168.1.5',
+        'http://',
+        'http://me:pw@192.168.1.5:8081',
+        '$lan?x=1',
+        '$lan#x',
+      ]) {
+        expect(scannedServerUrl(bad), isNull, reason: bad);
+      }
+    });
   });
 
   group('OPDS', () {
@@ -432,7 +597,8 @@ void main() {
           isNotNull);
     });
 
-    testWidgets('edit mode shows Gutter login fields for a basic-auth source',
+    testWidgets('edit mode shows the password for a Gutter server, and keeps '
+        'its username',
         (t) async {
       const gutter = ServerSource(
           id: 'g',
@@ -442,10 +608,16 @@ void main() {
           authType: AuthType.basic,
           username: 'me',
           password: 'pw');
+      ServerSource? got;
       await _pump(t, (_, _) async => 200,
-          initial: gutter, onConnected: (_) async {});
-      expect(find.widgetWithText(TextField, 'Username'), findsOneWidget);
-      expect(find.widgetWithText(TextField, 'Password'), findsOneWidget);
+          initial: gutter, onConnected: (s) async => got = s);
+      expect(find.widgetWithText(TextField, 'Username'), findsNothing);
+      await t.enterText(find.widgetWithText(TextField, 'Password'), 'new');
+      await t.pump();
+      await t.ensureVisible(find.text('Connect'));
+      await t.tap(find.text('Connect'));
+      await t.pump();
+      expect((got!.username, got!.password), ('me', 'new'));
     });
 
     testWidgets('onConnected receives the probed source; default source '

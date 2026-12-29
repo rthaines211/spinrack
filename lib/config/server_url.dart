@@ -33,3 +33,19 @@ List<String> opdsCatalogCandidates(String url) {
     '$origin/opds/v1.2/catalog', // Komga
   ];
 }
+
+/// The server address in a scanned QR code, or null when it isn't one. LCS's
+/// code is its plain address (`http://192.168.1.5:8081`), so anything else a
+/// link can carry (a login, a query, a fragment) means it's some other code.
+String? scannedServerUrl(String text) {
+  final u = Uri.tryParse(text.trim());
+  if (u == null ||
+      !(u.isScheme('http') || u.isScheme('https')) ||
+      u.host.isEmpty ||
+      u.userInfo.isNotEmpty ||
+      u.hasQuery ||
+      u.hasFragment) {
+    return null;
+  }
+  return normalizeServerUrl(u.toString());
+}

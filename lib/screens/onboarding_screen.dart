@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/flavor.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
+import '../providers/mac_server_provider.dart' show macServerUsername;
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../models/server_source.dart';
 import '../widgets/local_import_button.dart';
 import '../services/kavita_client.dart';
+import '../services/server_code_scanner.dart';
 import '../widgets/spinrack_mark.dart';
 import '../config/server_url.dart';
 
@@ -58,6 +61,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   // Gutter server only: set once a candidate answered 401, so the server
   // needs a password.
   String? _authUrl;
+  // Gutter server only: the Username field is out. LCS takes any name, so it
+  // stays away unless asked for: a proxy in front of LCS can have its own login.
+  bool _askUser = false;
+  // The address came from a scanned code and hasn't been edited since.
+  bool _scanned = false;
+  // Camera access is off: offer Settings under the error.
+  bool _cameraOff = false;
 
   @override
   void initState() {
@@ -102,8 +112,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ? _keyCtrl.text.trim().isNotEmpty
               : _userCtrl.text.trim().isNotEmpty && _passCtrl.text.isNotEmpty));
 
+  /// The Basic username for a Gutter server: the one typed, else the one the
+  /// server being edited already has, else any name (LCS ignores it).
+  String get _gutterUser {
+    final saved = widget.initial;
+    final name = _askUser
+        ? _userCtrl.text.trim()
+        : saved?.type == SourceType.custom
+            ? saved?.username ?? ''
+            : '';
+    return name.isEmpty ? macServerUsername : name;
+  }
+
   ServerSource _candidate(String url) {
     if (!_komga && _authUrl == null) {
+      // A code can hold anyone's address: never send it a saved login.
+      if (_scanned) {
+        return ServerSource(
+          id: 'default',
+          name: 'My Server',
+          type: _type,
+          baseUrl: url,
+          authType: AuthType.none,
+          isDefault: true,
+        );
+      }
       // First try on a Gutter server: whatever auth the server being edited
       // (or the default source) already has, e.g. the personal build's
       // built-in key, so a server that accepts it connects unprompted.
@@ -145,7 +178,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       type: _type,
       baseUrl: url,
       authType: basic ? AuthType.basic : AuthType.apiKey,
-      username: basic ? _userCtrl.text.trim() : null,
+      username: !basic
+          ? null
+          : _komga
+              ? _userCtrl.text.trim()
+              : _gutterUser,
       password: basic ? _passCtrl.text : null,
       apiKey: basic ? null : _keyCtrl.text.trim(),
       isDefault: true,
@@ -179,6 +216,40 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   bool _ok(int? s) => s != null && s >= 200 && s < 300;
 
+  /// Scans the QR code LCS shows, fills in its address and connects, which
+  /// asks for the password when the server wants one.
+  Future<void> _scan() async {
+    String? text;
+    String? problem;
+    var off = false;
+    try {
+      text = await ref.read(serverCodeScannerProvider)();
+      if (text == null) return; // cancelled
+    } on PlatformException catch (e) {
+      off = e.code == 'denied';
+      problem = off
+          ? 'Camera access is off for $appName. Turn it on in Settings, or '
+              'type the address.'
+          : "The camera isn't available. Type the address instead.";
+    } on MissingPluginException {
+      problem = "The camera isn't available. Type the address instead.";
+    }
+    if (!mounted) return;
+    final url = text == null ? null : scannedServerUrl(text);
+    if (url == null) {
+      setState(() {
+        _error = problem ??
+            "That code isn't a server address. Scan the one LCS shows.";
+        _cameraOff = off;
+      });
+      return;
+    }
+    _urlCtrl.text = url;
+    _scanned = true;
+    _authUrl = null;
+    await _connect();
+  }
+
   Future<void> _connect() async {
     // A login is never retried over plain http unless typed: a blocked 443
     // would otherwise send the password in the clear.
@@ -192,6 +263,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     setState(() {
       _probing = true;
       _error = null;
+      _cameraOff = false;
     });
     ServerSource? found;
     String? needsAuth;
@@ -226,7 +298,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         _probing = false;
         _authUrl = needsAuth;
         _error = withAuth
-            ? 'Wrong username or password'
+            ? (_askUser ? 'Wrong username or password' : 'Wrong password')
             : 'This server needs a password';
       });
     } else {
@@ -251,6 +323,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget _field(TextEditingController c, String label,
           {String? hint,
           bool obscure = false,
+          bool autofocus = false,
           TextInputType? keyboard,
           ValueChanged<String>? onChanged}) =>
       Padding(
@@ -258,6 +331,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         child: TextField(
           controller: c,
           obscureText: obscure,
+          autofocus: autofocus,
           keyboardType: keyboard,
           autocorrect: false,
           enableSuggestions: false,
@@ -314,7 +388,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       _type = s.first;
                       if (_opds) _useKey = false;
                       _error = null;
+                      _cameraOff = false;
                       _authUrl = null;
+                      _scanned = false;
                     }),
                   ),
                   const SizedBox(height: 20),
@@ -323,6 +399,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     builder: (context, _) => Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        if (!_komga && canScanServerCode) ...[
+                          OutlinedButton.icon(
+                            icon: Icon(Icons.qr_code_scanner, color: accent),
+                            label: Text('Scan the code in LCS',
+                                style: TextStyle(color: accent)),
+                            onPressed: _probing ? null : _scan,
+                          ),
+                          const SizedBox(height: 12),
+                        ],
                         _field(_urlCtrl, 'Server address',
                             hint: switch (_type) {
                               SourceType.komga => 'komga.example.com:25600',
@@ -334,10 +419,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             // A new address starts over: drop the credential
                             // prompt and error left from the last one.
                             onChanged: (_) {
+                              _scanned = false;
                               if (_authUrl != null || _error != null) {
                                 setState(() {
                                   _authUrl = null;
                                   _error = null;
+                                  _cameraOff = false;
                                 });
                               }
                             }),
@@ -349,9 +436,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               hint: _opds ? 'Optional' : null, obscure: true),
                         ],
                         if (!_komga && _authUrl != null) ...[
-                          _field(_userCtrl, 'Username',
-                              hint: 'Any name works for LCS'),
-                          _field(_passCtrl, 'Password', obscure: true),
+                          if (_askUser)
+                            _field(_userCtrl, 'Username',
+                                hint: 'For a proxy with its own login'),
+                          _field(_passCtrl, 'Password',
+                              obscure: true, autofocus: widget.initial == null),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton(
+                              onPressed: () =>
+                                  setState(() => _askUser = !_askUser),
+                              child: Text(_askUser
+                                  ? 'Use only a password'
+                                  : 'Use a username too'),
+                            ),
+                          ),
                         ],
                         if (_komga && _useKey)
                           _field(_keyCtrl, 'API key', obscure: true),
@@ -396,6 +495,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     Text(_error!,
                         textAlign: TextAlign.center,
                         style: TextStyle(color: context.scheme.t2)),
+                    if (_cameraOff)
+                      const TextButton(
+                          onPressed: openCameraSettings,
+                          child: Text('Open Settings')),
                   ],
                   // No server needed. iOS only in v1 (no Android picker).
                   if (widget.onConnected == null && !isAndroid && !isMac) ...[
