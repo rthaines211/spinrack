@@ -135,15 +135,28 @@ Replace it only after the test account passes, and with Ryan's yes.
   new versions on Dec 2, 2026; what's there keeps installing. A later Sparkle has to come
   through Swift Package Manager.
 
-## Later: libraries laid out for Komga or Kavita
+## Libraries laid out for Komga or Kavita
 
-Not part of the first download. What it would take:
+- **Komga** (a folder per series) works: LCS makes a series of any folder with comics in it.
+- **Kavita** (a series folder with volume or Specials folders inside) works too, from the first
+  build after Dec 29, 2026. "Volume 1", "Vol. 1", "v01", "Tome 1", "Season 1" and "Naruto v01"
+  inside "Naruto" are volumes of it; "Specials", "Extras", "Omake" and "Artbooks" are its specials.
+  - The order is volumes, then loose chapters, then specials.
+  - The next scan joins folders an existing library had as separate series. Reading progress,
+    bookmarks, queues, collections and matches move along, and no file is moved or renamed.
+  - Some folders stay their own series: a year in the name ("Batman Vol. 2 (2011)" inside
+    "Batman"), "Annuals", a "Specials" with nothing else beside it, a folder matched to another
+    book than the rest or with its own typed-in details, and the same series folder in a second
+    library folder.
+  - A joined series can't be renamed or organized yet.
+  - Two things a device keeps by series don't move to the joined one: comics it downloaded before
+    (they still open from Downloads, but the Library doesn't count them offline) and a series' own
+    reading direction on the Mac.
+  - An older LCS splits the folders again. Progress stays, but matches of those series can be lost,
+    so copy the database before going back.
 
-- **Komga** (a folder per series) already works: LCS makes a series of any folder with comics in it.
-- **Kavita** (a series folder with volume or Specials folders inside): each inner folder becomes its
-  own series today. The scanner would need a rule that joins them to the parent, from the folder name
-  or the `Series` field in ComicInfo.xml. Series ids come from folder names, so people who already use
-  LCS need a migration that keeps their progress. This is most of the work.
-- **Loose files** in the chosen folder itself are skipped today. Both layouts can have them.
+Still to do:
+
+- **Loose files** in the chosen folder itself are skipped. Both layouts can have them.
 - **Reading progress** from Komga or Kavita is a separate import through their APIs, matched by file name.
 - **PDF and EPUB**, which both serve, aren't read by LCS.

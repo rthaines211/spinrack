@@ -9,6 +9,8 @@ import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/widgets/icon_rail.dart';
+import 'package:comic_reader_app/widgets/lcs_mark.dart';
+import 'package:comic_reader_app/widgets/spinrack_mark.dart';
 
 const _accent = Color(0xFF0A84FF);
 
@@ -52,6 +54,8 @@ void main() {
     await t.pumpWidget(_host(initial: NavDestination.server));
     expect(t.widgetList<Text>(find.byType(Text)).map((w) => w.data),
         ['Server', 'Inbox', 'Series']);
+    expect(find.byType(LcsMark), findsOneWidget);
+    expect(find.byType(SpinRackMark), findsNothing);
   });
 
   testWidgets('offline hides the destinations that need the server',

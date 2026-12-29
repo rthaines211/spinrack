@@ -1,3 +1,7 @@
+// Each of these decodes several full-size pages.
+@Timeout(Duration(minutes: 2))
+library;
+
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -45,7 +49,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     final h = await pumpReader(tester, server: server, tempDir: env);
-    await settleImages(tester, rounds: 40);
+    await settlePage(tester);
     expect(h.stateOf(tester).currentPage, 0);
     expect(scaleOf(tester), moreOrLessEquals(1.0, epsilon: 0.05));
 
@@ -96,7 +100,7 @@ void main() {
   testWidgets('landscape viewport: spread steps through grid before advancing',
       (tester) async {
     final h = await pumpReader(tester, server: server, tempDir: env);
-    await settleImages(tester);
+    await settlePage(tester);
 
     // Tap through the grid; page must hold at 0 with 2x zoom for at least
     // one intermediate step, then advance within 8 taps.
@@ -121,7 +125,7 @@ void main() {
   testWidgets('landscape viewport: each grid row stops left, middle, right',
       (tester) async {
     final h = await pumpReader(tester, server: server, tempDir: env);
-    await settleImages(tester);
+    await settlePage(tester);
 
     // 800x600 viewport, 2400x1500 -> rect 800x500; 2x zoom = 1600 wide, so
     // columns at tx 0 (left), -400 (fold centered), -800 (right).
@@ -148,7 +152,7 @@ void main() {
   testWidgets('pan off at 1x and on a step, on once pinched off the step',
       (tester) async {
     await pumpReader(tester, server: server, tempDir: env);
-    await settleImages(tester);
+    await settlePage(tester);
 
     InteractiveViewer iv() => tester
         .widget<InteractiveViewer>(find.byType(InteractiveViewer).first);
@@ -181,7 +185,7 @@ void main() {
     server.comics['c1'] = List.filled(4, portraitPage);
     server.settings = {'zoom_lock': true, 'page_fit': 'fitHeight'};
     final h = await pumpReader(tester, server: server, tempDir: env);
-    await settleImages(tester, rounds: 40);
+    await settlePage(tester);
 
     // Pinch out at center to establish a locked scale.
     final center = tester.getCenter(find.byType(InteractiveViewer).first);
@@ -223,7 +227,7 @@ void main() {
     server.comics['c1'] = List.filled(4, portraitPage);
     server.settings = {'zoom_lock': true, 'page_fit': 'fitHeight'};
     final h = await pumpReader(tester, server: server, tempDir: env);
-    await settleImages(tester, rounds: 40);
+    await settlePage(tester);
 
     final center = tester.getCenter(find.byType(InteractiveViewer).first);
     final g1 = await tester.startGesture(center - const Offset(30, 0));
@@ -254,7 +258,7 @@ void main() {
     server.comics['c1'] = [portraitPage, landscapeSpread, landscapeSpread];
     server.settings = {'page_animation': 'fade'};
     await pumpReader(tester, server: server, tempDir: env);
-    await settleImages(tester, rounds: 40);
+    await settlePage(tester);
     expect(scaleOf(tester), moreOrLessEquals(2.0, epsilon: 0.05),
         reason: 'portrait page auto-zooms in a landscape viewport');
 
@@ -266,10 +270,15 @@ void main() {
         .getMaxScaleOnAxis();
 
     // Warm page 1's dims, come back, then fade on the fake clock alone.
+    Future<void> landed() async {
+      await settleUntil(tester, () => !reader().isFading);
+      await settlePage(tester);
+    }
+
     reader().fadeToPage(1);
-    await settleImages(tester, rounds: 40);
+    await landed();
     reader().fadeToPage(0);
-    await settleImages(tester, rounds: 40);
+    await landed();
     expect(reader().isFading, isFalse);
 
     reader().fadeToPage(1);
@@ -295,13 +304,14 @@ void main() {
     server.settings = {'page_animation': 'fade'};
     final h = await pumpReader(tester, server: server, tempDir: env,
         initialPage: 1);
-    await settleImages(tester, rounds: 40);
+    await settlePage(tester);
     expect(h.stateOf(tester).currentPage, 1);
 
     // Left tap zone at step 0 → sequenceStart → turn back a page.
     await tester.tapAt(const Offset(40, 300));
     await tester.pump(const Duration(milliseconds: 260));
-    await settleImages(tester, rounds: 40);
+    await settleUntil(tester, () => h.stateOf(tester).currentPage == 0);
+    await settlePage(tester);
 
     expect(h.stateOf(tester).currentPage, 0);
     expect(scaleOf(tester), moreOrLessEquals(2.0, epsilon: 0.05),
@@ -322,7 +332,7 @@ void main() {
           tempDir: env,
           extraPrefs: prefs,
           extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
-      await settleImages(tester, rounds: 40);
+      await settlePage(tester);
       await tester.tapAt(const Offset(500, 400));
       await tester.pump(const Duration(milliseconds: 260));
       await tester.pump(const Duration(milliseconds: 350));

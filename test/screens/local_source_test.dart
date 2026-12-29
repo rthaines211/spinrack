@@ -87,12 +87,17 @@ Future<ProviderContainer> container(
 }
 
 /// Real file and isolate work only moves on the real event loop.
-Future<void> settle(WidgetTester t) async {
-  for (var i = 0; i < 20; i++) {
+/// Lets real file work and the frames after it happen: 20 rounds, and more
+/// (up to 20 s) while [until] isn't true yet. Pass it after a tap that starts
+/// an import or a delete, which take longer than 20 rounds on a busy machine.
+Future<void> settle(WidgetTester t, {bool Function()? until}) async {
+  for (var i = 0; i < 20 || (until != null && i < 800 && !until()); i++) {
     await t.runAsync(() => Future.delayed(const Duration(milliseconds: 25)));
     await t.pump();
   }
 }
+
+bool Function() shows(Finder f) => () => f.evaluate().isNotEmpty;
 
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -221,7 +226,7 @@ void main() {
       });
       await t.pumpWidget(UncontrolledProviderScope(
           container: c, child: const MaterialApp(home: LibraryScreen())));
-      await settle(t);
+      await settle(t, until: shows(find.textContaining('Import CBZ files')));
       return c;
     }
 
@@ -252,12 +257,12 @@ void main() {
       final c = await pumpLibrary(t, picked: [good, empty]);
 
       await t.tap(find.widgetWithText(FilledButton, 'Import comics'));
-      await settle(t);
+      await settle(t, until: shows(find.text('Imported 1 of 2')));
 
       expect(find.text('Imported 1 of 2'), findsOneWidget);
       expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
       await t.tap(find.text('OK'));
-      await settle(t);
+      await settle(t, until: shows(find.text('Saga')));
       expect(find.text('Saga'), findsOneWidget);
       expect(find.textContaining('Import CBZ, CBR or PDF files'), findsNothing);
       // Free: the Pro sheet never opened.
@@ -290,7 +295,7 @@ void main() {
       final good = writeZip(tmp, 'Saga 001.cbz', {'1.png': png});
       await pumpLibrary(t, picked: [good]);
       await t.tap(find.byTooltip('Import comics'));
-      await settle(t);
+      await settle(t, until: shows(find.text('Imported 1 comic')));
       expect(find.text('Imported 1 comic'), findsOneWidget);
     });
 
@@ -319,7 +324,8 @@ void main() {
                             body: LocalImportButton(intoLocal: true))
                         : const Scaffold(body: Text('shell'))))));
     await t.tap(find.text('Import comics from Files'));
-    await settle(t);
+    await settle(t,
+        until: shows(find.text('Notes.cbz: No pages found in it.')));
     expect(find.text('shell'), findsOneWidget);
     expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
   });
@@ -518,7 +524,10 @@ void main() {
       await t.pump();
       expect(find.text('Delete Saga 001?'), findsOneWidget);
       await t.tap(find.widgetWithText(TextButton, 'Delete'));
-      await settle(t);
+      await settle(t,
+          until: () =>
+              !dir.parent.existsSync() &&
+              c.read(downloadManagerProvider)!.currentState.completed.isEmpty);
       expect(dir.parent.existsSync(), false);
       expect(c.read(downloadManagerProvider)!.currentState.completed, isEmpty);
     });

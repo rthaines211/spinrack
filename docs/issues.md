@@ -7,7 +7,7 @@ Long-term plans are in [roadmap.md](roadmap.md).
 Never reuse a number. When something is finished, move its row to Done with the
 date and the PR.
 
-**Next number: 26**
+**Next number: 27**
 
 ## In progress
 
@@ -19,12 +19,8 @@ date and the PR.
 
 | # | Where | Item | Notes |
 |---|---|---|---|
-| 3 | LCS app | A series with no year shows "0" under its title | Seen on Dec 22 with test comics that have no metadata. Probably a year of 0 treated as a real year in `seriesMetaLine` (`lib/widgets/desktop_series_detail.dart`) |
-| 4 | LCS app | The sidebar and first run show the SpinRack rack icon, not the LCS comic house | Both use `SpinRackMark`. The LCS mark is `assets/brand/lcs-icon.svg` |
-| 5 | Server | `TestOPDSErrorsAndAuth` fails at random, about 1 run in 10 | Also on `main`. It fails while deleting its temp folder. Can turn CI red on any PR |
-| 6 | SpinRack | `spread_zoom_test.dart` can time out when the full suite runs | Passes alone |
-| 18 | SpinRack | `local_source_test.dart` import tests fail at random when the Mac is busy | Also on `main`. The `settle` helper waits a fixed short time for real file work. Likely fix: wait until the result shows instead |
-| 20 | LCS app | ⌘, does nothing while the Add Folder window is open | Seen on Dec 22. Settings opened from the menu once that window was cancelled. The cause isn't confirmed, and the shortcut wasn't tried again |
+| 20 | LCS app | ⌘, does nothing while the Add Folder window is open | Seen on Dec 22. Settings opened from the menu once that window was cancelled. The cause isn't confirmed, and it needs a Mac to try |
+| 26 | Server | Series folders named only in other scripts (Japanese, Chinese, Korean, Cyrillic) end up as one series | Found on Dec 29. A series id keeps only a–z and 0–9 of the folder name (`SlugifyName`), so "ナルト" and "ワンピース" both get an empty id and are listed together. The fix must not change existing ids |
 
 ## To check
 
@@ -43,7 +39,6 @@ Not designed yet. Each needs a short design before anyone builds it.
 | 10 | LCS app | A more modern look | Ready to start: the Settings screen is merged |
 | 11 | Server | Decide what happens to the browser admin site (`/_admin`) | It overlaps the LCS app. Settle this before 10 |
 | 21 | LCS app | A clearer name for "Reading server" in Settings | It confused Ryan while setting it up: LCS is a server too. It means the server the iPad reads from, where the reading history is |
-| 25 | Server | Join Kavita's volume and Specials folders into one series | Komga's layout already works. [What it would take](lcs/shipping.md#later-libraries-laid-out-for-komga-or-kavita) |
 
 ## On GitHub
 
@@ -62,6 +57,11 @@ These SpinRack issues are tracked there. The link has the details.
 
 | Item | Finished |
 |---|---|
+| LCS joins Kavita's volume and Specials folders into one series (25). [The rules](lcs/shipping.md#libraries-laid-out-for-komga-or-kavita) | Dec 29, 2026, on the `roadmap` branch |
+| Removing the only comics folder takes its series off the shelves | Dec 29, 2026, on the `roadmap` branch |
+| First run and the narrow rail show the LCS mark (4). The sidebar got it with the comic shop look | Dec 29, 2026, on the `roadmap` branch |
+| Tests that failed at random: `TestOPDSErrorsAndAuth` (5, likely cause only: it never failed on Linux), `spread_zoom_test.dart` (6), `local_source_test.dart` (18) | Dec 29, 2026, on the `roadmap` branch |
+| A series with no year no longer shows "0" (3) | Dec 24, 2026, with the comic shop look |
 | LCS has its own Privacy text (19) | Dec 23, 2026, with the download setup |
 | Claude adds series to your queues ([design](superpowers/specs/2026-12-22-claude-reading-queue-design.md)) | Dec 23, 2026, [local-comic-server#22](https://github.com/rthaines211/local-comic-server/pull/22) and [spinrack#160](https://github.com/rthaines211/spinrack/pull/160) |
 | Claude suggests what to read next, from the homelab's history ([design](superpowers/specs/2026-12-22-claude-reading-suggestions-design.md)) | Dec 22, 2026, [local-comic-server#21](https://github.com/rthaines211/local-comic-server/pull/21) and [spinrack#158](https://github.com/rthaines211/spinrack/pull/158) |

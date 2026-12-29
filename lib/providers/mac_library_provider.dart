@@ -12,7 +12,10 @@ import 'scan_status_provider.dart';
 /// The series open over the Mac's Series shelves; null shows the shelves.
 class DesktopSeriesNotifier extends Notifier<String?> {
   @override
-  String? build() => null;
+  String? build() {
+    ref.watch(macNoFoldersProvider); // closes with the last folder
+    return null;
+  }
 
   void open(String seriesId) => state = seriesId;
   void close() => state = null;

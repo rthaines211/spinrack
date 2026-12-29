@@ -14,7 +14,7 @@ import '../providers/mirror_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/series_grid_tile.dart';
-import '../widgets/spinrack_mark.dart';
+import '../widgets/lcs_mark.dart';
 
 enum MacFirstRunStep { folders, scan, ipad, metadata }
 
@@ -53,12 +53,8 @@ class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(children: [
-                  SpinRackMark(
-                    size: 28,
-                    accent: accent,
-                    background: const Color(0xFF1B1720),
-                    radius: 7,
-                  ),
+                  const LcsMark(
+                      size: 28, background: Color(0xFF1B1720), radius: 7),
                   const SizedBox(width: 10),
                   Text(wordmarkText,
                       style: AppTheme.wordmarkStyle(
