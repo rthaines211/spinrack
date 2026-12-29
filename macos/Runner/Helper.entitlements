@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The server's PDF engine compiles itself to machine code when it first
+	     runs. Without this the server draws PDF pages the slow way, 3 to 40
+	     seconds each (pdfJITAllowed in the server's archive/pdf_jit_darwin.go). -->
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+</dict>
+</plist>

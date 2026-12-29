@@ -15,6 +15,7 @@ The app works on Ryan's Macs. These are what it needs before anyone else can ins
 | 5 | A privacy text that is true for LCS | Done: LCS > Privacy, `PRIVACY.md` |
 | 6 | Tried in a Mac account that never had it | Passed on Dec 29: see [Try it](#try-it). Not tried on another Mac |
 | 7 | A page to download it from | Text in [download-page.md](download-page.md) |
+| 8 | PDFs open quickly in the signed app | Not tried: the server is signed with `Helper.entitlements` since the trial. Run `make lcs-trial` again and open a PDF |
 
 The new look for LCS (#167, #168) is in. Not blockers, but a stranger would see them: first run still
 shows SpinRack's icon, and a series with no year may show "0" ([issues](../issues.md) 4 and 3).
