@@ -32,6 +32,7 @@ import 'download_button.dart';
 import 'focus_tap.dart';
 import 'issue_list_view.dart';
 import 'look_controls.dart';
+import 'look_cover_header.dart';
 import 'look_library.dart';
 import 'look_parts.dart';
 import 'metadata_edit_sheet.dart';
@@ -238,34 +239,6 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     );
   }
 
-  /// The clock reads on any cover: the page's own color fades in behind it.
-  Widget _clockRoom(BuildContext context) {
-    final top = MediaQuery.paddingOf(context).top;
-    final bg = context.scheme.bg;
-    return Positioned(
-      left: 0,
-      right: 0,
-      top: 0,
-      height: top == 0 ? 0 : top + 12,
-      child: IgnorePointer(
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              stops: const [0, .6, 1],
-              colors: [
-                bg.withValues(alpha: .85),
-                bg.withValues(alpha: .7),
-                bg.withValues(alpha: 0),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
   List<String> _facts() {
     final pace = ref.watch(readingPaceProvider);
     final known = [
@@ -331,84 +304,18 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
         ],
       );
 
-  /// The cover on the left, the cut leaning over it, the name on the right.
   Widget _header(BuildContext context, double width, StripeColors stripe) {
-    const cut = 34.0;
-    final wide = width >= 600;
-    final top = MediaQuery.paddingOf(context).top;
-    final scale =
-        MediaQuery.textScalerOf(context).scale(100).clamp(100, 140) / 100;
-    final height = top + (wide ? 380 : _panel ? 296 : 330) * scale;
-    _headerHeight = height;
-    final left = width * (wide ? .4 : .5);
-    final words = width - left - cut - (wide ? 28 : 14);
-    const buttons = 52.0;
-    // What the facts under the name take: two lines for the first, usually.
-    final room = height - top - buttons - 4 * 15 * scale * 1.35 - 22;
-    return SizedBox(
-      height: height,
-      child: Stack(
-        children: [
-          Positioned(
-              left: 0,
-              top: 0,
-              bottom: 0,
-              width: left + cut,
-              child: GestureDetector(
-                  onTap: _mainAction(), child: _cover(context))),
-          Positioned.fill(
-            left: left,
-            child: CutPanel.beside(
-              cut: cut,
-              band: 16,
-              line: 4,
-              color: stripe.fill,
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                    cut, top + buttons, wide ? 28 : 14, 0),
-                child: MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.4,
-                  child: Builder(
-                    builder: (context) => Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        FitHeading(_detail.name,
-                            width: words,
-                            height: room,
-                            sizes: wide
-                                ? const [68, 58, 48, 40, 34, 28, 22]
-                                : const [42, 37, 32, 28, 24, 20]),
-                        const SizedBox(height: 8),
-                        // Rarely more than the room left; cut, not striped.
-                        Expanded(
-                          child: SingleChildScrollView(
-                              physics: const NeverScrollableScrollPhysics(),
-                              child: _factLines(context)),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          _clockRoom(context),
-          if (!_panel)
-            Positioned(left: 8, top: top + 4, child: _backOrClose(disc: true)),
-          Positioned(
-            right: 8,
-            top: top + 4,
-            child: Row(children: [_more(), if (_panel) _backOrClose()]),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 4,
-            child: ColoredBox(color: context.scheme.ink),
-          ),
-        ],
-      ),
+    _headerHeight = LookCoverHeader.heightFor(context, width, panel: _panel);
+    return LookCoverHeader(
+      width: width,
+      panel: _panel,
+      cover: _cover(context),
+      stripe: stripe,
+      onCover: _mainAction(),
+      leading: _panel ? null : _backOrClose(disc: true),
+      trailing: Row(children: [_more(), if (_panel) _backOrClose()]),
+      title: _detail.name,
+      words: _factLines(context),
     );
   }
 
@@ -459,7 +366,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
             ),
           ),
         ),
-        _clockRoom(context),
+        const LookClockRoom(),
         if (!_panel)
           Positioned(left: 8, top: top + 4, child: _backOrClose(disc: true)),
         Positioned(
@@ -555,6 +462,10 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
                 ),
         ),
       );
+
+  /// A finished issue reopens at the start: its saved page is past the last.
+  void _open(SeriesIssue issue) =>
+      widget.onOpen(issue, page: issue.status == 'completed' ? 0 : null);
 
   void _openIssueMenu(SeriesIssue issue) {
     HapticFeedback.mediumImpact();
@@ -673,7 +584,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
                       issue,
                       LookIssueTile(
                         issue: issue,
-                        onTap: () => widget.onOpen(issue),
+                        onTap: () => _open(issue),
                         onLongPress: () => _openIssueMenu(issue),
                       ),
                     ),
@@ -695,56 +606,11 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
           issue: issues[i],
           seriesId: _detail.id,
           seriesName: _detail.name,
-          onTap: () => widget.onOpen(issues[i]),
+          onTap: () => _open(issues[i]),
           onLongPress: () => _openIssueMenu(issues[i]),
         ),
       ),
     );
-  }
-}
-
-/// A heading as big as its box takes: the largest of [sizes] at which no word
-/// is broken and the whole name fits [height]; past the smallest it ends in an
-/// ellipsis.
-class FitHeading extends StatelessWidget {
-  final String text;
-  final double width, height;
-  final List<double> sizes;
-
-  const FitHeading(this.text,
-      {super.key,
-      required this.width,
-      required this.height,
-      required this.sizes});
-
-  @override
-  Widget build(BuildContext context) {
-    final scaler = MediaQuery.textScalerOf(context);
-    final painter = TextPainter(
-        textDirection: Directionality.of(context), textScaler: scaler);
-    double measure(String s, double size, double max) {
-      painter
-        ..text = TextSpan(text: s, style: lookDisplayStyle(s, fontSize: size))
-        ..layout(maxWidth: max);
-      return painter.height;
-    }
-
-    final words = text.split(RegExp(r'\s+'));
-    var size = sizes.last;
-    for (final s in sizes) {
-      final broken = words.any((w) {
-        measure(w, s, double.infinity);
-        return painter.width > width;
-      });
-      if (!broken && measure(text, s, width) <= height) {
-        size = s;
-        break;
-      }
-    }
-    final line = measure('A', size, double.infinity);
-    painter.dispose();
-    return LookHeading(text,
-        fontSize: size, maxLines: math.max(1, (height / line).floor()));
   }
 }
 
@@ -757,6 +623,7 @@ class _Action extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+        container: true,
         button: true,
         label: label,
         excludeSemantics: true,
@@ -826,6 +693,7 @@ class _SummaryState extends State<_Summary> {
       }
       void toggle() => setState(() => _open = !_open);
       return Semantics(
+        container: true,
         button: true,
         onTap: toggle,
         child: GestureDetector(
@@ -914,6 +782,7 @@ class _CreditsState extends ConsumerState<_Credits> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Semantics(
+            container: true,
             button: true,
             expanded: _open,
             onTap: toggle,
@@ -1003,6 +872,7 @@ class _CreditsState extends ConsumerState<_Credits> {
     if (!linked || !p.roles.any((r) => roleGroup(r) != null)) return words;
     void open() => openCreator(context, ref, id: p.id, name: p.name);
     return Semantics(
+        container: true,
         button: true,
         onTap: open,
         child: FocusTap(onTap: open, ring: s.tx, radius: 0, child: words));
@@ -1106,6 +976,7 @@ class LookIssueTile extends ConsumerWidget {
                 : 'Unread');
     final fill = ref.watch(highlightProvider);
     return Semantics(
+      container: true,
       button: true,
       excludeSemantics: true,
       label: [issue.displayName, line, if (here) 'downloaded'].join(', '),
@@ -1248,6 +1119,7 @@ class LookIssueRow extends ConsumerWidget {
         children: [
           Expanded(
             child: Semantics(
+              container: true,
               button: true,
               label: '$title, $line',
               excludeSemantics: true,
@@ -1302,6 +1174,7 @@ class LookIssueRow extends ConsumerWidget {
           ),
           WritebackBadge(issue: issue),
           Semantics(
+            container: true,
             button: true,
             checked: read,
             label: 'Read',

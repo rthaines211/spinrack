@@ -14,6 +14,7 @@ import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/cover_color.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/look_controls.dart';
+import 'package:comic_reader_app/widgets/look_cover_header.dart';
 import 'package:comic_reader_app/widgets/look_parts.dart';
 import 'package:comic_reader_app/widgets/look_series.dart';
 import 'package:drift/native.dart';
