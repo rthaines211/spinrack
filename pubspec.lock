@@ -673,7 +673,7 @@ packages:
     source: hosted
     version: "0.9.0"
   koni_rar:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: koni_rar
       sha256: c8f1a5b2f1b9d8f6cfd981c67e8c34298f722806f7288f06faabb40004362f56

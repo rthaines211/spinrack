@@ -1,6 +1,15 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:koni_archive/io.dart';
+// koni_archive's own header parsers: an ArchiveEntry says neither whether it
+// is solid nor how big its dictionary is, and a second parser of ours could
+// be told something else than koni. pubspec pins koni_rar for this.
+// ignore: implementation_imports
+import 'package:koni_rar/src/rar4_container.dart' show parseRar4;
+// ignore: implementation_imports
+import 'package:koni_rar/src/rar5_container.dart'
+    show Rar5FileHeader, Rar5Toc;
 import 'package:path/path.dart' as p;
 
 import 'local_import.dart';
@@ -9,6 +18,12 @@ import 'local_import.dart';
 /// the archive closes, so solid files get a lower ceiling than the 4 GB of
 /// [maxUnpackedBytes]. Raise it if iPads with more memory need it.
 const maxSolidRarBytes = 512 * 1024 * 1024;
+
+/// koni_archive sets aside a page's whole declared size, and the dictionary
+/// it declares (up to 4 GB), before it decodes a byte. So both are checked
+/// first. Real pages are a few MB, and WinRAR's usual dictionary is 32 MB.
+const maxRarPageBytes = 128 * 1024 * 1024;
+const maxRarDictionaryBytes = 256 * 1024 * 1024;
 
 const _rarSignature = [0x52, 0x61, 0x72, 0x21, 0x1a, 0x07]; // Rar!\x1a\x07
 
@@ -22,35 +37,53 @@ bool isRar(List<int> head) {
   return true;
 }
 
-/// Whether the RAR whose first bytes are [head] is solid, from its main
-/// header. False for anything it can't read, including RAR5 files with
-/// encrypted headers (their first header is the encryption header).
-bool isSolidRar(List<int> head) {
-  if (!isRar(head) || head.length < 8) return false;
-  if (head[6] == 0x00) {
-    // RAR4: 7-byte signature, then the main header: CRC u16, type (0x73),
-    // flags u16 little-endian. Solid is flag 0x0008.
-    if (head.length < 12 || head[9] != 0x73) return false;
-    return (head[10] | head[11] << 8) & 0x0008 != 0;
-  }
-  if (head[6] != 0x01 || head[7] != 0x00) return false;
-  // RAR5: 8-byte signature, CRC32, then variable-length ints.
-  var at = 12;
-  int? vint() {
-    var v = 0;
-    for (var shift = 0; at < head.length && shift < 64; shift += 7) {
-      final b = head[at++];
-      v |= (b & 0x7f) << shift;
-      if (b & 0x80 == 0) return v;
+/// The file koni reads from. A RAR4 header can declare a packed size so big
+/// that it wraps to a negative number, which sends koni back to a header it
+/// has read, for ever, adding an entry each time. So while [guarding] (the
+/// headers are being read) it may read only a few times the file's length.
+class _RarSource implements ByteSource {
+  _RarSource(this._file);
+
+  final FileByteSource _file;
+  bool guarding = true;
+  int _read = 0;
+
+  @override
+  String? get name => _file.name;
+
+  @override
+  int get length => _file.length;
+
+  @override
+  Future<Uint8List> read(int offset, int length) {
+    if (guarding) _read += length;
+    if (offset < 0 || length < 0 || _read > 8 * this.length + 1024 * 1024) {
+      throw CorruptArchiveException('its headers lead backwards',
+          format: 'rar');
     }
-    return null;
+    return _file.read(offset, length);
   }
 
-  final size = vint(), type = vint(), flags = vint();
-  if (size == null || type == null || flags == null || type != 1) return false;
-  if (flags & 0x0001 != 0 && vint() == null) return false; // extra area size
-  final archiveFlags = vint();
-  return archiveFlags != null && archiveFlags & 0x0004 != 0;
+  @override
+  Future<void> close() => _file.close();
+}
+
+/// The RAR at [path] and its file headers, which are in the order of its
+/// entries.
+Future<(Archive, List<Rar5FileHeader>)> _open(String path) async {
+  final source = _RarSource(await FileByteSource.open(path));
+  try {
+    final archive = await Archive.open(source);
+    final head = await source.read(0, 8);
+    final toc = head[6] == 0x01 && head[7] == 0x00
+        ? await Rar5Toc.parse(source, 8)
+        : await parseRar4(source, 7);
+    source.guarding = false;
+    return (archive, toc.files);
+  } catch (_) {
+    await source.close();
+    rethrow;
+  }
 }
 
 LocalImportError _problem(ArchiveException e) => switch (e) {
@@ -60,14 +93,14 @@ LocalImportError _problem(ArchiveException e) => switch (e) {
       _ => LocalImportError.notAZip,
     };
 
-/// Whether [entries] declare more than [max] bytes in all. A negative size
-/// (a huge declared size that wrapped) counts as too much, and the sum
-/// stops at the first step past [max], so it can't wrap either.
-bool _over(Iterable<ArchiveEntry> entries, int max) {
+/// Whether [sizes] add up to more than [max]. A negative size (a huge
+/// declared size that wrapped) counts as too much, and the sum stops at the
+/// first step past [max], so it can't wrap either.
+bool _over(Iterable<int> sizes, int max) {
   var total = 0;
-  for (final e in entries) {
-    if (e.uncompressedSize < 0) return true;
-    total += e.uncompressedSize;
+  for (final size in sizes) {
+    if (size < 0) return true;
+    total += size;
     if (total > max) return true;
   }
   return false;
@@ -75,28 +108,24 @@ bool _over(Iterable<ArchiveEntry> entries, int max) {
 
 /// [unpackCbzSync] for a RAR: the same pages, names, record and exceptions.
 /// Pages are streamed to disk one at a time, counted against [maxBytes] as
-/// they arrive; a solid file whose entries total more than [maxSolidBytes]
-/// is refused before anything is written. On failure [pagesDir] is left for
-/// the caller to delete. Run it off the UI isolate.
+/// they arrive. Refused before anything is decoded: a solid file whose entries
+/// total more than [maxSolidBytes], a page over [maxPageBytes], a dictionary
+/// over [maxDictionaryBytes]. On failure [pagesDir] is left for the caller to
+/// delete. Run it off the UI isolate.
 Future<({int pageCount, int size, String firstPage})> unpackRar(
     String path, String pagesDir,
     {int maxBytes = maxUnpackedBytes,
     int maxSolidBytes = maxSolidRarBytes,
+    int maxPageBytes = maxRarPageBytes,
+    int maxDictionaryBytes = maxRarDictionaryBytes,
     String? fileName}) async {
   final name = fileName ?? p.basename(path);
   Never fail(LocalImportError e) => throw LocalImportException(e, name);
 
-  final raf = File(path).openSync();
-  final List<int> head;
-  try {
-    head = raf.readSync(64);
-  } finally {
-    raf.closeSync();
-  }
-
   final Archive archive;
+  final List<Rar5FileHeader> headers;
   try {
-    archive = await openArchiveFile(path);
+    (archive, headers) = await _open(path);
   } on ArchiveException catch (e) {
     fail(_problem(e));
   }
@@ -107,30 +136,44 @@ Future<({int pageCount, int size, String firstPage})> unpackRar(
     final files = archive.entries.where((e) => e.isFile).toList();
     // First: encrypted.rar has no images, and must not say "no pages".
     if (files.any((e) => e.isEncrypted)) fail(LocalImportError.encrypted);
+    // Whether koni decodes a file as solid is up to that file's own flag; the
+    // archive's flag, in the main header, can say something else.
+    final solid = headers.any((h) => h.solid);
     // Every entry of a solid file is decoded, the skipped ones too (links
     // included, so count all of them, not only files).
-    if (isSolidRar(head) && _over(archive.entries, maxSolidBytes)) {
+    if (solid &&
+        (_over(headers.map((h) => h.unpackedSize), maxSolidBytes) ||
+            _over(headers.map((h) => h.dataSize), maxSolidBytes))) {
       fail(LocalImportError.tooLarge);
     }
-    final pages = files
-        .where((e) => !e.pathEscapedRoot && isPageEntry(e.path))
-        .toList()
-      ..sort((a, b) => compareNatural(a.path, b.path));
+    final pages = [
+      for (final (i, e) in archive.entries.indexed)
+        if (e.isFile && !e.pathEscapedRoot && isPageEntry(e.path))
+          (at: i, entry: e, header: headers[i]),
+    ]..sort((a, b) => compareNatural(a.entry.path, b.entry.path));
     if (pages.isEmpty) fail(LocalImportError.noImages);
-    if (_over(pages, maxBytes)) {
+    if (_over(pages.map((f) => f.header.unpackedSize), maxBytes) ||
+        // The packed size too: koni reads a page's packed bytes in one go.
+        pages.any((f) =>
+            f.header.unpackedSize > maxPageBytes ||
+            f.header.dataSize > maxPageBytes) ||
+        (solid ? headers : pages.map((f) => f.header))
+            .any((h) => h.windowSize > maxDictionaryBytes)) {
       fail(LocalImportError.tooLarge);
     }
 
     Directory(pagesDir).createSync(recursive: true);
+    String dest(int i) => p.join(pagesDir,
+        '${pageFileName(i)}${p.extension(pages[i].entry.path).toLowerCase()}');
+    final order = [for (var i = 0; i < pages.length; i++) i];
+    // Last one first in a solid file: koni then decodes the run once and has
+    // the rest ready. Going forward it starts over for every page.
+    if (solid) order.sort((a, b) => pages[b].at.compareTo(pages[a].at));
     var size = 0;
-    String? first;
-    for (var i = 0; i < pages.length; i++) {
-      final ext = p.extension(pages[i].path).toLowerCase();
-      final dest = p.join(pagesDir, '${pageFileName(i)}$ext');
-      first ??= dest;
-      final out = File(dest).openSync(mode: FileMode.writeOnly);
+    for (final i in order) {
+      final out = File(dest(i)).openSync(mode: FileMode.writeOnly);
       try {
-        await for (final chunk in archive.openRead(pages[i])) {
+        await for (final chunk in archive.openRead(pages[i].entry)) {
           size += chunk.length;
           // A size the file lied about.
           if (size > maxBytes) fail(LocalImportError.tooLarge);
@@ -140,7 +183,7 @@ Future<({int pageCount, int size, String firstPage})> unpackRar(
         out.closeSync();
       }
     }
-    return (pageCount: pages.length, size: size, firstPage: first!);
+    return (pageCount: pages.length, size: size, firstPage: dest(0));
   } on ArchiveException catch (e) {
     fail(_problem(e)); // FileSystemException goes through: a full disk isn't the file's fault
   } finally {
