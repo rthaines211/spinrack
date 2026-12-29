@@ -9,11 +9,11 @@ The app works on Ryan's Macs. These are what it needs before anyone else can ins
 | # | What's missing | State |
 |---|---|---|
 | 1 | Signed with a Developer ID, hardened runtime, notarized by Apple | Done in the Dec 29 trial: app and disk image `source=Notarized Developer ID` |
-| 2 | Updates itself | Key and signed feed work (Dec 29 trial); an update not tried in a test account yet |
+| 2 | Updates itself | Done in the Dec 29 trial: build 16 updated itself to 17, and refused a changed file |
 | 3 | A disk image to download | `make lcs-trial` made it on Dec 29 |
 | 4 | Shows the licenses of its server, the code inside it (unarr is LGPL) and Sparkle | Done: LCS > Licenses |
 | 5 | A privacy text that is true for LCS | Done: LCS > Privacy, `PRIVACY.md` |
-| 6 | Tried on a Mac that never had it | Not done: see [Try it](#try-it) |
+| 6 | Tried in a Mac account that never had it | Passed on Dec 29: see [Try it](#try-it). Not tried on another Mac |
 | 7 | A page to download it from | Text in [download-page.md](download-page.md) |
 
 The new look for LCS (#167, #168) is in. Not blockers, but a stranger would see them: first run still
@@ -95,10 +95,22 @@ port 8081. With the real LCS running, the test also shows what a taken port look
    `LCS_DOWNLOAD_PREFIX=http://127.0.0.1:8765/ make lcs-trial` and serve that folder. In the test account run
    `defaults write com.ryanhaines.spinrack SUFeedURL http://127.0.0.1:8765/appcast.xml`, then
    Check for Updates. It installs, comes back, serves comics, and doesn't ask for the keychain.
-   (Sparkle documents that saved address as an old way to set the feed. If this version ignores it,
-   build both trials with that address in Info.plist instead, and never commit it.)
+   (Sparkle documents that saved address as an old way to set the feed. Sparkle 2.9.6 still reads it.)
 7. Change one byte of the served LCS.dmg and try again: Sparkle must refuse it. Do this before the
    good update in step 6: once that is installed, nothing newer is offered.
+
+**Passed on Dec 29, 2026**, by hand in a separate "LCS Test" account on the Mac mini, builds 16 and 17:
+
+| Time | Step | Result |
+|---|---|---|
+| 11:13 AM | 1, 2, 3 | Installed from the disk image and opened |
+| 11:14 AM | 3 | A comic opened on the iPad |
+| 11:16 AM | 5 | Licenses and Privacy are right |
+| 11:20 AM | 4, 7 | Reopening asked no keychain question. The update changed by one byte was refused with an error |
+| 11:22 AM | 6 | The good update installed |
+
+Not seen: a taken port, because the real LCS server was off. The rest of the trial (signing, Apple's
+check, tests) is in [#165](https://github.com/rthaines211/spinrack/pull/165).
 
 **The real LCS on the Mac mini** is signed with another certificate today. The first Developer ID
 build over it can ask for the keychain password once, or need the server's password saved again.

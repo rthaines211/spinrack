@@ -32,7 +32,7 @@ date and the PR.
 |---|---|---|---|
 | 7 | Server | Offline folders on a real network share | Passed with a disk image that was forced to disconnect (Dec 22). Not tried with a real network share |
 | 8 | Server | A share mounted *inside* a comics folder isn't protected when it disconnects | Known gap from server PR 20 |
-| 24 | LCS app | The first download: signed, notarized, and updating itself | Scripts and steps are ready, never run on a Mac yet. [Shipping LCS](lcs/shipping.md) |
+| 24 | LCS app | The first download: signed, notarized, and updating itself | The signed trial and its update passed on Dec 29. Not published yet. [Shipping LCS](lcs/shipping.md) |
 
 ## Ideas
 
