@@ -38,6 +38,7 @@ import 'package:comic_reader_app/widgets/download_button.dart';
 import 'package:comic_reader_app/widgets/import_sheet.dart';
 import 'package:comic_reader_app/widgets/issue_list_view.dart';
 import 'package:comic_reader_app/widgets/local_import_button.dart';
+import 'package:comic_reader_app/widgets/look_controls.dart';
 import 'package:comic_reader_app/widgets/pro_sheet.dart';
 import 'package:comic_reader_app/widgets/series_detail_header.dart';
 
@@ -710,6 +711,31 @@ void main() {
       expect(await answer, false);
     });
 
+    testWidgets('look D asks and tells in its own sheets', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await t.pumpWidget(ProviderScope(
+          overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+          child: const MaterialApp(home: Scaffold(body: SizedBox()))));
+      final context = t.element(find.byType(SizedBox));
+      final stop = confirmStopImport(context, look: true);
+      await t.pumpAndSettle();
+      expect(find.byType(LookSheet), findsOneWidget);
+      expect(find.text('Keep going'), findsOneWidget);
+      await t.tap(find.text('Stop'));
+      await t.pumpAndSettle();
+      expect(await stop, true);
+      showImportReport(
+          const ImportReport(
+              outcomes: [(fileName: 'a.cbz', problem: 'No pages found in it.')]),
+          ScaffoldMessenger.of(context),
+          context,
+          look: true);
+      await t.pumpAndSettle();
+      expect(find.byType(LookSheet), findsOneWidget);
+      expect(find.text('a.cbz: No pages found in it.'), findsOneWidget);
+    });
+
     for (final (report, text) in [
       (const ImportReport(), 'No comics in that folder'),
       (
@@ -745,14 +771,24 @@ void main() {
       });
     }
 
-    for (final size in const [Size(1024, 1366), Size(390, 700)]) {
-      testWidgets('the sheet fits at $size and says how to turn a cloud on',
+    for (final (size, look) in const [
+      (Size(1024, 1366), false),
+      (Size(390, 700), false),
+      (Size(1024, 1366), true),
+      (Size(390, 700), true),
+    ]) {
+      testWidgets('the sheet fits at $size (look D: $look) and says how to turn a cloud on',
           (t) async {
         t.view.physicalSize = size;
         t.view.devicePixelRatio = 1;
         addTearDown(t.view.reset);
-        final context = await page(t);
-        showImportSheet(context);
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        await t.pumpWidget(ProviderScope(
+            overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+            child: const MaterialApp(home: Scaffold(body: SizedBox()))));
+        final chosen = showImportSheet(t.element(find.byType(SizedBox)),
+            look: look);
         await t.pumpAndSettle();
         for (final cloud in ['Dropbox', 'Google Drive', 'OneDrive']) {
           expect(find.textContaining(cloud), findsWidgets);
@@ -762,6 +798,10 @@ void main() {
         await t.pumpAndSettle();
         expect(find.textContaining('Turn your cloud on'), findsOneWidget);
         expect(t.takeException(), isNull);
+        await t.ensureVisible(find.text('Choose a folder'));
+        await t.tap(find.text('Choose a folder'));
+        await t.pumpAndSettle();
+        expect(await chosen, ImportFrom.folder);
       });
     }
   });

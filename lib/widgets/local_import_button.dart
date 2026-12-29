@@ -31,7 +31,8 @@ class LocalImportButton extends ConsumerWidget {
     // on the navigator, which stays.
     final navigator = Navigator.of(context);
     final import = ref.read(localImportProvider.notifier);
-    final from = await showImportSheet(context);
+    final look = ref.read(newLookProvider);
+    final from = await showImportSheet(context, look: look);
     if (from == null) return;
     final ImportReport? report;
     try {
@@ -40,7 +41,7 @@ class LocalImportButton extends ConsumerWidget {
           folder: from == ImportFrom.folder,
           confirm: (folder) async =>
               navigator.mounted &&
-              await confirmFolderImport(navigator.context, folder));
+              await confirmFolderImport(navigator.context, folder, look: look));
       // From Servers (a pushed screen): back to the shell, on the Library.
       if (intoLocal &&
           (report?.outcomes.isNotEmpty ?? false) &&
@@ -54,13 +55,15 @@ class LocalImportButton extends ConsumerWidget {
     }
     if (report == null) return;
     showImportReport(
-        report, messenger, navigator.mounted ? navigator.context : null);
+        report, messenger, navigator.mounted ? navigator.context : null,
+        look: look);
   }
 
   /// A tap while an import runs: a folder in a cloud can take a while.
   Future<void> _stop(BuildContext context, WidgetRef ref) async {
     final import = ref.read(localImportProvider.notifier);
-    if (import.canStop && await confirmStopImport(context)) {
+    if (import.canStop &&
+        await confirmStopImport(context, look: ref.read(newLookProvider))) {
       await import.stop();
     }
   }

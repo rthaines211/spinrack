@@ -6,26 +6,62 @@ import '../config/scheme.dart';
 import '../config/string_utils.dart';
 import '../providers/local_import_provider.dart';
 import '../services/comic_files.dart' show FetchProblem;
+import 'look_controls.dart';
 
 enum ImportFrom { files, folder }
 
 /// Asks what to import from Files, and says how to find a cloud there: the
 /// picker shows Dropbox, Google Drive and OneDrive only once each is turned on.
-Future<ImportFrom?> showImportSheet(BuildContext context) =>
-    showModalBottomSheet<ImportFrom>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.scheme.s1,
-      builder: (_) => const ImportSheet(),
-    );
+/// [look]: in look D, here and below.
+Future<ImportFrom?> showImportSheet(BuildContext context,
+        {bool look = false}) =>
+    look
+        ? showLookSheet<ImportFrom>(context, (_) => const ImportSheet(look: true))
+        : showModalBottomSheet<ImportFrom>(
+            context: context,
+            isScrollControlled: true,
+            backgroundColor: context.scheme.s1,
+            builder: (_) => const ImportSheet(),
+          );
 
 class ImportSheet extends StatelessWidget {
-  const ImportSheet({super.key});
+  final bool look;
+  const ImportSheet({super.key, this.look = false});
+
+  static const _files = 'One or more CBZ, CBR or PDF files.';
+  static const _folder = 'Every comic in it. Some clouds, like Google Drive '
+      'and OneDrive, only let you choose comics.';
 
   @override
   Widget build(BuildContext context) {
+    final from = 'From this ${LayoutBreakpoint.deviceNoun}, iCloud Drive, '
+        'Dropbox, Google Drive or OneDrive.';
+    return look ? _look(context, from) : _plain(context, from);
+  }
+
+  Widget _look(BuildContext context, String from) => LookSheet(
+        title: 'Import comics',
+        subtitle: from,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const SizedBox(height: 8),
+            LookChoice('Choose comics',
+                line: _files,
+                main: true,
+                onTap: () => Navigator.pop(context, ImportFrom.files)),
+            const SizedBox(height: 10),
+            LookChoice('Choose a folder',
+                line: _folder,
+                onTap: () => Navigator.pop(context, ImportFrom.folder)),
+            const SizedBox(height: 6),
+            _help(context, 0),
+          ],
+        ),
+      );
+
+  Widget _plain(BuildContext context, String from) {
     final scheme = context.scheme;
-    final device = LayoutBreakpoint.deviceNoun;
     ListTile choice(ImportFrom from, IconData icon, String title, String text) =>
         ListTile(
           contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
@@ -49,50 +85,47 @@ class ImportSheet extends StatelessWidget {
             const SizedBox(height: 4),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text(
-                'From this $device, iCloud Drive, Dropbox, Google Drive or '
-                'OneDrive.',
-                style: TextStyle(color: scheme.t2),
-              ),
+              child: Text(from, style: TextStyle(color: scheme.t2)),
             ),
             const SizedBox(height: 8),
             choice(ImportFrom.files, Icons.auto_stories_outlined,
-                'Choose comics', 'One or more CBZ, CBR or PDF files.'),
-            choice(
-                ImportFrom.folder,
-                Icons.folder_outlined,
-                'Choose a folder',
-                'Every comic in it. Some clouds, like Google Drive and '
-                    'OneDrive, only let you choose comics.'),
-            Theme(
-              // No lines around the open tile.
-              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-              child: ExpansionTile(
-                tilePadding: const EdgeInsets.symmetric(horizontal: 20),
-                childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                expandedAlignment: Alignment.centerLeft,
-                expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                iconColor: scheme.t2,
-                collapsedIconColor: scheme.t2,
-                title: Text("Don't see your cloud in Files?",
-                    style: TextStyle(fontSize: 14, color: scheme.t2)),
-                children: [
-                  for (final step in const [
-                    '1. Install its app and sign in.',
-                    '2. Open the Files app, then Browse.',
-                    '3. Tap the More button (three dots), then Edit.',
-                    '4. Turn your cloud on and tap Done.',
-                    'Dropbox stays hidden while its app has a passcode.',
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(step, style: TextStyle(color: scheme.t2)),
-                    ),
-                ],
-              ),
-            ),
+                'Choose comics', _files),
+            choice(ImportFrom.folder, Icons.folder_outlined, 'Choose a folder',
+                _folder),
+            _help(context, 20),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _help(BuildContext context, double inset) {
+    final scheme = context.scheme;
+    return Theme(
+      // No lines around the open tile.
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.symmetric(horizontal: inset),
+        childrenPadding: EdgeInsets.fromLTRB(inset, 0, inset, 12),
+        expandedAlignment: Alignment.centerLeft,
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        iconColor: scheme.t2,
+        collapsedIconColor: scheme.t2,
+        title: Text("Don't see your cloud in Files?",
+            style: TextStyle(fontSize: 15, color: scheme.t2)),
+        children: [
+          for (final step in const [
+            '1. Install its app and sign in.',
+            '2. Open the Files app, then Browse.',
+            '3. Tap the More button (three dots), then Edit.',
+            '4. Turn your cloud on and tap Done.',
+            'Dropbox stays hidden while its app has a passcode.',
+          ])
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text(step, style: TextStyle(color: scheme.t2)),
+            ),
+        ],
       ),
     );
   }
@@ -102,7 +135,8 @@ String comicCount(int n) => '$n ${n == 1 ? 'comic' : 'comics'}';
 
 /// "Import 40 comics?" for a picked folder, or that they don't fit.
 Future<bool> confirmFolderImport(
-    BuildContext context, FolderImport folder) async {
+    BuildContext context, FolderImport folder,
+    {bool look = false}) async {
   final device = LayoutBreakpoint.deviceNoun;
   final (:comics, :alreadyHere, :bytes, :freeBytes, :unread) = folder;
   final fits = bytes == null || freeBytes == null || bytes < freeBytes;
@@ -121,33 +155,20 @@ Future<bool> confirmFolderImport(
               '${formatBytes(freeBytes)} free. Choose a smaller folder, or '
               'free up some space.',
         ];
-  return await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          backgroundColor: ctx.scheme.s1,
-          title: Text(fits
-              ? 'Import ${comicCount(comics)}?'
-              : 'No room for ${comicCount(comics)}'),
-          content: _Lines(lines),
-          actions: [
-            TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: Text(fits ? 'Cancel' : 'OK')),
-            if (fits)
-              TextButton(
-                  onPressed: () => Navigator.pop(ctx, true),
-                  child: const Text('Import')),
-          ],
-        ),
-      ) ??
-      false;
+  if (!fits) {
+    await _tell(context, look, 'No room for ${comicCount(comics)}', lines);
+    return false;
+  }
+  return _ask(context, look, 'Import ${comicCount(comics)}?', lines,
+      yes: 'Import', no: 'Cancel');
 }
 
 /// Says what came of a pick: a snackbar when all of it went well, else a
 /// dialog with what didn't. [context] is the navigator's, and gone (null) when
 /// the app has moved on.
 void showImportReport(ImportReport report, ScaffoldMessengerState messenger,
-    BuildContext? context) {
+    BuildContext? context,
+    {bool look = false}) {
   final failed = report.outcomes.where((o) => o.problem != null).toList();
   final ended = switch (report.ended) {
     null || FetchProblem.stopped => null,
@@ -178,39 +199,61 @@ void showImportReport(ImportReport report, ScaffoldMessengerState messenger,
     return;
   }
   if (context == null) return;
-  showDialog<void>(
-    context: context,
-    builder: (ctx) => AlertDialog(
-      backgroundColor: ctx.scheme.s1,
-      title: Text(
-          'Imported $n of ${report.outcomes.length + report.notTried}'),
-      content: _Lines(lines),
-      actions: [
-        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
-      ],
-    ),
-  );
+  _tell(
+      context,
+      look,
+      'Imported $n of ${report.outcomes.length + report.notTried}',
+      lines);
 }
 
 /// Offers to end a running import.
-Future<bool> confirmStopImport(BuildContext context) async =>
-    await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: ctx.scheme.s1,
-        title: const Text('Stop importing?'),
-        content: const Text('The comics imported so far stay.'),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Keep going')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Stop')),
-        ],
-      ),
-    ) ??
-    false;
+Future<bool> confirmStopImport(BuildContext context, {bool look = false}) =>
+    _ask(context, look, 'Stop importing?',
+        const ['The comics imported so far stay.'],
+        yes: 'Stop', no: 'Keep going');
+
+Future<bool> _ask(
+        BuildContext context, bool look, String title, List<String> lines,
+        {required String yes, required String no}) async =>
+    look
+        ? await confirmLook(context,
+            title: title, body: lines.join('\n\n'), action: yes, cancel: no)
+        : await showDialog<bool>(
+              context: context,
+              builder: (ctx) => AlertDialog(
+                backgroundColor: ctx.scheme.s1,
+                title: Text(title),
+                content: SingleChildScrollView(child: _Lines(lines)),
+                actions: [
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, false),
+                      child: Text(no)),
+                  TextButton(
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: Text(yes)),
+                ],
+              ),
+            ) ??
+            false;
+
+Future<void> _tell(
+        BuildContext context, bool look, String title, List<String> lines) =>
+    look
+        ? showLookSheet<void>(
+            context, (_) => LookSheet(title: title, child: _Lines(lines)))
+        : showDialog<void>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              backgroundColor: ctx.scheme.s1,
+              title: Text(title),
+              content: SingleChildScrollView(child: _Lines(lines)),
+              actions: [
+                TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: const Text('OK')),
+              ],
+            ),
+          );
 
 String unreadFolders(List<String> folders) =>
     "Couldn't open ${folders.length == 1 ? 'the folder' : 'these folders'}: "
@@ -221,17 +264,15 @@ class _Lines extends StatelessWidget {
   const _Lines(this.lines);
 
   @override
-  Widget build(BuildContext context) => SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final line in lines)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Text(line),
-              ),
-          ],
-        ),
+  Widget build(BuildContext context) => Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final line in lines)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(line),
+            ),
+        ],
       );
 }
