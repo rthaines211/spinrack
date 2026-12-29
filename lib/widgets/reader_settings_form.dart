@@ -8,6 +8,9 @@ import '../models/reader_settings.dart';
 import '../services/sleep_shortcut.dart';
 import '../services/bedtime_reminder.dart';
 import 'focus_tap.dart';
+import 'look_controls.dart';
+import 'look_parts.dart';
+import 'look_theme.dart';
 
 // ---------------------------------------------------------------------------
 // Settings group container — card with section title + dividers
@@ -27,6 +30,21 @@ class SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (lookOn(context)) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.5, child: LookHeading(title, fontSize: 25)),
+            const SizedBox(height: 3),
+            const LookRule(),
+            ...children,
+          ],
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.only(top: 20),
       child: Column(
@@ -95,6 +113,15 @@ class SettingsSegRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (lookOn(context)) {
+      return LookSetting(label,
+          child: SettingsSegControl(
+              options: options,
+              values: values,
+              selected: selected,
+              accent: accent,
+              onChanged: onChanged));
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
@@ -140,6 +167,13 @@ class SettingsSegControl extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (lookOn(context)) {
+      return LookSegments<String>(
+        options: [for (final (i, v) in values.indexed) (v, options[i])],
+        value: selected,
+        onChanged: onChanged,
+      );
+    }
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -202,6 +236,10 @@ class SettingsToggleRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (lookOn(context)) {
+      return LookSwitchRow(label,
+          subtitle: sub, value: value, onChanged: onChanged);
+    }
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
       child: Row(
@@ -494,24 +532,14 @@ List<Widget> sleepSettingsRows({
               onChanged: ref.read(sleepShortcutProvider.notifier).set,
             ),
             // One tap: turn it on and open the ready-made Shortcut to Add.
-            InkWell(
+            _TapRow(
+              label: 'Get the "$kSleepShortcutName" Shortcut',
+              value: 'Add',
+              accent: accent,
               onTap: () {
                 ref.read(sleepShortcutProvider.notifier).set(true);
                 addSleepShortcut();
               },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                child: Row(children: [
-                  Expanded(
-                    child: Text('Get the "$kSleepShortcutName" Shortcut',
-                        style: TextStyle(
-                            fontSize: 15,
-                            color: context.scheme.tx,
-                            fontWeight: FontWeight.w500)),
-                  ),
-                  Text('Add', style: TextStyle(fontSize: 15, color: accent)),
-                ]),
-              ),
             ),
           ]),
         ),
@@ -528,26 +556,57 @@ List<Widget> sleepSettingsRows({
               onChanged: notifier.setOn,
             ),
             if (r.on)
-              InkWell(
+              _TapRow(
+                label: 'Starting at',
+                value: start.format(context),
+                accent: accent,
                 onTap: () async {
-                  final t = await showTimePicker(context: context, initialTime: start);
+                  final t = await showTimePicker(
+                      context: context, initialTime: start);
                   if (t != null) notifier.setStart(t.hour * 60 + t.minute);
                 },
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  child: Row(children: [
-                    Expanded(
-                      child: Text('Starting at',
-                          style: TextStyle(
-                              fontSize: 15,
-                              color: context.scheme.tx,
-                              fontWeight: FontWeight.w500)),
-                    ),
-                    Text(start.format(context),
-                        style: TextStyle(fontSize: 15, color: accent)),
-                  ]),
-                ),
               ),
           ]);
         }),
     ];
+
+/// A row that does one thing, [value] at its end.
+class _TapRow extends StatelessWidget {
+  final String label, value;
+  final Color accent;
+  final VoidCallback onTap;
+  const _TapRow(
+      {required this.label,
+      required this.value,
+      required this.accent,
+      required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    if (lookOn(context)) {
+      return LookRow(label,
+          trailing: Text(value,
+              style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: context.scheme.tx)),
+          onTap: onTap);
+    }
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        child: Row(children: [
+          Expanded(
+            child: Text(label,
+                style: TextStyle(
+                    fontSize: 15,
+                    color: context.scheme.tx,
+                    fontWeight: FontWeight.w500)),
+          ),
+          Text(value, style: TextStyle(fontSize: 15, color: accent)),
+        ]),
+      ),
+    );
+  }
+}

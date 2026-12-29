@@ -151,6 +151,18 @@ class SampleComicButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final busy = ref.watch(localImportProvider) != null;
+    if (ref.watch(newLookProvider)) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LookWord('Try a sample comic',
+              onTap: () => busy ? null : _import(context, ref)),
+          Text(sampleComicCredit,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: context.scheme.t2)),
+        ],
+      );
+    }
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     return Column(
       mainAxisSize: MainAxisSize.min,

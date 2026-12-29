@@ -1312,7 +1312,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     } else if (ref.watch(isLocalSourceProvider)) {
       message = LookMessage(
         title: 'Add your first comic',
-        line: 'Import CBZ files to read them on this '
+        line: 'Import CBZ, CBR or PDF files to read them on this '
             '${LayoutBreakpoint.deviceNoun}.',
         actions: [
           if (!isMac) ...[

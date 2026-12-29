@@ -278,7 +278,9 @@ class LookSegments<T> extends ConsumerWidget {
 class LookPlainButton extends StatelessWidget {
   final String label;
   final IconData? icon;
-  final VoidCallback onTap;
+
+  /// Null while it can't be used.
+  final VoidCallback? onTap;
 
   const LookPlainButton(this.label,
       {super.key, this.icon, required this.onTap});
@@ -287,18 +289,22 @@ class LookPlainButton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
         container: true,
         button: true,
+        enabled: onTap != null,
         label: label,
         excludeSemantics: true,
         onTap: onTap,
         child: FocusTap(
           onTap: () {
+            if (onTap == null) return;
             HapticFeedback.selectionClick();
-            onTap();
+            onTap!();
           },
           ring: context.scheme.tx,
           radius: 0,
           pressedColor: lookPressed(context),
-          child: Container(
+          child: Opacity(
+            opacity: onTap == null ? .45 : 1,
+            child: Container(
             constraints: const BoxConstraints(minHeight: 50),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             decoration: BoxDecoration(
@@ -323,6 +329,7 @@ class LookPlainButton extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
         ),
       );
@@ -500,7 +507,8 @@ class LookRow extends StatelessWidget {
 
 /// Shows [builder]'s [LookSheet]: from the bottom with an angled top on a
 /// phone, as a framed panel in the middle of an iPad.
-Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder) {
+Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder,
+    {bool useRootNavigator = false}) {
   if (LayoutBreakpoint.isTablet(context)) {
     return showDialog<T>(
       context: context,
@@ -527,9 +535,12 @@ Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder) {
   }
   return showModalBottomSheet<T>(
     context: context,
+    useRootNavigator: useRootNavigator,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     elevation: 0,
+    // The panel draws its own edge.
+    shape: const RoundedRectangleBorder(),
     barrierColor: const Color(0x80000000),
     sheetAnimationStyle: lookStill(context)
         ? AnimationStyle.noAnimation
@@ -665,24 +676,31 @@ Future<bool> confirmLook(BuildContext context,
     ) ??
     false;
 
-/// Asks for a name. Null when it is closed or left empty.
+/// Asks for a name. Null when it is closed, or left empty unless [canBeEmpty].
 Future<String?> askLookName(BuildContext context,
         {required String title,
         required String action,
         String hint = 'Name',
-        String value = ''}) =>
+        String value = '',
+        bool canBeEmpty = false}) =>
     showLookSheet<String>(
         context,
         (_) => _NameSheet(
-            title: title, action: action, hint: hint, value: value));
+            title: title,
+            action: action,
+            hint: hint,
+            value: value,
+            canBeEmpty: canBeEmpty));
 
 class _NameSheet extends StatefulWidget {
   final String title, action, hint, value;
+  final bool canBeEmpty;
   const _NameSheet(
       {required this.title,
       required this.action,
       required this.hint,
-      required this.value});
+      required this.value,
+      required this.canBeEmpty});
 
   @override
   State<_NameSheet> createState() => _NameSheetState();
@@ -701,7 +719,7 @@ class _NameSheetState extends State<_NameSheet> {
 
   void _done() {
     final name = _name.text.trim();
-    if (name.isNotEmpty) Navigator.pop(context, name);
+    if (name.isNotEmpty || widget.canBeEmpty) Navigator.pop(context, name);
   }
 
   @override
@@ -719,35 +737,61 @@ class _NameSheetState extends State<_NameSheet> {
       );
 }
 
-/// A framed box to type a name in; it has the keyboard at once.
+/// A framed box to type a name in.
 class LookNameBox extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
+
+  /// Stays after what is typed, like a file's ending.
+  final String suffix;
+
+  /// What is wrong with the name, under it.
+  final String? error;
+  final ValueChanged<String>? onChanged;
   final VoidCallback onSubmitted;
+
+  /// Takes the keyboard as it opens.
+  final bool autofocus;
   const LookNameBox(
       {super.key,
       required this.controller,
       required this.hint,
+      this.suffix = '',
+      this.error,
+      this.onChanged,
+      this.autofocus = true,
       required this.onSubmitted});
 
   @override
   Widget build(BuildContext context) {
     final s = context.scheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-      decoration: BoxDecoration(border: Border.all(color: s.ink, width: 2)),
-      child: TextField(
-        controller: controller,
-        autofocus: true,
-        textCapitalization: TextCapitalization.sentences,
-        cursorColor: s.tx,
-        style: TextStyle(fontSize: 17, color: s.tx),
-        decoration: InputDecoration(
-            hintText: hint,
-            hintStyle: TextStyle(fontSize: 17, color: s.t2),
-            border: InputBorder.none),
-        onSubmitted: (_) => onSubmitted(),
+    final bad = s.dark ? const Color(0xFFFF8A80) : const Color(0xFFB3261E);
+    OutlineInputBorder box(Color color, double width) => OutlineInputBorder(
+        borderRadius: BorderRadius.zero,
+        borderSide: BorderSide(color: color, width: width));
+    return TextField(
+      controller: controller,
+      autofocus: autofocus,
+      textCapitalization: TextCapitalization.sentences,
+      cursorColor: s.tx,
+      style: TextStyle(fontSize: 17, color: s.tx),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(fontSize: 17, color: s.t2),
+        suffixText: suffix.isEmpty ? null : suffix,
+        suffixStyle: TextStyle(fontSize: 17, color: s.t2),
+        errorText: error,
+        errorStyle: TextStyle(
+            fontSize: 15, fontWeight: FontWeight.w600, color: bad),
+        contentPadding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 13),
+        enabledBorder: box(s.ink, 2),
+        focusedBorder: box(s.ink, 2),
+        errorBorder: box(bad, 3),
+        focusedErrorBorder: box(bad, 3),
       ),
+      onChanged: onChanged,
+      onSubmitted: (_) => onSubmitted(),
     );
   }
 }
@@ -803,7 +847,9 @@ class LookSwitchRow extends ConsumerWidget {
   final String title;
   final String? subtitle;
   final bool value;
-  final ValueChanged<bool> onChanged;
+
+  /// Null locks the switch.
+  final ValueChanged<bool>? onChanged;
   const LookSwitchRow(this.title,
       {super.key,
       this.subtitle,
@@ -814,14 +860,17 @@ class LookSwitchRow extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final fill = ref.watch(highlightProvider), s = context.scheme;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    void tap() => onChanged(!value);
+    final change = onChanged;
     return MergeSemantics(
       child: Semantics(
         toggled: value,
-        child: LookRow(
+        enabled: change != null,
+        child: Opacity(
+          opacity: change == null ? .5 : 1,
+          child: LookRow(
           title,
           subtitle: subtitle,
-          onTap: tap,
+          onTap: change == null ? null : () => change(!value),
           trailing: Container(
             width: 52,
             height: 30,
@@ -840,10 +889,103 @@ class LookSwitchRow extends ConsumerWidget {
               ),
             ),
           ),
+          ),
         ),
       ),
     );
   }
+}
+
+/// One of many: what is picked in an ink frame, and a menu of the rest.
+class LookPick<T> extends StatelessWidget {
+  /// What it picks, for VoiceOver.
+  final String label;
+  final List<(T, String)> options;
+  final T value;
+  final ValueChanged<T> onChanged;
+  const LookPick(
+      {super.key,
+      required this.label,
+      required this.options,
+      required this.value,
+      required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.scheme;
+    final now = options.where((o) => o.$1 == value).firstOrNull?.$2 ?? '';
+    return Semantics(
+      container: true,
+      button: true,
+      label: '$label, $now',
+      excludeSemantics: true,
+      child: PopupMenuButton<(T, String)>(
+        tooltip: '',
+        padding: EdgeInsets.zero,
+        position: PopupMenuPosition.under,
+        color: s.bg,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        shape: Border.all(color: s.ink, width: 2),
+        popUpAnimationStyle:
+            lookStill(context) ? AnimationStyle.noAnimation : null,
+        onSelected: (o) => onChanged(o.$1),
+        itemBuilder: (_) => [
+          for (final o in options)
+            PopupMenuItem(
+              value: o,
+              child: Text(o.$2,
+                  style: TextStyle(
+                      fontSize: 16.5,
+                      fontWeight:
+                          o.$1 == value ? FontWeight.w700 : FontWeight.w400,
+                      color: s.tx)),
+            ),
+        ],
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 46),
+          padding: const EdgeInsets.fromLTRB(11, 6, 6, 6),
+          decoration: BoxDecoration(border: Border.all(color: s.ink, width: 2)),
+          child: Row(children: [
+            Expanded(
+              child: Text(now,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 16, color: s.tx)),
+            ),
+            Icon(Icons.expand_more_rounded, size: 21, color: s.tx),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// A setting's name over what it can be, a hairline under both.
+class LookSetting extends StatelessWidget {
+  final String title;
+  final Widget child;
+  const LookSetting(this.title, {super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.only(top: 11, bottom: 13),
+        decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: context.scheme.hair))),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(title,
+                style: TextStyle(
+                    fontSize: 16.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w600,
+                    color: context.scheme.tx)),
+            const SizedBox(height: 7),
+            child,
+          ],
+        ),
+      );
 }
 
 /// A line under a heading, as ink.

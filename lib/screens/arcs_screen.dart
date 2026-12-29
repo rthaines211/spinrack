@@ -9,8 +9,10 @@ import '../config/scheme.dart';
 import '../models/arc.dart';
 import '../providers/accent_provider.dart';
 import '../providers/arc_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../services/arc_shelves.dart';
 import '../widgets/glass_button.dart';
+import '../widgets/look_arcs.dart';
 import '../widgets/panel_frame.dart';
 import 'arc_common.dart';
 import 'arc_detail_screen.dart';
@@ -48,6 +50,7 @@ class _ArcsScreenState extends ConsumerState<ArcsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) return const LookArcsPage();
     final arcsAsync = ref.watch(arcsProvider);
     return Scaffold(
       backgroundColor: context.scheme.bg,

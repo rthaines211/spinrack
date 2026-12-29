@@ -1,0 +1,426 @@
+// Look D's setup, Pro page and edit sheets.
+import 'package:comic_reader_app/config/app_theme.dart';
+import 'package:comic_reader_app/config/flavor.dart';
+import 'package:comic_reader_app/config/scheme.dart';
+import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/models/smart_filter.dart';
+import 'package:comic_reader_app/models/template_rename_result.dart';
+import 'package:comic_reader_app/providers/connectivity_provider.dart';
+import 'package:comic_reader_app/providers/mirror_provider.dart';
+import 'package:comic_reader_app/providers/pro_provider.dart';
+import 'package:comic_reader_app/providers/providers.dart';
+import 'package:comic_reader_app/providers/source_provider.dart';
+import 'package:comic_reader_app/screens/onboarding_screen.dart';
+import 'package:comic_reader_app/screens/rename_templates_screen.dart';
+import 'package:comic_reader_app/services/api_client.dart';
+import 'package:comic_reader_app/services/server_code_scanner.dart';
+import 'package:comic_reader_app/widgets/look_parts.dart';
+import 'package:comic_reader_app/widgets/look_pro.dart';
+import 'package:comic_reader_app/widgets/look_theme.dart';
+import 'package:comic_reader_app/widgets/look_wall.dart';
+import 'package:comic_reader_app/widgets/metadata_edit_sheet.dart';
+import 'package:comic_reader_app/widgets/pro_sheet.dart';
+import 'package:comic_reader_app/widgets/rename_preview_sheet.dart';
+import 'package:comic_reader_app/widgets/series_action_sheet.dart';
+import 'package:comic_reader_app/widgets/smart_filter_editor.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:in_app_purchase/in_app_purchase.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../providers/pro_provider_test.dart' show FakeProStore, purchase;
+
+class _Api extends ApiClient {
+  _Api() : super(baseUrl: 'http://t', deviceId: 'd');
+  final sent = <Object>[];
+
+  @override
+  Future<Map<String, String>> fetchRenameTemplates() async =>
+      {'single': '{series} ', 'default': '{series}'};
+
+  @override
+  Future<void> saveRenameTemplates(Map<String, String> templates) async =>
+      sent.add(templates);
+
+  @override
+  Future<Map<String, String>> renameComic(String id, String name) async {
+    sent.add('$id $name');
+    return {'name': '$name.cbz'};
+  }
+
+  @override
+  Future<Map<String, String>> renameSeriesFolder(String id, String name) async =>
+      throw ApiException(409, 'taken');
+
+  @override
+  Future<List<TemplateRenameResult>> applyTemplate(String id,
+          {bool dryRun = false}) async =>
+      [
+        for (final (old, now, taken) in [
+          ('Moth 1.cbz', 'Moth 001.cbz', false),
+          ('Moth 2.cbz', 'Moth 002.cbz', true),
+          ('Moth 003.cbz', 'Moth 003.cbz', false),
+        ])
+          TemplateRenameResult.fromJson({
+            'issue_id': old,
+            'old_name': old,
+            'new_name': now,
+            'conflict': taken,
+            'applied': false,
+          }),
+      ];
+}
+
+class _Online extends ConnectivityNotifier {
+  @override
+  bool build() => true;
+}
+
+late _Api _api;
+late FakeProStore _store;
+
+Future<ProviderContainer> _pump(WidgetTester t, Widget home,
+    {Size size = const Size(600, 1100),
+    double text = 1,
+    Future<String?> Function()? scan}) async {
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
+  t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.it_nomads.com/flutter_secure_storage'),
+      (call) async => call.method == 'readAll' ? <String, String>{} : null);
+  final container = ProviderContainer(overrides: [
+    sharedPrefsProvider.overrideWithValue(prefs),
+    apiClientProvider.overrideWithValue(_api = _Api()),
+    connectivityProvider.overrideWith(_Online.new),
+    syncEngineProvider.overrideWithValue(null),
+    proStoreProvider.overrideWithValue(_store = FakeProStore()),
+    wallCoversProvider.overrideWith((ref) async => const []),
+    if (scan != null) serverCodeScannerProvider.overrideWithValue(scan),
+  ]);
+  addTearDown(container.dispose);
+  await t.pumpWidget(UncontrolledProviderScope(
+    container: container,
+    child: MaterialApp(
+      theme: AppTheme.themeData(Scheme.whitePaper),
+      builder: (context, child) => Theme(
+        data: lookTheme(Theme.of(context), AppTheme.shopYellow),
+        child: MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: TextScaler.linear(text)),
+            child: child!),
+      ),
+      home: home,
+    ),
+  ));
+  await t.pump();
+  return container;
+}
+
+/// A page whose one button runs [open].
+Widget _button(void Function(BuildContext, WidgetRef) open) => Scaffold(
+      body: Consumer(
+          builder: (context, ref, _) => TextButton(
+              onPressed: () => open(context, ref), child: const Text('go'))),
+    );
+
+Future<void> _open(WidgetTester t) async {
+  await t.tap(find.text('go'));
+  await t.pumpAndSettle();
+}
+
+SeriesIssue _issue() => SeriesIssue.fromJson({
+      'id': 'c1',
+      'name': 'Moth 1.cbz',
+      'number': '1',
+      'cover_url': '',
+      'status': 'unread',
+    });
+
+void main() {
+  setUp(() => newLook = true);
+  tearDown(() {
+    newLook = false;
+    isStore = false;
+  });
+
+  testWidgets('first launch: the welcome opens the form, which saves the '
+      'server and closes', (t) async {
+    final container = await _pump(
+        t,
+        Consumer(
+            builder: (context, ref, _) =>
+                ref.watch(activeSourceProvider).baseUrl.isEmpty
+                    ? OnboardingScreen(probe: (_) async => 200)
+                    : const Text('the app')));
+    expect(find.text('Import comics from Files'), findsOneWidget);
+    expect(find.text('Try a sample comic'), findsOneWidget);
+    await t.tap(find.text('Connect a server'));
+    await t.pumpAndSettle();
+    expect(find.text('Add server'), findsOneWidget);
+
+    // Nothing to connect with yet.
+    expect(t.widget<LookButton>(find.byType(LookButton)).onTap, isNull);
+    await t.enterText(find.byType(TextField).at(0), 'komga.home');
+    await t.enterText(find.byType(TextField).at(1), 'reader');
+    await t.enterText(find.byType(TextField).at(2), 'made-up');
+    await t.pump();
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(container.read(activeSourceProvider).baseUrl, 'https://komga.home');
+    expect(find.text('the app'), findsOneWidget);
+  });
+
+  testWidgets('the form says what went wrong, and forgets it for a new address',
+      (t) async {
+    await _pump(
+        t,
+        OnboardingScreen(
+          initial: const ServerSource(
+              id: 'x',
+              name: 'n',
+              type: SourceType.komga,
+              baseUrl: 'https://komga.home',
+              authType: AuthType.basic,
+              username: 'reader',
+              password: 'made-up'),
+          onConnected: (_) async {},
+          probe: (_) async => 401,
+        ));
+    expect(find.text('Edit server'), findsOneWidget);
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(find.textContaining("Couldn't sign in to Komga"), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'https://other.home');
+    await t.pumpAndSettle();
+    expect(find.textContaining("Couldn't sign in"), findsNothing);
+    // An LCS server asks for a login only once it wants one.
+    await t.tap(find.text('LCS'));
+    await t.pumpAndSettle();
+    expect(find.text('Password'), findsNothing);
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(find.text('This server needs a password'), findsOneWidget);
+    expect(find.text('Password'), findsOneWidget);
+    // LCS takes any name, so it isn't asked for.
+    expect(find.text('Username'), findsNothing);
+    await t.tap(find.text('Use a username too'));
+    await t.pumpAndSettle();
+    expect(find.text('Username'), findsOneWidget);
+  });
+
+  testWidgets('the form scans the code in LCS, for LCS only', (t) async {
+    ServerSource? got;
+    await _pump(
+        t,
+        OnboardingScreen(
+          onConnected: (s) async => got = s,
+          probe: (s) async => s.password == 'made-up' ? 200 : 401,
+        ),
+        scan: () async =>
+            serverCodeText('http://192.168.1.5:8081', 'made-up'));
+    expect(find.text('Scan the code in LCS'), findsNothing);
+    await t.tap(find.text('LCS'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Scan the code in LCS'));
+    await t.pumpAndSettle();
+    expect((got!.type, got!.baseUrl, got!.password),
+        (SourceType.custom, 'http://192.168.1.5:8081', 'made-up'));
+  });
+
+  testWidgets('camera access off: the form offers Settings', (t) async {
+    await _pump(
+        t,
+        OnboardingScreen(onConnected: (_) async {}, probe: (_) async => 200),
+        scan: () async => throw PlatformException(code: 'denied'));
+    await t.tap(find.text('LCS'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Scan the code in LCS'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Camera access is off'), findsOneWidget);
+    expect(find.text('Open Settings'), findsOneWidget);
+    await t.enterText(find.byType(TextField).first, 'http://192.168.1.5:8081');
+    await t.pumpAndSettle();
+    expect(find.text('Open Settings'), findsNothing);
+  });
+
+  testWidgets('Pro: the reason, the price, Restore, and it closes once '
+      'unlocked', (t) async {
+    isStore = true;
+    await _pump(t, _button((c, _) => showProSheet(c, reason: 'Stats are Pro.')));
+    await _open(t);
+    expect(find.byType(LookProPage), findsOneWidget);
+    expect(find.text('Stats are Pro.'), findsOneWidget);
+    expect(find.text(r'Unlock for $12.99'), findsOneWidget);
+    await t.tap(find.text('Restore purchases'));
+    await t.pump();
+    expect(_store.restores, 1);
+    _store.controller.add([purchase(PurchaseStatus.restored)]);
+    await t.pumpAndSettle();
+    expect(find.byType(LookProPage), findsNothing);
+    await t.pump(const Duration(seconds: 6));
+  });
+
+  for (final (name, size, text) in [
+    ('a small phone', const Size(320, 568), 1.0),
+    ('large text', const Size(390, 844), 2.4),
+    ('an iPad on its side', const Size(1194, 834), 1.0),
+    ('an upright iPad', const Size(834, 1194), 1.0),
+  ]) {
+    testWidgets('Pro and the welcome fit $name', (t) async {
+      isStore = true;
+      await _pump(t, const ProSheet(), size: size, text: text);
+      await t.pump();
+      expect(t.takeException(), isNull);
+      expect(find.text(r'Unlock for $12.99'), findsOneWidget);
+      await _pump(t, const OnboardingScreen(), size: size, text: text);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(Duration.zero);
+    });
+  }
+
+  testWidgets('a file is renamed; a slash is refused', (t) async {
+    await _pump(
+        t,
+        _button((c, ref) => showRenameDialog(
+            context: c,
+            ref: ref,
+            issue: _issue(),
+            seriesId: 's',
+            accent: Colors.blue)));
+    await _open(t);
+    expect(find.text('.cbz'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'a/b');
+    await t.pump();
+    expect(find.text(r'Name cannot contain / or \'), findsOneWidget);
+    await t.tap(find.text('Save'));
+    await t.pump();
+    expect(_api.sent, isEmpty);
+    await t.enterText(find.byType(TextField), 'Moth 001');
+    await t.pump();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(_api.sent, ['c1 Moth 001']);
+    expect(find.text('Renamed to Moth 001.cbz'), findsOneWidget);
+  });
+
+  testWidgets('a folder name that is taken keeps the sheet open and says so',
+      (t) async {
+    await _pump(
+        t,
+        _button((c, ref) => showRenameFolderDialog(
+            context: c,
+            ref: ref,
+            seriesId: 's',
+            seriesName: 'Moth',
+            accent: Colors.blue)));
+    await _open(t);
+    await t.enterText(find.byType(TextField), 'Tidewall');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(find.text('A folder with that name already exists'), findsOneWidget);
+  });
+
+  testWidgets('new file names: what changes, what is taken, how many',
+      (t) async {
+    await _pump(
+        t,
+        _button((c, _) => showAppSheet<void>(
+            c,
+            (_) => const RenamePreviewSheet(
+                seriesId: 's', accent: Colors.blue))));
+    await _open(t);
+    expect(find.text('Moth 001'), findsOneWidget);
+    expect(find.text('Was Moth 1'), findsOneWidget);
+    expect(find.text('That name is taken, so Moth 2 stays'), findsOneWidget);
+    expect(find.text('Rename 1 file'), findsOneWidget);
+  });
+
+  testWidgets('a rename template takes a part where the cursor is', (t) async {
+    await _pump(t, const RenameTemplatesScreen(), size: const Size(600, 1600));
+    await t.pump();
+    await t.tap(find.byType(TextField).first);
+    await t.pump();
+    t.widget<TextField>(find.byType(TextField).first).controller!.selection =
+        const TextSelection.collapsed(offset: 9);
+    await t.tap(find.text('{year}'));
+    await t.pump();
+    expect(
+        t.widget<TextField>(find.byType(TextField).first).controller!.text,
+        '{series} {year}');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect((_api.sent.single as Map)['single'], '{series} {year}');
+  });
+
+  testWidgets('editing an issue: the format is picked from a menu', (t) async {
+    await _pump(
+        t,
+        _button((c, ref) => showMetadataEditSheet(
+            context: c,
+            ref: ref,
+            issue: _issue(),
+            seriesId: 's',
+            accent: Colors.blue)));
+    await _open(t);
+    expect(find.text('Edit issue'), findsOneWidget);
+    await t.tap(find.text('Not set'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Omnibus'));
+    await t.pumpAndSettle();
+    expect(find.text('Omnibus'), findsOneWidget);
+    expect(find.text('Not set'), findsNothing);
+  });
+
+  testWidgets('a smart filter reads in words, and waits for a name', (t) async {
+    await _pump(
+        t,
+        _button((c, _) =>
+            showAppSheet<void>(c, (_) => const SmartFilterEditor())));
+    await _open(t);
+    LookButton save() => t.widget<LookButton>(find.byType(LookButton));
+    expect(save().onTap, isNull);
+    await t.tap(find.text('Add condition'));
+    await t.pumpAndSettle();
+    // Status starts as something, so it can't be saved empty.
+    expect(find.text('is'), findsOneWidget);
+    expect(find.text('Unread'), findsOneWidget);
+    expect(save().onTap, isNull);
+    await t.enterText(find.byType(TextField).first, 'To read');
+    await t.pump();
+    expect(save().onTap, isNotNull);
+    await t.tap(find.text('Status'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Added'));
+    await t.pumpAndSettle();
+    expect(find.text('in the last'), findsOneWidget);
+    expect(find.text('days'), findsOneWidget);
+  });
+
+  testWidgets('sheets use the look they are opened in', (t) async {
+    newLook = false;
+    await _pump(
+        t,
+        _button((c, _) =>
+            showAppSheet<void>(c, (_) => SmartFilterEditor(existing: _filter))));
+    await _open(t);
+    expect(find.text('Edit Smart Filter'), findsOneWidget);
+    expect(find.byType(LookButton), findsNothing);
+  });
+}
+
+final _filter = SmartFilter(
+    id: 1,
+    name: 'Short',
+    icon: 'x',
+    color: '#fff',
+    position: 0,
+    createdAt: DateTime(2026),
+    updatedAt: DateTime(2026),
+    conditions: const []);

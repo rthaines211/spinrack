@@ -229,35 +229,49 @@ class _RenderCut extends RenderProxyBox {
 class LookButton extends StatelessWidget {
   final String label;
   final StripeColors colors;
-  final VoidCallback onTap;
+
+  /// Null while there is nothing to do yet.
+  final VoidCallback? onTap;
+
+  /// Working on it: it turns where the arrow was, and takes no taps.
+  final bool busy;
 
   /// What VoiceOver says, when [label] alone isn't enough.
   final String? semanticLabel;
+  final IconData icon;
 
   const LookButton({
     super.key,
     required this.label,
     required this.colors,
     required this.onTap,
+    this.busy = false,
     this.semanticLabel,
+    this.icon = Icons.arrow_forward_rounded,
   });
 
   @override
-  Widget build(BuildContext context) => Semantics(
+  Widget build(BuildContext context) {
+    final tap = busy ? null : onTap;
+    return Semantics(
         container: true,
         button: true,
+        enabled: tap != null,
         label: semanticLabel ?? label,
         excludeSemantics: true,
-        onTap: onTap,
+        onTap: tap,
         child: FocusTap(
           onTap: () {
+            if (tap == null) return;
             HapticFeedback.selectionClick();
-            onTap();
+            tap();
           },
           ring: context.scheme.tx,
           radius: 0,
-          pressedScale: .985,
-          child: Container(
+          pressedScale: tap == null ? 1 : .985,
+          child: Opacity(
+            opacity: tap == null && !busy ? .45 : 1,
+            child: Container(
             constraints: const BoxConstraints(minHeight: 58),
             padding: const EdgeInsets.fromLTRB(18, 6, 14, 4),
             decoration: BoxDecoration(
@@ -276,12 +290,20 @@ class LookButton extends StatelessWidget {
                           fontSize: 27, color: colors.text)),
                 ),
                 const SizedBox(width: 10),
-                Icon(Icons.arrow_forward_rounded, size: 26, color: colors.text),
+                busy
+                    ? SizedBox.square(
+                        dimension: 22,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 3, color: colors.text))
+                    : Icon(icon,
+                        size: 26, color: colors.text),
               ],
             ),
           ),
+          ),
         ),
       );
+  }
 }
 
 /// A square-cornered ink frame, for covers and panels.

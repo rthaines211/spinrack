@@ -13,6 +13,8 @@ import '../providers/providers.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/review_provider.dart';
 import '../services/api_client.dart';
+import '../widgets/look_review.dart';
+import '../widgets/look_theme.dart' show noteBar;
 import '../widgets/review_search_sheet.dart';
 import '../widgets/shimmer_box.dart';
 
@@ -36,7 +38,8 @@ class ReviewScreen extends ConsumerWidget {
     try {
       await action();
     } catch (e) {
-      messenger.showSnackBar(SnackBar(content: Text(_errorText(e))));
+      if (!context.mounted) return;
+      messenger.showSnackBar(noteBar(context, _errorText(e), bad: true));
     }
   }
 
@@ -53,6 +56,35 @@ class ReviewScreen extends ConsumerWidget {
         notifier.reload().catchError((_) {});
       }
     });
+    void right() {
+      HapticFeedback.mediumImpact();
+      _run(context, notifier.confirm);
+    }
+
+    Future<void> search(ReviewItem item) async {
+      final hit =
+          await showReviewSearchSheet(context, initialQuery: item.name);
+      if (hit != null && context.mounted) {
+        await _run(context, () => notifier.pin(hit));
+      }
+    }
+
+    void skip() {
+      HapticFeedback.selectionClick();
+      notifier.skip();
+    }
+
+    if (ref.watch(newLookProvider)) {
+      return LookReviewPage(
+        queue: q,
+        errorText: _errorText,
+        onRefresh: () => notifier.reload().catchError((_) {}),
+        onRight: right,
+        onSearch: () => search(q.value!.current!),
+        onSkip: skip,
+        onDontMatch: () => _run(context, notifier.dontMatch),
+      );
+    }
     Widget refreshable(Widget child) => RefreshIndicator(
       onRefresh: () => notifier.reload().catchError((_) {}),
       child: LayoutBuilder(
@@ -94,23 +126,9 @@ class ReviewScreen extends ConsumerWidget {
               item: item,
               counter: '${st.cursor + 1} of ${st.items.length}',
               busy: st.busy,
-              onRight: () {
-                HapticFeedback.mediumImpact();
-                _run(context, notifier.confirm);
-              },
-              onSearch: () async {
-                final hit = await showReviewSearchSheet(
-                  context,
-                  initialQuery: item.name,
-                );
-                if (hit != null && context.mounted) {
-                  await _run(context, () => notifier.pin(hit));
-                }
-              },
-              onSkip: () {
-                HapticFeedback.selectionClick();
-                notifier.skip();
-              },
+              onRight: right,
+              onSearch: () => search(item),
+              onSkip: skip,
               onDontMatch: () => _run(context, notifier.dontMatch),
             ));
           },
@@ -148,9 +166,7 @@ class _Deck extends ConsumerWidget {
         20,
         20,
         20,
-        LayoutBreakpoint.isTablet(context) || ref.watch(newLookProvider)
-            ? 20
-            : 120,
+        LayoutBreakpoint.isTablet(context) ? 20 : 120,
       ),
       child: Column(
         children: [

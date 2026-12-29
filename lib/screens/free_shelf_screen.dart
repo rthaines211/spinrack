@@ -14,7 +14,11 @@ import '../providers/local_import_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../services/local_import.dart' show LocalImportError;
+import '../providers/new_look_provider.dart';
 import '../widgets/local_import_button.dart';
+import '../widgets/look_free_shelf.dart';
+import '../widgets/look_setup.dart' show LookWelcomePage;
+import '../widgets/look_theme.dart';
 import '../widgets/spinrack_mark.dart';
 import '../widgets/shimmer_box.dart';
 import 'onboarding_screen.dart';
@@ -33,6 +37,16 @@ class FreeShelfScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(newLookProvider)) {
+      return welcome
+          ? LookWelcomePage(
+              onConnect: () => _connectServer(context, ref),
+              onShelf: () => Navigator.of(context).push(MaterialPageRoute<void>(
+                  settings: const RouteSettings(name: '/free-classics'),
+                  builder: (_) => const FreeShelfScreen())),
+            )
+          : const LookFreeShelfPage();
+    }
     final feed = ref.watch(freeShelfProvider);
     final title = feed.value?.title ?? 'Free classics';
     final blurb = feed.value?.blurb;
@@ -111,29 +125,30 @@ class FreeShelfScreen extends ConsumerWidget {
       );
 }
 
+/// The server form over the first launch.
+Future<void> _connectServer(BuildContext context, WidgetRef ref) async {
+  HapticFeedback.selectionClick();
+  final config = ref.read(serverConfigProvider);
+  final sources = ref.read(sourceListProvider.notifier);
+  await Navigator.of(context).push(MaterialPageRoute<void>(
+    settings: const RouteSettings(name: '/onboarding/server'),
+    builder: (ctx) => OnboardingScreen(
+      // Saved as the first launch always did: `app.dart` then swaps this
+      // shelf for the shell underneath, and the form closes onto it.
+      onConnected: (found) async {
+        await config.setServerUrl(found.baseUrl);
+        sources.setDefaultServer(found);
+        if (ctx.mounted) Navigator.of(ctx).popUntil((r) => r.isFirst);
+      },
+    ),
+  ));
+}
+
 /// First launch: the app's name, what the shelf is, and the other ways in.
 class _WelcomeHeader extends ConsumerWidget {
   final String title;
   final String? blurb;
   const _WelcomeHeader({required this.title, this.blurb});
-
-  Future<void> _connectServer(BuildContext context, WidgetRef ref) async {
-    HapticFeedback.selectionClick();
-    final config = ref.read(serverConfigProvider);
-    final sources = ref.read(sourceListProvider.notifier);
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      settings: const RouteSettings(name: '/onboarding/server'),
-      builder: (ctx) => OnboardingScreen(
-        // Saved as the first launch always did: `app.dart` then swaps this
-        // shelf for the shell underneath, and the form closes onto it.
-        onConnected: (found) async {
-          await config.setServerUrl(found.baseUrl);
-          sources.setDefaultServer(found);
-          if (ctx.mounted) Navigator.of(ctx).popUntil((r) => r.isFirst);
-        },
-      ),
-    ));
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -316,12 +331,8 @@ class _BookTile extends StatelessWidget {
 }
 
 Future<void> showFreeBookSheet(BuildContext context, FreeBook book) =>
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.scheme.s2,
-      builder: (_) => FreeBookSheet(book: book),
-    );
+    showAppSheet<void>(context, (_) => FreeBookSheet(book: book),
+        color: context.scheme.s2);
 
 /// One book: cover, what it is, who scanned it, and Download.
 class FreeBookSheet extends ConsumerWidget {
@@ -364,6 +375,10 @@ class FreeBookSheet extends ConsumerWidget {
       if (book.sizeBytes case final bytes?)
         '${(bytes / (1024 * 1024)).toStringAsFixed(0)} MB',
     ].join(' · ');
+    if (ref.watch(newLookProvider)) {
+      return LookFreeBookSheet(book,
+          busy: busy, onDownload: () => _download(context, ref));
+    }
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 16),

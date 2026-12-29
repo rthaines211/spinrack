@@ -4,7 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../models/smart_filter.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/smart_filter_provider.dart';
+import 'look_controls.dart';
+import 'look_motion.dart';
+import 'look_parts.dart';
+import 'look_setup.dart';
 
 class SmartFilterEditor extends ConsumerStatefulWidget {
   final SmartFilter? existing;
@@ -117,7 +122,10 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
 
   void _addCondition() {
     setState(() {
-      _conditions.add(_ConditionRow(field: 'status', op: 'eq'));
+      _conditions.add(_ConditionRow(
+          field: 'status',
+          op: 'eq',
+          value: ref.read(newLookProvider) ? 'unread' : ''));
     });
   }
 
@@ -163,8 +171,141 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
     if (mounted) Navigator.pop(context);
   }
 
+  /// Look D's: each condition reads as a line of words.
+  Widget _look(BuildContext context) {
+    const words = {
+      'eq': 'is',
+      'neq': 'is not',
+      'gt': 'over',
+      'gte': 'at least',
+      'lt': 'under',
+      'lte': 'at most',
+      'contains': 'has',
+      'within_days': 'in the last',
+    };
+    final names = {
+      ..._fieldLabels,
+      'issue_count': 'Issues',
+      'date_added': 'Added',
+    };
+    final s = context.scheme;
+    final ready =
+        _nameController.text.trim().isNotEmpty && _conditions.isNotEmpty;
+    return LookSheet(
+      title: _isEdit ? 'Edit smart filter' : 'New smart filter',
+      footer: LookButton(
+          label: 'Save',
+          colors: highlightStripe(ref),
+          onTap: ready ? _save : null),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          LookTextBox(
+              controller: _nameController,
+              label: 'Name',
+              hint: 'Short and unread',
+              onChanged: (_) => setState(() {})),
+          const SizedBox(height: 20),
+          const LookHeading('Show series where', fontSize: 24),
+          const SizedBox(height: 3),
+          const LookRule(),
+          for (final (i, row) in _conditions.indexed)
+            LookEnter(
+              key: ObjectKey(row),
+              from: const Offset(0, -8),
+              child: Container(
+                padding: const EdgeInsets.only(top: 12, bottom: 12),
+                decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: s.hair))),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                        flex: 5,
+                        child: LookPick<String>(
+                          label: 'What',
+                          options: [for (final f in _fields) (f, names[f]!)],
+                          value: row.field,
+                          onChanged: (v) => setState(() {
+                            row.field = v;
+                            if (!_opsFor(v).contains(row.op)) {
+                              row.op = _opsFor(v).first;
+                            }
+                          }),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        flex: 4,
+                        child: LookPick<String>(
+                          label: 'How',
+                          options: [
+                            for (final o in _opsFor(row.field)) (o, words[o]!),
+                          ],
+                          value: _opsFor(row.field).contains(row.op)
+                              ? row.op
+                              : _opsFor(row.field).first,
+                          onChanged: (v) => setState(() => row.op = v),
+                        ),
+                      ),
+                      LookIconButton(Icons.close_rounded,
+                          label: 'Remove this condition',
+                          size: 22,
+                          onTap: () => _removeCondition(i)),
+                    ]),
+                    const SizedBox(height: 8),
+                    if (row.field == 'status')
+                      ListenableBuilder(
+                        listenable: row.valueController,
+                        builder: (context, _) => LookSegments<String>(
+                          options: const [
+                            ('unread', 'Unread'),
+                            ('in_progress', 'In progress'),
+                            ('completed', 'Read'),
+                          ],
+                          value: row.valueController.text,
+                          onChanged: (v) => row.valueController.text = v,
+                        ),
+                      )
+                    else
+                      Row(children: [
+                        Expanded(
+                          child: LookPlainField(
+                              controller: row.valueController,
+                              hint: switch (row.field) {
+                                'issue_count' => 'How many',
+                                'year' => '2020',
+                                'date_added' => '30',
+                                _ => names[row.field]!,
+                              },
+                              number: const {
+                                'issue_count',
+                                'year',
+                                'date_added'
+                              }.contains(row.field)),
+                        ),
+                        if (row.field == 'date_added') ...[
+                          const SizedBox(width: 10),
+                          Text('days',
+                              style: TextStyle(fontSize: 16.5, color: s.tx)),
+                        ],
+                      ]),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 14),
+          LookPlainButton('Add condition',
+              icon: Icons.add_rounded, onTap: _addCondition),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (!widget.panel && ref.watch(newLookProvider)) return _look(context);
     return Container(
       decoration: BoxDecoration(
         color: context.scheme.s1,

@@ -4,6 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/rename_templates_provider.dart';
+import '../providers/new_look_provider.dart';
+import '../widgets/look_controls.dart';
+import '../widgets/look_library.dart' show lookMargin;
+import '../widgets/look_setup.dart' show LookTextBox;
+import '../widgets/look_stats.dart' show LookPageHead;
 import '../widgets/metadata_edit_sheet.dart'; // kIssueFormats, kFormatLabels
 
 class RenameTemplatesScreen extends ConsumerStatefulWidget {
@@ -33,6 +38,9 @@ class _RenameTemplatesScreenState
   void dispose() {
     for (final c in _controllers.values) {
       c.dispose();
+    }
+    for (final f in _focus.values) {
+      f.dispose();
     }
     super.dispose();
   }
@@ -102,6 +110,7 @@ class _RenameTemplatesScreenState
   @override
   Widget build(BuildContext context) {
     final asyncTemplates = ref.watch(renameTemplatesProvider);
+    if (ref.watch(newLookProvider)) return _look(context, asyncTemplates);
 
     return Scaffold(
       backgroundColor: context.scheme.s1,
@@ -160,6 +169,132 @@ class _RenameTemplatesScreenState
           return _buildForm();
         },
       ),
+    );
+  }
+
+  final Map<String, FocusNode> _focus = {};
+  String? _typing;
+
+  static const _parts = [
+    '{series}',
+    '{number:03}',
+    '{year}',
+    '{title}',
+    '{volume}',
+    '{format}',
+  ];
+
+  /// Puts [part] where the cursor is, or at the end of the first template.
+  void _add(String part) {
+    final key = _typing ?? _keys.first;
+    final c = _controllers[key];
+    if (c == null) return;
+    final at = c.selection.isValid ? c.selection.start : c.text.length;
+    final to = c.selection.isValid ? c.selection.end : c.text.length;
+    setState(() {
+      c.value = TextEditingValue(
+        text: c.text.replaceRange(at, to, part),
+        selection: TextSelection.collapsed(offset: at + part.length),
+      );
+      _errors[key] = null;
+    });
+  }
+
+  /// Look D's: each template, what it makes, and the parts to tap in.
+  Widget _look(
+      BuildContext context, AsyncValue<Map<String, String>> templates) {
+    if (!_seeded && templates.hasValue) _seed(templates.value!);
+    final s = context.scheme;
+    final margin = lookMargin(context);
+    return Scaffold(
+      backgroundColor: s.bg,
+      body: Column(children: [
+        LookPageHead('Rename templates', actions: [
+          if (_seeded)
+            _saving
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox.square(
+                        dimension: 20,
+                        child: CircularProgressIndicator(strokeWidth: 3)),
+                  )
+                : LookWord('Save', onTap: _save),
+        ]),
+        Expanded(
+          child: !_seeded
+              ? templates.hasError
+                  ? LookMessage(
+                      title: 'No answer',
+                      line: "Your server didn't send its templates.",
+                      actions: [
+                          LookPlainButton('Try again',
+                              onTap: () =>
+                                  ref.invalidate(renameTemplatesProvider)),
+                        ])
+                  : const Center(
+                      child: CircularProgressIndicator(strokeWidth: 3))
+              : ListView(
+                  padding: EdgeInsets.fromLTRB(margin, 2, margin,
+                      MediaQuery.paddingOf(context).bottom + 28),
+                  children: [
+                    Align(
+                      alignment: Alignment.topLeft,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 620),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('How your server names files when you '
+                                'rename them. Tap a part to add it.',
+                                style: TextStyle(
+                                    fontSize: 16.5,
+                                    height: 1.35,
+                                    color: s.t2)),
+                            const SizedBox(height: 10),
+                            Wrap(spacing: 8, runSpacing: 8, children: [
+                              for (final part in _parts)
+                                ExcludeFocus(
+                                  child: LookPlainButton(part,
+                                      onTap: () => _add(part)),
+                                ),
+                            ]),
+                            for (final key in _keys) ...[
+                              LookTextBox(
+                                key: ValueKey('template_field_$key'),
+                                controller: _controllers[key]!,
+                                focusNode:
+                                    _focus[key] ??= FocusNode()
+                                      ..addListener(() {
+                                        if (_focus[key]!.hasFocus) {
+                                          _typing = key;
+                                        }
+                                      }),
+                                keepFocus: true,
+                                label: _labelFor(key),
+                                hint: 'No template',
+                                error: _errors[key],
+                                onChanged: (v) => setState(() {
+                                  if (v.trim().isNotEmpty) _errors[key] = null;
+                                }),
+                              ),
+                              if (_controllers[key]!.text.isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 5),
+                                  child: Text(
+                                      'Looks like '
+                                      '${renderTemplateExample(_controllers[key]!.text)}',
+                                      style: TextStyle(
+                                          fontSize: 15, color: s.t2)),
+                                ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
+      ]),
     );
   }
 

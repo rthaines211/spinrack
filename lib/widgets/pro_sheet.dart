@@ -11,7 +11,10 @@ import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
 import '../services/review_prompt.dart';
+import '../providers/new_look_provider.dart';
 import 'guided_zoom_preview.dart';
+import 'look_pro.dart';
+import 'look_theme.dart';
 
 /// The picture shows panel by panel, which needs the on-device panel model
 /// (Gutter servers aside); Android has none yet.
@@ -92,7 +95,14 @@ bool takeFinishOffer(SharedPreferences prefs, {required bool pro}) {
 
 Future<void> showProSheet(BuildContext context,
         {String? reason, bool useRootNavigator = false, bool buyNow = false}) =>
-    showModalBottomSheet<void>(
+    lookOn(context)
+        ? Navigator.of(context, rootNavigator: useRootNavigator)
+            .push(MaterialPageRoute<void>(
+            fullscreenDialog: true,
+            settings: const RouteSettings(name: '/pro'),
+            builder: (_) => ProSheet(reason: reason, buyNow: buyNow),
+          ))
+        : showModalBottomSheet<void>(
       context: context,
       useRootNavigator: useRootNavigator,
       isScrollControlled: true,
@@ -161,6 +171,14 @@ class _ProSheetState extends ConsumerState<ProSheet> {
     ref.listen(proProvider, (_, pro) {
       if (pro && mounted) Navigator.of(context).pop();
     });
+    if (ref.watch(newLookProvider)) {
+      return LookProPage(
+        reason: widget.reason,
+        product: _product,
+        onBuy: _buy,
+        onRestore: _restore,
+      );
+    }
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     return SafeArea(
       // Scrolls when large Dynamic Type makes it taller than the screen.

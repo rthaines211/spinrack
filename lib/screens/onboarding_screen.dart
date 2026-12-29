@@ -10,7 +10,9 @@ import '../providers/mac_server_provider.dart' show macServerUsername;
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../models/server_source.dart';
+import '../providers/new_look_provider.dart';
 import '../widgets/local_import_button.dart';
+import '../widgets/look_setup.dart';
 import '../services/kavita_client.dart';
 import '../services/server_code_scanner.dart';
 import '../widgets/spinrack_mark.dart';
@@ -346,8 +348,113 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         ),
       );
 
+  void _pickType(SourceType type) => setState(() {
+        _type = type;
+        if (_opds) _useKey = false;
+        _error = null;
+        _cameraOff = false;
+        _authUrl = null;
+        _scanned = false;
+      });
+
+  /// From look D's welcome: the form, saved as the first launch always did.
+  /// `app.dart` then swaps the welcome for the shell underneath, and the form
+  /// closes onto it.
+  void _openForm() {
+    final config = ref.read(serverConfigProvider);
+    final sources = ref.read(sourceListProvider.notifier);
+    Navigator.of(context).push(MaterialPageRoute<void>(
+      settings: const RouteSettings(name: '/onboarding/server'),
+      builder: (ctx) => OnboardingScreen(
+        probe: widget.probe,
+        kavitaLogin: widget.kavitaLogin,
+        onConnected: (found) async {
+          await config.setServerUrl(found.baseUrl);
+          sources.setDefaultServer(found);
+          if (ctx.mounted) Navigator.of(ctx).popUntil((r) => r.isFirst);
+        },
+      ),
+    ));
+  }
+
+  /// Look D's form: the same fields, drawn as its own.
+  Widget _look(BuildContext context) => ListenableBuilder(
+        listenable: _fields,
+        builder: (context, _) => LookServerForm(
+          title: widget.initial != null ? 'Edit server' : 'Add server',
+          type: _type,
+          onType: _pickType,
+          note: _opds
+              ? 'Works with BookOrbit, Calibre-Web and other OPDS catalogs. '
+                  'For BookOrbit, sign in with an OPDS user from its settings.'
+              : null,
+          keyLabel: _komga && !_opds
+              ? _useKey
+                  ? 'Use username and password'
+                  : 'Use an API key'
+              : !_komga && _authUrl != null
+                  ? _userLabel
+                  : null,
+          onKey: () => setState(
+              () => _komga ? _useKey = !_useKey : _askUser = !_askUser),
+          onScan: !_komga && canScanServerCode ? _scan : null,
+          onCameraSettings: _cameraOff ? openCameraSettings : null,
+          error: _error,
+          busy: _probing,
+          onConnect: _canConnect ? _connect : null,
+          fields: [
+            LookFormField(_urlCtrl, 'Address',
+                hint: _urlHint, keyboard: TextInputType.url, onChanged: _newUrl),
+            if (_komga && !_useKey || !_komga && _authUrl != null) ...[
+              if (_komga || _askUser)
+                LookFormField(_userCtrl, 'Username',
+                    hint: _opds
+                        ? 'Optional'
+                        : _komga
+                            ? null
+                            : _userHint,
+                    keyboard: TextInputType.emailAddress),
+              LookFormField(_passCtrl, 'Password',
+                  hint: _opds ? 'Optional' : null, obscure: true),
+            ],
+            if (_komga && _useKey)
+              LookFormField(_keyCtrl, 'API key', obscure: true),
+          ],
+        ),
+      );
+
+  /// LCS: a username is only for a proxy in front of it.
+  static const _userHint = 'For a proxy with its own login';
+  String get _userLabel =>
+      _askUser ? 'Use only a password' : 'Use a username too';
+
+  String get _urlHint => switch (_type) {
+        SourceType.komga => 'komga.example.com:25600',
+        SourceType.kavita => 'kavita.example.com:5000',
+        SourceType.opds => 'comics.example.com/opds',
+        _ => 'comics.example.com',
+      };
+
+  /// A new address starts over: drop the credential prompt and error left
+  /// from the last one.
+  void _newUrl(String _) {
+    _scanned = false;
+    if (_authUrl == null && _error == null) return;
+    setState(() {
+      _authUrl = null;
+      _error = null;
+      _cameraOff = false;
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) {
+      // The first launch is a page of its own; its button opens the form.
+      return widget.onConnected == null
+          ? LookWelcomePage(onConnect: _openForm)
+          : _look(context);
+    }
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     return Scaffold(
       backgroundColor: context.scheme.bg,
@@ -389,14 +496,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                     ],
                     selected: {_type},
                     showSelectedIcon: false,
-                    onSelectionChanged: (s) => setState(() {
-                      _type = s.first;
-                      if (_opds) _useKey = false;
-                      _error = null;
-                      _cameraOff = false;
-                      _authUrl = null;
-                      _scanned = false;
-                    }),
+                    onSelectionChanged: (s) => _pickType(s.first),
                   ),
                   const SizedBox(height: 20),
                   ListenableBuilder(
@@ -414,25 +514,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           const SizedBox(height: 12),
                         ],
                         _field(_urlCtrl, 'Server address',
-                            hint: switch (_type) {
-                              SourceType.komga => 'komga.example.com:25600',
-                              SourceType.kavita => 'kavita.example.com:5000',
-                              SourceType.opds => 'comics.example.com/opds',
-                              _ => 'comics.example.com',
-                            },
+                            hint: _urlHint,
                             keyboard: TextInputType.url,
-                            // A new address starts over: drop the credential
-                            // prompt and error left from the last one.
-                            onChanged: (_) {
-                              _scanned = false;
-                              if (_authUrl != null || _error != null) {
-                                setState(() {
-                                  _authUrl = null;
-                                  _error = null;
-                                  _cameraOff = false;
-                                });
-                              }
-                            }),
+                            onChanged: _newUrl),
                         if (_komga && !_useKey) ...[
                           _field(_userCtrl, 'Username',
                               hint: _opds ? 'Optional' : null,
@@ -443,7 +527,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         if (!_komga && _authUrl != null) ...[
                           if (_askUser)
                             _field(_userCtrl, 'Username',
-                                hint: 'For a proxy with its own login'),
+                                hint: _userHint),
                           _field(_passCtrl, 'Password',
                               obscure: true, autofocus: widget.initial == null),
                           Align(
@@ -451,9 +535,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             child: TextButton(
                               onPressed: () =>
                                   setState(() => _askUser = !_askUser),
-                              child: Text(_askUser
-                                  ? 'Use only a password'
-                                  : 'Use a username too'),
+                              child: Text(_userLabel),
                             ),
                           ),
                         ],
