@@ -452,8 +452,8 @@ void main() {
     Matcher failsWith(LocalImportError error) => throwsA(
         isA<LocalImportException>().having((e) => e.error, 'error', error));
 
-    // synthetic_comic.cbr: where each page's compression info stands (four
-    // bytes, seven bits each: method 3, no solid, a 128 KB dictionary).
+    // synthetic_comic.cbr: where each page's compression info stands (0x180
+    // in two bytes of seven bits: method 3, not solid, a 128 KB dictionary).
     const compressionInfo = [0x8f, 0x1de, 0x2ca];
 
     test('a file marked solid counts as solid when its archive is not',
@@ -485,7 +485,7 @@ void main() {
       final dir = p.join(tmp.path, 'pages');
       final path = patched('synthetic_comic.cbr', {
         // 0x180 | 15 << 10: the same method, the biggest dictionary.
-        compressionInfo.first: [0x80, 0xfb, 0x80, 0x00],
+        compressionInfo.first: [0x80, 0x7b],
       });
       await expectLater(
           unpackRar(path, dir), failsWith(LocalImportError.tooLarge));
@@ -499,7 +499,7 @@ void main() {
           'synthetic_comic.cbr',
           {
             // Pages 2 and 3 carry on from page 1: 0x180 | 0x40.
-            for (final at in compressionInfo.skip(1)) at: [0xc0, 0x83, 0x80, 0],
+            for (final at in compressionInfo.skip(1)) at: [0xc0, 0x03],
           },
           as: 'solid.cbr');
       // The solid limit applies, so the patch did make it solid.
@@ -511,6 +511,30 @@ void main() {
         expect(File(p.join(solid, f)).readAsBytesSync(),
             File(p.join(plain, f)).readAsBytesSync());
       }
+    });
+
+    test('real solid RARs, their text files taken for pages', () async {
+      final dir = p.join(tmp.path, 'pages5'), dir4 = p.join(tmp.path, 'pages4');
+      List<int> bytes(String f) => File('test/fixtures/rar/$f').readAsBytesSync();
+      Map<int, List<int>> asPages(String f, List<String> names) => {
+            for (final n in names)
+              latin1.decode(bytes(f)).indexOf('$n.txt') + n.length + 1:
+                  ascii.encode('jpg'),
+          };
+      final hello = asPages('best_solid.rar', ['hello']);
+      final got = await unpackRar(patched('best_solid.rar', hello), dir);
+      expect((got.pageCount, got.size), (1, 12));
+      final parts = asPages('solid_rar4.rar', [for (var i = 0; i < 5; i++) 'part$i']);
+      final got4 = await unpackRar(patched('solid_rar4.rar', parts), dir4);
+      expect((got4.pageCount, got4.size), (5, 3384 + 3445 + 3341 + 3305 + 3401));
+
+      // A run longer than its 1 MB dictionary: koni would call it damaged.
+      final long = patched('best_solid.rar', {
+        ...hello,
+        0x24: [0xff, 0xff, 0x7f], // the first file's size: 2 MB
+      });
+      await expectLater(unpackRar(long, p.join(tmp.path, 'long')),
+          failsWith(LocalImportError.unsupported));
     });
 
     test('a RAR4 whose size leads back to its own header ends', () async {
