@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../widgets/series_detail_panel.dart';
 
 class SeriesDetailScreen extends ConsumerWidget {
@@ -59,6 +60,7 @@ class _SeriesSidePanel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
+    final look = ref.watch(newLookProvider);
     final size = MediaQuery.sizeOf(context);
     // Same widths as the Library split view, but never narrower than the
     // panel's header row needs (iPad Split View, small windows).
@@ -71,8 +73,14 @@ class _SeriesSidePanel extends ConsumerWidget {
         left: false,
         child: Padding(
           padding: const EdgeInsets.all(12),
-          child: ClipRRect(
-            borderRadius: BorderRadius.circular(AppTheme.r18),
+          child: Container(
+            clipBehavior: Clip.antiAlias,
+            decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(look ? 0 : AppTheme.r18)),
+            foregroundDecoration: look
+                ? BoxDecoration(
+                    border: Border.all(color: context.scheme.ink, width: 3))
+                : null,
             child: SizedBox(
               width: fitted,
               child: Scaffold(

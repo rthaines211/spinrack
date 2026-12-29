@@ -1,5 +1,6 @@
 // lib/widgets/series_grid_tile.dart
 import '../services/mirror/cover_syncer.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../config/comic_style.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import 'caption_box.dart';
+import 'look_library.dart';
 import 'panel_frame.dart';
 import '../config/layout_breakpoint.dart';
 
@@ -46,6 +48,17 @@ class SeriesGridTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(newLookProvider)) {
+      return LookSeriesTile(
+        series: series,
+        cover: _coverImage(context),
+        density: density,
+        onDevice: onDevice,
+        showNewBadge: showNewBadge,
+        onTap: onTap,
+        onLongPress: onLongPress,
+      );
+    }
     final comic = ComicTokens.watch(ref, context, accent);
     final tile = GestureDetector(
       onTap: onTap,
