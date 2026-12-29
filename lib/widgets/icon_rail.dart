@@ -17,7 +17,8 @@ class IconRail extends ConsumerWidget {
 
   const IconRail({super.key, this.accent = AppTheme.accent});
 
-  static const _destinations = [
+  /// Look D's rail lists the same ones.
+  static const destinations = [
     (dest: NavDestination.read, icon: Icons.play_arrow_rounded, label: 'Read'),
     (dest: NavDestination.library, icon: Icons.auto_stories_rounded, label: 'Library'),
     (dest: NavDestination.creators, icon: Icons.people_alt_outlined, label: 'Creators'),
@@ -62,7 +63,7 @@ class IconRail extends ConsumerWidget {
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 4),
               children: [
-                for (final d in isMac ? _macDestinations : _destinations)
+                for (final d in isMac ? _macDestinations : destinations)
                   if ((!offline || !onlineOnlyDestinations.contains(d.dest)) &&
                       !hidden.contains(d.dest))
                   _RailTile(

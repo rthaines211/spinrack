@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/scan_provider.dart';
 import '../providers/scan_state.dart';
 
@@ -16,6 +17,7 @@ class ScanIndicator extends ConsumerWidget {
     final scan = ref.watch(scanProvider);
     if (scan.phase != ScanPhase.running) return const SizedBox.shrink();
 
+    final look = ref.watch(newLookProvider);
     final pct = (scan.progress * 100).round();
     final label = scan.total > 0
         ? 'Scanning ${scan.title ?? ''} — ${scan.scanned}/${scan.total} ($pct%)'
@@ -25,9 +27,11 @@ class ScanIndicator extends ConsumerWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       decoration: BoxDecoration(
-        color: context.scheme.s1,
-        borderRadius: BorderRadius.circular(AppTheme.r12),
-        border: Border.all(color: context.scheme.hair),
+        color: look ? context.scheme.bg : context.scheme.s1,
+        borderRadius: BorderRadius.circular(look ? 0 : AppTheme.r12),
+        border: look
+            ? Border.all(color: context.scheme.ink, width: 2)
+            : Border.all(color: context.scheme.hair),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -47,7 +51,9 @@ class ScanIndicator extends ConsumerWidget {
               minHeight: 4,
               backgroundColor: context.scheme.s2,
               valueColor: AlwaysStoppedAnimation(
-                ref.watch(accentProvider).value ?? AppTheme.accent,
+                look
+                    ? ref.watch(highlightProvider)
+                    : ref.watch(accentProvider).value ?? AppTheme.accent,
               ),
             ),
           ),

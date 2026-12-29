@@ -330,7 +330,10 @@ class _SyncIndicatorState extends ConsumerState<SyncIndicator> {
   Widget build(BuildContext context) {
     final p = ref.watch(syncProgressProvider);
     final s = context.scheme;
-    final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
+    final look = ref.watch(newLookProvider);
+    final accent = look
+        ? s.tx
+        : ref.watch(accentProvider).value ?? AppTheme.accent;
     var show = p.running;
     if (show && !p.initial) {
       final age = clock.now().difference(p.startedAt ?? clock.now());
@@ -364,7 +367,9 @@ class _SyncIndicatorState extends ConsumerState<SyncIndicator> {
       final label = p.initial
           ? (p.seriesTotal == null
               ? 'Syncing'
-              : 'Syncing · ${p.seriesDone}/${p.seriesTotal}')
+              : look
+                  ? '${p.seriesDone} of ${p.seriesTotal}'
+                  : 'Syncing · ${p.seriesDone}/${p.seriesTotal}')
           : 'Updating';
       child = Semantics(
         label: p.initial && p.seriesTotal != null
@@ -374,9 +379,11 @@ class _SyncIndicatorState extends ConsumerState<SyncIndicator> {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
             decoration: BoxDecoration(
-              color: s.s2,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: s.borderFaint, width: 0.5),
+              color: look ? s.bg : s.s2,
+              borderRadius: BorderRadius.circular(look ? 0 : 999),
+              border: look
+                  ? Border.all(color: s.ink, width: 2)
+                  : Border.all(color: s.borderFaint, width: 0.5),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
