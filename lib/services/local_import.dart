@@ -6,6 +6,7 @@ import 'package:archive/archive_io.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:path/path.dart' as p;
 
+import 'comic_info_xml.dart';
 import 'download_manager.dart' show isDownloadComplete;
 import 'pdf_pages.dart';
 import 'rar_unpack.dart';
@@ -136,7 +137,8 @@ bool isImported(String docsDir, String sourceId, String fileName) =>
 /// [LocalImportException]. Free: never goes through
 /// DownloadManager.enqueue or the Pro gate. [extra] (JSON values) goes into
 /// `metadata.json` beside the import's own keys, which win on a clash: the
-/// free shelf keeps a book's publisher and scan credits there.
+/// free shelf keeps a book's publisher and scan credits there. What a CBZ's
+/// own ComicInfo.xml says goes in as `info` (see [readComicInfo]).
 Future<ImportedComic> importCbz({
   required String cbzPath,
   required String docsDir,
@@ -163,7 +165,12 @@ Future<ImportedComic> _importArchive(String cbzPath, String docsDir,
 Future<ImportedComic> importCbzFile(
         String cbzPath, String docsDir, String sourceId,
         {int maxBytes = maxUnpackedBytes, Map<String, dynamic>? extra}) =>
-    _importFile(cbzPath, docsDir, sourceId, extra, (pagesDir) async {
+    _importFile(cbzPath, docsDir, sourceId, {
+      ...?extra,
+      if (!isRar(_head(cbzPath)))
+        if (readComicInfo(cbzPath) case final info when info.isNotEmpty)
+          'info': info,
+    }, (pagesDir) async {
       final fileName = p.basename(cbzPath);
       return isRar(_head(cbzPath))
           ? await unpackRar(cbzPath, pagesDir,

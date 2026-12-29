@@ -19,6 +19,7 @@ import '../providers/library_mode_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/providers.dart';
 import '../providers/smart_filter_provider.dart';
+import '../services/series_people.dart';
 import 'connectivity_overlay.dart';
 import 'look_controls.dart';
 import 'look_motion.dart';
@@ -96,21 +97,45 @@ TextScaler lookTileScaler(BuildContext context) =>
 double _titleSize(int density) => switch (density) { 2 => 15, 3 => 13.5, _ => 12.5 };
 
 /// The Library's grid at [density]: [columns] across.
+/// [facts]: room for that many lines of [lookSeriesFacts].
 LookGridDelegate lookLibraryGrid(BuildContext context,
-    {required int columns, required int density}) {
+    {required int columns, required int density, int facts = 0}) {
   final t = lookTileScaler(context);
   final tablet = LayoutBreakpoint.isTablet(context);
   return LookGridDelegate(
     columns: columns,
     gap: tablet ? 16 : 12,
-    words: _tileWords(t, density),
+    words: _tileWords(t, density, facts),
   );
 }
 
-/// Room under a cover for a two-line name and the line after it.
-double _tileWords(TextScaler t, int density) =>
-    (8 + t.scale(_titleSize(density)) * 1.22 * 2 + t.scale(13) * 1.3 + 2)
-        .ceilToDouble();
+/// Room under a cover for a two-line name and the lines after it.
+double _tileWords(TextScaler t, int density, int facts) => (8 +
+        t.scale(_titleSize(density)) * 1.22 * 2 +
+        t.scale(13) * 1.3 * (1 + facts) +
+        2)
+    .ceilToDouble();
+
+/// What the metadata says about a series, for the lines under its cover: when
+/// it began and who published it, who wrote and drew it, its genres. A line
+/// with nothing to say is left out. [publisher] is false where a heading over
+/// it already says so.
+List<String> lookSeriesFacts(Series s, {bool publisher = true}) {
+  final credits = creditLines(seriesPeople(s.creators, s.writer, s.penciller));
+  String who(String label) =>
+      (credits[label] ?? const []).map((p) => p.name).join(', ');
+  final by = who(writtenBy), art = who(artBy);
+  return [
+    [
+      // First, so a long publisher can't push it off.
+      if (s.startYear ?? s.year case final year?) '$year',
+      if (publisher && (s.publisher ?? '').isNotEmpty) s.publisher!,
+    ].join(', '),
+    if (by.isNotEmpty) 'By $by',
+    if (art.isNotEmpty) 'Art by $art',
+    s.genres.join(', '),
+  ].where((line) => line.isNotEmpty).toList();
+}
 
 /// What the line under a series says.
 String lookSeriesLine(Series s, {int? onDevice}) {
@@ -253,6 +278,10 @@ class LookSeriesTile extends StatelessWidget {
   /// See `SeriesGridTile.onDevice`.
   final int? onDevice;
   final bool showNewBadge;
+
+  /// See [lookSeriesFacts], and how many lines of them the grid has room for.
+  final List<String> facts;
+  final int factLines;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
 
@@ -263,6 +292,8 @@ class LookSeriesTile extends StatelessWidget {
     required this.density,
     required this.onDevice,
     required this.showNewBadge,
+    this.facts = const [],
+    this.factLines = 0,
     required this.onTap,
     this.onLongPress,
   });
@@ -290,7 +321,7 @@ class LookSeriesTile extends StatelessWidget {
           ),
           // A fixed height, so covers in a row match whatever their names.
           Container(
-            height: _tileWords(t, density),
+            height: _tileWords(t, density, factLines),
             padding: const EdgeInsets.only(top: 6),
             clipBehavior: Clip.hardEdge,
             decoration: const BoxDecoration(),
@@ -309,11 +340,13 @@ class LookSeriesTile extends StatelessWidget {
                           color: s.tx)),
                 ),
                 const SizedBox(height: 1),
-                Text(line,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textScaler: t,
-                    style: TextStyle(fontSize: 13, height: 1.3, color: s.t2)),
+                for (final words in [line, ...facts])
+                  Text(words,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: t,
+                      style:
+                          TextStyle(fontSize: 13, height: 1.3, color: s.t2)),
               ],
             ),
           ),
@@ -327,6 +360,7 @@ class LookSeriesTile extends StatelessWidget {
       label: [
         series.name,
         line,
+        ...facts,
         if (showNewBadge && series.isNew) 'new',
         if (onDevice == 0) 'not downloaded',
       ].join(', '),
@@ -431,7 +465,10 @@ class _LookLibraryHeaderState extends ConsumerState<LookLibraryHeader> {
                             ? 34
                             : 38,
                     maxLines: 1),
-                if (widget.count != null) ...[
+                // No room beside four buttons on the smallest phone.
+                if (widget.count != null &&
+                    (widget.extra == null ||
+                        MediaQuery.sizeOf(context).width >= 375)) ...[
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text('${widget.count}',

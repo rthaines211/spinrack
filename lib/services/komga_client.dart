@@ -247,11 +247,13 @@ bool _readable(Map<String, dynamic> book) =>
     (book['media'] as Map<String, dynamic>?)?['status'] == 'READY' &&
     _pages(book) > 0;
 
+/// Everyone with [role], comma-joined as ComicInfo has them; null for nobody.
 String? _author(List<dynamic>? authors, String role) {
-  for (final a in authors ?? const []) {
-    if ((a as Map<String, dynamic>)['role'] == role) return a['name'] as String?;
-  }
-  return null;
+  final names = [
+    for (final a in (authors ?? const []).cast<Map<String, dynamic>>())
+      if (a['role'] == role) ?a['name'] as String?,
+  ];
+  return names.isEmpty ? null : names.join(', ');
 }
 
 /// Newest of some ISO-8601 timestamps (same format, so they sort as text).
@@ -297,6 +299,11 @@ Map<String, dynamic> komgaSeriesToSync(
     'start_year': year,
     'writer': _author(agg['authors'] as List?, 'writer'),
     'penciller': _author(agg['authors'] as List?, 'penciller'),
+    'creators': [
+      for (final a in (agg['authors'] as List? ?? const []).cast<Map>())
+        if ((a['name'] as String? ?? '').isNotEmpty)
+          {'name': a['name'], 'role': a['role'] ?? ''},
+    ],
     'issues': [
       for (final b in readable)
         {

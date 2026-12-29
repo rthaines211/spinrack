@@ -455,10 +455,7 @@ class _About extends ConsumerWidget {
         padding: const EdgeInsets.only(top: 18),
         child: MergeSemantics(
           child: Row(children: [
-            const SpinRackMark(
-                size: 46,
-                accent: Color(0xFFF4F1E8),
-                background: Color(0xFF111111)),
+            const SpinRackMark.icon(size: 46),
             const SizedBox(width: 13),
             Expanded(
               child: Column(

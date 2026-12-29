@@ -103,8 +103,7 @@ class LookRail extends ConsumerWidget {
               height: MediaQuery.paddingOf(context).top +
                   offlineStripRoom(context, ref) +
                   14),
-          const SpinRackMark(
-              size: 44, accent: Color(0xFFF4F1E8), background: Color(0xFF111111)),
+          const SpinRackMark.icon(size: 44),
           const SizedBox(height: 14),
           Expanded(
             child: ListView(

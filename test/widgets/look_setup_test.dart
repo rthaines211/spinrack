@@ -214,6 +214,17 @@ void main() {
     expect(find.text('Username'), findsOneWidget);
   });
 
+  for (final size in const [Size(834, 1194), Size(1194, 834)]) {
+    testWidgets('the form is in the middle at $size', (t) async {
+      await _pump(t, OnboardingScreen(onConnected: (_) async {}), size: size);
+      final name = t.getRect(find.text('Add server'));
+      final button = t.getRect(find.byType(LookButton));
+      expect(button.center.dx, size.width / 2);
+      expect(name.left, closeTo(button.left, 1));
+      expect((name.top + button.bottom) / 2, closeTo(size.height / 2, 12));
+    });
+  }
+
   testWidgets('the form scans the code in LCS, for LCS only', (t) async {
     ServerSource? got;
     await _pump(

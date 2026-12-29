@@ -8,6 +8,9 @@ import '../config/app_theme.dart';
 import '../providers/local_import_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../services/local_import.dart' show LocalImportError;
+import '../models/server_source.dart';
+import '../providers/source_provider.dart';
+import 'focus_tap.dart';
 import 'import_sheet.dart';
 import 'look_controls.dart';
 
@@ -17,11 +20,17 @@ import 'look_controls.dart';
 class LocalImportButton extends ConsumerWidget {
   final bool compact;
 
-  /// The one-step entry from onboarding and Servers: see
+  /// Look D, [compact]: with the word beside the icon, where there is room.
+  final bool named;
+
+  /// The one-step entry from onboarding, Servers and a server's Library: see
   /// [LocalImportNotifier.pickAndImport].
   final bool intoLocal;
   const LocalImportButton(
-      {super.key, this.compact = false, this.intoLocal = false});
+      {super.key,
+      this.compact = false,
+      this.named = false,
+      this.intoLocal = false});
 
   Future<void> _import(BuildContext context, WidgetRef ref) async {
     HapticFeedback.selectionClick();
@@ -32,7 +41,14 @@ class LocalImportButton extends ConsumerWidget {
     final navigator = Navigator.of(context);
     final import = ref.read(localImportProvider.notifier);
     final look = ref.read(newLookProvider);
-    final from = await showImportSheet(context, look: look);
+    // Importing beside a server leaves it: say so, and offer the way back.
+    final server = ref.read(activeSourceProvider);
+    final leaves = look &&
+        intoLocal &&
+        server.type != SourceType.local &&
+        server.baseUrl.isNotEmpty;
+    final sources = ref.read(activeSourceIdProvider.notifier);
+    final from = await showImportSheet(context, look: look, leaves: leaves);
     if (from == null) return;
     final ImportReport? report;
     try {
@@ -56,7 +72,12 @@ class LocalImportButton extends ConsumerWidget {
     if (report == null) return;
     showImportReport(
         report, messenger, navigator.mounted ? navigator.context : null,
-        look: look);
+        look: look,
+        action: leaves
+            ? SnackBarAction(
+                label: 'Back to server',
+                onPressed: () => sources.select(server.id))
+            : null);
   }
 
   /// A tap while an import runs: a folder in a cloud can take a while.
@@ -82,7 +103,7 @@ class LocalImportButton extends ConsumerWidget {
                 ? 'Looking for comics'
                 : '${fetching ? 'Downloading' : 'Importing'} '
                     '${progress.done + 1 > progress.total ? progress.total : progress.done + 1} of ${progress.total}'
-            : intoLocal
+            : intoLocal && !compact
                 ? 'Import comics from Files'
                 : 'Import comics';
     final onPressed = !busy
@@ -90,6 +111,70 @@ class LocalImportButton extends ConsumerWidget {
         : ref.read(localImportProvider.notifier).canStop
             ? () => _stop(context, ref)
             : null;
+    if (compact && ref.watch(newLookProvider)) {
+      if (!busy) {
+        if (!named) {
+          return LookIconButton(Icons.folder_open_rounded,
+              label: label, onTap: onPressed);
+        }
+        return Semantics(
+          container: true,
+          button: true,
+          label: label,
+          onTap: onPressed,
+          excludeSemantics: true,
+          child: FocusTap(
+            onTap: onPressed!,
+            ring: context.scheme.tx,
+            radius: 0,
+            pressedColor: lookPressed(context),
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 44),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Icon(Icons.folder_open_rounded,
+                    size: 25, color: context.scheme.tx),
+                const SizedBox(width: 7),
+                MediaQuery.withClampedTextScaling(
+                  maxScaleFactor: 1.35,
+                  child: Text('Import',
+                      style: TextStyle(
+                          fontSize: 16.5,
+                          fontWeight: FontWeight.w700,
+                          color: context.scheme.tx)),
+                ),
+              ]),
+            ),
+          ),
+        );
+      }
+      return Semantics(
+        container: true,
+        button: onPressed != null,
+        label: label,
+        onTap: onPressed,
+        excludeSemantics: true,
+        child: Tooltip(
+          message: label,
+          child: FocusTap(
+            onTap: () => onPressed?.call(),
+            ring: context.scheme.tx,
+            radius: 0,
+            child: SizedBox.square(
+              dimension: 44,
+              child: Center(
+                child: SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(
+                        strokeWidth: 3,
+                        color: context.scheme.tx,
+                        value: pdf == null ? null : pdf.page / pdf.pages)),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     if (compact) {
       return IconButton(
         tooltip: label,

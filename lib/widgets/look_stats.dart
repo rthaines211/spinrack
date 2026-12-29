@@ -1666,10 +1666,7 @@ class LookShareCard extends StatelessWidget {
                   const SizedBox(height: 14),
                   Row(
                     children: [
-                      const SpinRackMark(
-                          size: 30,
-                          accent: Color(0xFFF4F1E8),
-                          background: lookInk),
+                      const SpinRackMark.icon(size: 30),
                       const SizedBox(width: 8),
                       const Text('SpinRack',
                           style: TextStyle(
