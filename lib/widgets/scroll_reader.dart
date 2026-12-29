@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as p;
 import 'zoom_wrapper.dart';
+import '../services/clean_page_image.dart';
+import '../services/page_cleanup.dart';
 import '../services/page_prefetcher.dart';
 
 class ScrollReader extends StatefulWidget {
@@ -30,6 +32,9 @@ class ScrollReader extends StatefulWidget {
   /// shape so pages above don't shift what's on screen as they load.
   final double pageAspect;
 
+  /// Cut borders and sharpen soft scans; null shows every page as it is.
+  final PageCleanup? cleanup;
+
   const ScrollReader({
     super.key,
     required this.pageCount,
@@ -41,6 +46,7 @@ class ScrollReader extends StatefulWidget {
     this.onPageChanged,
     this.initialPage = 0,
     this.pageAspect = 2 / 3,
+    this.cleanup,
   });
 
   @override
@@ -170,6 +176,8 @@ class ScrollReaderState extends State<ScrollReader> {
             key: _keys.putIfAbsent(index, GlobalKey.new),
             child: widget.localPagesPath != null
                 ? _buildLocalImage(index)
+                : widget.cleanup != null
+                ? _cleaned(_networkPage(index))
                 : CachedNetworkImage(
                     imageUrl: widget.pageUrlBuilder(index),
                     httpHeaders: imageHeadersOf(context, widget.pageUrlBuilder(index)),
@@ -220,8 +228,34 @@ class ScrollReaderState extends State<ScrollReader> {
         ),
       );
     }
+    if (widget.cleanup != null) return _cleaned(FileImage(pageFile));
     return Image.file(pageFile, fit: BoxFit.fitWidth, width: double.infinity);
   }
+
+  ImageProvider _networkPage(int index) {
+    final url = widget.pageUrlBuilder(index);
+    return CachedNetworkImageProvider(url, headers: imageHeadersOf(context, url));
+  }
+
+  /// [page] cleaned, keeping a page's shape while it loads.
+  Widget _cleaned(ImageProvider page) => Image(
+        image: CleanPageImage(page, widget.cleanup!),
+        fit: BoxFit.fitWidth,
+        width: double.infinity,
+        gaplessPlayback: true,
+        frameBuilder: (_, child, frame, _) => frame != null
+            ? child
+            : AspectRatio(
+                aspectRatio: widget.pageAspect,
+                child: const Center(child: CircularProgressIndicator()),
+              ),
+        errorBuilder: (_, _, _) => const SizedBox(
+          height: 200,
+          child: Center(
+            child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
+          ),
+        ),
+      );
 
   void _checkPrefetch(BuildContext context) {
     final controller = _effectiveController;

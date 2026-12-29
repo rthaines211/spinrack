@@ -296,6 +296,28 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
         ]),
         between,
         card([
+          section(
+            'CLEAN UP',
+            Column(
+              children: [
+                SettingsToggleRow(
+                  label: 'Crop borders',
+                  sub: 'Cuts empty edges off scanned pages',
+                  value: _s.cropBorders,
+                  onChanged: (v) => _update(_s.copyWith(cropBorders: v)),
+                ),
+                SettingsToggleRow(
+                  label: 'Sharpen soft scans',
+                  sub: 'Leaves sharp pages as they are',
+                  value: _s.sharpenPages,
+                  onChanged: (v) => _update(_s.copyWith(sharpenPages: v)),
+                ),
+              ],
+            ),
+          ),
+        ]),
+        between,
+        card([
           _MoreRow(open: _more, onTap: () => setState(() => _more = !_more)),
           if (_more) ...[
             ControlsGroup(settings: _s, onChanged: _update, accent: accent),

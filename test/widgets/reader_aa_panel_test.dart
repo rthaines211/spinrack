@@ -85,6 +85,21 @@ void main() {
     expect(slider.hasFocus, isFalse);
   });
 
+  testWidgets('page cleanup: one switch each, on or off', (t) async {
+    await pump(t,
+        size: const Size(360, 1400),
+        settings: const ReaderSettings(cropBorders: true, sharpenPages: true));
+    await t.tap(find.descendant(
+        of: find.widgetWithText(SettingsToggleRow, 'Crop borders'),
+        matching: find.byType(Switch)));
+    expect((changed?.cropBorders, changed?.sharpenPages), (false, true));
+    await t.pump();
+    await t.tap(find.descendant(
+        of: find.widgetWithText(SettingsToggleRow, 'Sharpen soft scans'),
+        matching: find.byType(Switch)));
+    expect((changed?.cropBorders, changed?.sharpenPages), (false, false));
+  });
+
   testWidgets('Panels sets zoomMode to panels', (t) async {
     await pump(t);
     await t.tap(find.text('Panels'));

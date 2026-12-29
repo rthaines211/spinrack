@@ -26,6 +26,10 @@ class ReaderSettings {
   final String pageAnimation;
   final bool pageSound;
   final bool zoomLock;
+  /// Page cleanup: cut a page's empty borders, sharpen a soft scan. Kept on
+  /// the device, not in toJson; settingsProvider fills them in (on by default).
+  final bool cropBorders;
+  final bool sharpenPages;
 
   const ReaderSettings({
     this.readingMode = 'page',
@@ -44,6 +48,8 @@ class ReaderSettings {
     this.pageAnimation = 'slide',
     this.pageSound = true,
     this.zoomLock = false,
+    this.cropBorders = false,
+    this.sharpenPages = false,
   });
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
@@ -121,6 +127,8 @@ class ReaderSettings {
     String? pageAnimation,
     bool? pageSound,
     bool? zoomLock,
+    bool? cropBorders,
+    bool? sharpenPages,
   }) {
     return ReaderSettings(
       readingMode: readingMode ?? this.readingMode,
@@ -139,6 +147,8 @@ class ReaderSettings {
       pageAnimation: pageAnimation ?? this.pageAnimation,
       pageSound: pageSound ?? this.pageSound,
       zoomLock: zoomLock ?? this.zoomLock,
+      cropBorders: cropBorders ?? this.cropBorders,
+      sharpenPages: sharpenPages ?? this.sharpenPages,
     );
   }
 }

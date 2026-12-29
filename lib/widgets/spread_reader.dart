@@ -6,6 +6,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:path/path.dart' as p;
 
 import '../providers/providers.dart';
+import '../services/clean_page_image.dart';
+import '../services/page_cleanup.dart';
 import 'zoom_wrapper.dart';
 
 /// The two-page layout (the Mac, and an iPad held sideways): one PageView over
@@ -26,6 +28,8 @@ class SpreadReader extends StatefulWidget {
     this.endCardBuilder,
     this.onPageFailed,
     this.onPageProvider,
+    this.cleanup,
+    this.onPagePart,
     this.transformationController,
     this.isZoomed = false,
     this.onZoomChanged,
@@ -35,6 +39,10 @@ class SpreadReader extends StatefulWidget {
 
   /// As PageReader's: the provider each page was drawn with.
   final void Function(int page, ImageProvider provider)? onPageProvider;
+
+  /// As PageReader's. The two pages of a unit are cut alike.
+  final PageCleanup? cleanup;
+  final void Function(int page, Rect part)? onPagePart;
 
   /// The reader's zoom, shared by every unit as PageReader's pages share it.
   /// While [isZoomed], a drag pans and the PageView holds still.
@@ -77,8 +85,9 @@ class _SpreadReaderState extends State<SpreadReader> {
   /// Size listeners still waiting for their first frame.
   final Map<int, (ImageStream, ImageStreamListener)> _listeners = {};
 
-  /// Pages whose size was asked for (once each).
-  final Set<int> _sized = {};
+  /// The image each page's size was asked for with (once per image: cleanup
+  /// being switched, or a new partner, makes another).
+  final Map<int, ImageProvider> _sized = {};
 
   /// Local page files by name ('001' → 001.jpg), listed once per directory.
   (String, Map<String, File>)? _localFiles;
@@ -114,10 +123,19 @@ class _SpreadReaderState extends State<SpreadReader> {
     return f == null ? null : FileImage(f);
   }
 
-  Widget _page(int page, Alignment alignment) {
-    final provider = _provider(page);
+  Widget _page(int page, Alignment alignment, {int? mate}) {
+    var provider = _provider(page);
     if (provider == null) return _broken();
-    if (widget.onImageLoaded != null && _sized.add(page)) {
+    if (widget.cleanup case final cleanup?) {
+      provider = CleanPageImage(provider, cleanup,
+          mate: mate == null ? null : _provider(mate));
+    }
+    final shown = provider;
+    if (widget.onImageLoaded != null && _sized[page] != shown) {
+      _sized[page] = shown;
+      if (_listeners.remove(page) case (final stream, final listener)?) {
+        stream.removeListener(listener);
+      }
       widget.onPageProvider?.call(page, provider);
       final stream = provider.resolve(ImageConfiguration.empty);
       late final ImageStreamListener listener;
@@ -125,16 +143,19 @@ class _SpreadReaderState extends State<SpreadReader> {
       // outside the image cache's limit. Removed here, not in dispose: an
       // evicted completer throws on a second removeListener.
       void done() {
-        _listeners.remove(page);
+        if (identical(_listeners[page]?.$2, listener)) _listeners.remove(page);
         stream.removeListener(listener);
       }
       listener = ImageStreamListener((info, _) {
         done();
         final w = info.image.width, h = info.image.height;
+        final part = CleanPageInfo.partOf(info);
         info.dispose(); // the listener's own clone
         // Can arrive synchronously (cached) while building.
         SchedulerBinding.instance.addPostFrameCallback((_) {
-          if (mounted) widget.onImageLoaded!(page, w, h);
+          if (!mounted || _sized[page] != shown) return;
+          widget.onPagePart?.call(page, part);
+          widget.onImageLoaded!(page, w, h);
         });
       }, onError: (_, _) => done());
       // Before addListener: a cached hit calls back inside it.
@@ -147,6 +168,7 @@ class _SpreadReaderState extends State<SpreadReader> {
       alignment: alignment,
       width: double.infinity,
       height: double.infinity,
+      gaplessPlayback: true,
       errorBuilder: (_, _, _) => _broken(),
     );
   }
@@ -195,6 +217,7 @@ class _SpreadReaderState extends State<SpreadReader> {
                           : j == 0
                               ? Alignment.centerRight
                               : Alignment.centerLeft,
+                      mate: shown.length == 1 ? null : shown[1 - j],
                     ),
                   ),
               ],

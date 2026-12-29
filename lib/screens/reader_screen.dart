@@ -37,6 +37,9 @@ import '../widgets/tap_zone_onboarding.dart';
 import '../widgets/one_hand_menu.dart';
 import '../widgets/reader_toolbar.dart';
 import '../providers/rail_side_provider.dart';
+import '../services/clean_page_image.dart';
+import '../services/local_pages.dart';
+import '../services/page_cleanup.dart';
 import '../services/page_prefetcher.dart';
 import '../services/spread_detector.dart';
 import '../services/display_rect_calculator.dart';
@@ -221,6 +224,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// steps were set: cut-outs arriving mid-page don't shift what a step shows.
   final Map<int, List<List<Bubble>>> _bubbleSteps = {};
   final Map<int, ImageProvider> _pageProviders = {};
+
+  /// Page cleanup: the part of each page its image shows (0 to 1 both ways).
+  /// Panels, balloons and their cut-outs are stored for the whole page and
+  /// placed through this; absent = the whole page.
+  final Map<int, Rect> _pageParts = {};
   final Set<int> _bubbleLoading = {};
   final Set<int> _maskBuilding = {};
   final TransformationController _transformController = TransformationController();
@@ -655,6 +663,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       _screenController.dispose();
       // Free comic page images from memory when leaving the reader.
       PaintingBinding.instance.imageCache.clear();
+      CleanPageImage.forget();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     // Else: another reader is already live (pushReplacement for end card ->
@@ -872,7 +881,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
 
   void _onImageLoaded(int page, int width, int height) {
-    if (_imageDimensions.containsKey(page)) return;
+    if (_imageDimensions[page] == (width, height) &&
+        _readyPages.contains(page) &&
+        !_partChanged.remove(page)) {
+      return;
+    }
+    _partChanged.remove(page);
+    // Cleanup was switched: the page on screen changes under the reader.
+    final again = _readyPages.contains(page);
     _imageDimensions[page] = (width, height);
     final isCurrent =
         ref.read(readerProvider(_readerKey)).value?.currentPage == page;
@@ -883,7 +899,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           _transformController.value = _lockedTransform!;
           _panController.setTransforms([_lockedTransform!]);
         } else {
-          _recalculateTransforms(page, width, height, instant: true);
+          _recalculateTransforms(page, width, height,
+              instant: true, keepPlace: again);
           _easeFromCover();
         }
       }
@@ -895,6 +912,37 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (isCurrent) CoverReveal.of(context)?.ready();
 
     _checkOnboarding();
+  }
+
+  /// Pages whose [_pageParts] changed since their size was last used.
+  final Set<int> _partChanged = {};
+
+  void _onPagePart(int page, Rect part) {
+    if ((_pageParts[page] ?? CleanPageInfo.wholePage) == part) return;
+    _pageParts[page] = part;
+    _partChanged.add(page);
+  }
+
+  PageCleanup? _cleanup(ReaderSettings s) => s.cropBorders || s.sharpenPages
+      ? PageCleanup(crop: s.cropBorders, sharpen: s.sharpenPages)
+      : null;
+
+  /// The part of [page] on show, in its sidecar's pixels.
+  Rect _shownPart(int page, PageBubbles pb) {
+    final part = _pageParts[page] ?? CleanPageInfo.wholePage;
+    return Rect.fromLTRB(part.left * pb.width, part.top * pb.height,
+        part.right * pb.width, part.bottom * pb.height);
+  }
+
+  /// Where the whole of [page] would sit on screen, cut borders included:
+  /// [_displayRectFor] is the part on show.
+  Rect? _wholePageRectFor(int page, Size viewport) {
+    final shown = _displayRectFor(page, viewport);
+    final part = _pageParts[page];
+    if (shown == null || part == null) return shown;
+    final w = shown.width / part.width, h = shown.height / part.height;
+    return Rect.fromLTWH(
+        shown.left - part.left * w, shown.top - part.top * h, w, h);
   }
 
   /// First-run hint: check once per reader session, after the first page
@@ -1088,12 +1136,18 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   List<Rect> _panelsOf(PageBubbles pb, ReaderSettings settings) =>
       pb.panelsFor(rtl: _dir(settings) == 'rtl');
 
+  /// [_panelsOf] on the page's image: measured from the shown part's corner.
+  List<Rect> _panelsShown(int page, PageBubbles pb, ReaderSettings settings) {
+    final from = _shownPart(page, pb).topLeft;
+    return [for (final p in _panelsOf(pb, settings)) p.shift(-from)];
+  }
+
   /// Panel step k's box on the unmoved page, in screen coordinates.
   Rect? _panelRectOnScreen(int page, int k, Size viewport, ReaderSettings settings) {
     final pb = _bubbles[page];
     final display = _displayRectFor(page, viewport);
     if (pb == null || display == null || k < 1 || k > pb.panels.length) return null;
-    return panelOnScreen(display, Size(pb.width.toDouble(), pb.height.toDouble()), _panelsOf(pb, settings)[k - 1]);
+    return panelOnScreen(display, _shownPart(page, pb).size, _panelsShown(page, pb, settings)[k - 1]);
   }
 
   /// The steps for [page]: n + 1 for a page with n balloons (a chain of joined
@@ -1108,19 +1162,19 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         // each step scrolls the panel into view under its pop-out.
         final fit = _transformsFor(imageWidth, imageHeight, viewport, settings).first.entry(0, 0);
         if (LayoutBreakpoint.isTablet(context) && fit > 1.001 && !isSpread(imageWidth, imageHeight)) {
-          final px = Size(pb.width.toDouble(), pb.height.toDouble());
+          final px = _shownPart(page, pb).size;
           return bubbleScrollSteps(
             scale: fit,
             page: display,
             screen: viewport,
-            steps: [for (final p in _panelsOf(pb, settings)) (panelOnScreen(display, px, p), null)],
+            steps: [for (final p in _panelsShown(page, pb, settings)) (panelOnScreen(display, px, p), null)],
           );
         }
         return panelSteps(
           page: display,
-          pagePx: Size(pb.width.toDouble(), pb.height.toDouble()),
+          pagePx: _shownPart(page, pb).size,
           screen: viewport,
-          panels: _panelsOf(pb, settings),
+          panels: _panelsShown(page, pb, settings),
           popout: LayoutBreakpoint.isTablet(context),
         );
       }
@@ -1170,7 +1224,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// Where balloon step [group]'s crops and tail tip sit on the unmoved page.
   (Rect, Offset?)? _bubbleStepRect(int page, List<Bubble> group, Size viewport) {
     final pb = _bubbles[page];
-    final display = _displayRectFor(page, viewport);
+    final display = _wholePageRectFor(page, viewport);
     if (pb == null || display == null) return null;
     final s = display.width / pb.width;
     Offset onScreen(Offset p) => display.topLeft + p * s;
@@ -1224,7 +1278,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     ui.Image? image;
     try {
       try {
-        image = await _resolvePageImage(provider).timeout(const Duration(seconds: 10));
+        image = await _resolvePageImage(_wholePage(provider)).timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('bubbles: page $page image unavailable, using the stored mask: $e');
       }
@@ -1274,12 +1328,17 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         (_localPagesPath == null ? CachedNetworkImageProvider(ref.read(apiClientProvider).pageUrl(_comicId, page)) : null);
     if (provider == null) return null;
     try {
-      return await _resolvePageImage(provider).timeout(const Duration(seconds: 10));
+      return await _resolvePageImage(_wholePage(provider)).timeout(const Duration(seconds: 10));
     } catch (e) {
       debugPrint('panels: page $page image unavailable: $e');
       return null;
     }
   }
+
+  /// The page as it comes from the server or the disk, for what is stored per
+  /// whole page (panels, balloon cut-outs).
+  ImageProvider _wholePage(ImageProvider shown) =>
+      shown is CleanPageImage ? shown.page : shown;
 
   Future<ui.Image> _resolvePageImage(ImageProvider provider) {
     final done = Completer<ui.Image>();
@@ -1433,13 +1492,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           : spreadRect ?? _displayRectFor(page, MediaQuery.sizeOf(context));
       if (display == null || !mounted) return;
       if (pb == null || pb.panels.isEmpty) return _clipHint('No panels detected on this page yet.');
-      final pagePx = Size(pb.width.toDouble(), pb.height.toDouble());
+      final part = _shownPart(page, pb);
+      final pagePx = part.size;
       final m = _transformController.value;
       final k = _panController.currentIndex;
       // A panel step clips its panel wherever the press lands: on the iPad it covers the page.
       final Rect? panel = spreadRect == null && _panelActive(page, settings) && k >= 1 && k <= pb.panels.length && !_offStep
-          ? _panelsOf(pb, settings)[k - 1]
-          : panelAt(pb.panels, (MatrixUtils.transformPoint(Matrix4.inverted(m), pos) - display.topLeft) /
+          ? _panelsShown(page, pb, settings)[k - 1]
+          : panelAt([for (final p in pb.panels) p.shift(-part.topLeft)], (MatrixUtils.transformPoint(Matrix4.inverted(m), pos) - display.topLeft) /
               (display.width / pagePx.width));
       if (panel == null) return _clipHint('No panel here. Tap inside a panel to clip it.');
       final outline = MatrixUtils.transformRect(m, panelOnScreen(display, pagePx, panel));
@@ -1463,7 +1523,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
   }
 
-  /// [panel] (sidecar page pixels) cut from the decoded [image], as a PNG in the temp dir.
+  /// [panel] cut from the decoded [image] (both the page's shown part, [pagePx]
+  /// in the sidecar's pixels), as a PNG in the temp dir.
   Future<File> _panelPng(ui.Image image, Rect panel, Size pagePx, int page) async {
     final k = image.width / pagePx.width; // the decoded page can differ in size from the sidecar's
     final r = panel.intersect(Offset.zero & pagePx);
@@ -1514,9 +1575,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       for (final b in steps[k - 1])
         (src: masks?[b.label]?.pageRect ?? paddedBubbleRect(b, pb), mask: masks?[b.label]?.image),
     ];
+    // The image is the shown part of the page.
+    final from = _shownPart(page, pb).topLeft;
     return BubblePopOverlay(
       pageImage: provider,
-      parts: parts,
+      parts: [for (final p in parts) (src: p.src.shift(-from), mask: p.mask)],
       onScreen: MatrixUtils.transformRect(m, on),
       tail: tail == null ? null : MatrixUtils.transformPoint(m, tail),
       artCost: _artCost(page, m, parts.map((p) => p.src).reduce((a, b) => a.expandToInclude(b))),
@@ -1535,7 +1598,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (on == null) return null;
     return BubblePopOverlay(
       pageImage: provider,
-      parts: [(src: _panelsOf(pb, settings)[k - 1], mask: null)],
+      parts: [(src: _panelsShown(page, pb, settings)[k - 1], mask: null)],
       onScreen: MatrixUtils.transformRect(_panController.currentTransform, on),
       label: k,
       maxScale: 1.5,
@@ -1563,7 +1626,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// transform [m], not counting the balloon's own spot [own] (page px).
   double Function(Rect)? _artCost(int page, Matrix4 m, Rect own) {
     final art = _bubbleArt[page], pb = _bubbles[page];
-    final display = _displayRectFor(page, MediaQuery.sizeOf(context));
+    final display = _wholePageRectFor(page, MediaQuery.sizeOf(context));
     if (art == null || pb == null || display == null) return null;
     final s = display.width / pb.width;
     final toPage = Matrix4.tryInvert(
@@ -1857,11 +1920,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onTransformEnd: _onTransformEnd,
       allowPan: () => _userZoomed,
       onPageProvider: (p, provider) => _pageProviders[p] = provider,
+      cleanup: _cleanup(settings),
+      onPagePart: _onPagePart,
       onImageLoaded: (p, w, h) {
         CoverReveal.of(context)?.ready();
         _checkOnboarding();
-        if (_spreadSizes.containsKey(p)) return;
-        _spreadSizes[p] = Size(w.toDouble(), h.toDouble());
+        final size = Size(w.toDouble(), h.toDouble());
+        if (_spreadSizes[p] == size) return;
+        _spreadSizes[p] = size;
         // Only pairing from decoded sizes needs a rebuild.
         if (!useManifest) setState(() {});
       },
@@ -3051,6 +3117,28 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       pageUrlBuilder: (p) => client.pageUrl(_comicId, p),
       headersFor: (url) => imageHeadersFor(source, url),
     );
+    final cleanup = _cleanup(settings);
+    _prefetcher!.shownAs = cleanup == null
+        ? null
+        : (p, image) {
+            ImageProvider page(int p, ImageProvider image) {
+              final dir = _localPagesPath;
+              final file = dir == null ? null : localPageFile(dir, p);
+              return file == null ? image : FileImage(file);
+            }
+
+            final unit = _spreadController == null || _units.isEmpty
+                ? const <int>[]
+                : _units[unitOf(_units, p)];
+            final mate = unit.where((q) => q != p).firstOrNull;
+            return CleanPageImage(
+              page(p, image),
+              cleanup,
+              mate: mate == null
+                  ? null
+                  : page(mate, _prefetcher!.pageImage(mate)),
+            );
+          };
 
     final jumpChip = _buildJumpChip();
     final isTablet = LayoutBreakpoint.isTablet(context);
@@ -3126,6 +3214,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                   ? readerState.currentPage
                   : widget.initialPage,
               pageAspect: _knownPageAspect(readerState.currentPage),
+              cleanup: cleanup,
               onPageChanged: (page) {
                 _scrollReported = true;
                 ref.read(readerProvider(_readerKey).notifier).goToPage(page);
@@ -3186,6 +3275,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             },
             prefetcher: _prefetcher,
             onImageLoaded: _onImageLoaded,
+            cleanup: cleanup,
+            onPagePart: _onPagePart,
             onPageProvider: (page, provider) {
               _pageProviders[page] = provider;
               // Called during build: start the cut-outs once the frame is done.
