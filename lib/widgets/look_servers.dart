@@ -18,6 +18,7 @@ import '../providers/source_provider.dart';
 import 'local_import_button.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
+import 'look_motion.dart';
 import 'look_shelf.dart';
 import 'look_stats.dart' show LookPageHead;
 
@@ -254,13 +255,19 @@ class _ServerCard extends ConsumerWidget {
                 top: 0,
                 bottom: 0,
                 child: Center(
-                  child: switch (sign) {
-                    _Sign.open => LookSign(word,
-                        fill: fill, color: Scheme.onAccent(fill), size: 26),
-                    _Sign.silent => LookSign(word,
-                        fill: LookSign.red, color: Colors.white, size: 26),
-                    _ => LookSign(word, size: 26),
-                  },
+                  // The sign is turned over when the answer comes.
+                  child: LookPop(
+                    child: KeyedSubtree(
+                      key: ValueKey(sign),
+                      child: switch (sign) {
+                        _Sign.open => LookSign(word,
+                            fill: fill, color: Scheme.onAccent(fill), size: 26),
+                        _Sign.silent => LookSign(word,
+                            fill: LookSign.red, color: Colors.white, size: 26),
+                        _ => LookSign(word, size: 26),
+                      },
+                    ),
+                  ),
                 ),
               ),
             ],

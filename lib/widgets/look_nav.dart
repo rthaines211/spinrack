@@ -10,6 +10,7 @@ import '../providers/review_provider.dart';
 import 'connectivity_overlay.dart';
 import 'focus_tap.dart';
 import 'icon_rail.dart';
+import 'look_motion.dart';
 import 'spinrack_mark.dart';
 
 /// Look D's phone tabs: a solid bar under the page, ink words, and a short
@@ -198,10 +199,13 @@ class _LookNavItem extends ConsumerWidget {
                 ),
               ),
               const SizedBox(height: 3),
-              Container(
-                  width: 28,
+              // The line draws itself under the one you're on.
+              AnimatedContainer(
+                  duration: lookTime(context, lookMove),
+                  curve: lookCurve,
+                  width: on ? 28 : 0,
                   height: 3,
-                  color: on ? context.scheme.tx : Colors.transparent),
+                  color: context.scheme.tx),
             ],
           ),
         ),

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:comic_reader_app/config/app_theme.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/scheme.dart';
@@ -10,11 +12,14 @@ import 'package:comic_reader_app/providers/cover_color_provider.dart';
 import 'package:comic_reader_app/providers/download_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
+import 'package:comic_reader_app/providers/library_provider.dart';
+import 'package:comic_reader_app/screens/series_detail_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/cover_color.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/look_controls.dart';
 import 'package:comic_reader_app/widgets/look_cover_header.dart';
+import 'package:comic_reader_app/widgets/look_motion.dart';
 import 'package:comic_reader_app/widgets/look_parts.dart';
 import 'package:comic_reader_app/widgets/look_series.dart';
 import 'package:drift/native.dart';
@@ -373,5 +378,58 @@ void main() {
     final heading = t.widget<LookHeading>(find.byType(LookHeading));
     // 13 square letters: 13 × 16 is the first that fits 260.
     expect(heading.fontSize, 16);
+  });
+
+  testWidgets('before its issues are read, the page has its name and cover, '
+      'and keeps that cover when they come', (t) async {
+    // The Library's cover is in the air towards it by then.
+    newLook = true;
+    addTearDown(() => newLook = false);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final issues = StreamController<SeriesDetail>();
+    addTearDown(issues.close);
+    final detail = _detail(const [('1', 'completed'), ('2', 'in_progress'), ('3', 'unread')]);
+    final known = Series.fromJson({
+      'id': detail.id,
+      'name': detail.name,
+      'cover_url': '',
+      'issue_count': detail.issueCount,
+      'read_count': detail.readCount,
+    });
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        connectivityProvider.overrideWith(() => _Net(true)),
+        isCustomSourceProvider.overrideWithValue(false),
+        onDeviceProvider.overrideWithValue(
+            (comicIds: const <String>{}, perSeries: const <String, int>{})),
+        downloadedComicIdsProvider.overrideWith((ref, id) async => const {}),
+        issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
+        coverColorProvider.overrideWith((ref, id) => CoverColor.none),
+        mirrorLibraryProvider.overrideWith(
+            (ref) => Stream.value([MirrorSeries(series: known)])),
+        seriesDetailProvider.overrideWith((ref, id) => issues.stream),
+      ],
+      child: MaterialApp(
+        theme: AppTheme.themeData(Scheme.whitePaper),
+        home: Consumer(builder: (context, ref, _) {
+          // The Library is under the page, so this is loaded.
+          return ref.watch(mirrorLibraryProvider).hasValue
+              ? SeriesDetailScreen(seriesId: detail.id)
+              : const SizedBox();
+        }),
+      ),
+    ));
+    await t.pump();
+    expect(find.text(detail.name), findsWidgets);
+    expect(find.text('Issues'), findsNothing);
+    final cover = t.element(find.byType(LookSeriesHero));
+    issues.add(detail);
+    await _settle(t);
+    expect(find.text('Issues'), findsOne);
+    expect(t.element(find.byType(LookSeriesHero)), same(cover));
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 1));
   });
 }

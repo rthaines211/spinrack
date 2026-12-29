@@ -11,6 +11,7 @@ import '../providers/cache_providers.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import 'look_controls.dart';
+import 'look_motion.dart';
 import 'look_parts.dart';
 import 'missing_issue_slot.dart' show DashedFramePainter;
 
@@ -58,6 +59,7 @@ class LookPicture extends StatelessWidget {
             httpHeaders: imageHeadersOf(context, url),
             fit: BoxFit.cover,
             alignment: Alignment.topCenter,
+            fadeInDuration: lookTime(context, lookMove),
             placeholder: (_, _) => ColoredBox(color: context.scheme.s2),
             errorWidget: (_, _, _) => blank,
           );
@@ -72,21 +74,26 @@ class LookPicture extends StatelessWidget {
 
 /// [series]' cover: the copy synced to the device, else the server's.
 class LookSeriesPicture extends ConsumerWidget {
-  final Series? series;
-  const LookSeriesPicture(this.series, {super.key});
+  final String? id;
+  final String coverUrl;
+  LookSeriesPicture(Series? series, {super.key})
+      : id = series?.id,
+        coverUrl = series?.coverUrl ?? '';
+  const LookSeriesPicture.of(String this.id, this.coverUrl, {super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final s = series;
-    if (s == null) return const LookPicture('');
+    if (id == null) return const LookPicture('');
     final docs = ref.watch(docsDirProvider).value;
-    final (id, base) =
+    final (source, base) =
         ref.watch(activeSourceProvider.select((a) => (a.id, a.baseUrl)));
     return LookPicture(
-      s.coverUrl.isEmpty || s.coverUrl.startsWith('http')
-          ? s.coverUrl
-          : '$base${s.coverUrl}',
-      file: docs == null ? null : File(p.join(docs, 'covers', id, '${s.id}.jpg')),
+      coverUrl.isEmpty || coverUrl.startsWith('http')
+          ? coverUrl
+          : '$base$coverUrl',
+      file: docs == null
+          ? null
+          : File(p.join(docs, 'covers', source, '$id.jpg')),
     );
   }
 }
@@ -146,9 +153,10 @@ class LookShelf extends StatelessWidget {
                           LeanClip(0, first ? 0 : lean, last ? 0 : lean),
                       child: ColoredBox(
                         color: context.scheme.bg,
-                        child: faded
-                            ? Opacity(opacity: .32, child: picture)
-                            : picture,
+                        child: AnimatedOpacity(
+                            duration: lookTime(context, lookMove),
+                            opacity: faded ? .32 : 1,
+                            child: picture),
                       ),
                     ),
                   );
