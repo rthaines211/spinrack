@@ -56,6 +56,7 @@ import '../widgets/scan_banner.dart';
 import '../widgets/sync_progress_view.dart';
 import '../widgets/creator_search_rows.dart';
 import '../widgets/desktop_series_detail.dart';
+import '../widgets/look_motion.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/shop_parts.dart';
 
@@ -417,12 +418,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                                           width: look ? 3 : 1),
                                     ),
                                   ),
-                                  child: SeriesDetailPanel(
+                                  child: LookEnter(
                                     key: ValueKey(_selectedSeriesId),
-                                    seriesId: _selectedSeriesId!,
-                                    onClose: () => setState(
-                                        () => _selectedSeriesId = null),
-                                    accent: accent,
+                                    play: look,
+                                    from: const Offset(24, 0),
+                                    child: SeriesDetailPanel(
+                                      seriesId: _selectedSeriesId!,
+                                      onClose: () => setState(
+                                          () => _selectedSeriesId = null),
+                                      accent: accent,
+                                    ),
                                   ),
                                 ),
                               ],

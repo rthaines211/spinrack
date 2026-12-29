@@ -27,6 +27,7 @@ import 'focus_tap.dart';
 import 'look_controls.dart';
 import 'look_cover_header.dart';
 import 'look_library.dart' show lookMargin;
+import 'look_motion.dart';
 import 'look_parts.dart';
 import 'look_shelf.dart';
 import 'pro_sheet.dart';
@@ -48,6 +49,9 @@ class LookStatsPage extends ConsumerStatefulWidget {
 
 class _LookStatsPageState extends ConsumerState<LookStatsPage> {
   _Tab _tab = _Tab.week;
+
+  /// The pages that have drawn themselves; scrolling back shows them at once.
+  final _drawn = <_Tab>{};
   int _what = 0;
 
   Future<void> _refresh() async {
@@ -87,7 +91,8 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
               Padding(
                 padding:
                     EdgeInsets.symmetric(horizontal: lookMargin(context)),
-                child: LookBlank.page(height: _pageHeight(box, 4)),
+                child: LookPulse(
+                    child: LookBlank.page(height: _pageHeight(box, 4))),
               ),
             ]),
         };
@@ -211,6 +216,8 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
           style: TextStyle(fontSize: 17, height: 1.35, color: context.scheme.t2));
     }
     return PanelPage(panels,
+        key: ValueKey(_tab),
+        draw: _drawn.add(_tab),
         height: _pageHeight(box, panelRows(panels.length).length),
         onOpen: _openSeries);
   }
@@ -264,6 +271,8 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
                             : LayoutBuilder(
                                 builder: (context, left) => PanelPage(
                                   panels,
+                                  key: ValueKey(_tab),
+                                  draw: _drawn.add(_tab),
                                   wide: true,
                                   height: math.min(
                                       left.maxHeight,
@@ -674,10 +683,14 @@ class PanelPage extends ConsumerWidget {
   final List<ReadingPanel> panels;
   final double height;
   final bool wide;
+
+  /// The panels come in one after another, as if they were being drawn.
+  final bool draw;
   final ValueChanged<String> onOpen;
 
   const PanelPage(this.panels,
       {super.key,
+      this.draw = false,
       required this.height,
       this.wide = false,
       required this.onOpen});
@@ -696,7 +709,12 @@ class PanelPage extends ConsumerWidget {
       wide: wide,
       builder: (i, left, right) {
         final p = panels[i], id = p.most.comicId;
-        return _Panel(
+        return LookEnter(
+          key: ValueKey(i),
+          play: draw,
+          delay: const Duration(milliseconds: 45) * i,
+          scale: .9,
+          child: _Panel(
           label: p.label,
           short: p.short,
           pages: p.pages,
@@ -714,7 +732,7 @@ class PanelPage extends ConsumerWidget {
             alignment: const Alignment(0, -.55),
             urls: [source.page(id, 0), ref.watch(issueCoverUrlProvider(id))],
           ),
-        );
+        ));
       },
     );
   }
@@ -798,8 +816,7 @@ class _Panel extends ConsumerWidget {
       label: semantics,
       excludeSemantics: true,
       onTap: tap,
-      child: GestureDetector(
-          behavior: HitTestBehavior.opaque, onTap: tap, child: panel),
+      child: LookPress(onTap: tap, child: panel),
     );
   }
 }
@@ -1055,7 +1072,9 @@ class _Bars extends ConsumerWidget {
                         fit: StackFit.passthrough,
                         children: [
                           Positioned.fill(
-                            child: FractionallySizedBox(
+                            child: AnimatedFractionallySizedBox(
+                              duration: lookTime(context, lookMove),
+                              curve: lookCurve,
                               alignment: Alignment.centerLeft,
                               widthFactor:
                                   most == 0 ? 0 : (item.count / most).clamp(0, 1),

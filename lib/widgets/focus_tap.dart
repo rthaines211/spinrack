@@ -12,6 +12,7 @@ class FocusTap extends StatefulWidget {
     required this.ring,
     this.radius = 9,
     this.pressedScale = 1,
+    this.pressedColor,
   });
 
   final VoidCallback onTap;
@@ -23,6 +24,9 @@ class FocusTap extends StatefulWidget {
 
   /// Size while held down. Reduce Motion ignores it.
   final double pressedScale;
+
+  /// Laid over [child] while held down, and fading out after.
+  final Color? pressedColor;
 
   /// Bound here, not left to the app's defaults: the Mac reader's own Space
   /// (next page) sits between the two and would win.
@@ -46,7 +50,7 @@ class _FocusTapState extends State<FocusTap> {
   bool _focused = false;
 
   void _press(bool down) {
-    if (widget.pressedScale != 1) setState(() => _down = down);
+    if (widget.pressedScale != 1 || widget.pressedColor != null) setState(() => _down = down);
   }
 
   @override
@@ -82,7 +86,19 @@ class _FocusTapState extends State<FocusTap> {
                       strokeAlign: BorderSide.strokeAlignOutside)
                   : null,
             ),
-            child: widget.child,
+            child: widget.pressedColor == null
+                ? widget.child
+                : AnimatedContainer(
+                    // At once when pressed, so a quick tap shows too.
+                    duration: _down || still
+                        ? Duration.zero
+                        : const Duration(milliseconds: 220),
+                    foregroundDecoration: BoxDecoration(
+                        color: _down
+                            ? widget.pressedColor
+                            : widget.pressedColor!.withValues(alpha: 0)),
+                    child: widget.child,
+                  ),
           ),
         ),
       ),
