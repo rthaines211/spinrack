@@ -136,6 +136,9 @@ class CutPanel extends StatelessWidget {
   final double cut;
   final double band, line;
   final Color color;
+
+  /// The panel's own fill; the page's color when null.
+  final Color? page;
   final Widget child;
 
   const CutPanel.below({
@@ -144,6 +147,7 @@ class CutPanel extends StatelessWidget {
     this.band = 16,
     this.line = 4,
     required this.color,
+    this.page,
     required this.child,
   }) : axis = Axis.vertical;
 
@@ -153,6 +157,7 @@ class CutPanel extends StatelessWidget {
     this.band = 26,
     this.line = 5,
     required this.color,
+    this.page,
     required this.child,
   }) : axis = Axis.horizontal;
 
@@ -161,7 +166,7 @@ class CutPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _Cut(panel: this, ink: context.scheme.ink, page: context.scheme.bg);
+      _Cut(panel: this, ink: context.scheme.ink, page: page ?? context.scheme.bg);
 }
 
 class _Cut extends SingleChildRenderObjectWidget {

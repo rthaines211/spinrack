@@ -14,6 +14,8 @@ import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
 import '../services/page_transform_calculator.dart' show macFit;
 import 'focus_tap.dart';
+import 'look_parts.dart' show LookHeading;
+import 'look_theme.dart';
 import 'menu_pop.dart';
 import 'reader_settings_form.dart';
 
@@ -119,7 +121,10 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
 
   @override
   Widget build(BuildContext context) {
-    final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
+    final look = lookOn(context);
+    final accent = look
+        ? ref.watch(highlightProvider)
+        : ref.watch(accentProvider).value ?? AppTheme.accent;
     final gutter = ref.watch(isCustomSourceProvider);
     // Two pages on screen now (not the Mac, where the reader keeps zoom and
     // Two Pages from being on together).
@@ -131,8 +136,15 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
     Widget section(String title, Widget child) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title, style: context.sectionHeader),
-        const SizedBox(height: 8),
+        Text(
+            look ? title[0] + title.substring(1).toLowerCase() : title,
+            style: look
+                ? TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: context.scheme.tx)
+                : context.sectionHeader),
+        SizedBox(height: look ? 6 : 8),
         child,
       ],
     );
@@ -173,6 +185,11 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
       mainAxisSize: MainAxisSize.min,
       children: [
         card([
+          if (look)
+            MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.4,
+                child: const LookHeading('Page view', fontSize: 29))
+          else
           Text(
             'Reading',
             style: TextStyle(
@@ -352,8 +369,10 @@ class _MoreRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final look = lookOn(context);
     return FocusTap(
       ring: context.scheme.tx,
+      radius: look ? 0 : 9,
       onTap: onTap,
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 44),
@@ -364,7 +383,10 @@ class _MoreRow extends StatelessWidget {
               child: Text(
                 'More reader settings',
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 15, color: context.scheme.tx),
+                style: TextStyle(
+                    fontSize: look ? 16.5 : 15,
+                    fontWeight: look ? FontWeight.w700 : null,
+                    color: context.scheme.tx),
               ),
             ),
             const SizedBox(width: 8),
@@ -380,8 +402,8 @@ class _MoreRow extends StatelessWidget {
             const SizedBox(width: 6),
             Icon(
               open ? Icons.expand_less : Icons.chevron_right,
-              size: 16,
-              color: context.scheme.t2,
+              size: look ? 24 : 16,
+              color: look ? context.scheme.tx : context.scheme.t2,
             ),
           ],
         ),

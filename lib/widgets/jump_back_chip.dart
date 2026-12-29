@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/scheme.dart';
 import 'liquid_glass.dart';
+import 'look_motion.dart';
+import 'look_theme.dart';
 
 /// "Back to page N" after a reader jump; flips to "Forward to page M" once
 /// tapped. [page] is the 1-based page the tap leads to.
@@ -21,10 +23,13 @@ class JumpBackChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.scheme;
+    final look = lookOn(context);
     final style = TextStyle(
-        color: scheme.tx, fontSize: 14, fontWeight: FontWeight.w600);
+        color: scheme.tx,
+        fontSize: look ? 16 : 14,
+        fontWeight: look ? FontWeight.w700 : FontWeight.w600);
     final icon = Icon(forward ? Icons.redo : Icons.undo, size: 18, color: scheme.tx);
-    return LiquidGlass(
+    final chip = LiquidGlass(
       radius: 22,
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -70,5 +75,6 @@ class JumpBackChip extends StatelessWidget {
         ],
       ),
     );
+    return look ? LookEnter(from: const Offset(0, 14), child: chip) : chip;
   }
 }

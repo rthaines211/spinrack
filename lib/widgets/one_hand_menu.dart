@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import '../config/scheme.dart';
 import '../providers/providers.dart';
 import '../services/local_pages.dart';
+import 'look_motion.dart';
+import 'look_theme.dart';
 import 'shimmer_box.dart';
 
 /// One-handed reading's controls: a long press on the page (Thumb tap
@@ -122,8 +124,11 @@ class _OneHandMenuState extends State<OneHandMenu> {
       (const Key('oneHand.close'), Icons.close_rounded, 'Close', widget.onClose, false),
     ];
     final pad = MediaQuery.paddingOf(context);
-    const step = OneHandMenu.buttonHeight + OneHandMenu.buttonSpacing;
-    final height = items.length * step - OneHandMenu.buttonSpacing;
+    final look = lookOn(context);
+    // Look D: one framed list, with no gaps to miss a tap in.
+    final gap = look ? 0.0 : OneHandMenu.buttonSpacing;
+    final step = (look ? 50.0 : OneHandMenu.buttonHeight) + gap;
+    final height = items.length * step - gap;
     final top = (widget.anchor.dy - height / 2)
         .clamp(pad.top + 12, math.max(pad.top + 12, size.height - pad.bottom - 12 - height))
         .toDouble();
@@ -133,6 +138,39 @@ class _OneHandMenuState extends State<OneHandMenu> {
         : widget.anchor.dx + OneHandMenu.thumbGap;
     final edge = math.max(12.0, math.min(inset, size.width - 180));
     final mid = (items.length - 1) / 2;
+    if (look) {
+      return Positioned(
+        top: top,
+        right: rightSide ? edge : null,
+        left: rightSide ? null : edge,
+        child: LookEnter(
+          from: Offset(rightSide ? 16 : -16, 0),
+          time: lookQuick,
+          child: Container(
+            decoration: BoxDecoration(
+                color: context.scheme.bg,
+                border: Border.all(color: context.scheme.ink, width: 2)),
+            child: IntrinsicWidth(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final (i, (key, icon, label, onTap, lit)) in items.indexed)
+                    _LookMenuRow(
+                      key: key,
+                      icon: icon,
+                      label: label,
+                      lit: lit,
+                      first: i == 0,
+                      accent: widget.accent,
+                      onTap: () => _act(onTap),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     return Positioned(
       top: top,
       right: rightSide ? edge : null,
@@ -180,13 +218,17 @@ class _OneHandMenuState extends State<OneHandMenu> {
       left: rightSide ? null : side,
       width: OneHandMenu.columnWidth,
       child: DecoratedBox(
-        decoration: BoxDecoration(
+        decoration: lookOn(context)
+            ? BoxDecoration(
+                color: context.scheme.bg,
+                border: Border.all(color: context.scheme.ink, width: 2))
+            : BoxDecoration(
           color: context.scheme.s1,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: context.scheme.hairStrong, width: 0.5),
         ),
         child: ClipRRect(
-          borderRadius: BorderRadius.circular(14),
+          borderRadius: BorderRadius.circular(lookOn(context) ? 0 : 14),
           child: ListView.builder(
             controller: _column ??= ScrollController(initialScrollOffset: offset),
             padding: const EdgeInsets.symmetric(vertical: 8),
@@ -200,6 +242,7 @@ class _OneHandMenuState extends State<OneHandMenu> {
   }
 
   Widget _pageTile(BuildContext context, int page) {
+    final look = lookOn(context);
     final current = page == widget.currentPage;
     final dir = widget.localPagesPath;
     final file = dir == null ? null : localPageFile(dir, page);
@@ -220,14 +263,18 @@ class _OneHandMenuState extends State<OneHandMenu> {
               width: 72,
               height: 100,
               decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(4),
+                borderRadius: look ? null : BorderRadius.circular(4),
                 border: Border.all(
-                  color: current ? widget.accent : context.scheme.hairStrong,
-                  width: current ? 2.5 : 0.5,
+                  color: current
+                      ? widget.accent
+                      : look
+                          ? context.scheme.ink
+                          : context.scheme.hairStrong,
+                  width: look ? (current ? 5 : 1.5) : (current ? 2.5 : 0.5),
                 ),
               ),
               child: ClipRRect(
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: BorderRadius.circular(look ? 0 : 3),
                 child: file != null
                     ? Image.file(file,
                         fit: BoxFit.cover,
@@ -249,9 +296,15 @@ class _OneHandMenuState extends State<OneHandMenu> {
             Text(
               '${page + 1}',
               style: TextStyle(
-                fontSize: 12,
-                fontWeight: current ? FontWeight.w600 : FontWeight.w500,
-                color: current ? widget.accent : context.scheme.t2,
+                fontSize: look ? 14 : 12,
+                fontWeight: current
+                    ? (look ? FontWeight.w800 : FontWeight.w600)
+                    : FontWeight.w500,
+                color: look
+                    ? context.scheme.tx
+                    : current
+                        ? widget.accent
+                        : context.scheme.t2,
               ),
             ),
           ],
@@ -306,6 +359,66 @@ class _MenuButton extends StatelessWidget {
               Icon(icon, size: 20, color: color),
               const SizedBox(width: 8),
               Text(label, style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: color)),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One line of look D's menu: the one that is on is filled with the highlight.
+class _LookMenuRow extends StatelessWidget {
+  const _LookMenuRow({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.lit,
+    required this.first,
+    required this.accent,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool lit, first;
+  final Color accent;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = lit ? Scheme.onAccent(accent) : context.scheme.tx;
+    return Semantics(
+      container: true,
+      button: true,
+      toggled: label == 'Panels' ? lit : null,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: Container(
+          height: 50,
+          padding: const EdgeInsets.fromLTRB(14, 0, 22, 0),
+          decoration: BoxDecoration(
+            color: lit ? accent : null,
+            border: first
+                ? null
+                : Border(top: BorderSide(color: context.scheme.ink, width: 2)),
+          ),
+          child: Row(
+            children: [
+              Icon(icon, size: 23, color: color),
+              const SizedBox(width: 12),
+              Text(label,
+                  textScaler: MediaQuery.textScalerOf(context)
+                      .clamp(maxScaleFactor: 1.5),
+                  style: TextStyle(
+                      fontSize: 17,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      color: color)),
             ],
           ),
         ),

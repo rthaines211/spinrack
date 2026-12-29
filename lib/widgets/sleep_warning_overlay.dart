@@ -11,6 +11,9 @@ import '../config/scheme.dart';
 import 'caption_box.dart';
 import 'halftone_overlay.dart';
 import 'liquid_glass.dart';
+import 'look_controls.dart';
+import 'look_parts.dart';
+import 'look_theme.dart';
 
 /// Design B "Meanwhile…": shown [lead] before the sleep timer releases the
 /// wakelock. The page dims (and, with Ben-Day on, accent dots creep in from
@@ -149,10 +152,67 @@ class _SleepWarningOverlayState extends ConsumerState<SleepWarningOverlay>
       onCancel: _tap(widget.onCancel),
     );
 
+    final look = lookOn(context);
     final Widget content;
     // Off is the only style without hard shadows: it gets the glass card.
     // Ink & Halftone keeps the caption layout; CaptionBox picks its look.
-    if (comic.hardShadow) {
+    if (look) {
+      content = Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: SingleChildScrollView(
+            child: Container(
+              margin: const EdgeInsets.all(20),
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+              decoration: BoxDecoration(
+                  color: scheme.bg,
+                  border: Border.all(color: scheme.ink, width: 3)),
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.6,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Wrap(
+                      spacing: 9,
+                      crossAxisAlignment: WrapCrossAlignment.end,
+                      children: [
+                        const LookHeading('Screen sleeping in', fontSize: 31),
+                        Text(_countdown,
+                            key: const Key('sleep.countdown'),
+                            style: lookDisplayStyle(_countdown,
+                                fontSize: 31, color: scheme.tx)),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    LookButton(
+                        key: const Key('sleep.extend'),
+                        label: '15 more minutes',
+                        icon: Icons.add_rounded,
+                        colors: highlightStripe(ref),
+                        onTap: widget.onExtend),
+                    const SizedBox(height: 10),
+                    Row(children: [
+                      Expanded(
+                          child: LookPlainButton(
+                              key: const Key('sleep.restart'),
+                              'Restart',
+                              onTap: widget.onRestart)),
+                      const SizedBox(width: 10),
+                      Expanded(
+                          child: LookPlainButton(
+                              key: const Key('sleep.off'),
+                              'Turn off',
+                              onTap: widget.onCancel)),
+                    ]),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else if (comic.hardShadow) {
       final capStyle = AppTheme.displayTextStyle(comic, fontSize: 22);
       content = Stack(
         children: [
@@ -246,7 +306,7 @@ class _SleepWarningOverlayState extends ConsumerState<SleepWarningOverlay>
           onTap: () {},
           child: ColoredBox(color: dim.withValues(alpha: 0.35 * p)),
         ),
-        if (comic.benDay)
+        if (comic.benDay && !look)
           IgnorePointer(
             child: ShaderMask(
               blendMode: BlendMode.dstIn,

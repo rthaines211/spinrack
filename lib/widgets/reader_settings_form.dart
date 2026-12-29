@@ -320,11 +320,13 @@ class SettingsSwatchRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final look = lookOn(context);
     return Row(
       children: [
         for (final s in swatches)
           FocusTap(
             ring: context.scheme.tx,
+            radius: look ? 0 : 9,
             onTap: () {
               HapticFeedback.selectionClick();
               onChanged(s.value);
@@ -337,10 +339,19 @@ class SettingsSwatchRow extends StatelessWidget {
                   Container(
                     width: 44,
                     height: 44,
+                    foregroundDecoration: look
+                        ? BoxDecoration(
+                            border: Border.all(
+                                color: context.scheme.ink, width: 2))
+                        : null,
                     decoration: BoxDecoration(
                       color: s.color,
-                      shape: BoxShape.circle,
-                      border: Border.all(
+                      shape: look ? BoxShape.rectangle : BoxShape.circle,
+                      border: look
+                          ? s.value == selected
+                              ? Border.all(color: accent, width: 7)
+                              : null
+                          : Border.all(
                         color: s.value == selected
                             ? accent
                             : context.scheme.hairStrong,
@@ -358,7 +369,12 @@ class SettingsSwatchRow extends StatelessWidget {
                   const SizedBox(height: 6),
                   Text(
                     s.label,
-                    style: TextStyle(fontSize: 12, color: context.scheme.t2),
+                    style: TextStyle(
+                        fontSize: look ? 14 : 12,
+                        fontWeight: look && s.value == selected
+                            ? FontWeight.w700
+                            : null,
+                        color: look ? context.scheme.tx : context.scheme.t2),
                   ),
                 ],
               ),
@@ -394,6 +410,7 @@ class SettingsSliderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final look = lookOn(context);
     return Row(
       children: [
         Icon(icon, size: 16, color: context.scheme.t3),
@@ -407,7 +424,10 @@ class SettingsSliderRow extends StatelessWidget {
                 thumbColor: context.scheme.tx,
                 overlayColor: accent.withValues(alpha: 0.2),
                 trackHeight: 4,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
+                trackShape: look ? const RectangularSliderTrackShape() : null,
+                thumbShape: look
+                    ? const LookSliderThumb()
+                    : const RoundSliderThumbShape(enabledThumbRadius: 10),
               ),
               // Left and Right set it; Up and Down stay free to move on.
               child: MediaQuery(

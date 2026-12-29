@@ -9,6 +9,8 @@ import '../models/comic_info.dart';
 import '../models/creator.dart';
 import '../providers/creator_provider.dart';
 import '../services/mirror/library_view.dart' show creditsFromComicInfo;
+import 'look_controls.dart';
+import 'look_theme.dart';
 import 'shimmer_box.dart';
 
 /// Reader "..." menu entry: lists an issue's credits. Prefers server-sourced
@@ -53,6 +55,19 @@ class IssueCreditsSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final creditsAsync = ref.watch(issueCreditsProvider(comicId));
+    if (lookOn(context)) {
+      return LookSheet(
+        title: 'Credits',
+        subtitle: _heading,
+        child: creditsAsync.when(
+          loading: _shimmerRows,
+          error: (_, _) => _rows(context, creditsFromComicInfo(info)),
+          data: (list) => _rows(
+              context,
+              list == null || list.isEmpty ? creditsFromComicInfo(info) : list),
+        ),
+      );
+    }
     return SingleChildScrollView(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 6, 20, 24),
@@ -102,6 +117,9 @@ class IssueCreditsSheet extends ConsumerWidget {
       return Text('No credits for this issue.',
           style: TextStyle(color: context.scheme.t3, fontSize: 14));
     }
+    if (lookOn(context)) {
+      return Column(children: [for (final c in credits) _lookRow(context, c)]);
+    }
     return Column(
       children: [
         for (var i = 0; i < credits.length; i++) ...[
@@ -109,6 +127,29 @@ class IssueCreditsSheet extends ConsumerWidget {
           _row(context, credits[i]),
         ],
       ],
+    );
+  }
+
+  Widget _lookRow(BuildContext context, Creator c) {
+    final roles =
+        c.role.split(',').map((r) => r.trim()).where((r) => r.isNotEmpty);
+    final open = onOpen;
+    final words = roles.join(', ');
+    return LookRow(
+      c.name,
+      subtitle: words.isEmpty
+          ? null
+          : words[0].toUpperCase() + words.substring(1),
+      trailing: open != null && roles.any((r) => roleGroup(r) != null)
+          ? Icon(Icons.chevron_right_rounded,
+              size: 23, color: context.scheme.tx)
+          : null,
+      onTap: open != null && roles.any((r) => roleGroup(r) != null)
+          ? () {
+              Navigator.of(context).pop();
+              open(c.id, c.name);
+            }
+          : null,
     );
   }
 

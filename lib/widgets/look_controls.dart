@@ -533,15 +533,26 @@ Future<T?> showLookSheet<T>(BuildContext context, WidgetBuilder builder,
       )),
     );
   }
-  return showModalBottomSheet<T>(
-    context: context,
-    useRootNavigator: useRootNavigator,
+  return Navigator.of(context, rootNavigator: useRootNavigator)
+      .push(lookSheetRoute<T>(context, builder,
+          useRootNavigator: useRootNavigator));
+}
+
+/// A phone's look D sheet as a route, for an owner that may have to close it.
+ModalBottomSheetRoute<T> lookSheetRoute<T>(
+    BuildContext context, WidgetBuilder builder,
+    {bool useRootNavigator = false}) {
+  final navigator = Navigator.of(context, rootNavigator: useRootNavigator);
+  return ModalBottomSheetRoute<T>(
+    capturedThemes:
+        InheritedTheme.capture(from: context, to: navigator.context),
+    barrierLabel: MaterialLocalizations.of(context).scrimLabel,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
     elevation: 0,
     // The panel draws its own edge.
     shape: const RoundedRectangleBorder(),
-    barrierColor: const Color(0x80000000),
+    modalBarrierColor: const Color(0x80000000),
     sheetAnimationStyle: lookStill(context)
         ? AnimationStyle.noAnimation
         : const AnimationStyle(
@@ -1030,4 +1041,28 @@ class LookMessage extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// A slider's square handle.
+class LookSliderThumb extends SliderComponentShape {
+  const LookSliderThumb();
+
+  @override
+  Size getPreferredSize(bool isEnabled, bool isDiscrete) => const Size(24, 28);
+
+  @override
+  void paint(PaintingContext context, Offset center,
+          {required Animation<double> activationAnimation,
+          required Animation<double> enableAnimation,
+          required bool isDiscrete,
+          required TextPainter labelPainter,
+          required RenderBox parentBox,
+          required SliderThemeData sliderTheme,
+          required TextDirection textDirection,
+          required double value,
+          required double textScaleFactor,
+          required Size sizeWithOverflow}) =>
+      context.canvas.drawRect(
+          Rect.fromCenter(center: center, width: 20, height: 28),
+          Paint()..color = sliderTheme.thumbColor ?? lookInk);
 }

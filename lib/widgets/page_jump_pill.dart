@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
+import 'look_theme.dart';
 
 /// Tappable "N / total" pill that turns into a "GO TO" page-jump field.
 ///
@@ -100,6 +101,7 @@ class _PageJumpPillState extends State<PageJumpPill> {
   }
 
   Widget _buildPill(BuildContext context) {
+    final look = lookOn(context);
     final scheme = context.scheme;
     return GestureDetector(
       key: const Key('pageJumpPill.pill'),
@@ -111,15 +113,29 @@ class _PageJumpPillState extends State<PageJumpPill> {
         child: Center(
           child: Container(
             height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
+            padding: EdgeInsets.symmetric(horizontal: look ? 9 : 12),
             alignment: Alignment.center,
-            decoration: BoxDecoration(
+            decoration: look
+                ? BoxDecoration(border: Border.all(color: scheme.ink, width: 2))
+                : BoxDecoration(
               color: scheme.hairStrong,
               borderRadius: BorderRadius.circular(16),
             ),
             child: Text(
-              '${widget.currentPage + 1} / ${widget.totalPages}',
-              style: context.monoCaption.copyWith(
+              look
+                  ? 'Page ${widget.currentPage + 1} of ${widget.totalPages}'
+                  : '${widget.currentPage + 1} / ${widget.totalPages}',
+              textScaler: look
+                  ? MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.4)
+                  : null,
+              style: look
+                  ? TextStyle(
+                      fontSize: 15,
+                      height: 1.1,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                      color: scheme.tx)
+                  : context.monoCaption.copyWith(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.52,
@@ -133,10 +149,11 @@ class _PageJumpPillState extends State<PageJumpPill> {
   }
 
   Widget _buildField(BuildContext context) {
+    final look = lookOn(context);
     final scheme = context.scheme;
     final border = OutlineInputBorder(
-      borderRadius: BorderRadius.circular(10),
-      borderSide: BorderSide(color: widget.accent, width: 1.5),
+      borderRadius: BorderRadius.circular(look ? 0 : 10),
+      borderSide: BorderSide(color: widget.accent, width: look ? 2 : 1.5),
     );
     // Swallow taps on the row itself so they don't fall through to the
     // reader's tap-zone overlay behind the bar. The row is one tap region
@@ -208,7 +225,7 @@ class _PageJumpPillState extends State<PageJumpPill> {
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: widget.accent,
-                      borderRadius: BorderRadius.circular(16),
+                      borderRadius: look ? null : BorderRadius.circular(16),
                     ),
                     child: Text(
                       'Go',

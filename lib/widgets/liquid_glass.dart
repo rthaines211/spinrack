@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
+import 'look_theme.dart';
 
 class LiquidGlass extends ConsumerWidget {
   final Widget child;
@@ -26,6 +27,15 @@ class LiquidGlass extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = context.scheme;
+    // Look D has no glass: a square panel in an ink frame.
+    if (lookOn(context)) {
+      return Container(
+        padding: padding,
+        decoration: BoxDecoration(
+            color: scheme.bg, border: Border.all(color: scheme.ink, width: 2)),
+        child: child,
+      );
+    }
     final corners = borderRadius ?? BorderRadius.circular(radius);
     return ClipRRect(
       borderRadius: corners,

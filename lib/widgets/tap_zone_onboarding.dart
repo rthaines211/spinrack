@@ -8,6 +8,10 @@ import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../services/tap_zone_layout.dart';
 import 'liquid_glass.dart';
+import 'look_controls.dart' show lookInk;
+import 'look_parts.dart' show lookDisplayStyle;
+import 'look_reader.dart' show LookChromeBox;
+import 'look_theme.dart';
 
 const _kPrefKey = 'tap_zone_onboarding_v2_shown';
 
@@ -100,6 +104,14 @@ class _TapZoneOnboardingState extends State<TapZoneOnboarding>
   Widget build(BuildContext context) {
     final zones = _hintZones(widget.layout,
         leftHand: widget.leftHand, compact: widget.compact);
+    final look = lookOn(context);
+    // One-handed: the long-press menu is the controls the thumb can reach. The
+    // Mac shows the chrome on pointer movement.
+    final how = widget.layout == 'thumb'
+        ? 'Hold the page for controls'
+        : isMac
+            ? 'Move the pointer for controls'
+            : 'Swipe up for controls';
 
     return FadeTransition(
       opacity: _fadeIn,
@@ -110,7 +122,9 @@ class _TapZoneOnboardingState extends State<TapZoneOnboarding>
           fit: StackFit.expand,
           children: [
             // Backdrop blur + dim
-            if (!widget.peek)
+            if (!widget.peek && look)
+              const ColoredBox(color: Color(0x99000000))
+            else if (!widget.peek)
               BackdropFilter(
                 filter: ImageFilter.blur(sigmaX: 2, sigmaY: 2),
                 child: ColoredBox(color: context.scheme.scrim),
@@ -126,7 +140,12 @@ class _TapZoneOnboardingState extends State<TapZoneOnboarding>
                       top: rect.top * constraints.maxHeight,
                       width: rect.width * constraints.maxWidth,
                       height: rect.height * constraints.maxHeight,
-                      child: _ZoneContent(
+                      child: look
+                          ? _LookZone(
+                              back: widget._isBack(action),
+                              peek: widget.peek,
+                              accent: widget.accent)
+                          : _ZoneContent(
                         // The chevron points the way the tap moves the page.
                         icon: switch (action) {
                           'left' => Icons.chevron_left,
@@ -147,7 +166,46 @@ class _TapZoneOnboardingState extends State<TapZoneOnboarding>
             ),
 
             // Swipe-up hint pill
-            if (!widget.peek)
+            if (!widget.peek && look)
+              Positioned(
+                bottom: 40 + MediaQuery.paddingOf(context).bottom,
+                left: 20,
+                right: 20,
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    LookChromeBox(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 14, vertical: 9),
+                      child: Text(how,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 17,
+                              height: 1.25,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white)),
+                    ),
+                    const SizedBox(height: 12),
+                    // The whole page takes the tap; this says so.
+                    Semantics(
+                      button: true,
+                      onTap: _handleTap,
+                      child: Container(
+                        padding: const EdgeInsets.fromLTRB(40, 11, 40, 8),
+                        decoration: BoxDecoration(
+                            color: widget.accent,
+                            border: Border.all(color: lookInk, width: 3)),
+                        child: Text('Got it',
+                            textScaler: MediaQuery.textScalerOf(context)
+                                .clamp(maxScaleFactor: 1.6),
+                            style: lookDisplayStyle('Got it',
+                                fontSize: 27,
+                                color: Scheme.onAccent(widget.accent))),
+                      ),
+                    ),
+                  ]),
+                ),
+              )
+            else if (!widget.peek)
               Positioned(
                 bottom: 80,
                 left: 0,
@@ -160,14 +218,7 @@ class _TapZoneOnboardingState extends State<TapZoneOnboarding>
                       vertical: 10,
                     ),
                     child: Text(
-                      // One-handed: the long-press menu is the controls the
-                      // thumb can reach.
-                      widget.layout == 'thumb'
-                          ? 'Hold the page for controls'
-                          // The Mac shows the chrome on pointer movement.
-                          : isMac
-                              ? 'Move the pointer for controls'
-                              : 'Swipe up for controls',
+                      how,
                       style: TextStyle(
                         color: context.scheme.tx,
                         fontSize: 14,
@@ -237,6 +288,44 @@ class _ZoneContent extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Look D: the whole zone in one color, white for back and the highlight for
+/// next, with what it does in big letters.
+class _LookZone extends StatelessWidget {
+  const _LookZone(
+      {required this.back, required this.peek, required this.accent});
+
+  final bool back, peek;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final fill = back ? Colors.white : accent;
+    final on = Scheme.onAccent(fill);
+    final word = back ? 'Back' : 'Next';
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: fill.withValues(alpha: peek ? .38 : .88),
+        border: Border.all(color: lookInk, width: 2),
+      ),
+      child: Center(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Text(word,
+                  style: lookDisplayStyle(word, fontSize: 36, color: on)),
+              Text('Tap here',
+                  style: TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w600, color: on)),
+            ]),
+          ),
         ),
       ),
     );

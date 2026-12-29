@@ -6,6 +6,9 @@ import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../services/scrubber_geometry.dart';
 import '../services/chapter_merge.dart';
+import 'look_parts.dart' show lookDisplayStyle;
+import 'look_reader.dart';
+import 'look_theme.dart';
 import 'shimmer_box.dart';
 
 /// Full-screen scrollable grid of every page in the current issue. Tapping a
@@ -85,7 +88,10 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => LookChrome(builder: _build);
+
+  Widget _build(BuildContext context) {
+    final look = lookOn(context);
     final width = MediaQuery.of(context).size.width;
     final columns = pageGridColumns(width);
 
@@ -94,6 +100,12 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
       appBar: AppBar(
         backgroundColor: Colors.black,
         foregroundColor: Colors.white,
+        surfaceTintColor: look ? Colors.transparent : null,
+        centerTitle: look ? false : null,
+        titleSpacing: look ? 4 : null,
+        titleTextStyle: look
+            ? lookDisplayStyle('pages', fontSize: 30, color: Colors.white)
+            : null,
         title: Text('${widget.totalPages} pages'),
         leading: IconButton(
           tooltip: 'Close',
@@ -112,9 +124,9 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
                 childAspectRatio: _aspectRatio,
               ),
               itemCount: widget.totalPages,
-              itemBuilder: (context, index) => _pageTile(index),
+              itemBuilder: _pageTile,
             )
-          : _sectionedBody(columns),
+          : _sectionedBody(columns, look),
     );
   }
 
@@ -137,7 +149,7 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
     return out;
   }
 
-  Widget _sectionedBody(int columns) {
+  Widget _sectionedBody(int columns, bool look) {
     final sections = _sections();
     final slivers = <Widget>[];
     for (final s in sections) {
@@ -146,7 +158,10 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
             child: Text(s.title!,
-                style: const TextStyle(
+                style: look
+                    ? lookDisplayStyle(s.title!,
+                        fontSize: 24, color: Colors.white)
+                    : const TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: Colors.white)),
@@ -163,7 +178,7 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
             childAspectRatio: _aspectRatio,
           ),
           delegate: SliverChildBuilderDelegate(
-            (ctx, i) => _pageTile(s.start + i),
+            (ctx, i) => _pageTile(ctx, s.start + i),
             childCount: s.end - s.start,
           ),
         ),
@@ -172,7 +187,9 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
     return CustomScrollView(controller: _controller, slivers: slivers);
   }
 
-  Widget _pageTile(int index) {
+  Widget _pageTile(BuildContext context, int index) {
+    final look = lookOn(context);
+    final corner = look ? null : BorderRadius.circular(4);
     // When parked on the end card, currentPage == totalPages (one past the last
     // index), so no cell is highlighted — intentional.
     final isCurrent = index == widget.currentPage;
@@ -186,7 +203,7 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
         children: [
           Positioned.fill(
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(4),
+              borderRadius: corner ?? BorderRadius.zero,
               child: _localThumb(context, index) ?? CachedNetworkImage(
                 imageUrl: widget.pageUrlBuilder(index),
                 httpHeaders: imageHeadersOf(context, widget.pageUrlBuilder(index)),
@@ -201,28 +218,44 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
             Positioned.fill(
               child: Container(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  border: Border.all(color: widget.accent, width: 3),
+                  borderRadius: corner,
+                  border:
+                      Border.all(color: widget.accent, width: look ? 5 : 3),
                 ),
               ),
             ),
           if (isBookmarked)
             Positioned(
-              top: 4,
-              right: 4,
+              top: look ? 0 : 4,
+              right: look ? 5 : 4,
               child: Container(
-                padding: const EdgeInsets.all(2),
+                padding: EdgeInsets.all(look ? 3 : 2),
                 decoration: BoxDecoration(
                   color: widget.accent,
-                  borderRadius: BorderRadius.circular(3),
+                  borderRadius: look ? null : BorderRadius.circular(3),
                 ),
-                child: Icon(Icons.bookmark, size: 12, color: Scheme.onAccent(widget.accent)),
+                child: Icon(Icons.bookmark,
+                    size: look ? 16 : 12, color: Scheme.onAccent(widget.accent)),
               ),
             ),
           Positioned(
-            bottom: 2,
-            left: 4,
-            child: Text('${index + 1}',
+            bottom: look ? 0 : 2,
+            left: look ? 0 : 4,
+            child: look
+                ? Container(
+                    color: isCurrent ? widget.accent : Colors.black,
+                    padding: const EdgeInsets.fromLTRB(6, 2, 6, 1),
+                    child: Text('${index + 1}',
+                        textScaler: MediaQuery.textScalerOf(context)
+                            .clamp(maxScaleFactor: 1.4),
+                        style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: isCurrent
+                                ? Scheme.onAccent(widget.accent)
+                                : Colors.white)),
+                  )
+                : Text('${index + 1}',
                 style: context.monoCaption
                     .copyWith(fontSize: 9, color: Colors.white70)),
           ),

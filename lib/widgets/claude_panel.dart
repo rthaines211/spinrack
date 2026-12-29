@@ -3,6 +3,9 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
+import 'look_reader.dart';
+import 'look_theme.dart';
+
 /// Reader's Claude panel: off, solid (interactive), or see-through (touches
 /// fall through to the comic). The rail button cycles them in that order.
 enum ClaudePanelMode {
@@ -49,10 +52,13 @@ class ClaudePanel extends StatelessWidget {
               child: Padding(
                 // Top clears the reader's title tag (Close lives there).
                 padding: const EdgeInsets.fromLTRB(12, 84, 12, 12),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: const _ClaudeWeb(),
-                ),
+                // Never swapped: the web view would load again.
+                child: lookOn(context)
+                    ? const LookChromeBox(child: _ClaudeWeb())
+                    : ClipRRect(
+                        borderRadius: BorderRadius.circular(16),
+                        child: const _ClaudeWeb(),
+                      ),
               ),
             ),
           ),

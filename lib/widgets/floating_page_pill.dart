@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
+import 'look_reader.dart';
+import 'look_theme.dart';
 import 'progress_ring.dart';
 
 class FloatingPagePill extends StatefulWidget {
@@ -86,7 +88,19 @@ class _FloatingPagePillState extends State<FloatingPagePill>
               child: Opacity(opacity: _controller.value, child: child),
             );
           },
-          child: ClipRRect(
+          child: lookOn(context)
+              ? LookChromeBox(
+                  padding: const EdgeInsets.fromLTRB(9, 4, 9, 4),
+                  child: Text(
+                      '${widget.currentPage + 1} of ${widget.totalPages}',
+                      textScaler: MediaQuery.textScalerOf(context)
+                          .clamp(maxScaleFactor: 1.4),
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white)),
+                )
+              : ClipRRect(
             borderRadius: BorderRadius.circular(AppTheme.pill),
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
