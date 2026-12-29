@@ -8,7 +8,9 @@ import '../app.dart' show navigatorKey;
 import '../config/layout_breakpoint.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
+import '../providers/accent_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../screens/downloads_screen.dart';
 
 /// App-wide connection alert. Wrap at [MaterialApp.builder] so it overlays the
@@ -156,7 +158,7 @@ String _offlineLabel(int n, {bool pretend = false}) {
   return '${pretend ? 'Pretend offline' : 'Offline'} · $what';
 }
 
-class _OfflineStrip extends StatelessWidget {
+class _OfflineStrip extends ConsumerWidget {
   final double topInset;
   final String label;
   final VoidCallback onTap;
@@ -164,7 +166,11 @@ class _OfflineStrip extends StatelessWidget {
       {required this.topInset, required this.label, required this.onTap});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Look D's yellow tag: amber words would not read on white paper.
+    final look = ref.watch(newLookProvider);
+    final fill = look ? ref.watch(highlightProvider) : context.scheme.s2;
+    final text = look ? Scheme.onAccent(fill) : AppTheme.amber;
     return Material(
       type: MaterialType.transparency,
       child: Semantics(
@@ -174,18 +180,24 @@ class _OfflineStrip extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         child: Container(
           padding: EdgeInsets.fromLTRB(16, topInset + 6, 16, 8),
-          color: context.scheme.s2,
+          decoration: BoxDecoration(
+            color: fill,
+            border: look
+                ? const Border(
+                    bottom: BorderSide(color: Color(0xFF111111), width: 2))
+                : null,
+          ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.cloud_off_rounded, size: 14, color: AppTheme.amber),
+              Icon(Icons.cloud_off_rounded, size: 14, color: text),
               const SizedBox(width: 8),
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w600,
-                  color: AppTheme.amber,
+                  color: text,
                 ),
               ),
             ],

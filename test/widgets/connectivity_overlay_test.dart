@@ -1,3 +1,7 @@
+import 'package:comic_reader_app/config/app_theme.dart';
+import 'package:comic_reader_app/providers/providers.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:comic_reader_app/config/flavor.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -138,5 +142,29 @@ void main() {
       await tester.pump(); // settle the setState
       expect(find.text('Connection lost'), findsNothing);
     });
+  });
+
+  testWidgets('look D: the offline strip is ink on yellow', (tester) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        connectivityProvider.overrideWith(() => FakeConnectivity(false)),
+        activeSourceIdProvider.overrideWith(_Active.new),
+      ],
+      child: const MaterialApp(
+          home: ConnectivityOverlay(child: SizedBox.expand())),
+    ));
+    await tester.pump();
+    final label = find.text('Offline · nothing downloaded');
+    expect(tester.widget<Text>(label).style!.color, const Color(0xFF111111));
+    final strip = tester
+        .widgetList<Container>(
+            find.ancestor(of: label, matching: find.byType(Container)))
+        .first;
+    expect((strip.decoration! as BoxDecoration).color, AppTheme.shopYellow);
   });
 }

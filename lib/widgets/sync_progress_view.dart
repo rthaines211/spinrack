@@ -8,8 +8,10 @@ import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/mirror/sync_progress.dart';
+import 'look_parts.dart';
 import 'shimmer_box.dart';
 
 /// No series progress for this long: the card says "Still working".
@@ -44,7 +46,7 @@ class SyncBar extends ConsumerWidget {
 }
 
 /// The centered sync/scan card over dimmed placeholders.
-class SyncCard extends StatelessWidget {
+class SyncCard extends ConsumerWidget {
   final String title;
   final String line;
   final String? footer;
@@ -65,7 +67,8 @@ class SyncCard extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(newLookProvider)) return _SplashSyncCard(this);
     final s = context.scheme;
     return Stack(
       children: [
@@ -123,6 +126,87 @@ class SyncCard extends StatelessWidget {
             ),
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// [SyncCard] in look D: a heading and a framed bar over empty frames, where
+/// the covers will be.
+class _SplashSyncCard extends ConsumerWidget {
+  final SyncCard card;
+  const _SplashSyncCard(this.card);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.scheme;
+    final still = card.value == null &&
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    final highlight = ref.watch(highlightProvider);
+    final retry = card.onRetry;
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.fromLTRB(20, 28, 20, 120),
+      children: [
+        Semantics(
+          container: true,
+          label: '${card.title}. ${card.line}',
+          excludeSemantics: true,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              LookHeading(card.title, fontSize: 40),
+              const SizedBox(height: 6),
+              Text(card.line,
+                  style: TextStyle(fontSize: 16, height: 1.35, color: s.t2)),
+              if (card.showBar) ...[
+                const SizedBox(height: 16),
+                InkFrame(
+                  child: LinearProgressIndicator(
+                    value: still ? 1 : card.value,
+                    minHeight: 12,
+                    backgroundColor: s.bg,
+                    color: still ? highlight.withValues(alpha: .5) : highlight,
+                  ),
+                ),
+              ],
+              if (card.footer != null) ...[
+                const SizedBox(height: 10),
+                Text(card.footer!,
+                    style: TextStyle(fontSize: 14, height: 1.35, color: s.t2)),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        if (retry != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: LookButton(
+                  label: 'Try again',
+                  colors:
+                      StripeColors(highlight, Scheme.onAccent(highlight)),
+                  onTap: retry),
+            ),
+          )
+        else
+          ExcludeSemantics(
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 14,
+              children: [
+                for (var i = 0; i < 12; i++)
+                  Container(
+                    width: 104,
+                    height: 160,
+                    decoration: BoxDecoration(
+                        color: s.s1, border: Border.all(color: s.hair)),
+                  ),
+              ],
+            ),
+          ),
       ],
     );
   }

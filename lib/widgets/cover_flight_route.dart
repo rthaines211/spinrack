@@ -14,6 +14,12 @@ class CoverAnchor extends StatefulWidget {
 
   /// Corner radius of the cover where it sits; the flight squares it off.
   final double radius;
+
+  /// The image's width over its height, for a cover its box crops (null: the
+  /// box has the cover's shape). The flight opens the crop on its way to the
+  /// page, starting from [alignment], the part the box shows.
+  final double? aspectRatio;
+  final Alignment alignment;
   final Widget child;
 
   const CoverAnchor({
@@ -21,6 +27,8 @@ class CoverAnchor extends StatefulWidget {
     required this.comicId,
     required this.imageUrl,
     this.radius = 4,
+    this.aspectRatio,
+    this.alignment = Alignment.center,
     required this.child,
   });
 
@@ -148,6 +156,8 @@ Route<T> readerRoute<T>(
       from: from,
       image: image,
       radius: anchor.widget.radius,
+      aspectRatio: anchor.widget.aspectRatio,
+      alignment: anchor.widget.alignment,
       child: child,
     ),
   );
@@ -160,6 +170,8 @@ class _CoverFlight extends StatefulWidget {
   final Rect from;
   final ImageProvider image;
   final double radius;
+  final double? aspectRatio;
+  final Alignment alignment;
   final Widget child;
 
   const _CoverFlight({
@@ -169,6 +181,8 @@ class _CoverFlight extends StatefulWidget {
     required this.from,
     required this.image,
     required this.radius,
+    required this.aspectRatio,
+    required this.alignment,
     required this.child,
   });
 
@@ -248,8 +262,12 @@ class _CoverFlightState extends State<_CoverFlight>
     final from = widget.from;
     // Where the page lands: the cover's aspect, contained in the screen
     // (the reader renders BoxFit.contain before any fit-mode zoom).
+    final shape = switch (widget.aspectRatio) {
+      final a? => Size(a, 1),
+      null => from.size,
+    };
     final to = Alignment.center.inscribe(
-      applyBoxFit(BoxFit.contain, from.size, screen).destination,
+      applyBoxFit(BoxFit.contain, shape, screen).destination,
       Offset.zero & screen,
     );
     return AnimatedBuilder(
@@ -282,6 +300,7 @@ class _CoverFlightState extends State<_CoverFlight>
                   child: Image(
                     image: widget.image,
                     fit: BoxFit.cover,
+                    alignment: widget.alignment,
                     gaplessPlayback: true,
                     errorBuilder: (_, _, _) => const SizedBox.shrink(),
                   ),

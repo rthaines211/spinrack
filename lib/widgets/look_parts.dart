@@ -89,19 +89,27 @@ class _StripeTween extends Tween<StripeColors> {
 
 /// Builds with the Stripe colors of [comicId]'s cover: the page's gray until
 /// they are known (only the first time a cover is seen), then a short fade.
-/// With no comic, shop yellow.
+/// With no comic, shop yellow, or still the gray while [loading].
 class CoverStripe extends ConsumerWidget {
   final String? comicId;
+  final bool loading;
   final Widget Function(BuildContext context, StripeColors stripe) builder;
 
-  const CoverStripe({super.key, required this.comicId, required this.builder});
+  const CoverStripe(
+      {super.key,
+      required this.comicId,
+      this.loading = false,
+      required this.builder});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final scheme = context.scheme;
     final id = comicId;
-    final cover =
-        id == null ? CoverColor.none : ref.watch(coverColorProvider(id)).value;
+    final cover = id != null
+        ? ref.watch(coverColorProvider(id)).value
+        : loading
+            ? null
+            : CoverColor.none;
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return TweenAnimationBuilder<StripeColors>(
       tween: _StripeTween(
@@ -255,6 +263,10 @@ class LookButton extends StatelessWidget {
               children: [
                 Expanded(
                   child: Text(label,
+                      // Display type already: it needs less of the system
+                      // text size than the words around it.
+                      textScaler: MediaQuery.textScalerOf(context)
+                          .clamp(maxScaleFactor: 1.8),
                       style: lookDisplayStyle(label,
                           fontSize: 27, color: colors.text)),
                 ),

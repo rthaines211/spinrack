@@ -175,6 +175,54 @@ void main() {
     expect(find.text('reader'), findsOneWidget);
     expect(find.descendant(of: find.byType(Visibility), matching: find.byType(ClipRRect)), findsNothing);
   });
+
+  testWidgets('a cover its box crops flies to its own shape, from the part shown',
+      (t) async {
+    t.view.physicalSize = const Size(800, 600);
+    t.view.devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    // A 2:3 cover in a wide box, showing its top.
+    await t.pumpWidget(noImgAuth(MaterialApp(
+      home: Builder(
+        builder: (context) => Align(
+          alignment: Alignment.topLeft,
+          child: SizedBox(
+            width: 600,
+            height: 300,
+            child: GestureDetector(
+              onTap: () => Navigator.push(
+                  context,
+                  readerRoute(context,
+                      comicId: 'c1', builder: (_) => const Text('reader'))),
+              child: const CoverAnchor(
+                comicId: 'c1',
+                imageUrl: 'http://test/cover',
+                aspectRatio: 2 / 3,
+                alignment: Alignment.topCenter,
+                child: ColoredBox(color: Colors.blue),
+              ),
+            ),
+          ),
+        ),
+      ),
+    )));
+    await t.tap(find.byType(CoverAnchor));
+    await t.pump();
+    await t.pump();
+    expect(t.getRect(_flyer), const Rect.fromLTWH(0, 0, 600, 300));
+    expect(
+        t
+            .widget<Image>(
+                find.descendant(of: _flyer, matching: find.byType(Image)))
+            .alignment,
+        Alignment.topCenter);
+    await t.pump(const Duration(milliseconds: 380));
+    final landed = t.getRect(_flyer);
+    expect(landed.width, closeTo(400, 0.5));
+    expect(landed.height, closeTo(600, 0.5));
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(seconds: 5));
+  });
 }
 
 
