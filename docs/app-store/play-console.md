@@ -68,16 +68,21 @@ name.
 - **Phone check**: a new personal account must prove it has a real Android
   phone (Android 10+, not rooted) by scanning a code with the Play Console
   app. An emulator doesn't pass. (…/answer/14316361)
-- **What the public sees**: a personal account shows the legal name, country
-  and developer email, and the **full legal address once the app sells
-  anything**, which Pro does. (…/answer/13628312)
-- **Organization account** (Ryan's pick, Dec 29): no 12-tester test. Needs a
-  D-U-N-S number, an organization website and phone number, and may ask for
-  an organization document and a government ID. The name and address in the
-  Google payments profile must match the Dun & Bradstreet record. The public
-  sees the legal name, legal address, developer email and developer phone.
-  D-U-N-S is free; Google says up to 30 days, Dun & Bradstreet up to 30
-  business days. (same page, and …/answer/10841920)
+- **What the public sees** (personal account, checked 2026-12-29): legal
+  name, country and developer email; the **full legal address once the app
+  sells anything**, in any country. (…/answer/13628312) The payments profile
+  takes no PO box. (…/answer/7161426)
+- **Trader declaration** (new; at sign-up for a new account, by 2027-02-01
+  for others): from 2027-03-01 an individual who is a trader has address and
+  phone shown to users everywhere. Paid apps, purchases and ads point to
+  trader. A developer who doesn't distribute in the EEA or UK can declare
+  non-trader. A false declaration can get the apps removed. The answer is
+  Ryan's to give. (…/answer/17594752)
+- **Organization account**: no 12-tester test, but needs a registered
+  business, a free D-U-N-S number (up to 30 business days), a website and a
+  phone. It shows the business's legal address. Ryan has no registered
+  business (Dec 29), so the account is personal; a personal account can be
+  changed to an organization later, not back. (…/answer/16260648)
 - **Fee**: US$25 once; no prepaid cards. (…/answer/6112435)
 - **Google's share** of a sale, first $1M a year: 10% plus 5% for Google's
   billing. (…/answer/16954621)
