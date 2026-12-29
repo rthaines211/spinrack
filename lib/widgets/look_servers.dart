@@ -15,6 +15,10 @@ import '../providers/connectivity_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
+import '../config/cloud_keys.dart';
+import '../screens/cloud_screens.dart';
+import '../services/cloud/cloud_drive.dart' show CloudFolder;
+import 'cloud_button.dart';
 import 'local_import_button.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
@@ -60,6 +64,9 @@ class LookServersPage extends ConsumerWidget {
   final VoidCallback onAdd;
   final ValueChanged<ServerSource> onEdit, onSignOut;
 
+  /// A cloud's: another folder as its library, and a new sign-in.
+  final ValueChanged<ServerSource> onFolder, onSignIn;
+
   /// Comics on the device, for the source without a server.
   final int Function(ServerSource) comicCount;
 
@@ -68,6 +75,8 @@ class LookServersPage extends ConsumerWidget {
       required this.onAdd,
       required this.onEdit,
       required this.onSignOut,
+      required this.onFolder,
+      required this.onSignIn,
       required this.comicCount});
 
   @override
@@ -85,6 +94,8 @@ class LookServersPage extends ConsumerWidget {
           comics: s.type == SourceType.local ? comicCount(s) : 0,
           onEdit: () => onEdit(s),
           onSignOut: () => onSignOut(s),
+          onFolder: () => onFolder(s),
+          onSignIn: () => onSignIn(s),
         );
     return Scaffold(
       backgroundColor: context.scheme.bg,
@@ -116,6 +127,8 @@ class LookServersPage extends ConsumerWidget {
                                   ? 230
                                   : 150),
                     ),
+                  if (cloudTypes.isNotEmpty)
+                    SizedBox(width: box.maxWidth, child: const CloudButton()),
                   // Free, and next to any servers.
                   if (!isAndroid && !isMac)
                     SizedBox(
@@ -138,15 +151,18 @@ class _ServerCard extends ConsumerWidget {
   final bool active;
   final double height;
   final int comics;
-  final VoidCallback onEdit, onSignOut;
+  final VoidCallback onEdit, onSignOut, onFolder, onSignIn;
 
   const _ServerCard(this.source,
       {required this.active,
       required this.height,
       required this.comics,
       required this.onEdit,
-      required this.onSignOut});
+      required this.onSignOut,
+      required this.onFolder,
+      required this.onSignIn});
 
+  bool get _cloud => source.type.isCloud;
   bool get _local => source.type == SourceType.local;
   String get _name =>
       _local ? 'On this ${LayoutBreakpoint.deviceNoun}' : source.name;
@@ -160,11 +176,32 @@ class _ServerCard extends ConsumerWidget {
         context,
         (sheet) => LookSheet(
           title: _name,
-          subtitle: _local ? null : _host,
+          subtitle: _local
+              ? null
+              : _cloud
+                  ? source.username
+                  : _host,
           child: Column(children: [
             const LookRule(),
             // Nothing to edit on a source with no address or login.
-            if (!_local)
+            if (_cloud) ...[
+              // The folders are the active source's.
+              if (active)
+                LookRow('Browse folders', icon: Icons.folder_open_rounded,
+                    onTap: () {
+                  Navigator.pop(sheet);
+                  CloudBrowsePage.open(context);
+                }),
+              LookRow('Choose another folder',
+                  icon: Icons.drive_file_move_outline, onTap: () {
+                Navigator.pop(sheet);
+                onFolder();
+              }),
+              LookRow('Sign in again', icon: Icons.login_rounded, onTap: () {
+                Navigator.pop(sheet);
+                onSignIn();
+              }),
+            ] else if (!_local)
               LookRow('Edit address or login', icon: Icons.edit_outlined,
                   onTap: () {
                 Navigator.pop(sheet);
@@ -182,6 +219,12 @@ class _ServerCard extends ConsumerWidget {
       );
 
   String get _host => Uri.tryParse(source.baseUrl)?.host ?? source.baseUrl;
+
+  /// A cloud's library folder, by name.
+  String get _folder {
+    final f = CloudFolder.decode(source.catalogPath);
+    return f == null || f.isWhole ? 'Everything' : f.name;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -210,8 +253,11 @@ class _ServerCard extends ConsumerWidget {
             ? '1 comic you imported'
             : '$comics comics you imported'
         : [
-            source.type.label,
-            series == null ? _host : '$series series',
+            _cloud ? _folder : source.type.label,
+            if (series != null)
+              '$series series'
+            else if (!_cloud)
+              _host,
           ].join(', ');
     final fill = ref.watch(highlightProvider);
     final word = switch (sign) {

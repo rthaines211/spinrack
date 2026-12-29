@@ -121,7 +121,11 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                           : signedOut
                               ? 'Signed out'
                               : 'Offline',
-                      sub: signedOut ? 'Wrong password' : null,
+                      sub: !signedOut
+                          ? null
+                          : ref.watch(isCloudSourceProvider)
+                              ? 'Sign in again'
+                              : 'Wrong password',
                       icon: signedOut
                           ? Icons.lock_outline_rounded
                           : Icons.public_rounded,

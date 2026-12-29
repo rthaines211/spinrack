@@ -11,6 +11,11 @@ import '../models/series.dart';
 import '../config/source_urls.dart';
 import '../models/server_source.dart';
 import '../services/download_manager.dart';
+import '../services/cloud/cloud_client.dart' show isCloudWholeFile;
+import '../services/cloud/cloud_drive.dart';
+import '../services/cloud/clouds.dart';
+import '../services/cloud/remote_zip.dart' show NotRemoteZip;
+import '../services/local_pages.dart';
 import '../services/opds_client.dart' show isOpdsFileComic;
 import 'download_provider.dart' show downloadManagerProvider;
 import '../services/api_client.dart';
@@ -55,6 +60,10 @@ class ReaderState {
   final int? currentIssueIndex;
   final bool isOnLastPage;
 
+  /// Its pages are on the device, because its file had to be fetched whole:
+  /// the network has no pages of it.
+  final bool fromFile;
+
   const ReaderState({
     required this.comicId,
     required this.comicPath,
@@ -65,6 +74,7 @@ class ReaderState {
     this.seriesIssues,
     this.currentIssueIndex,
     this.isOnLastPage = false,
+    this.fromFile = false,
   });
 
   SeriesIssue? get nextIssue {
@@ -98,6 +108,7 @@ class ReaderState {
       seriesIssues: seriesIssues ?? this.seriesIssues,
       currentIssueIndex: currentIssueIndex ?? this.currentIssueIndex,
       isOnLastPage: isOnLastPage ?? this.isOnLastPage,
+      fromFile: fromFile,
     );
   }
 }
@@ -170,14 +181,49 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       }
     });
 
-    // A catalog that serves whole files, not pages (Calibre-Web,
-    // BookOrbit): get the file first, then read it from the device like a
-    // download. Free, unlike a download: it's the only way to read these,
-    // and the copy goes when the reader closes (DownloadManager).
-    final source = isOpdsFileComic(comicId) ? ref.read(activeSourceProvider) : null;
-    final fileComic = source?.type == SourceType.opds;
-    final manager = fileComic ? ref.read(downloadManagerProvider) : null;
-    if (source != null && manager != null && isOnline) {
+    final source = ref.read(activeSourceProvider);
+    final manager = ref.read(downloadManagerProvider);
+
+    // A catalog that serves whole files, not pages (Calibre-Web, BookOrbit),
+    // and a cloud's CBR or PDF: get the file first, then read it from the
+    // device like a download. Free, unlike a download: it's the only way to
+    // read these, and the copy goes when the reader closes (DownloadManager).
+    final cloud = source.type.isCloud;
+    var fileComic = cloud
+        ? isCloudWholeFile(comicId)
+        : source.type == SourceType.opds && isOpdsFileComic(comicId);
+
+    ComicInfo? info;
+    String? infoSource;
+    if (cloud && !fileComic) {
+      // Here already: no need to ask the cloud about it.
+      final docs = await ref.read(docsDirProvider.future);
+      if (isDownloadComplete('$docs/downloads/${source.id}/$comicId')) {
+        fileComic = true;
+      } else if (isOnline) {
+        try {
+          info = await _client
+              .getComicInfo(comicId)
+              .timeout(const Duration(seconds: 45));
+          infoSource = 'network';
+        } on NotRemoteZip {
+          // A name that says CBZ on something else, or a zip made in an odd
+          // way: the whole file may still open.
+          fileComic = true;
+        } catch (e) {
+          AppLogger.instance.reader(
+            level: LogLevel.warn,
+            message: 'cloud comic failed to open',
+            context: {'comicId': comicId, 'error': e.toString()},
+          );
+          throw ReaderOpenException(cloudProblemText(
+              e is CloudException ? e.problem : CloudProblem.network,
+              source.type.label));
+        }
+      }
+    }
+
+    if (fileComic && manager != null && isOnline) {
       try {
         await manager.fetchToRead(
           comicId: comicId,
@@ -199,9 +245,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       }
     }
 
-    ComicInfo? info;
-    String? infoSource;
-    if (isOnline && !fileComic) {
+    if (isOnline && !fileComic && !cloud) {
       try {
         info = await _client.getComicInfo(comicId)
             .timeout(const Duration(seconds: 5));
@@ -249,6 +293,13 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
               Directory('$comicDir/pages').listSync().whereType<File>().length;
           info = ComicInfo(title: comicPath, pageCount: pageCount);
           infoSource = 'local';
+          if (cloud) {
+            // The only time a CBR or PDF shows its first page.
+            final first = localPageFile('$comicDir/pages', 0);
+            if (first != null) {
+              Clouds.of(source).keepCover(comicId, first).ignore();
+            }
+          }
         }
       }
     }
@@ -283,6 +334,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       bookmarks: await _mirrorDb.bookmarksFor(comicId),
       seriesIssues: resolvedIssues,
       currentIssueIndex: resolvedIndex,
+      fromFile: fileComic,
     );
   }
 
