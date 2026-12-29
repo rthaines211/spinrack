@@ -5,8 +5,7 @@ import '../config/platform.dart';
 
 /// Intercepts hardware volume key presses by monitoring system volume changes.
 ///
-/// Pins volume near the midpoint (0.5) so both up and down presses are
-/// detectable.
+/// Pins volume at midpoint (0.5) so both up and down presses are detectable.
 /// Hides system volume UI while active. Restores original volume on dispose.
 class VolumeKeyListener extends StatefulWidget {
   final Widget child;
@@ -28,11 +27,7 @@ class VolumeKeyListener extends StatefulWidget {
 
 class _VolumeKeyListenerState extends State<VolumeKeyListener> {
   static const _midpoint = 0.5;
-
-  /// Where the volume really sits when nothing is pressed. Android has whole
-  /// steps (usually 15), so 0.5 lands on 7/15: compared with 0.5 itself, our
-  /// own reset would read as a press down and turn the page back.
-  double _pinned = _midpoint;
+  double? _lastVolume;
   double? _originalVolume;
   bool _listening = false;
 
@@ -65,11 +60,7 @@ class _VolumeKeyListenerState extends State<VolumeKeyListener> {
     await FlutterVolumeController.updateShowSystemUI(false);
     _originalVolume ??= await FlutterVolumeController.getVolume();
     await FlutterVolumeController.setVolume(_midpoint);
-    if (isAndroid) {
-      _pinned = await FlutterVolumeController.getVolume() ?? _midpoint;
-    }
-    // The reader closed while we waited: nothing to listen for.
-    if (!_listening) return;
+    _lastVolume = _midpoint;
     FlutterVolumeController.addListener(_onVolumeChanged);
   }
 
@@ -86,9 +77,11 @@ class _VolumeKeyListenerState extends State<VolumeKeyListener> {
 
   void _onVolumeChanged(double volume) {
     if (!mounted || !widget.enabled) return;
-    if ((volume - _pinned).abs() < 0.001) return; // our own reset
+    final prev = _lastVolume;
+    _lastVolume = volume;
+    if (prev == null || (volume - prev).abs() < 0.001) return;
 
-    if (volume > _pinned) {
+    if (volume > prev) {
       widget.onVolumeUp();
     } else {
       widget.onVolumeDown();
@@ -96,6 +89,7 @@ class _VolumeKeyListenerState extends State<VolumeKeyListener> {
 
     // Reset to midpoint so next press always has room
     FlutterVolumeController.setVolume(_midpoint);
+    _lastVolume = _midpoint;
   }
 
   @override

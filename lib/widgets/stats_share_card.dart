@@ -9,7 +9,6 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../config/app_theme.dart';
-import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/stats_summary.dart';
 import 'spinrack_mark.dart';
@@ -160,7 +159,7 @@ Future<void> shareStatsCard(BuildContext context, StatsSummary summary, Color ac
     final file = File(p.join((await getTemporaryDirectory()).path, 'gutter-stats.png'));
     await file.writeAsBytes(png);
     await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
-        text: 'Read with SpinRack: $shareLink',
+        text: 'Read with SpinRack: https://apps.apple.com/app/id6831270255',
         sharePositionOrigin: origin);
   } catch (e) {
     debugPrint('share stats: $e');
