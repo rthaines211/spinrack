@@ -19,6 +19,19 @@ class LayoutBreakpoint {
   static bool isDesktop(BuildContext context) =>
       isMac && MediaQuery.sizeOf(context).width >= desktop;
 
+  /// A window big enough for two comic pages side by side once it's wider
+  /// than tall: the Mac, an iPad or tablet, an unfolded foldable. 600 on the
+  /// short side, so a phone held sideways (about 440 tall) stays on one page.
+  static bool offersTwoPages(BuildContext context) =>
+      isMac || MediaQuery.sizeOf(context).shortestSide >= 600;
+
+  /// [offersTwoPages], and turned that way now. An upright iPad keeps single
+  /// pages and shows two when it's turned sideways.
+  static bool fitsTwoPages(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return isMac || (offersTwoPages(context) && size.width > size.height);
+  }
+
   /// The detail panel's share of a split view: 46% portrait, 40% landscape;
   /// on a foldable with a vertical hinge (or a half-open fold) the panel
   /// takes the side right of it, so neither pane straddles the crease.

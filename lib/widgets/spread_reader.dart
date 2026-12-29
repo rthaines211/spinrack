@@ -8,9 +8,10 @@ import 'package:path/path.dart' as p;
 import '../providers/providers.dart';
 import 'zoom_wrapper.dart';
 
-/// The Mac's two-page layout: one PageView over spread units (1-2 page
-/// indices each, from `pairPages`), each unit fit to the window and
-/// pinch-zoomable. Zoom steps, curl and guided view stay in PageReader.
+/// The two-page layout (the Mac, and an iPad held sideways): one PageView over
+/// spread units (1-2 page indices each, from `pairPages`), each unit fit to
+/// the window and pinch-zoomable. Zoom steps, curl and guided view stay in
+/// PageReader.
 class SpreadReader extends StatefulWidget {
   const SpreadReader({
     super.key,
@@ -24,7 +25,24 @@ class SpreadReader extends StatefulWidget {
     this.background = Colors.black,
     this.endCardBuilder,
     this.onPageFailed,
+    this.onPageProvider,
+    this.transformationController,
+    this.isZoomed = false,
+    this.onZoomChanged,
+    this.onTransformEnd,
+    this.allowPan,
   });
+
+  /// As PageReader's: the provider each page was drawn with.
+  final void Function(int page, ImageProvider provider)? onPageProvider;
+
+  /// The reader's zoom, shared by every unit as PageReader's pages share it.
+  /// While [isZoomed], a drag pans and the PageView holds still.
+  final TransformationController? transformationController;
+  final bool isZoomed;
+  final ValueChanged<bool>? onZoomChanged;
+  final ValueChanged<Matrix4>? onTransformEnd;
+  final bool Function()? allowPan;
 
   /// A page couldn't be shown (load error, missing local file): the reader
   /// still has to hand over from the cover flight.
@@ -100,6 +118,7 @@ class _SpreadReaderState extends State<SpreadReader> {
     final provider = _provider(page);
     if (provider == null) return _broken();
     if (widget.onImageLoaded != null && _sized.add(page)) {
+      widget.onPageProvider?.call(page, provider);
       final stream = provider.resolve(ImageConfiguration.empty);
       late final ImageStreamListener listener;
       // One size is enough; a held listener keeps the decoded page alive
@@ -146,6 +165,7 @@ class _SpreadReaderState extends State<SpreadReader> {
       child: PageView.builder(
         controller: widget.controller,
         reverse: widget.rtl,
+        physics: widget.isZoomed ? const NeverScrollableScrollPhysics() : null,
         itemCount: units.length + (widget.endCardBuilder != null ? 1 : 0),
         onPageChanged: (i) => widget.onPageChanged(i >= units.length
             ? units.last.last + 1
@@ -159,6 +179,10 @@ class _SpreadReaderState extends State<SpreadReader> {
           final shown = widget.rtl ? unit.reversed.toList() : unit;
           return ZoomWrapper(
             key: ValueKey(unit.join(',')),
+            externalController: widget.transformationController,
+            onZoomChanged: widget.onZoomChanged,
+            onTransformEnd: widget.onTransformEnd,
+            allowPan: widget.allowPan,
             child: Row(
               children: [
                 for (var j = 0; j < shown.length; j++)
