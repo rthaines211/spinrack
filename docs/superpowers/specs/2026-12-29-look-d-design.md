@@ -141,3 +141,11 @@ Ryan's ask, Dec 29 2026: the new look includes how things move. The parts are in
 - **Edit sheets** (rename, metadata, new file names, smart filters) are `LookSheet`s. `showAppSheet` opens a sheet in the look that is on. A smart filter's conditions read as words, and its status is picked, not typed.
 - **`lookTheme`** (in `look_theme.dart`, applied in `app.dart`) draws Flutter's own dialogs, menus, fields and buttons square and in ink, for whatever has no part of its own.
 
+## Your own screens (step 7, second part)
+
+- **Creators** (`look_creators.dart`): the one you read most on the highlight color with their covers, then a list with initials (`LookInitials`, a color of their own that stays the same). A creator's page is a grid: whole covers for what's in the Library, dashed frames with the name for what isn't. It opens on All, not on the role with the most. Newest first, no year headings.
+- **Story arcs** (`look_arcs.dart`): rows under headings, in progress first with what's next and a bar. An arc's page wears the cover of the issue its button opens. Issues Mylar knows and the Library lacks are only counted, because the server doesn't say which they are. In the editor, Add issue and Paste list stay at the foot; pasted lines that match nothing are rows to dismiss.
+- **Review** (`look_review.dart`): two covers and one big button. With no guess, that button is Search. The next pair comes in from the right. Comic Vine and GCD are segments when both have hits.
+- **Remote and Recap** (`look_remote.dart`): whole pages in the highlight color. Back and Next take the cover's color, or black where that is too close to the page's.
+- **Connection logs** take the look inside `log_viewer_screen.dart`. The labeller keeps its own page; `lookTheme` squares its controls.
+

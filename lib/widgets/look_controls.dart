@@ -278,7 +278,9 @@ class LookSegments<T> extends ConsumerWidget {
 class LookPlainButton extends StatelessWidget {
   final String label;
   final IconData? icon;
-  final VoidCallback onTap;
+
+  /// Null while it can't be used.
+  final VoidCallback? onTap;
 
   const LookPlainButton(this.label,
       {super.key, this.icon, required this.onTap});
@@ -287,18 +289,22 @@ class LookPlainButton extends StatelessWidget {
   Widget build(BuildContext context) => Semantics(
         container: true,
         button: true,
+        enabled: onTap != null,
         label: label,
         excludeSemantics: true,
         onTap: onTap,
         child: FocusTap(
           onTap: () {
+            if (onTap == null) return;
             HapticFeedback.selectionClick();
-            onTap();
+            onTap!();
           },
           ring: context.scheme.tx,
           radius: 0,
           pressedColor: lookPressed(context),
-          child: Container(
+          child: Opacity(
+            opacity: onTap == null ? .45 : 1,
+            child: Container(
             constraints: const BoxConstraints(minHeight: 50),
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             decoration: BoxDecoration(
@@ -323,6 +329,7 @@ class LookPlainButton extends StatelessWidget {
                 ),
               ],
             ),
+          ),
           ),
         ),
       );
@@ -730,7 +737,7 @@ class _NameSheetState extends State<_NameSheet> {
       );
 }
 
-/// A framed box to type a name in; it has the keyboard at once.
+/// A framed box to type a name in.
 class LookNameBox extends StatelessWidget {
   final TextEditingController controller;
   final String hint;
@@ -742,6 +749,9 @@ class LookNameBox extends StatelessWidget {
   final String? error;
   final ValueChanged<String>? onChanged;
   final VoidCallback onSubmitted;
+
+  /// Takes the keyboard as it opens.
+  final bool autofocus;
   const LookNameBox(
       {super.key,
       required this.controller,
@@ -749,6 +759,7 @@ class LookNameBox extends StatelessWidget {
       this.suffix = '',
       this.error,
       this.onChanged,
+      this.autofocus = true,
       required this.onSubmitted});
 
   @override
@@ -760,7 +771,7 @@ class LookNameBox extends StatelessWidget {
         borderSide: BorderSide(color: color, width: width));
     return TextField(
       controller: controller,
-      autofocus: true,
+      autofocus: autofocus,
       textCapitalization: TextCapitalization.sentences,
       cursorColor: s.tx,
       style: TextStyle(fontSize: 17, color: s.tx),

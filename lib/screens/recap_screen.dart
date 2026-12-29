@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
+import '../widgets/look_remote.dart';
+import '../widgets/look_theme.dart' show lookOn;
 
 class RecapScreen extends StatelessWidget {
   final String seriesId;
@@ -9,6 +11,7 @@ class RecapScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (lookOn(context)) return LookRecapPage(seriesId);
     return Scaffold(
       backgroundColor: context.scheme.bg,
       appBar: AppBar(

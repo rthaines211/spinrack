@@ -211,3 +211,47 @@ CreatorRoleGroup defaultGroup(List<BibliographyVolume> vols) {
   }
   return best;
 }
+
+enum CreatorFilter { all, writers, artists }
+
+enum CreatorSort { mostSeries, aToZ }
+
+bool _sameCreator(CreatorSummary a, CreatorSummary b) => a.id != 0 && b.id != 0
+    ? a.id == b.id
+    : a.name.toLowerCase() == b.name.toLowerCase();
+
+bool _matchesRole(CreatorSummary c, CreatorFilter f) => switch (f) {
+      CreatorFilter.all => true,
+      CreatorFilter.writers =>
+        c.roles.any((r) => roleGroup(r) == CreatorRoleGroup.writer),
+      CreatorFilter.artists =>
+        c.roles.any((r) => roleGroup(r) == CreatorRoleGroup.art),
+    };
+
+/// "writer" as it is shown: "Writer".
+String creatorRole(String s) =>
+    s.isEmpty ? s : s[0].toUpperCase() + s.substring(1).toLowerCase();
+
+/// Everyone but [spotlight], narrowed by [query] and [filter], in [sort] order.
+List<CreatorSummary> visibleCreators(
+  List<CreatorSummary> creators,
+  CreatorSummary? spotlight,
+  String query,
+  CreatorFilter filter,
+  CreatorSort sort,
+) {
+  final q = query.trim().toLowerCase();
+  final list = creators.where((c) {
+    if (spotlight != null && _sameCreator(c, spotlight)) return false;
+    if (q.isNotEmpty && !c.name.toLowerCase().contains(q)) return false;
+    return _matchesRole(c, filter);
+  }).toList();
+  list.sort((a, b) {
+    if (sort == CreatorSort.mostSeries) {
+      final byCount = b.seriesIds.length.compareTo(a.seriesIds.length);
+      if (byCount != 0) return byCount;
+    }
+    return a.name.toLowerCase().compareTo(b.name.toLowerCase());
+  });
+  return list;
+}

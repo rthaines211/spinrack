@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../widgets/creator_detail_panel.dart';
 
 class CreatorDetailScreen extends ConsumerWidget {
@@ -17,7 +18,9 @@ class CreatorDetailScreen extends ConsumerWidget {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     return Scaffold(
       backgroundColor: context.scheme.bg,
-      appBar: AppBar(backgroundColor: context.scheme.bg),
+      appBar: ref.watch(newLookProvider)
+          ? null
+          : AppBar(backgroundColor: context.scheme.bg),
       body: CreatorDetailPanel(creatorId: creatorId, name: name, accent: accent),
     );
   }

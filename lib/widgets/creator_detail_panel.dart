@@ -11,12 +11,15 @@ import '../models/creator_profile.dart';
 import '../models/series.dart';
 import '../providers/creator_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../screens/creator_detail_screen.dart';
 import '../screens/series_detail_screen.dart';
 import '../services/creator_view.dart';
 import '../services/mirror/mirror_database.dart';
+import 'look_creators.dart';
+import 'look_theme.dart';
 import 'shimmer_box.dart';
 import 'volume_info_sheet.dart';
 
@@ -94,10 +97,14 @@ Future<void> openCreator(
     return;
   }
 
-  final chosen = await showModalBottomSheet<PersonMatch>(
-    context: context,
-    backgroundColor: Colors.transparent,
-    builder: (_) => _PersonMatchSheet(matches: matches),
+  final look = lookOn(context);
+  final chosen = await showAppSheet<PersonMatch>(
+    context,
+    (_) => look
+        ? LookPersonSheet(name, matches)
+        : _PersonMatchSheet(matches: matches),
+    color: Colors.transparent,
+    isScrollControlled: false,
   );
   if (chosen != null && context.mounted) {
     await Navigator.push(
@@ -185,6 +192,12 @@ class _CreatorDetailPanelState extends ConsumerState<CreatorDetailPanel> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) {
+      return LookCreatorPage(
+          creatorId: widget.creatorId,
+          name: widget.name,
+          onClose: widget.onClose);
+    }
     final key = (id: widget.creatorId, name: widget.name);
     final profileAsync = ref.watch(creatorProfileProvider(key));
     final mirror = ref.watch(mirrorLibraryProvider).value ?? const <MirrorSeries>[];

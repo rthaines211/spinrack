@@ -10,7 +10,9 @@ import '../models/arc.dart';
 import '../models/series.dart';
 import '../providers/accent_provider.dart';
 import '../providers/arc_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../services/arc_shelves.dart';
+import '../widgets/look_arcs.dart';
 import '../widgets/series_action_sheet.dart';
 import '../widgets/shimmer_box.dart';
 import '../providers/user_arc_provider.dart';
@@ -59,6 +61,7 @@ class _ArcDetailScreenState extends ConsumerState<ArcDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) return LookArcPage(widget.arc);
     final arc = widget.arc;
     final issuesAsync = ref.watch(arcIssuesProvider(arc.id));
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;

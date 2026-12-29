@@ -531,7 +531,10 @@ class LookField extends StatelessWidget {
                 hintText: hint,
                 hintStyle: TextStyle(fontSize: 17, color: s.t2),
                 hintMaxLines: 1,
+                // The box around it is the frame; the theme's would be a second.
                 border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(vertical: 8),
               ),

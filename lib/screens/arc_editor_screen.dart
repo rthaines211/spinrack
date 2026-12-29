@@ -4,9 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/user_arc_provider.dart';
 import '../services/arc_list_matcher.dart';
 import '../services/arc_shelves.dart';
+import '../widgets/look_arcs.dart';
+import '../widgets/look_controls.dart' show showLookSheet;
 
 String _label(SeriesIssue i) => issueLabel(i);
 
@@ -50,10 +53,12 @@ class _ArcEditorScreenState extends ConsumerState<ArcEditorScreen> {
   }
 
   Future<void> _paste() async {
-    final text = await showDialog<String>(
-      context: context,
-      builder: (_) => const _PasteDialog(),
-    );
+    final text = await (ref.read(newLookProvider)
+        ? showLookSheet<String>(context, (_) => const LookPasteSheet())
+        : showDialog<String>(
+            context: context,
+            builder: (_) => const _PasteDialog(),
+          ));
     if (text == null || text.trim().isEmpty) return;
     final matches = matchArcList(text, await _loadLibrary());
     if (!mounted) return;
@@ -70,13 +75,20 @@ class _ArcEditorScreenState extends ConsumerState<ArcEditorScreen> {
   Future<void> _pick() async {
     final library = await _loadLibrary();
     if (!mounted) return;
-    final picked = await showModalBottomSheet<SeriesIssue>(
-      context: context,
-      isScrollControlled: true,
-      builder: (_) => _IssuePicker(library: library),
-    );
+    final picked = await (ref.read(newLookProvider)
+        ? showLookSheet<SeriesIssue>(context, (_) => LookIssuePicker(library))
+        : showModalBottomSheet<SeriesIssue>(
+            context: context,
+            isScrollControlled: true,
+            builder: (_) => _IssuePicker(library: library),
+          ));
     if (picked != null) _add(picked);
   }
+
+  void _move(int from, int to) => setState(() {
+        if (to > from) to--;
+        _issues.insert(to, _issues.removeAt(from));
+      });
 
   Future<void> _save() async {
     final name = _name.text.trim();
@@ -93,11 +105,28 @@ class _ArcEditorScreenState extends ConsumerState<ArcEditorScreen> {
   @override
   Widget build(BuildContext context) {
     final canSave = _name.text.trim().isNotEmpty && _issues.isNotEmpty;
+    final title =
+        widget.arcId == null ? 'New reading order' : 'Edit reading order';
+    if (ref.watch(newLookProvider)) {
+      return LookArcEditor(
+        title: title,
+        name: _name,
+        onName: (_) => setState(() {}),
+        issues: _issues,
+        missing: _unmatched,
+        onDropMissing: (line) => setState(() => _unmatched.remove(line)),
+        onMove: _move,
+        onRemove: (i) => setState(() => _issues.removeAt(i)),
+        onAdd: _pick,
+        onPaste: _paste,
+        onSave: canSave ? _save : null,
+      );
+    }
     return Scaffold(
       backgroundColor: context.scheme.bg,
       appBar: AppBar(
         backgroundColor: context.scheme.bg,
-        title: Text(widget.arcId == null ? 'New reading order' : 'Edit reading order'),
+        title: Text(title),
         actions: [
           TextButton(
               onPressed: canSave ? _save : null, child: const Text('Save')),
@@ -144,10 +173,7 @@ class _ArcEditorScreenState extends ConsumerState<ArcEditorScreen> {
             child: ReorderableListView.builder(
               padding: const EdgeInsets.only(bottom: 120),
               itemCount: _issues.length,
-              onReorder: (from, to) => setState(() {
-                if (to > from) to--;
-                _issues.insert(to, _issues.removeAt(from));
-              }),
+              onReorder: _move,
               itemBuilder: (context, i) {
                 final issue = _issues[i];
                 // Remove sits on the left, as in iOS list editing, so it is

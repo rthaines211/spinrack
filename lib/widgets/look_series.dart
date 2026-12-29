@@ -220,7 +220,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
           const SizedBox(height: 4),
           if (!widget.loading) _actions(context),
           if ((_detail.description ?? '').trim().isNotEmpty)
-            _Summary(_detail.description!.trim()),
+            LookSummary(_detail.description!.trim()),
           _Credits(detail: _detail),
           if (one) SizedBox(height: MediaQuery.paddingOf(context).bottom + 28),
         ]),
@@ -454,9 +454,9 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     final read = !_again;
     final actions = [
       if (!ref.watch(isLocalSourceProvider) && ref.watch(connectivityProvider))
-        _Action(Icons.arrow_downward_rounded, 'Download',
+        LookAction(Icons.arrow_downward_rounded, 'Download',
             onTap: widget.onDownload),
-      _Action(read ? Icons.check_circle_outline_rounded : Icons.replay_rounded,
+      LookAction(read ? Icons.check_circle_outline_rounded : Icons.replay_rounded,
           read ? 'Mark read' : 'Mark unread',
           onTap: () => markSeriesWithUndo(context, _detail, read: read)),
     ];
@@ -639,11 +639,11 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
 }
 
 /// A second action under the main button: an icon and a word.
-class _Action extends StatelessWidget {
+class LookAction extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  const _Action(this.icon, this.label, {required this.onTap});
+  const LookAction(this.icon, this.label, {super.key, required this.onTap});
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -683,15 +683,15 @@ class _Action extends StatelessWidget {
 }
 
 /// What the series is about: two lines, and the rest on a tap.
-class _Summary extends StatefulWidget {
+class LookSummary extends StatefulWidget {
   final String text;
-  const _Summary(this.text);
+  const LookSummary(this.text, {super.key});
 
   @override
-  State<_Summary> createState() => _SummaryState();
+  State<LookSummary> createState() => _LookSummaryState();
 }
 
-class _SummaryState extends State<_Summary> {
+class _LookSummaryState extends State<LookSummary> {
   bool _open = false;
 
   @override
@@ -925,9 +925,9 @@ class _TileWords extends StatelessWidget {
 }
 
 /// An issue's cover, however big its box.
-class _IssueCover extends ConsumerWidget {
+class LookIssueCover extends ConsumerWidget {
   final SeriesIssue issue;
-  const _IssueCover(this.issue);
+  const LookIssueCover(this.issue, {super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1016,7 +1016,7 @@ class LookIssueTile extends ConsumerWidget {
               child: SizedBox(
                 width: double.infinity,
                 child: LookCover(
-                  image: _IssueCover(issue),
+                  image: LookIssueCover(issue),
                   read: read,
                   downloaded: here,
                   progress: _pageProgress(issue),
@@ -1163,7 +1163,7 @@ class LookIssueRow extends ConsumerWidget {
                           child: AnimatedOpacity(
                               duration: lookTime(context, lookMove),
                               opacity: read ? .6 : 1,
-                              child: _IssueCover(issue)),
+                              child: LookIssueCover(issue)),
                         ),
                       ),
                       const SizedBox(width: 13),
