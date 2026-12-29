@@ -25,7 +25,7 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
   // it's about how this iPad or phone is held, and the Gutter server's
   // settings row has no column for it, so a fetch would drop it.
   static const _thumbHandKey = 'reader_thumb_hand';
-  // Single or double page layout (Mac): kept on the device like thumbHand.
+  // Single or double page layout: kept on the device like thumbHand.
   static const _pageLayoutKey = 'reader_page_layout';
   // Page-curl sound: kept on the device for the same reason.
   static const _pageSoundKey = 'reader_page_sound';

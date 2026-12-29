@@ -11,7 +11,7 @@ and are rough.
 | Done, deployed | OPDS + KOReader sync in gutter-server (gutter-server PR #2, merged 2026-11-08) | Deployed 2026-11-09; OPDS checked on iPhone; kosync API checked |
 | Later | PDF support in gutter-server | Some DRM-free sales ship only PDF; Humble comic bundles usually offer CBZ too |
 | Later | Mac server app (DMG first, App Store after a spike) | Only helps Gutter server users |
-| Later | Two-page mode | Helps iPad, Duo, Android tablets and desktop |
+| Done | Two-page mode | Mac since Dec 2026; iPad, tablets and an unfolded Duo when held sideways (Aa → Pages) |
 | Later | Windows app | Same Go server and Flutter code; wrapper differs |
 | Skip | Kobo Sync, Send to Kindle | Brittle or one-way; Komga and KCC cover them |
 | Skip | Humble Bundle library integration | No official customer API; see below |
