@@ -1,0 +1,376 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../config/server_url.dart';
+import '../config/shop_colors.dart';
+import '../providers/mac_server_provider.dart';
+import '../providers/navigation_provider.dart';
+import '../providers/providers.dart';
+import '../services/mac_server.dart';
+import 'shop_dialog.dart';
+import 'shop_parts.dart';
+
+/// How to use the code, for the line above a [ConnectDevice].
+const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, go to Add server, '
+    'pick LCS and tap Scan the code in LCS.';
+
+const _passwordInCodePref = 'mac_code_has_password';
+
+/// Whether LCS's scan code carries the password; on until the user picks the
+/// address alone.
+class PasswordInCodeNotifier extends Notifier<bool> {
+  @override
+  bool build() =>
+      ref.watch(sharedPrefsProvider).getBool(_passwordInCodePref) ?? true;
+
+  void set(bool on) {
+    state = on;
+    ref.read(sharedPrefsProvider).setBool(_passwordInCodePref, on);
+  }
+}
+
+final passwordInCodeProvider =
+    NotifierProvider<PasswordInCodeNotifier, bool>(PasswordInCodeNotifier.new);
+
+/// What a device needs to connect: the scan code (with or without the
+/// password, the user's choice), the address and the password. While there is
+/// no server to reach it says where the code will be and offers the button
+/// that gets there. It never claims that a device is connected: the server
+/// doesn't track devices.
+class ConnectDevice extends ConsumerStatefulWidget {
+  /// How long a code with the password stays up after Show Code.
+  static const showFor = Duration(minutes: 2);
+
+  final MacServerStatus status;
+  const ConnectDevice({super.key, required this.status});
+
+  @override
+  ConsumerState<ConnectDevice> createState() => _ConnectDeviceState();
+}
+
+class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
+  bool _showPassword = false;
+
+  /// Running while a code that holds the password is on screen.
+  Timer? _shown;
+  String? _qrFor;
+  Future<Uint8List>? _qr;
+
+  @override
+  void dispose() {
+    _shown?.cancel();
+    super.dispose();
+  }
+
+  void _showCode() => setState(() {
+        _shown?.cancel();
+        _shown = Timer(ConnectDevice.showFor, _hideCode);
+      });
+
+  void _hideCode() {
+    if (_shown == null) return;
+    _shown?.cancel();
+    setState(() {
+      _shown = null;
+      _qrFor = _qr = null;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.status;
+    final c = ShopColors.watch(ref, context);
+    final mac = ref.read(macServerClientProvider);
+    // The page stays mounted behind the others: don't come back to a code
+    // left open.
+    ref.listen(navigationProvider, (_, _) => _hideCode());
+
+    if (!s.isUp) {
+      _shown?.cancel();
+      _shown = null;
+      final (String line, String? label, VoidCallback? onPressed) =
+          switch (s.state) {
+        'starting' => ('Your scan code shows here in a moment.', null, null),
+        'offline' => (
+            'Your scan code shows here once a comics folder is back.',
+            null, // Retry is in Needs attention, on the Server page
+            null
+          ),
+        _ when s.folders.isEmpty => (
+            'Your scan code shows here once LCS has a comics folder.',
+            'Add Folder…',
+            mac.addFolder
+          ),
+        _ => (
+            'The server is off. Start it, and your scan code shows here.',
+            'Start Server',
+            mac.start
+          ),
+      };
+      return _Waiting(line: line, label: label, onPressed: onPressed);
+    }
+    final address = s.urls.where((u) => !u.contains('//127.0.0.1')).firstOrNull;
+    if (address == null) {
+      return const _Waiting(
+          line: "This Mac isn't on a network right now. Connect it to Wi-Fi, "
+              'and your scan code shows here.');
+    }
+
+    // No password to put in: the keychain didn't give it.
+    final withPassword = ref.watch(passwordInCodeProvider) && s.password.isNotEmpty;
+    final hidden = withPassword && _shown == null;
+    if (!hidden) {
+      final text = withPassword ? serverCodeText(address, s.password) : address;
+      if (text != _qrFor) {
+        _qrFor = text;
+        _qr = mac.qrCode(text);
+      }
+    }
+
+    Widget field(String label, String value, List<Widget> actions) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: TextStyle(fontSize: 12, color: c.t2)),
+            const SizedBox(height: 1),
+            SelectableText(value,
+                style: TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: actions),
+          ],
+        );
+    ShopButton copy(String v) => ShopButton('Copy',
+        onPressed: () => Clipboard.setData(ClipboardData(text: v)));
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (s.password.isNotEmpty) ...[
+          RadioGroup<bool>(
+            groupValue: withPassword,
+            onChanged: (on) {
+              _hideCode();
+              ref.read(passwordInCodeProvider.notifier).set(on ?? true);
+            },
+            child: const Column(children: [
+              _CodeChoice(
+                value: true,
+                title: 'Code with the password',
+                line: 'One scan connects your device. Anyone who sees this '
+                    'code can get into your server.',
+              ),
+              _CodeChoice(
+                value: false,
+                title: 'Code with the address only',
+                line: 'You type the password on your device. Anyone who sees '
+                    'this code still needs it.',
+              ),
+            ]),
+          ),
+          const SizedBox(height: 12),
+        ],
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Column(children: [
+            _CodeBox(qr: hidden ? null : _qr, onShow: _showCode),
+            if (withPassword && !hidden) ...[
+              const SizedBox(height: 6),
+              ShopButton('Hide Code', onPressed: _hideCode),
+            ],
+          ]),
+          const SizedBox(width: 18),
+          Expanded(
+            child:
+                Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              field('Address', address, [copy(address)]),
+              const SizedBox(height: 10),
+              field('Password', _showPassword ? s.password : '••••••', [
+                ShopButton(_showPassword ? 'Hide' : 'Show',
+                    onPressed: () =>
+                        setState(() => _showPassword = !_showPassword)),
+                copy(s.password),
+              ]),
+            ]),
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
+/// Where the code will be, and the button that gets there.
+class _Waiting extends ConsumerWidget {
+  final String line;
+  final String? label;
+  final VoidCallback? onPressed;
+  const _Waiting({required this.line, this.label, this.onPressed});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Row(children: [
+      Icon(Icons.qr_code_2_rounded, size: 44, color: c.t2),
+      const SizedBox(width: 14),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(line, style: TextStyle(fontSize: 13, height: 1.4, color: c.tx)),
+          if (label case final label?) ...[
+            const SizedBox(height: 8),
+            ShopButton(label, onPressed: onPressed, primary: true),
+          ],
+        ]),
+      ),
+    ]);
+  }
+}
+
+/// One of the two codes, with what it does.
+class _CodeChoice extends ConsumerWidget {
+  final bool value;
+  final String title, line;
+  const _CodeChoice(
+      {required this.value, required this.title, required this.line});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    // Not a RadioListTile: it reports a height too small for the card's
+    // IntrinsicHeight once its line wraps.
+    return MergeSemantics(
+      child: InkWell(
+        canRequestFocus: false, // the radio takes the keyboard
+        borderRadius: BorderRadius.circular(6),
+        onTap: () => RadioGroup.maybeOf<bool>(context)?.onChanged(value),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox.square(
+              dimension: 18,
+              child: Radio<bool>(
+                value: value,
+                activeColor: c.accent,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity:
+                    const VisualDensity(horizontal: -4, vertical: -4),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(title,
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: c.tx)),
+                  const SizedBox(height: 1),
+                  Text(line,
+                      style:
+                          TextStyle(fontSize: 12, height: 1.35, color: c.t2)),
+                ],
+              ),
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The QR code, or, while [qr] is null, its place with Show Code in it.
+class _CodeBox extends ConsumerWidget {
+  static const _size = 156.0;
+  final Future<Uint8List>? qr;
+  final VoidCallback onShow;
+  const _CodeBox({required this.qr, required this.onShow});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final qr = this.qr;
+    if (qr == null) {
+      return Container(
+        width: _size,
+        height: _size,
+        decoration: BoxDecoration(
+          color: c.well,
+          border: Border.all(color: c.hair),
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
+          Icon(Icons.qr_code_2_rounded, size: 48, color: c.t2),
+          const SizedBox(height: 10),
+          ShopButton('Show Code', onPressed: onShow, primary: true),
+        ]),
+      );
+    }
+    return Container(
+      width: _size,
+      height: _size,
+      padding: const EdgeInsets.all(7),
+      decoration: BoxDecoration(
+          color: Colors.white, borderRadius: BorderRadius.circular(6)),
+      child: FutureBuilder<Uint8List>(
+        future: qr,
+        builder: (_, snap) => snap.hasData
+            ? Image.memory(snap.data!,
+                filterQuality: FilterQuality.none,
+                gaplessPlayback: true,
+                semanticLabel: 'QR code to connect a device')
+            : const SizedBox.shrink(),
+      ),
+    );
+  }
+}
+
+bool _scanCodeOpen = false;
+
+/// The scan code in a panel over whatever is in front (LCS → Show Scan Code…).
+Future<void> showScanCode(BuildContext context) async {
+  if (_scanCodeOpen) return;
+  _scanCodeOpen = true;
+  try {
+    await showShopPanel<void>(context, width: 460, child: const _ScanCodePanel());
+  } finally {
+    _scanCodeOpen = false;
+  }
+}
+
+class _ScanCodePanel extends ConsumerWidget {
+  const _ScanCodePanel();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = ref.watch(macServerProvider);
+    final c = ShopColors.watch(ref, context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ShopHeading('Connect your iPad or iPhone', size: 20),
+          const SizedBox(height: 6),
+          if (s == null)
+            Text('Checking the server…',
+                style: TextStyle(fontSize: 13, color: c.t2))
+          else ...[
+            if (s.isUp)
+              Text(scanCodeSteps,
+                  style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+            const SizedBox(height: 14),
+            ConnectDevice(status: s),
+          ],
+          const SizedBox(height: 18),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ShopButton('Close', onPressed: () => Navigator.pop(context)),
+          ),
+        ],
+      ),
+    );
+  }
+}

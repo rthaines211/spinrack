@@ -485,10 +485,45 @@ void main() {
       expect(button, findsNothing);
     });
 
-    test('scannedServerUrl takes a plain http(s) address only', () {
-      expect(scannedServerUrl(' $lan/ '), lan);
-      expect(scannedServerUrl('https://x.example.com/lcs'),
-          'https://x.example.com/lcs');
+    testWidgets('a code with the password connects in one scan', (t) async {
+      final sent = <String?>[];
+      final c = await _pump(t, (_, h) async {
+        sent.add(h['Authorization']);
+        return h['Authorization'] ==
+                'Basic ${base64Encode(utf8.encode('spinrack:p w&+%'))}'
+            ? 200
+            : 401;
+      }, scan: () async => serverCodeText(lan, 'p w&+%'));
+      await t.tap(button);
+      await t.pump(); // no settling: the spinner stays until the app moves on
+      await t.pump();
+      expect(sent, hasLength(1));
+      final s = c.read(activeSourceProvider);
+      expect((s.type, s.baseUrl, s.password), (SourceType.custom, lan, 'p w&+%'));
+    });
+
+    testWidgets("a code with an old password says so and doesn't show it",
+        (t) async {
+      final c = await _pump(t, (_, _) async => 401,
+          scan: () async => serverCodeText(lan, 'old-pw'));
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.text('Wrong password'), findsOneWidget);
+      expect(find.text(lan), findsOneWidget);
+      expect(
+          t
+              .widget<TextField>(find.widgetWithText(TextField, 'Password'))
+              .obscureText,
+          isTrue);
+      expect(c.read(activeSourceProvider).baseUrl, isEmpty);
+    });
+
+    test('scannedServer takes LCS codes only', () {
+      expect(scannedServer(' $lan/ '), (url: lan, password: null));
+      expect(scannedServer('https://x.example.com/lcs'),
+          (url: 'https://x.example.com/lcs', password: null));
+      expect(scannedServer(serverCodeText(lan, 'p w&+%#')),
+          (url: lan, password: 'p w&+%#'));
       for (final bad in [
         '',
         'hello',
@@ -498,9 +533,20 @@ void main() {
         'http://me:pw@192.168.1.5:8081',
         '$lan?x=1',
         '$lan#x',
+        'lcs://connect',
+        'lcs://other?url=$lan',
+        'lcs://connect?url=%zz',
+        serverCodeText('ftp://192.168.1.5', 'pw'),
+        serverCodeText('http://me:pw@192.168.1.5', 'pw'),
       ]) {
-        expect(scannedServerUrl(bad), isNull, reason: bad);
+        expect(scannedServer(bad), isNull, reason: bad);
       }
+    });
+
+    test('a code with the password is no web address', () {
+      // SpinRack before this format refuses it, and a camera app has nothing
+      // to open.
+      expect(serverCodeText(lan, 'pw'), startsWith('lcs://connect?'));
     });
   });
 

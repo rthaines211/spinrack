@@ -216,8 +216,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   bool _ok(int? s) => s != null && s >= 200 && s < 300;
 
-  /// Scans the QR code LCS shows, fills in its address and connects, which
-  /// asks for the password when the server wants one.
+  /// Scans the QR code LCS shows, fills in its address and connects: with the
+  /// code's own password when it carries one, else asking for it when the
+  /// server wants one.
   Future<void> _scan() async {
     String? text;
     String? problem;
@@ -235,8 +236,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       problem = "The camera isn't available. Type the address instead.";
     }
     if (!mounted) return;
-    final url = text == null ? null : scannedServerUrl(text);
-    if (url == null) {
+    final server = text == null ? null : scannedServer(text);
+    if (server == null) {
       setState(() {
         _error = problem ??
             "That code isn't a server address. Scan the one LCS shows.";
@@ -244,9 +245,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       });
       return;
     }
-    _urlCtrl.text = url;
+    _urlCtrl.text = server.url;
     _scanned = true;
     _authUrl = null;
+    if (server.password case final password?) {
+      _passCtrl.text = password;
+      _authUrl = server.url;
+    }
     await _connect();
   }
 

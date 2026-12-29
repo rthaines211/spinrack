@@ -240,6 +240,10 @@ void main() {
       await toIpad(t, fake);
       expect(find.text('Read on your iPad'), findsOneWidget);
       expect(find.text('http://192.168.1.20:18081'), findsOneWidget);
+      expect(find.byType(Image), findsNothing); // it holds the password
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      await t.pump();
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('secret-pw'), findsNothing);
       await t.tap(find.text('Show'));
@@ -252,8 +256,7 @@ void main() {
       final fake = await pump(t, [_comics]);
       await toIpad(t, fake);
       expect(
-          find.text(
-              "This Mac isn't on a network right now. Connect it to Wi-Fi to read on your iPad."),
+          find.textContaining("This Mac isn't on a network right now"),
           findsOneWidget);
       expect(find.byType(Image), findsNothing);
     });

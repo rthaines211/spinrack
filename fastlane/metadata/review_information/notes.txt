@@ -19,6 +19,6 @@ Network security: the app connects only to servers the user types in, which are 
 
 OPDS (new in 1.0.3): the server type list also has OPDS, for any OPDS 1.x catalog with page streaming (OPDS-PSE). The demo server has one at the same address plus /opds/v1.2/catalog, with the same username and password. With OPDS, progress stays on the device.
 
-Camera (new after 1.1.1): with the server type LCS (our own free server app), Scan the code in LCS opens the system scanner to read the server's address from the QR code LCS shows. It is optional: the address can be typed. No picture is saved or sent.
+Camera (new after 1.1.1): with the server type LCS (our own free server app), Scan the code in LCS opens the system scanner to read the server's address, and its password if the user put it there, from the QR code LCS shows. It is optional: both can be typed. No picture is saved or sent.
 
 Privacy: no data is collected. No analytics, ads or tracking. Settings, progress and downloads stay on the device and the user's own server.
