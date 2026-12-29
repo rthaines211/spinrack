@@ -6,11 +6,19 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/models/creator.dart';
 import 'package:comic_reader_app/models/free_shelf.dart';
+import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/free_shelf_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/free_shelf_screen.dart';
+import 'package:comic_reader_app/widgets/look_wall.dart';
+
+class _Online extends ConnectivityNotifier {
+  @override
+  bool build() => true;
+}
 
 const _book = FreeBook(
   id: 'young-romance-1',
@@ -47,6 +55,8 @@ Future<void> _pump(WidgetTester t,
   final c = ProviderContainer(overrides: [
     sharedPrefsProvider.overrideWithValue(prefs),
     freeShelfProvider.overrideWith((ref) async => _feed),
+    connectivityProvider.overrideWith(_Online.new),
+    wallCoversProvider.overrideWith((ref) async => const []),
     if (client != null) freeShelfHttpProvider.overrideWithValue(client),
   ]);
   addTearDown(c.dispose);
@@ -115,5 +125,33 @@ void main() {
     await t.pump(const Duration(milliseconds: 400));
     expect(find.widgetWithText(AppBar, 'Add server'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Server address'), findsOneWidget);
+  });
+
+  group('look D', () {
+    setUp(() => newLook = true);
+    tearDown(() => newLook = false);
+
+    testWidgets('a book shows its year, its credit and Download', (t) async {
+      await _pump(t, welcome: false);
+      expect(find.text('Romance'), findsOneWidget);
+      await t.tap(find.text(_book.title));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Rangerhouse'), findsOneWidget);
+      expect(find.text('Download free'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(Duration.zero);
+    });
+
+    testWidgets('the first launch offers it beside the server and Files',
+        (t) async {
+      await _pump(t);
+      expect(find.text('Connect a server'), findsOneWidget);
+      expect(find.text('Import comics from Files'), findsOneWidget);
+      await t.tap(find.text('Pick a free classic'));
+      await t.pumpAndSettle();
+      expect(find.text('Romance'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(Duration.zero);
+    });
   });
 }

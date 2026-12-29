@@ -13,10 +13,12 @@ import '../providers/accent_provider.dart';
 import '../providers/cache_providers.dart';
 import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../services/download_manager.dart';
 import '../widgets/cover_flight_route.dart';
+import '../widgets/look_downloads.dart';
 import 'reader_screen.dart';
 import '../config/layout_breakpoint.dart';
 
@@ -50,6 +52,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) return const LookDownloadsPage();
     final state =
         ref.watch(downloadStateProvider).value ?? const DownloadManagerState();
     // Only the active source's comics: rows open, name and order through it
@@ -150,7 +153,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
               borderRadius: BorderRadius.circular(99),
             ),
             child: Text(
-              '${_formatBytes(_storageBytes)} used',
+              '${formatBytes(_storageBytes)} used',
               style: TextStyle(color: context.scheme.t2, fontSize: 12),
             ),
           ),
@@ -350,13 +353,6 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   }
 }
 
-String _formatBytes(int bytes) {
-  final mb = bytes / (1024 * 1024);
-  return mb >= 1024
-      ? '${(mb / 1024).toStringAsFixed(1)} GB'
-      : '${mb.toStringAsFixed(0)} MB';
-}
-
 /// One series: header with size and "Remove all", then its downloaded issues.
 /// Read state and the issue list for next/previous come from the local
 /// mirror, so this works offline.
@@ -400,7 +396,7 @@ class _SeriesSection extends ConsumerWidget {
               Expanded(
                 child: Text(
                   '$name · ${items.length} '
-                  '${items.length == 1 ? 'issue' : 'issues'} · ${_formatBytes(size)}',
+                  '${items.length == 1 ? 'issue' : 'issues'} · ${formatBytes(size)}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

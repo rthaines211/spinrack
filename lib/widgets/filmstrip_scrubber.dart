@@ -8,6 +8,9 @@ import '../config/scheme.dart';
 import '../services/local_pages.dart';
 import '../services/scrubber_geometry.dart';
 import 'liquid_glass.dart';
+import 'look_controls.dart' show LookSliderThumb;
+import 'look_reader.dart';
+import 'look_theme.dart';
 import 'page_jump_pill.dart';
 import 'shimmer_box.dart';
 
@@ -36,6 +39,9 @@ class FilmstripScrubber extends StatefulWidget {
   /// Passed to the page-jump pill ([PageJumpPill.editing]).
   final ValueNotifier<bool>? jumpEditing;
 
+  /// Look D: the chapter and the time left, beside the page count.
+  final String line;
+
   const FilmstripScrubber({
     super.key,
     required this.currentPage,
@@ -51,6 +57,7 @@ class FilmstripScrubber extends StatefulWidget {
     this.accent = AppTheme.accent,
     this.onOpenGrid,
     this.jumpEditing,
+    this.line = '',
   });
 
   @override
@@ -129,8 +136,12 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
     }
   }
 
+  bool _look = false;
+
   @override
   Widget build(BuildContext context) {
+    _look = lookOn(context);
+    if (_look) return LookChrome(builder: _buildLook);
     return SafeArea(
       top: false,
       child: Padding(
@@ -141,11 +152,11 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _buildThumbnailStrip(),
+              _buildThumbnailStrip(context),
               const SizedBox(height: 4),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: _buildSliderTrack(),
+                child: _buildSliderTrack(context),
               ),
             ],
           ),
@@ -154,7 +165,59 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
     );
   }
 
-  Widget _buildThumbnailStrip() {
+  /// Black from edge to edge, like the bar at the top.
+  Widget _buildLook(BuildContext context) {
+    final words = Text(widget.line,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textScaler:
+            MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
+        style: TextStyle(fontSize: 15, color: context.scheme.t2));
+    return ColoredBox(
+      color: Colors.black,
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(0, 8, 0, 4),
+          child: LayoutBuilder(builder: (context, box) {
+            final wide = box.maxWidth >= 640;
+            return Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _buildThumbnailStrip(context),
+                const SizedBox(height: 4),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: wide
+                      ? Row(children: [
+                          _pill(context),
+                          const SizedBox(width: 12),
+                          Expanded(flex: 3, child: _slider(context)),
+                          if (widget.line.isNotEmpty) ...[
+                            const SizedBox(width: 12),
+                            Flexible(child: words),
+                          ],
+                          _grid(context),
+                        ])
+                      : Column(mainAxisSize: MainAxisSize.min, children: [
+                          Row(children: [
+                            _pill(context),
+                            const SizedBox(width: 12),
+                            Expanded(child: words),
+                            _grid(context),
+                          ]),
+                          SizedBox(height: 36, child: _slider(context)),
+                        ]),
+                ),
+              ],
+            );
+          }),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildThumbnailStrip(BuildContext context) {
     return SizedBox(
       height: 96,
       child: NotificationListener<ScrollNotification>(
@@ -172,13 +235,14 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
           reverse: widget.rtl,
           itemCount: widget.totalPages,
           itemExtentBuilder: (i, _) => _isCurrent(i) ? _currentSlot : _slot,
-          itemBuilder: (context, page) => _buildThumb(page, _isCurrent(page)),
+          itemBuilder: (context, page) =>
+              _buildThumb(context, page, _isCurrent(page)),
         ),
       ),
     );
   }
 
-  Widget _buildThumb(int page, bool isCurrent) {
+  Widget _buildThumb(BuildContext context, int page, bool isCurrent) {
     final isChapterStart = widget.chapterPages.contains(page);
     return Center(
       child: Semantics(
@@ -195,14 +259,18 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
           width: isCurrent ? 68.0 : 48.0,
           height: isCurrent ? 96.0 : 68.0,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(4),
+            borderRadius: _look ? null : BorderRadius.circular(4),
             border: Border.all(
-              color: isCurrent ? widget.accent : context.scheme.hairStrong,
-              width: isCurrent ? 2 : 0.5,
+              color: isCurrent
+                  ? widget.accent
+                  : _look
+                      ? Colors.white
+                      : context.scheme.hairStrong,
+              width: _look ? (isCurrent ? 4 : 1) : (isCurrent ? 2 : 0.5),
             ),
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(3),
+            borderRadius: BorderRadius.circular(_look ? 0 : 3),
             child: Stack(
               children: [
                 Positioned.fill(
@@ -223,7 +291,9 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
                     top: 0,
                     left: 0,
                     right: 0,
-                    child: Container(height: 3, color: AppTheme.amber),
+                    child: Container(
+                        height: _look ? 5 : 3,
+                        color: _look ? widget.accent : AppTheme.amber),
                   ),
               ],
             ),
@@ -234,27 +304,55 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
     );
   }
 
-  Widget _buildSliderTrack() {
+  Widget _buildSliderTrack(BuildContext context) => Row(
+        children: [
+          _pill(context),
+          const SizedBox(width: 10),
+          Expanded(child: _slider(context)),
+          _grid(context),
+        ],
+      );
+
+  Widget _pill(BuildContext context) => PageJumpPill(
+        currentPage: _activePage,
+        totalPages: widget.totalPages,
+        onJump: widget.onPageSelected,
+        accent: widget.accent,
+        editing: widget.jumpEditing,
+      );
+
+  Widget _grid(BuildContext context) => widget.onOpenGrid == null
+      ? const SizedBox.shrink()
+      : Semantics(
+          button: true,
+          label: 'Page grid',
+          child: GestureDetector(
+            key: const Key('filmstripScrubber.gridButton'),
+            onTap: widget.onOpenGrid,
+            behavior: HitTestBehavior.opaque,
+            // 44pt touch target around the 18pt glyph.
+            child: SizedBox.square(
+              dimension: 44,
+              child: Icon(Icons.grid_view,
+                  size: _look ? 24 : 18,
+                  color: _look ? Colors.white : context.scheme.t2),
+            ),
+          ),
+        );
+
+  Widget _slider(BuildContext context) {
     final displayValue = widget.totalPages > 1 ? widget.currentPage.toDouble() : 0.0;
 
-    return Row(
-      children: [
-        PageJumpPill(
-          currentPage: _activePage,
-          totalPages: widget.totalPages,
-          onJump: widget.onPageSelected,
-          accent: widget.accent,
-          editing: widget.jumpEditing,
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: SliderTheme(
+    return SliderTheme(
             data: SliderThemeData(
               trackHeight: 4,
               activeTrackColor: widget.accent,
               inactiveTrackColor: context.scheme.hairStrong,
               thumbColor: widget.accent,
-              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 9),
+              thumbShape: _look
+                  ? const LookSliderThumb()
+                  : const RoundSliderThumbShape(enabledThumbRadius: 9),
+              trackShape: _look ? const RectangularSliderTrackShape() : null,
               overlayShape: const RoundSliderOverlayShape(overlayRadius: 18),
               overlayColor: widget.accent.withValues(alpha: 0.15),
             ),
@@ -281,7 +379,9 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
                         top: 0,
                         bottom: 0,
                         child: IgnorePointer(
-                          child: Container(width: 2, color: AppTheme.amber),
+                          child: Container(
+                              width: 2,
+                              color: _look ? Colors.white : AppTheme.amber),
                         ),
                       ),
                     // Bookmark ticks, painted behind the thumb.
@@ -302,7 +402,9 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
                               height: 14,
                               decoration: BoxDecoration(
                                 color: widget.accent,
-                                borderRadius: BorderRadius.circular(1.5),
+                                borderRadius: _look
+                                    ? null
+                                    : BorderRadius.circular(1.5),
                               ),
                             ),
                           ),
@@ -338,25 +440,6 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
                 );
               },
             ),
-          ),
-        ),
-        if (widget.onOpenGrid != null) ...[
-          Semantics(
-            button: true,
-            label: 'Page grid',
-            child: GestureDetector(
-              key: const Key('filmstripScrubber.gridButton'),
-              onTap: widget.onOpenGrid,
-              behavior: HitTestBehavior.opaque,
-              // 44pt touch target around the 18pt glyph.
-              child: SizedBox.square(
-                dimension: 44,
-                child: Icon(Icons.grid_view, size: 18, color: context.scheme.t2),
-              ),
-            ),
-          ),
-        ],
-      ],
-    );
+          );
   }
 }

@@ -1,66 +1,14 @@
 import AudioToolbox
 import Flutter
 import UIKit
-import UniformTypeIdentifiers
 import UserNotifications
-
-/// The Files picker for comics (`pickComics` on the `files` channel). The
-/// picked files are copied into the app's temp directory (`asCopy`), so the
-/// paths it returns need no security scope; Dart deletes each copy after
-/// importing it. Answers the Flutter result exactly once: the picked paths,
-/// or an empty list on cancel.
-private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
-  private var pending: FlutterResult?
-
-  func pick(_ result: @escaping FlutterResult) {
-    guard pending == nil else {
-      result(FlutterError(code: "busy", message: "A file picker is already open", details: nil))
-      return
-    }
-    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let windows = scenes.flatMap { $0.windows }
-    let window = windows.first(where: { $0.isKeyWindow }) ?? windows.first
-    guard var top = window?.rootViewController else {
-      result(FlutterError(code: "no_view", message: "No view controller to present from", details: nil))
-      return
-    }
-    while let presented = top.presentedViewController {
-      top = presented
-    }
-    // .cbz has no system type: Info.plist imports one, and whatever the
-    // extension resolves to on this device (ours, another app's, or a
-    // dynamic type) is what the files are tagged with.
-    var types: [UTType] = [.zip]
-    if let cbz = UTType(filenameExtension: "cbz") {
-      types.insert(cbz, at: 0)
-    }
-    let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
-    picker.allowsMultipleSelection = true
-    picker.delegate = self
-    pending = result
-    // The default presentation is a sheet on iPhone and iPad: no popover
-    // anchor needed.
-    top.present(picker, animated: true)
-  }
-
-  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-    finish(urls.map { $0.path })
-  }
-
-  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-    finish([])
-  }
-
-  private func finish(_ paths: [String]) {
-    pending?(paths)
-    pending = nil
-  }
-}
 
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var panelBridge: PanelBridge?
+  private var pdfBridge: PdfBridge?
   private var purchaseIntentBridge: PurchaseIntentBridge?
+  private var serverCodeScanner: ServerCodeScanner?
 
   override func application(
     _ application: UIApplication,
@@ -107,7 +55,9 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     panelBridge = PanelBridge(messenger: engineBridge.applicationRegistrar.messenger())
+    pdfBridge = PdfBridge(messenger: engineBridge.applicationRegistrar.messenger())
     purchaseIntentBridge = PurchaseIntentBridge(messenger: engineBridge.applicationRegistrar.messenger())
+    serverCodeScanner = ServerCodeScanner(messenger: engineBridge.applicationRegistrar.messenger())
     PushBridge.shared.attach(messenger: engineBridge.applicationRegistrar.messenger())
     // Sleep timer -> Shortcuts app (shortcuts:// run-shortcut URL).
     FlutterMethodChannel(
@@ -146,10 +96,7 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
         result(nil)
         return
       }
-      if call.method == "pickComics" {
-        comicPicker.pick(result)
-        return
-      }
+      if comicPicker.handle(call, result) { return }
       // Arguments: a path (exclude it), or ["path": String, "exclude": Bool]
       // where false puts the directory back into the backup.
       let args = call.arguments as? [String: Any]

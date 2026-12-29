@@ -8,6 +8,7 @@ import '../services/mirror/cover_syncer.dart';
 import '../services/mirror/mirror_database.dart';
 import '../services/mirror/sync_engine.dart';
 import '../services/mirror/sync_progress.dart';
+import 'mac_server_provider.dart';
 import 'cache_providers.dart';
 import 'providers.dart';
 import 'source_provider.dart';
@@ -86,6 +87,7 @@ final coverSyncerProvider = Provider<CoverSyncer?>((ref) {
 /// Unfiltered mirrored library — base stream for libraryProvider, facets,
 /// and home shelves.
 final mirrorLibraryProvider = StreamProvider<List<MirrorSeries>>((ref) {
+  if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
   return ref.watch(mirrorDbProvider).watchLibrary();
 });
 

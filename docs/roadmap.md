@@ -6,12 +6,12 @@ and are rough.
 | Priority | Item | Why |
 |---|---|---|
 | Now | Xcode 27.x build (macOS 27.2 installed; install Xcode 27.2) | Fills the iPhone Duo inner screen; App Store will require the SDK |
-| Now | PDF test on the demo Komga/Kavita (10 min) | Shows whether app users can already read PDFs |
+| Done | PDFs through Komga and Kavita | Both serve PDF pages as pictures; see PDF below |
 | Next | Android app | Biggest new audience; Komga/Kavita users need no Gutter server |
 | Done, deployed | OPDS + KOReader sync in gutter-server (gutter-server PR #2, merged 2026-11-08) | Deployed 2026-11-09; OPDS checked on iPhone; kosync API checked |
-| Later | PDF support in gutter-server | Some DRM-free sales ship only PDF; Humble comic bundles usually offer CBZ too |
+| Built, on `roadmap` | PDF support in LCS | Some DRM-free sales ship only PDF; Humble comic bundles usually offer CBZ too |
 | Later | Mac server app (DMG first, App Store after a spike) | Only helps Gutter server users |
-| Later | Two-page mode | Helps iPad, Duo, Android tablets and desktop |
+| Done | Two-page mode | Mac since Dec 2026; iPad, tablets and an unfolded Duo when held sideways (Aa → Pages) |
 | Later | Windows app | Same Go server and Flutter code; wrapper differs |
 | Skip | Kobo Sync, Send to Kindle | Brittle or one-way; Komga and KCC cover them |
 | Skip | Humble Bundle library integration | No official customer API; see below |
@@ -73,20 +73,25 @@ and are rough.
 
 ## PDF
 
-- gutter-server: the scanner only adds `.cbz`/`.cbr` (`server/scanner.go:443`,
-  `server/browse.go:20`). PDFs never reach the library. Leftover PDF code: raw
-  download content type (`server/comic.go:214`), writeback skips PDFs, the
-  app's metadata sheet has a PDF caption.
-- Work: a PDF page renderer. Go has no good pure-Go one. Choices: MuPDF (CGO,
-  AGPL), pdfium (CGO), or exec `pdftoppm` (poppler) like `tesseract`. The
-  choice affects the Docker image and the Mac server app.
-- App with Komga/Kavita: no format filter, so PDF books show up. Komga
-  probably renders PDF pages to images; Kavita's web reader uses pdf.js, so
-  `/api/Reader/image` may not serve PDF pages.
-- **Test (do first):** put one public-domain PDF comic in
-  `media-servers/komga-demo/comics`, rescan both demo servers (Komga deep scan
-  + empty trash, Kavita forced scan), open it in Gutter on each. If Kavita
-  fails, hide or label PDF books from Kavita until fixed.
+- **LCS** (local-comic-server, `archive/pdf.go`): the scanner lists PDFs, and
+  every page endpoint serves them as JPEGs drawn on request. Limits are in its
+  `docs/CONFIG.md`. SpinRack needs nothing for it.
+- **Renderer**: PDFium compiled to WebAssembly (go-pdfium, wazero). It is part
+  of the binary, permissively licensed and sandboxed. Not MuPDF: its AGPL would
+  bind the server for good. Not poppler: the Mac app would have to bundle and
+  sign it. It compiles itself to machine code, which macOS allows only with
+  `macos/Runner/Helper.entitlements`; without it a page takes 3 to 40 s.
+- **Not tried yet**: on a Mac (the signed helper, first PDF, a page turn), on a
+  real iPad, and the built Docker image. On the Mac, `helper.log` must not say
+  "drawing pages the slow way".
+- **Komga** 1.30.3 (checked Dec 29, 2026): pages and covers come as JPEG. It
+  answers `Accept: */*`, which iOS background downloads send, with a one-page
+  PDF per page, so an offline copy was unreadable. `DownloadManager` now asks
+  for `image/*`; a PDF book downloaded before that has to be downloaded again.
+- **Kavita** 0.9.2 (same day): pages come as PNG, reader and download, 1080
+  pixels wide unless its PDF resolution setting is raised. It took both test
+  PDFs for one series because their built-in titles match; that is Kavita's own
+  scan.
 
 ## OPDS + KOReader sync (deployed)
 

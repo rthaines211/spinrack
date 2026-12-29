@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../models/reading_progress.dart';
 import '../models/series.dart';
 import 'end_card.dart';
 
@@ -16,6 +17,9 @@ WidgetBuilder buildEndCardPageBuilder({
   required VoidCallback onBackToSeries,
   required VoidCallback onClose,
   String? offlineNote,
+  String comicId = '',
+  String? currentNumber,
+  ValueChanged<ReadingProgress>? onPick,
 }) {
   return (context) => EndCard(
         currentIssueTitle: currentIssueTitle,
@@ -28,5 +32,8 @@ WidgetBuilder buildEndCardPageBuilder({
         onBackToSeries: onBackToSeries,
         onClose: onClose,
         offlineNote: offlineNote,
+        comicId: comicId,
+        currentNumber: currentNumber,
+        onPick: onPick,
       );
 }

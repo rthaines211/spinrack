@@ -7,6 +7,11 @@ import '../config/string_utils.dart';
 import '../models/template_rename_result.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
+import '../providers/new_look_provider.dart';
+import 'look_controls.dart';
+import 'look_motion.dart';
+import 'look_parts.dart';
+import 'look_theme.dart';
 import 'shimmer_box.dart';
 
 /// Displays a dry-run preview of the naming-template renames for a series,
@@ -39,6 +44,11 @@ class _RenamePreviewSheetState extends ConsumerState<RenamePreviewSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) {
+      return FutureBuilder<List<TemplateRenameResult>>(
+          future: _previewFuture,
+          builder: (context, snapshot) => _look(context, snapshot));
+    }
     return SafeArea(
       child: FutureBuilder<List<TemplateRenameResult>>(
         future: _previewFuture,
@@ -52,6 +62,75 @@ class _RenamePreviewSheetState extends ConsumerState<RenamePreviewSheet> {
           final results = snapshot.data ?? [];
           return _buildLoaded(context, results);
         },
+      ),
+    );
+  }
+
+  Widget _look(BuildContext context,
+      AsyncSnapshot<List<TemplateRenameResult>> snapshot) {
+    final s = context.scheme;
+    final results = snapshot.data ?? const <TemplateRenameResult>[];
+    final loading = snapshot.connectionState == ConnectionState.waiting;
+    bool changed(TemplateRenameResult r) =>
+        r.newName.isNotEmpty && r.newName != r.oldName;
+    final n = results.where((r) => changed(r) && !r.conflict).length;
+    return LookSheet(
+      title: 'New file names',
+      subtitle: loading
+          ? 'Working them out…'
+          : snapshot.hasError
+              ? null
+              : n == 0
+                  ? 'They already fit your template'
+                  : 'From your rename template',
+      footer: n == 0
+          ? null
+          : LookButton(
+              label: 'Rename $n ${n == 1 ? 'file' : 'files'}',
+              colors: highlightStripe(ref),
+              busy: _applying,
+              onTap: () => _applyRenames(context)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LookRule(),
+          if (loading)
+            LookPulse(
+              child: Column(children: [
+                for (var i = 0; i < 4; i++)
+                  Container(
+                      height: 44,
+                      margin: const EdgeInsets.only(top: 10),
+                      color: s.s2),
+              ]),
+            )
+          else if (snapshot.hasError)
+            Padding(
+              padding: const EdgeInsets.only(top: 14),
+              child: Text(
+                  "Your server didn't answer with the new names. "
+                  '${snapshot.error}',
+                  style: TextStyle(fontSize: 16.5, height: 1.35, color: s.tx)),
+            )
+          else
+            for (final r in results)
+              LookRow(
+                stripComicExtension(changed(r) ? r.newName : r.oldName),
+                bold: changed(r),
+                color: r.conflict
+                    ? lookBad(s)
+                    : changed(r)
+                        ? null
+                        : s.t2,
+                subtitle: r.conflict
+                    ? 'That name is taken, so '
+                        '${stripComicExtension(r.oldName)} stays'
+                    : changed(r)
+                        ? 'Was ${stripComicExtension(r.oldName)}'
+                        : null,
+                onTap: null,
+              ),
+        ],
       ),
     );
   }
@@ -289,27 +368,15 @@ class _RenamePreviewSheetState extends ConsumerState<RenamePreviewSheet> {
       if (!context.mounted) return;
       navigator.pop();
       messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            skipped > 0
-                ? 'Renamed $appliedCount files, skipped $skipped'
-                : 'Renamed $appliedCount files',
-            style: TextStyle(color: context.scheme.tx),
-          ),
-          backgroundColor: context.scheme.s2,
-          behavior: SnackBarBehavior.floating,
-        ),
+        noteBar(
+            context,
+            skipped > 0 ? 'Renamed $appliedCount files, skipped $skipped' : 'Renamed $appliedCount files'),
       );
     } catch (e) {
       if (mounted) {
         setState(() => _applying = false);
         messenger.showSnackBar(
-          SnackBar(
-            content: Text('Apply failed: $e',
-                style: const TextStyle(color: Colors.white)),
-            backgroundColor: Colors.red.shade800,
-            behavior: SnackBarBehavior.floating,
-          ),
+          noteBar(this.context, 'Apply failed: $e', bad: true),
         );
       }
     }

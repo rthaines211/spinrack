@@ -9,6 +9,9 @@ import '../config/comic_style.dart';
 import '../config/scheme.dart';
 import '../services/bedtime_reminder.dart';
 import 'liquid_glass.dart';
+import 'look_controls.dart';
+import 'look_parts.dart';
+import 'look_theme.dart';
 
 /// Bedtime reminder: a glass card that slides up from the bottom with the
 /// time, a one-tap Start and a 30-minute Later. Only the card takes touches; the page stays
@@ -108,7 +111,52 @@ class _BedtimeCardState extends ConsumerState<BedtimeCard>
           ),
         );
 
-    final card = Container(
+    void act(VoidCallback then) {
+      HapticFeedback.selectionClick();
+      _close(then);
+    }
+
+    final card = lookOn(context)
+        ? Container(
+            padding: const EdgeInsets.fromLTRB(18, 15, 18, 18),
+            decoration: BoxDecoration(
+                color: scheme.bg,
+                border: Border.all(color: scheme.ink, width: 3)),
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.6,
+              child: SingleChildScrollView(
+                  child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const LookHeading('Set a sleep timer?', fontSize: 31),
+                  const SizedBox(height: 4),
+                  Text(
+                      "It's $time. The screen can turn itself off if you doze off.",
+                      style: TextStyle(
+                          fontSize: 16.5, height: 1.35, color: scheme.tx)),
+                  const SizedBox(height: 14),
+                  LookButton(
+                      label: 'Start ${widget.minutes} minutes',
+                      icon: Icons.bedtime_rounded,
+                      colors: highlightStripe(ref),
+                      onTap: () => act(widget.onStart)),
+                  const SizedBox(height: 10),
+                  Row(children: [
+                    Expanded(
+                        child: LookPlainButton('Not tonight',
+                            onTap: () => act(widget.onDismiss))),
+                    const SizedBox(width: 10),
+                    Expanded(
+                        child: LookPlainButton(
+                            'In ${kBedtimeSnooze.inMinutes} min',
+                            onTap: () => act(widget.onSnooze))),
+                  ]),
+                ],
+              )),
+            ),
+          )
+        : Container(
       // Comic styles get the same ink border + hard shadow as the toolbar glass.
       decoration: comic.hardShadow
           ? BoxDecoration(

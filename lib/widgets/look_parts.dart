@@ -47,6 +47,7 @@ class LookHeading extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Semantics(
+        container: true,
         header: true,
         child: Text(
           text,
@@ -135,6 +136,9 @@ class CutPanel extends StatelessWidget {
   final double cut;
   final double band, line;
   final Color color;
+
+  /// The panel's own fill; the page's color when null.
+  final Color? page;
   final Widget child;
 
   const CutPanel.below({
@@ -143,6 +147,7 @@ class CutPanel extends StatelessWidget {
     this.band = 16,
     this.line = 4,
     required this.color,
+    this.page,
     required this.child,
   }) : axis = Axis.vertical;
 
@@ -152,6 +157,7 @@ class CutPanel extends StatelessWidget {
     this.band = 26,
     this.line = 5,
     required this.color,
+    this.page,
     required this.child,
   }) : axis = Axis.horizontal;
 
@@ -160,7 +166,7 @@ class CutPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      _Cut(panel: this, ink: context.scheme.ink, page: context.scheme.bg);
+      _Cut(panel: this, ink: context.scheme.ink, page: page ?? context.scheme.bg);
 }
 
 class _Cut extends SingleChildRenderObjectWidget {
@@ -188,12 +194,13 @@ class _RenderCut extends RenderProxyBox {
   _RenderCut(this.panel, this.ink, this.page);
 
   /// The panel's shape with its cut edge moved out by [out].
-  Path _shape(double out) => panel.axis == Axis.vertical
+  /// [grow] pushes the plain edges out, so the last shape hides the ones under it.
+  Path _shape(double out, [double grow = 0]) => panel.axis == Axis.vertical
       ? (Path()
         ..moveTo(0, panel.cut - out)
         ..lineTo(size.width, -out)
-        ..lineTo(size.width, size.height)
-        ..lineTo(0, size.height)
+        ..lineTo(size.width, size.height + grow)
+        ..lineTo(0, size.height + grow)
         ..close())
       : (Path()
         ..moveTo(panel.cut - out, 0)
@@ -210,7 +217,9 @@ class _RenderCut extends RenderProxyBox {
       (panel.line, ink),
       (0.0, page),
     ]) {
-      context.canvas.drawPath(_shape(out).shift(offset), Paint()..color = fill);
+      // On half a pixel the ink's bottom edge would show as a hairline.
+      context.canvas.drawPath(
+          _shape(out, out == 0 ? 1 : 0).shift(offset), Paint()..color = fill);
     }
     super.paint(context, offset);
   }
@@ -225,34 +234,49 @@ class _RenderCut extends RenderProxyBox {
 class LookButton extends StatelessWidget {
   final String label;
   final StripeColors colors;
-  final VoidCallback onTap;
+
+  /// Null while there is nothing to do yet.
+  final VoidCallback? onTap;
+
+  /// Working on it: it turns where the arrow was, and takes no taps.
+  final bool busy;
 
   /// What VoiceOver says, when [label] alone isn't enough.
   final String? semanticLabel;
+  final IconData icon;
 
   const LookButton({
     super.key,
     required this.label,
     required this.colors,
     required this.onTap,
+    this.busy = false,
     this.semanticLabel,
+    this.icon = Icons.arrow_forward_rounded,
   });
 
   @override
-  Widget build(BuildContext context) => Semantics(
+  Widget build(BuildContext context) {
+    final tap = busy ? null : onTap;
+    return Semantics(
+        container: true,
         button: true,
+        enabled: tap != null,
         label: semanticLabel ?? label,
         excludeSemantics: true,
-        onTap: onTap,
+        onTap: tap,
         child: FocusTap(
           onTap: () {
+            if (tap == null) return;
             HapticFeedback.selectionClick();
-            onTap();
+            tap();
           },
           ring: context.scheme.tx,
           radius: 0,
-          pressedScale: .985,
-          child: Container(
+          pressedScale: tap == null ? 1 : .985,
+          child: Opacity(
+            opacity: tap == null && !busy ? .45 : 1,
+            child: Container(
             constraints: const BoxConstraints(minHeight: 58),
             padding: const EdgeInsets.fromLTRB(18, 6, 14, 4),
             decoration: BoxDecoration(
@@ -271,12 +295,20 @@ class LookButton extends StatelessWidget {
                           fontSize: 27, color: colors.text)),
                 ),
                 const SizedBox(width: 10),
-                Icon(Icons.arrow_forward_rounded, size: 26, color: colors.text),
+                busy
+                    ? SizedBox.square(
+                        dimension: 22,
+                        child: CircularProgressIndicator(
+                            strokeWidth: 3, color: colors.text))
+                    : Icon(icon,
+                        size: 26, color: colors.text),
               ],
             ),
           ),
+          ),
         ),
       );
+  }
 }
 
 /// A square-cornered ink frame, for covers and panels.
@@ -343,6 +375,7 @@ class LookTag extends ConsumerWidget {
     );
     if (onTap == null) return tag;
     return Semantics(
+      container: true,
       button: true,
       label: text,
       excludeSemantics: true,

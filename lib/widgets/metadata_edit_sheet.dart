@@ -5,6 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/metadata_editor.dart';
+import '../providers/new_look_provider.dart';
+import 'look_controls.dart';
+import 'look_parts.dart';
+import 'look_setup.dart' show LookTextBox;
+import 'look_theme.dart';
 
 // ---------------------------------------------------------------------------
 // Constants (Task 7 reuses kIssueFormats / kFormatLabels)
@@ -45,11 +50,10 @@ Future<void> showMetadataEditSheet({
     'Exactly one of series/issue must be non-null',
   );
   HapticFeedback.selectionClick();
-  await showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: Colors.transparent,
-    builder: (_) => MetadataEditSheet(
+  await showAppSheet<void>(
+    context,
+    color: Colors.transparent,
+    (_) => MetadataEditSheet(
       series: series,
       issue: issue,
       seriesId: seriesId,
@@ -273,6 +277,7 @@ class _MetadataEditSheetState extends ConsumerState<MetadataEditSheet> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) return _look(context);
     final bottom = MediaQuery.of(context).viewInsets.bottom;
 
     return Container(
@@ -354,6 +359,64 @@ class _MetadataEditSheetState extends ConsumerState<MetadataEditSheet> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  bool get _pdf =>
+      _isIssueMode && widget.issue!.name.toLowerCase().endsWith('.pdf');
+
+  /// Look D's: the same fields in ink frames, Save at the foot.
+  Widget _look(BuildContext context) {
+    Widget field(String label, TextEditingController c,
+            {bool long = false, bool digits = false}) =>
+        LookTextBox(
+          controller: c,
+          label: label,
+          multiline: long,
+          keyboard: digits ? TextInputType.number : null,
+          formatters: digits ? [FilteringTextInputFormatter.digitsOnly] : null,
+        );
+    return LookSheet(
+      title: _isIssueMode ? 'Edit issue' : 'Edit series',
+      subtitle: _pdf ? 'Kept by your server, not in the PDF itself' : null,
+      footer: LookButton(
+          label: 'Save', colors: highlightStripe(ref), onTap: _save),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: _isIssueMode
+            ? [
+                field('Title', _titleCtrl),
+                field('Number', _numberCtrl),
+                const SizedBox(height: 14),
+                Text('Format',
+                    style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: context.scheme.tx)),
+                const SizedBox(height: 5),
+                LookPick<String?>(
+                  label: 'Format',
+                  options: [
+                    (null, 'Not set'),
+                    for (final f in kIssueFormats) (f, kFormatLabels[f] ?? f),
+                  ],
+                  value: _selectedFormat,
+                  onChanged: (v) => setState(() => _selectedFormat = v),
+                ),
+                field('Writer', _writerCtrl),
+                field('Penciller', _pencillerCtrl),
+                field('Summary', _summaryCtrl, long: true),
+              ]
+            : [
+                field('Name', _nameCtrl),
+                field('Publisher', _publisherCtrl),
+                field('Writer', _seriesWriterCtrl),
+                field('Penciller', _seriesPencillerCtrl),
+                field('Year', _yearCtrl, digits: true),
+                field('Genres, with commas between', _genresCtrl),
+                field('Description', _descriptionCtrl, long: true),
+              ],
       ),
     );
   }

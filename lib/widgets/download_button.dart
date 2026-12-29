@@ -6,8 +6,10 @@ import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../models/download_item.dart';
 import '../providers/download_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../services/download_manager.dart';
 import 'icon_swap.dart';
+import 'look_library.dart';
 
 class DownloadButton extends ConsumerWidget {
   final String comicId;
@@ -34,11 +36,12 @@ class DownloadButton extends ConsumerWidget {
         .where((i) => i.comicId == comicId && i.sourceId == sourceId)
         .firstOrNull;
 
+    final look = ref.watch(newLookProvider);
     Widget icon;
     VoidCallback? tapHandler;
 
     if (item == null) {
-      icon = Icon(Icons.download_rounded, size: 20, color: context.scheme.t2);
+      icon = Icon(Icons.download_rounded, size: look ? 24 : 20, color: look ? context.scheme.tx : context.scheme.t2);
       tapHandler = () {
         HapticFeedback.mediumImpact();
         onTap();
@@ -54,12 +57,14 @@ class DownloadButton extends ConsumerWidget {
             child: CircularProgressIndicator(
               value: item.progress,
               strokeWidth: 2.5,
-              color: accent,
+              color: look ? context.scheme.tx : accent,
               backgroundColor: context.scheme.s2,
             ),
           );
         case DownloadStatus.completed:
-          icon = const Icon(Icons.check_circle_rounded, size: 20, color: AppTheme.green);
+          icon = look
+              ? const LookMark.icon(Icons.arrow_downward_rounded)
+              : const Icon(Icons.check_circle_rounded, size: 20, color: AppTheme.green);
         case DownloadStatus.failed:
           icon = Icon(Icons.error_outline_rounded, size: 20, color: Colors.red[400]);
           tapHandler = () {
@@ -69,7 +74,19 @@ class DownloadButton extends ConsumerWidget {
       }
     }
 
-    return GestureDetector(
+    return Semantics(
+      container: true,
+      button: tapHandler != null,
+      label: switch (item?.status) {
+        null => 'Download',
+        DownloadStatus.queued => 'Waiting to download',
+        DownloadStatus.downloading => 'Downloading',
+        DownloadStatus.completed => 'Downloaded',
+        DownloadStatus.failed => 'Download failed, try again',
+      },
+      excludeSemantics: true,
+      onTap: tapHandler,
+      child: GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: tapHandler,
       child: SizedBox(
@@ -83,6 +100,7 @@ class DownloadButton extends ConsumerWidget {
             child: KeyedSubtree(key: ValueKey(item?.status), child: icon),
           ),
         ),
+      ),
       ),
     );
   }

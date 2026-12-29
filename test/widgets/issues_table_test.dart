@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -103,6 +105,22 @@ Future<void> _rightClick(WidgetTester t, Finder f) async {
 
 void main() {
   setUp(_marked.clear);
+
+  test("a file's path: in the series' folder, or in one inside it", () {
+    SeriesIssue at(String path) => SeriesIssue(
+        id: base64Url.encode(utf8.encode(path)).replaceAll('=', ''),
+        name: path.split('/').last,
+        coverUrl: '',
+        status: 'unread');
+    expect(issuePath('/lib/Saga', at('Saga/Saga 1.cbz')), '/lib/Saga/Saga 1.cbz');
+    expect(issuePath('/lib/Naruto', at('Naruto/Volume 1/Ch 1.cbz')),
+        '/lib/Naruto/Volume 1/Ch 1.cbz');
+    expect(issuePath('/lib/Manga/Naruto', at('Manga/Naruto/Specials/ナルト.cbz')),
+        '/lib/Manga/Naruto/Specials/ナルト.cbz');
+    // Another server's id, or a folder it isn't in: the old way.
+    expect(issuePath('/lib/Saga', _issues.first), '/lib/Saga/Saga 001.cbz');
+    expect(issuePath('/lib/Saga', at('Other/Saga 1.cbz')), '/lib/Saga/Saga 1.cbz');
+  });
 
   test('natural number compare', () {
     expect(compareIssueNumbers('2', '10'), lessThan(0));

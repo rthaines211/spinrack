@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../config/scheme.dart';
 import 'focus_tap.dart';
+import 'look_theme.dart';
 
 /// A menu of separate cards ([MenuPopCard]) that pops out of a button and
 /// sinks back into it. Fills its parent; [top]/[left]/[right]/[width] place
@@ -312,8 +313,13 @@ class _MenuPopCardState extends State<MenuPopCard> {
   @override
   Widget build(BuildContext context) {
     final pop = _pop;
+    final look = lookOn(context);
     final card = DecoratedBox(
-      decoration: BoxDecoration(
+      decoration: look
+          ? BoxDecoration(
+              color: context.scheme.bg,
+              border: Border.all(color: context.scheme.ink, width: 2))
+          : BoxDecoration(
         color: context.scheme.s1,
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: context.scheme.hairStrong, width: 0.5),
@@ -321,7 +327,8 @@ class _MenuPopCardState extends State<MenuPopCard> {
           BoxShadow(color: Color(0x33000000), blurRadius: 10, offset: Offset(0, 2)),
         ],
       ),
-      child: Padding(padding: const EdgeInsets.all(12), child: widget.child),
+      child: Padding(
+          padding: EdgeInsets.all(look ? 14 : 12), child: widget.child),
     );
     if (pop == null) return card;
 

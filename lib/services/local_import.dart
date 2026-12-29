@@ -3,11 +3,23 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:path/path.dart' as p;
 
+import 'comic_info_xml.dart';
 import 'download_manager.dart' show isDownloadComplete;
+import 'pdf_pages.dart';
+import 'rar_unpack.dart';
 
-enum LocalImportError { notAZip, noImages, alreadyImported, tooLarge }
+enum LocalImportError {
+  notAZip,
+  noImages,
+  alreadyImported,
+  tooLarge,
+  encrypted,
+  unsupported,
+  damagedPdf,
+}
 
 /// ponytail: one fixed ceiling on what a zip may unpack to (a zip bomb
 /// would fill the disk); compare with free space if 4 GB is ever too low.
@@ -103,33 +115,86 @@ bool isPageEntry(String entryName) {
   return _imageExts.contains(p.extension(parts.last).toLowerCase());
 }
 
-/// Unpacks the CBZ at [cbzPath] into the downloads layout
+/// The id the comic in [fileName] gets.
+/// ponytail: it is the file name, so a different file with the same name
+/// counts as already imported.
+String importedComicId(String fileName) =>
+    localId('c', p.basenameWithoutExtension(fileName));
+
+/// Whether a comic called [fileName] is in the local source already, so it
+/// needn't be fetched to find that out.
+bool isImported(String docsDir, String sourceId, String fileName) =>
+    isDownloadComplete(
+        p.join(docsDir, 'downloads', sourceId, importedComicId(fileName)));
+
+/// Brings the CBZ, CBR or PDF at [cbzPath] (its first bytes decide which, not
+/// its extension) into the downloads layout
 /// (`<docsDir>/downloads/<sourceId>/<comicId>/pages/<n>.<ext>`, then
 /// `metadata.json` last), so the reader opens it like any downloaded comic.
-/// The first page becomes the series cover if the series has none. Runs in
-/// an isolate; throws [LocalImportException]. Free: never goes through
+/// The first page becomes the series cover if the series has none. Archives
+/// unpack in an isolate; a PDF's pages are drawn by [pdf], on the platform's
+/// own thread, with [onPage] told after each one. Throws
+/// [LocalImportException]. Free: never goes through
 /// DownloadManager.enqueue or the Pro gate. [extra] (JSON values) goes into
 /// `metadata.json` beside the import's own keys, which win on a clash: the
-/// free shelf keeps a book's publisher and scan credits there.
+/// free shelf keeps a book's publisher and scan credits there. What a CBZ's
+/// own ComicInfo.xml says goes in as `info` (see [readComicInfo]).
 Future<ImportedComic> importCbz({
   required String cbzPath,
   required String docsDir,
   required String sourceId,
   Map<String, dynamic>? extra,
-}) =>
-    Isolate.run(
-        () => importCbzSync(cbzPath, docsDir, sourceId, extra: extra));
+  PdfPages pdf = const PdfPages(),
+  void Function(int done, int total)? onPage,
+}) async =>
+    // The same pick twice in one batch: the first import deleted the copy,
+    // and [_importFile] must still get to say "already imported".
+    File(cbzPath).existsSync() && isPdf(_head(cbzPath, 1024))
+        ? _importFile(cbzPath, docsDir, sourceId, extra,
+            (pagesDir) => drawPdf(cbzPath, pagesDir, pdf, onPage: onPage))
+        : _importArchive(cbzPath, docsDir, sourceId, extra);
 
-ImportedComic importCbzSync(String cbzPath, String docsDir, String sourceId,
-    {int maxBytes = maxUnpackedBytes, Map<String, dynamic>? extra}) {
+/// On its own, so the closure sent to the isolate doesn't share a scope with
+/// [importCbz]'s `onPage`, which can't be sent.
+Future<ImportedComic> _importArchive(String cbzPath, String docsDir,
+        String sourceId, Map<String, dynamic>? extra) =>
+    Isolate.run(
+        () => importCbzFile(cbzPath, docsDir, sourceId, extra: extra));
+
+/// [importCbz] for an archive, in the calling isolate.
+Future<ImportedComic> importCbzFile(
+        String cbzPath, String docsDir, String sourceId,
+        {int maxBytes = maxUnpackedBytes, Map<String, dynamic>? extra}) =>
+    _importFile(cbzPath, docsDir, sourceId, {
+      ...?extra,
+      if (!isRar(_head(cbzPath)))
+        if (readComicInfo(cbzPath) case final info when info.isNotEmpty)
+          'info': info,
+    }, (pagesDir) async {
+      final fileName = p.basename(cbzPath);
+      return isRar(_head(cbzPath))
+          ? await unpackRar(cbzPath, pagesDir,
+              maxBytes: maxBytes, fileName: fileName)
+          : unpackCbzSync(cbzPath, pagesDir,
+              maxBytes: maxBytes, fileName: fileName);
+    });
+
+/// The import around [toPages], which writes the page pictures into the
+/// directory it is given.
+Future<ImportedComic> _importFile(
+    String cbzPath,
+    String docsDir,
+    String sourceId,
+    Map<String, dynamic>? extra,
+    Future<({int pageCount, int size, String firstPage})> Function(
+            String pagesDir)
+        toPages) async {
   final fileName = p.basename(cbzPath);
   Never fail(LocalImportError e) => throw LocalImportException(e, fileName);
 
   final parsed = parseComicFileName(fileName);
   final comicName = p.basenameWithoutExtension(fileName);
-  // ponytail: the id is the file name, so a different file with the same
-  // name counts as already imported.
-  final comicId = localId('c', comicName);
+  final comicId = importedComicId(fileName);
   final seriesId = localId('s', parsed.series);
   final comicDir = p.join(docsDir, 'downloads', sourceId, comicId);
   if (isDownloadComplete(comicDir)) fail(LocalImportError.alreadyImported);
@@ -138,9 +203,7 @@ ImportedComic importCbzSync(String cbzPath, String docsDir, String sourceId,
   // A leftover from an import that was killed partway.
   if (dir.existsSync()) dir.deleteSync(recursive: true);
   try {
-    final pagesDir = p.join(comicDir, 'pages');
-    final unpacked = unpackCbzSync(cbzPath, pagesDir,
-        maxBytes: maxBytes, fileName: fileName);
+    final unpacked = await toPages(p.join(comicDir, 'pages'));
     final size = unpacked.size;
 
     // ponytail: the first issue imported gives the series its cover, not
@@ -182,6 +245,56 @@ ImportedComic importCbzSync(String cbzPath, String docsDir, String sourceId,
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     } catch (_) {}
     rethrow;
+  }
+}
+
+/// A file's first bytes, as many as there are up to [n].
+List<int> _head(String path, [int n = 8]) {
+  final f = File(path).openSync();
+  try {
+    return f.readSync(n);
+  } finally {
+    f.closeSync();
+  }
+}
+
+/// Whether a file whose first bytes are [head] is a PDF. The mark may come
+/// after some junk, as PDF readers allow, but a zip that starts with a PDF
+/// is still a zip.
+bool isPdf(List<int> head) {
+  final start = latin1.decode(head);
+  return !start.startsWith('PK') &&
+      !isRar(head) &&
+      start.contains('%PDF-');
+}
+
+/// Draws every page of the PDF at [pdfPath] into [pagesDir] as `<n>.jpg` (the
+/// names a download has), one at a time. Throws [LocalImportException] for a
+/// file that is locked, damaged, empty, or would draw past [maxBytes]; on any
+/// failure [pagesDir] is left for the caller to delete.
+Future<({int pageCount, int size, String firstPage})> drawPdf(
+    String pdfPath, String pagesDir, PdfPages pdf,
+    {int maxBytes = maxUnpackedBytes,
+    void Function(int done, int total)? onPage}) async {
+  Never fail(LocalImportError e) =>
+      throw LocalImportException(e, p.basename(pdfPath));
+  String page(int i) => p.join(pagesDir, '${pageFileName(i)}.jpg');
+  try {
+    final count = await pdf.pageCount(pdfPath);
+    if (count == 0) fail(LocalImportError.noImages);
+    await Directory(pagesDir).create(recursive: true);
+    var size = 0;
+    for (var i = 0; i < count; i++) {
+      await pdf.render(pdfPath, i, page(i));
+      size += await File(page(i)).length();
+      if (size > maxBytes) fail(LocalImportError.tooLarge);
+      onPage?.call(i + 1, count);
+    }
+    return (pageCount: count, size: size, firstPage: page(0));
+  } on PlatformException catch (e) {
+    final error = pdfImportError(e);
+    if (error == null) rethrow;
+    fail(error);
   }
 }
 

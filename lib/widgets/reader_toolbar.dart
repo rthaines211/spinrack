@@ -14,6 +14,9 @@ import 'claude_panel.dart';
 import 'focus_tap.dart';
 import 'icon_swap.dart';
 import 'liquid_glass.dart';
+import 'look_motion.dart';
+import 'look_reader.dart';
+import 'look_theme.dart';
 import 'reader_more_menu.dart' show MoreItem;
 
 /// Slim glass top bar: back, title + sub-line, moon, bookmark, Aa, more.
@@ -61,6 +64,9 @@ class ReaderTopBar extends ConsumerWidget {
   /// Rail on the left edge (title tag then goes top-right).
   final bool railOnLeft;
 
+  /// Look D: the rail's parts slide in with this, each from its own edge.
+  final Animation<double>? entrance;
+
   const ReaderTopBar({
     super.key,
     required this.title,
@@ -83,6 +89,7 @@ class ReaderTopBar extends ConsumerWidget {
     this.accent = AppTheme.accent,
     this.rail = false,
     this.railOnLeft = false,
+    this.entrance,
   });
 
   /// Rail glass sits [railMargin] in from the edge, [railWidth] wide;
@@ -104,7 +111,11 @@ class ReaderTopBar extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context, WidgetRef ref) =>
+      LookChrome(builder: (context) => _build(context, ref));
+
+  Widget _build(BuildContext context, WidgetRef ref) {
+    final look = lookOn(context);
     final comic = ComicTokens.watch(ref, context, accent);
     final scheme = context.scheme;
 
@@ -150,7 +161,10 @@ class ReaderTopBar extends ConsumerWidget {
       ),
     );
     final actions = <Widget>[
-      if (onSleepTimer != null)
+      // Look D on a phone: the moon is in More until the timer runs, which
+      // leaves the comic's name room beside the buttons.
+      if (onSleepTimer != null &&
+          (!look || rail || sleepRemaining?.call() != null))
         _SleepButton(
           key: const Key('reader.sleep'),
           remaining: sleepRemaining ?? () => null,
@@ -176,7 +190,7 @@ class ReaderTopBar extends ConsumerWidget {
         child: FocusTap(
           key: const Key('reader.aa'),
           ring: scheme.tx,
-          radius: 22,
+          radius: look ? 0 : 22,
           pressedScale: 0.9,
           onTap: () {
             HapticFeedback.selectionClick();
@@ -187,16 +201,24 @@ class ReaderTopBar extends ConsumerWidget {
             height: 44,
             child: Center(
               child: Container(
-                height: 36,
+                height: look ? 44 : 36,
                 constraints: const BoxConstraints(minWidth: 44),
-                padding: EdgeInsets.symmetric(horizontal: rail ? 0 : 14),
+                padding: EdgeInsets.symmetric(horizontal: rail || look ? 0 : 14),
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  color: isSettingsOpen ? accent : scheme.hairStrong,
-                  borderRadius: BorderRadius.circular(18),
+                  color: isSettingsOpen
+                      ? accent
+                      : look
+                          ? null
+                          : scheme.hairStrong,
+                  borderRadius: look ? null : BorderRadius.circular(18),
                 ),
                 child: Text(
                   'Aa',
+                  textScaler: look
+                      ? MediaQuery.textScalerOf(context)
+                          .clamp(maxScaleFactor: 1.3)
+                      : null,
                   style: TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w600,
@@ -223,7 +245,8 @@ class ReaderTopBar extends ConsumerWidget {
           key: const Key('reader.more'),
           label: 'More',
           icon: Icons.more_horiz,
-          fill: isMoreOpen ? scheme.hairStrong : null,
+          fill: isMoreOpen ? (look ? accent : scheme.hairStrong) : null,
+          iconColor: look && isMoreOpen ? Scheme.onAccent(accent) : null,
           onTap: () {
             HapticFeedback.selectionClick();
             onMore();
@@ -247,7 +270,9 @@ class ReaderTopBar extends ConsumerWidget {
         ),
     ];
 
-    Widget glass(Widget child, {required EdgeInsets padding}) => Container(
+    Widget glass(Widget child, {required EdgeInsets padding}) => look
+        ? LookChromeBox(padding: padding, child: child)
+        : Container(
       decoration: comic.hardShadow
           ? BoxDecoration(
               borderRadius: BorderRadius.circular(22),
@@ -257,6 +282,16 @@ class ReaderTopBar extends ConsumerWidget {
           : null,
       child: LiquidGlass(radius: 22, padding: padding, child: child),
     );
+
+    // Look D: a part of the rail comes in from its own edge.
+    Widget slide(Offset from, Widget child) =>
+        !look || entrance == null || lookStill(context)
+            ? child
+            : SlideTransition(
+                position: entrance!.drive(
+                    Tween(begin: from, end: Offset.zero)
+                        .chain(CurveTween(curve: lookCurve))),
+                child: child);
 
     if (rail) {
       const gap = SizedBox(height: 8);
@@ -277,7 +312,7 @@ class ReaderTopBar extends ConsumerWidget {
                   railMargin,
                   railMargin,
                 ),
-                child: glass(
+                child: slide(Offset(railOnLeft ? -1.4 : 1.4, 0), glass(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   SizedBox(
                     width: railWidth,
@@ -293,7 +328,7 @@ class ReaderTopBar extends ConsumerWidget {
                       ],
                     ),
                   ),
-                ),
+                )),
               ),
             ),
           ),
@@ -308,7 +343,8 @@ class ReaderTopBar extends ConsumerWidget {
               bottom: false,
               child: Padding(
                 padding: const EdgeInsets.all(railMargin),
-                child: glass(padding: const EdgeInsets.all(4), back),
+                child: slide(const Offset(0, -1.6),
+                    glass(padding: EdgeInsets.all(look ? 2 : 4), back)),
               ),
             ),
           ),
@@ -323,17 +359,74 @@ class ReaderTopBar extends ConsumerWidget {
               bottom: false,
               child: Padding(
                 padding: const EdgeInsets.all(railMargin),
-                child: glass(
-                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 320),
-                    child: titleBlock,
-                  ),
-                ),
+                child: look
+                    ? slide(
+                        const Offset(0, -1.6),
+                        ConstrainedBox(
+                          // Clear of Close in the other corner.
+                          constraints: BoxConstraints(
+                              maxWidth: MediaQuery.sizeOf(context).width * .6),
+                          child: DecoratedBox(
+                            position: DecorationPosition.foreground,
+                            decoration: BoxDecoration(
+                                border:
+                                    Border.all(color: Colors.black, width: 3)),
+                            child: LookReaderTitle(title,
+                                fontSize: 24, onTap: onTitleTap),
+                          ),
+                        ))
+                    : glass(
+                        padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 320),
+                          child: titleBlock,
+                        ),
+                      ),
               ),
             ),
           ),
         ],
+      );
+    }
+
+    if (look) {
+      return ColoredBox(
+        color: Colors.black,
+        child: SafeArea(
+          bottom: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(8, 4, 8, 4),
+            child: LayoutBuilder(builder: (context, box) {
+              // A long name gets a line of its own under the buttons rather
+              // than being cut to a few letters between them.
+              const size = 20.0;
+              final room = box.maxWidth - 44 * (actions.length + 1) -
+                  18 -
+                  (sleepRemaining?.call() == null ? 0 : 34);
+              final fits =
+                  LookReaderTitle.widthOf(context, title, size) <= room;
+              final tag =
+                  LookReaderTitle(title, fontSize: size, onTap: onTitleTap);
+              final row = Row(children: [
+                back,
+                const SizedBox(width: 6),
+                Expanded(child: fits ? tag : const SizedBox.shrink()),
+                for (final a in actions) a,
+              ]);
+              if (fits) return row;
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  row,
+                  Padding(
+                      padding: const EdgeInsets.only(left: 10, right: 10),
+                      child: tag),
+                ],
+              );
+            }),
+          ),
+        ),
       );
     }
 
@@ -377,6 +470,7 @@ class _ActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final look = lookOn(context);
     return Semantics(
       label: label,
       button: true,
@@ -389,12 +483,12 @@ class _ActionButton extends StatelessWidget {
           height: 44,
           decoration: BoxDecoration(
             color: fill ?? Colors.transparent,
-            shape: BoxShape.circle,
+            shape: look ? BoxShape.rectangle : BoxShape.circle,
           ),
           child: IconSwap(
             child: Icon(icon,
                 key: ValueKey(icon),
-                size: 22,
+                size: look ? 25 : 22,
                 color: iconColor ?? context.scheme.tx),
           ),
         ),
@@ -484,7 +578,8 @@ class _SleepButtonState extends State<_SleepButton> {
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 color: on ? widget.accent : widget.accent.withValues(alpha: 0),
-                borderRadius: BorderRadius.circular(22),
+                borderRadius:
+                    lookOn(context) ? null : BorderRadius.circular(22),
               ),
               child: AnimatedSize(
                 duration: const Duration(milliseconds: 200),

@@ -11,10 +11,9 @@ import '../providers/download_provider.dart';
 import '../providers/free_shelf_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
-import '../providers/read_tab_provider.dart';
 import '../providers/source_provider.dart';
+import '../widgets/look_settings.dart';
 import '../widgets/privacy_sheet.dart';
-import '../widgets/this_week_card.dart';
 import 'arcs_screen.dart';
 import 'downloads_screen.dart';
 import 'free_shelf_screen.dart';
@@ -61,15 +60,13 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) {
+      return LookMorePage(signedOut: _status == 401);
+    }
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     // Remote and Stats need the server: hidden offline.
     final online = ref.watch(connectivityProvider);
     final gutter = ref.watch(gutterFeaturesProvider);
-    // Look D's Read has no This Week card or streak: they show here, for
-    // everyone, because Stats itself is part of Pro.
-    final week = ref.watch(newLookProvider)
-        ? ref.watch(readTabProvider.select((d) => d.value?.stats))
-        : null;
     final downloadState = ref.watch(downloadStateProvider);
     final queueCount = downloadState.value?.queue.length ?? 0;
     final completedCount = downloadState.value?.completed.length ?? 0;
@@ -194,9 +191,7 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                   icon: Icons.bar_chart_rounded,
                   iconColor: AppTheme.violet,
                   label: 'Reading Stats',
-                  sub: week == null
-                      ? 'Streaks, sessions, genres'
-                      : ThisWeekCard.weekLine(week),
+                  sub: 'Streaks, sessions, genres',
                   onTap: () => _push(context, const StatsScreen(), '/stats'),
                 ),
                 if (!isStore) _MoreRow(

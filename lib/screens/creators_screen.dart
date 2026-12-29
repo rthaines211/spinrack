@@ -8,69 +8,20 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../config/app_theme.dart';
-import '../config/creator_roles.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/scheme.dart';
 import '../models/creator_profile.dart';
 import '../providers/accent_provider.dart';
 import '../providers/creator_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../services/creator_view.dart';
 import '../services/mirror/mirror_database.dart';
 import '../widgets/creator_detail_panel.dart';
+import '../widgets/look_creators.dart';
 import '../widgets/shimmer_box.dart';
-
-enum _RoleFilter { all, writers, artists }
-
-enum _SortMode { mostSeries, aToZ }
-
-bool _sameCreator(CreatorSummary a, CreatorSummary b) => a.id != 0 && b.id != 0
-    ? a.id == b.id
-    : a.name.toLowerCase() == b.name.toLowerCase();
-
-bool _matchesRole(CreatorSummary c, _RoleFilter f) {
-  switch (f) {
-    case _RoleFilter.all:
-      return true;
-    case _RoleFilter.writers:
-      return c.roles.any((r) => roleGroup(r) == CreatorRoleGroup.writer);
-    case _RoleFilter.artists:
-      return c.roles.any((r) => roleGroup(r) == CreatorRoleGroup.art);
-  }
-}
-
-String _titleCase(String s) =>
-    s.isEmpty ? s : s[0].toUpperCase() + s.substring(1).toLowerCase();
-
-/// Grid contents: everyone but [spotlight], narrowed by [query] and
-/// [roleFilter], ordered by [sort].
-List<CreatorSummary> _visibleGrid(
-  List<CreatorSummary> creators,
-  CreatorSummary? spotlight,
-  String query,
-  _RoleFilter roleFilter,
-  _SortMode sort,
-  List<MirrorSeries> mirror,
-) {
-  final q = query.trim().toLowerCase();
-  final list = creators.where((c) {
-    if (spotlight != null && _sameCreator(c, spotlight)) return false;
-    if (q.isNotEmpty && !c.name.toLowerCase().contains(q)) return false;
-    return _matchesRole(c, roleFilter);
-  }).toList();
-
-  list.sort((a, b) {
-    if (sort == _SortMode.aToZ) {
-      return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    }
-    final byCount = b.seriesIds.length.compareTo(a.seriesIds.length);
-    if (byCount != 0) return byCount;
-    return a.name.toLowerCase().compareTo(b.name.toLowerCase());
-  });
-  return list;
-}
 
 class CreatorsScreen extends ConsumerStatefulWidget {
   const CreatorsScreen({super.key});
@@ -81,8 +32,8 @@ class CreatorsScreen extends ConsumerStatefulWidget {
 
 class _CreatorsScreenState extends ConsumerState<CreatorsScreen> {
   final _filterCtrl = TextEditingController();
-  _RoleFilter _roleFilter = _RoleFilter.all;
-  _SortMode _sort = _SortMode.mostSeries;
+  CreatorFilter _roleFilter = CreatorFilter.all;
+  CreatorSort _sort = CreatorSort.mostSeries;
   ({int id, String name})? _selected;
 
   @override
@@ -101,6 +52,7 @@ class _CreatorsScreenState extends ConsumerState<CreatorsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) return const LookCreatorsPage();
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final creatorsAsync = ref.watch(creatorsProvider);
     final mirror =
@@ -181,8 +133,8 @@ class _CreatorsScreenState extends ConsumerState<CreatorsScreen> {
     bool isTablet,
   ) {
     final spotlight = pickSpotlight(creators, mirror);
-    final grid = _visibleGrid(
-        creators, spotlight, _filterCtrl.text, _roleFilter, _sort, mirror);
+    final grid = visibleCreators(
+        creators, spotlight, _filterCtrl.text, _roleFilter, _sort);
     final columns = isTablet ? 4 : 2;
 
     final content = _buildScroll(context, spotlight, grid, mirror, accent,
@@ -262,36 +214,36 @@ class _CreatorsScreenState extends ConsumerState<CreatorsScreen> {
                     children: [
                       _Chip(
                         label: 'All',
-                        selected: _roleFilter == _RoleFilter.all,
+                        selected: _roleFilter == CreatorFilter.all,
                         accent: accent,
-                        onTap: () => setState(() => _roleFilter = _RoleFilter.all),
+                        onTap: () => setState(() => _roleFilter = CreatorFilter.all),
                       ),
                       const SizedBox(width: 6),
                       _Chip(
                         label: 'Writers',
-                        selected: _roleFilter == _RoleFilter.writers,
+                        selected: _roleFilter == CreatorFilter.writers,
                         accent: accent,
                         onTap: () =>
-                            setState(() => _roleFilter = _RoleFilter.writers),
+                            setState(() => _roleFilter = CreatorFilter.writers),
                       ),
                       const SizedBox(width: 6),
                       _Chip(
                         label: 'Artists',
-                        selected: _roleFilter == _RoleFilter.artists,
+                        selected: _roleFilter == CreatorFilter.artists,
                         accent: accent,
                         onTap: () =>
-                            setState(() => _roleFilter = _RoleFilter.artists),
+                            setState(() => _roleFilter = CreatorFilter.artists),
                       ),
                       const SizedBox(width: 14),
                       _Chip(
                         label:
-                            _sort == _SortMode.mostSeries ? 'Most series' : 'A–Z',
+                            _sort == CreatorSort.mostSeries ? 'Most series' : 'A–Z',
                         selected: false,
                         accent: accent,
                         onTap: () => setState(() => _sort =
-                            _sort == _SortMode.mostSeries
-                                ? _SortMode.aToZ
-                                : _SortMode.mostSeries),
+                            _sort == CreatorSort.mostSeries
+                                ? CreatorSort.aToZ
+                                : CreatorSort.mostSeries),
                       ),
                     ],
                   ),
@@ -367,7 +319,7 @@ class _Spotlight extends ConsumerWidget {
         }
       }
     }
-    final rolesLine = creator.roles.map(_titleCase).join(' · ');
+    final rolesLine = creator.roles.map(creatorRole).join(' · ');
     final statsLine = [
       if (rolesLine.isNotEmpty) rolesLine,
       '${owned.length} series',

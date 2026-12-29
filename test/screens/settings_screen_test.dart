@@ -83,12 +83,17 @@ void main() {
     addTearDown(() => newLook = false);
     final handle = t.ensureSemantics();
     await _pump(t, const SettingsScreen());
-    for (final name in ['White Paper', 'Dark', 'Automatic', 'Sepia Paper']) {
-      expect(find.text(name), findsOneWidget);
-      await t.tap(find.text('Theme'));
+    final prefs = await SharedPreferences.getInstance();
+    for (final (word, saved) in [
+      ('Dark', 'oledBlack'),
+      ('Auto', 'automatic'),
+      ('Sepia', 'sepiaPaper'),
+      ('White', 'whitePaper'),
+    ]) {
+      await t.tap(find.text(word));
       await t.pump();
+      expect(prefs.getString('theme_scheme'), saved);
     }
-    expect(find.text('White Paper'), findsOneWidget);
 
     Matcher selected(bool on) => isSemantics(isSelected: on);
     final yellow = find.bySemanticsLabel('yellow accent');
@@ -104,12 +109,11 @@ void main() {
     await t.pump();
     expect(t.getSemantics(yellow), selected(true));
 
-    await t.tap(find.descendant(
-        of: find.ancestor(
-            of: find.text('Old look'), matching: find.byType(Row)).first,
-        matching: find.byType(Switch)));
+    await t.ensureVisible(find.text('Old look'));
+    await t.tap(find.text('Old look'));
     await t.pump();
-    expect(find.text('Sepia Paper'), findsOneWidget);
+    expect(find.text('White Paper'), findsNothing);
+    expect(find.text('Appearance'), findsOneWidget);
     expect(yellow, findsNothing);
     expect(find.text('Old look'), findsOneWidget, reason: 'the way back');
     handle.dispose();

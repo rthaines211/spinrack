@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../config/scheme.dart';
 import 'liquid_glass.dart';
+import 'look_controls.dart';
+import 'look_theme.dart';
 
 /// One More-menu entry: icon, label, action.
 typedef MoreItem = (IconData, String, VoidCallback);
@@ -31,6 +33,13 @@ class ReaderMoreMenu extends StatelessWidget {
   /// Null hides the item.
   final VoidCallback? onCredits;
 
+  /// Look D on a phone: the menu is a [LookSheet] under this name instead of
+  /// a list by its button.
+  final String? sheetTitle;
+
+  /// Look D on a phone, while the timer is off. Null hides the item.
+  final VoidCallback? onSleepTimer;
+
   const ReaderMoreMenu({
     super.key,
     this.onChapters,
@@ -42,6 +51,8 @@ class ReaderMoreMenu extends StatelessWidget {
     this.onFixPanels,
     this.onFixBalloons,
     this.onCredits,
+    this.sheetTitle,
+    this.onSleepTimer,
   });
 
   /// The most items worth a rail button each instead of a menu.
@@ -60,12 +71,41 @@ class ReaderMoreMenu extends StatelessWidget {
         (Icons.info_outline, 'Issue details', details),
       if (onCredits case final credits?)
         (Icons.people_alt_outlined, 'Credits', credits),
+      if (onSleepTimer case final sleep?)
+        (Icons.bedtime_outlined, 'Sleep timer', sleep),
       ];
 
   @override
   Widget build(BuildContext context) {
     final items = this.items;
     final scheme = context.scheme;
+    if (lookOn(context)) {
+      final rows = Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (icon, label, onTap) in items)
+            LookRow(label, icon: icon, onTap: () {
+              Navigator.of(context).pop();
+              onTap();
+            }),
+        ],
+      );
+      if (sheetTitle case final title?) {
+        return LookSheet(title: title, child: rows);
+      }
+      return Container(
+        width: 260,
+        constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * .8),
+        decoration: BoxDecoration(
+            color: scheme.bg, border: Border.all(color: scheme.ink, width: 3)),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Material(
+            type: MaterialType.transparency,
+            child: SingleChildScrollView(child: rows)),
+      );
+    }
     return Material(
       type: MaterialType.transparency,
       child: SizedBox(

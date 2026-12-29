@@ -7,6 +7,11 @@ import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../models/creator_profile.dart';
 import '../providers/creator_provider.dart';
+import 'look_controls.dart';
+import 'look_motion.dart';
+import 'look_parts.dart';
+import 'look_shelf.dart';
+import 'look_theme.dart';
 import 'shimmer_box.dart';
 
 /// Read-only info sheet for a bibliography volume not in the local library:
@@ -20,6 +25,7 @@ class VolumeInfoSheet extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final infoAsync = ref.watch(volumeInfoProvider(volumeId));
+    if (lookOn(context)) return _LookVolume(infoAsync);
     return Container(
       decoration: BoxDecoration(
         color: context.scheme.s1,
@@ -53,6 +59,57 @@ class VolumeInfoSheet extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _LookVolume extends StatelessWidget {
+  final AsyncValue<VolumeInfo> async;
+  const _LookVolume(this.async);
+
+  @override
+  Widget build(BuildContext context) {
+    final info = async.value, s = context.scheme;
+    if (info == null) {
+      return LookSheet(
+        title: async.hasError ? 'No answer' : 'One moment',
+        child: async.hasError
+            ? Text('This needs the server.',
+                style: TextStyle(fontSize: 16.5, color: s.t2))
+            : LookPulse(child: LookBlank(3, height: 150)),
+      );
+    }
+    return LookSheet(
+      title: info.name,
+      subtitle: [
+        if (info.startYear > 0) '${info.startYear}',
+        if (info.publisher.isNotEmpty) info.publisher,
+        info.totalIssues == 1 ? '1 issue' : '${info.totalIssues} issues',
+      ].join(', '),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+              width: 112,
+              height: 172,
+              child: InkFrame(child: LookPicture(info.coverUrl))),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const LookTag('Not in your Library'),
+                if (info.description.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(info.description,
+                      style: TextStyle(
+                          fontSize: 15.5, height: 1.42, color: s.tx)),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

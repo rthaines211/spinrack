@@ -1,5 +1,6 @@
 // lib/widgets/series_grid_tile.dart
 import '../services/mirror/cover_syncer.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -10,6 +11,7 @@ import '../config/comic_style.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import 'caption_box.dart';
+import 'look_library.dart';
 import 'panel_frame.dart';
 import '../config/layout_breakpoint.dart';
 
@@ -31,6 +33,10 @@ class SeriesGridTile extends ConsumerWidget {
   /// (see [Series.newBadgesUseful]).
   final bool showNewBadge;
 
+  /// Look D: see [LookSeriesTile.facts].
+  final List<String> facts;
+  final int factLines;
+
   const SeriesGridTile({
     super.key,
     required this.series,
@@ -42,10 +48,25 @@ class SeriesGridTile extends ConsumerWidget {
     this.localCoverPath,
     this.onDevice,
     this.showNewBadge = true,
+    this.facts = const [],
+    this.factLines = 0,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(newLookProvider)) {
+      return LookSeriesTile(
+        series: series,
+        cover: _coverImage(context, top: true),
+        density: density,
+        onDevice: onDevice,
+        showNewBadge: showNewBadge,
+        facts: facts,
+        factLines: factLines,
+        onTap: onTap,
+        onLongPress: onLongPress,
+      );
+    }
     final comic = ComicTokens.watch(ref, context, accent);
     final tile = GestureDetector(
       onTap: onTap,
@@ -184,12 +205,15 @@ class SeriesGridTile extends ConsumerWidget {
   // memory and removes decode jank while scrolling.
   static const int _decodeWidth = coverDecodeWidth;
 
-  Widget _coverImage(BuildContext context) {
+  /// [top]: a crop keeps the title, also while look D flies it to its page.
+  Widget _coverImage(BuildContext context, {bool top = false}) {
+    final alignment = top ? Alignment.topCenter : Alignment.center;
     final Widget network = series.coverUrl.isNotEmpty
         ? CachedNetworkImage(
             imageUrl: '$serverUrl${series.coverUrl}',
             httpHeaders: imageHeadersOf(context, '$serverUrl${series.coverUrl}'),
             fit: BoxFit.cover,
+            alignment: alignment,
             memCacheWidth: _decodeWidth,
             placeholder: (_, _) => Container(color: context.scheme.s1),
             errorWidget: (_, _, _) => _fallback(context),
@@ -199,6 +223,7 @@ class SeriesGridTile extends ConsumerWidget {
     return Image.file(
       File(localCoverPath!),
       fit: BoxFit.cover,
+      alignment: alignment,
       cacheWidth: _decodeWidth,
       // Cover not downloaded yet (or deleted) — fall back to network.
       errorBuilder: (_, _, _) => network,

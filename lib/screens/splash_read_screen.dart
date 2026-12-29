@@ -27,6 +27,7 @@ import '../providers/scan_status_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/arc_shelves.dart';
 import '../widgets/cover_flight_route.dart';
+import '../widgets/look_motion.dart';
 import '../widgets/look_parts.dart';
 import '../widgets/resume_hero_card.dart' show heroComicInfoProvider, heroTitle, trustedChapters;
 import '../widgets/scan_banner.dart';
@@ -42,10 +43,6 @@ import 'series_detail_screen.dart';
 /// the cut; where the page is wider than it is tall, beside it.
 class SplashReadScreen extends ConsumerWidget {
   const SplashReadScreen({super.key});
-
-  /// Room under the page for the floating tab bar (phones; the iPad has the
-  /// rail). ponytail: goes with the bar in step 3.
-  static const _tabBarRoom = 86.0;
 
   /// How much of the row under the page an upright iPad shows: its title and
   /// the top of its covers.
@@ -136,9 +133,7 @@ class SplashReadScreen extends ConsumerWidget {
   Widget _tall(BuildContext context, BoxConstraints box, Widget cover,
       Widget words, ReadTabData? data, bool offline, StripeColors stripe) {
     final big = box.maxWidth >= 560;
-    final bottom = LayoutBreakpoint.isTablet(context)
-        ? MediaQuery.paddingOf(context).bottom + 12
-        : _tabBarRoom;
+    final bottom = MediaQuery.paddingOf(context).bottom + 12;
     const rows = EdgeInsets.symmetric(horizontal: 20);
     final justAdded =
         big ? data?.justAdded ?? const <Series>[] : const <Series>[];
@@ -474,10 +469,7 @@ class _RackCover extends ConsumerWidget {
             child: FittedBox(
               fit: BoxFit.scaleDown,
               child: series.isEmpty
-                  ? SpinRackMark(
-                      size: 220,
-                      accent: Scheme.onAccent(fill),
-                      rackColor: Scheme.onAccent(fill))
+                  ? const SpinRackMark.icon(size: 200)
                   : Row(
                       children: [
                         for (final (i, s) in series.indexed)
@@ -560,7 +552,7 @@ class _SmallCover extends ConsumerWidget {
       label: label,
       excludeSemantics: true,
       onTap: onTap,
-      child: GestureDetector(
+      child: LookPress(
         onTap: onTap,
         child: SizedBox(
           width: width,

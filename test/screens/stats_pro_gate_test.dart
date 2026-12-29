@@ -124,8 +124,9 @@ void main() {
     ));
     await t.pump();
     await t.pump();
-    expect(find.text('70 pages this week, 3 day streak'), findsOneWidget);
-    expect(find.text('Reading stats are part of Pro.'), findsOneWidget);
+    expect(find.textContaining('70 pages this week, 3 day streak.'),
+        findsOneWidget);
+    expect(find.text('See SpinRack Pro'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 }

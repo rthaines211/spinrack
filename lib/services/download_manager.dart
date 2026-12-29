@@ -461,7 +461,9 @@ class DownloadManager {
           // content, so no extension is needed.
           dest: p.join(comicDir, 'pages', (i + 1).toString().padLeft(3, '0')),
         ),
-    ], headers);
+      // iOS background downloads ask for `*/*`, and Komga answers that with a
+      // one-page PDF for each page of a PDF book instead of a picture.
+    ], komga ? {...headers, 'Accept': 'image/*'} : headers);
   }
 
   /// Clear failed entries. Finished downloads stay — they're files on disk

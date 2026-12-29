@@ -5,6 +5,7 @@ import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/accent_provider.dart';
 import '../providers/review_provider.dart';
@@ -26,6 +27,8 @@ import 'chapter_review_sheet.dart';
 import 'desktop_sidebar.dart';
 import 'floating_tab_bar.dart';
 import 'icon_rail.dart';
+import 'look_motion.dart';
+import 'look_nav.dart';
 import 'scan_indicator.dart';
 
 class AppShell extends ConsumerWidget {
@@ -132,6 +135,40 @@ class AppShell extends ConsumerWidget {
       const MoreScreen(),
     ];
 
+    if (ref.watch(newLookProvider)) {
+      return Scaffold(
+        backgroundColor: context.scheme.bg,
+        body: Column(
+          children: [
+            Expanded(
+              // The bar below covers the home bar's room.
+              child: MediaQuery.removePadding(
+                context: context,
+                removeBottom: true,
+                child: Stack(
+                  children: [
+                    LookTabs(index: tabIndex, children: screens),
+                    const Align(
+                        alignment: Alignment.bottomCenter,
+                        child: ScanIndicator()),
+                  ],
+                ),
+              ),
+            ),
+            // Out of the way of the keyboard.
+            if (MediaQuery.viewInsetsOf(context).bottom == 0)
+              LookTabBar(
+                currentIndex: tabIndex,
+                serverTabs: !hidden.contains(NavDestination.creators),
+                reviewCount: ref.watch(reviewCountProvider),
+                onTap: (i) =>
+                    ref.read(navigationProvider.notifier).setTabIndex(i),
+              ),
+          ],
+        ),
+      );
+    }
+
     return Scaffold(
       backgroundColor: context.scheme.bg,
       body: Stack(
@@ -161,14 +198,15 @@ class AppShell extends ConsumerWidget {
   }
 
   Widget _buildTablet(BuildContext context, WidgetRef ref) {
+    final look = ref.watch(newLookProvider);
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
 
     return Scaffold(
       backgroundColor: context.scheme.bg,
       body: Row(
         children: [
-          IconRail(accent: accent),
-          Container(width: 0.5, color: context.scheme.hair),
+          look ? const LookRail() : IconRail(accent: accent),
+          Container(width: look ? 0 : 0.5, color: context.scheme.hair),
           Expanded(child: _screens(context, ref)),
         ],
       ),
@@ -195,6 +233,10 @@ class AppShell extends ConsumerWidget {
   Widget _screens(BuildContext context, WidgetRef ref) {
     final nav = ref.watch(navigationProvider);
     final hidden = ref.watch(hiddenDestinationsProvider);
+    final screens = [
+      for (final d in NavDestination.values)
+        hidden.contains(d) ? const SizedBox.shrink() : tabletScreens[d.index],
+    ];
     return Column(
       children: [
         // IndexedStack, not a switch: rebuilding the destination on
@@ -202,15 +244,10 @@ class AppShell extends ConsumerWidget {
         // providers, so switching felt like a cold start. The phone
         // path has always kept its screens alive this way.
         Expanded(
-          child: IndexedStack(
-            index: nav.index,
-            children: [
-              for (final d in NavDestination.values)
-                hidden.contains(d)
-                    ? const SizedBox.shrink()
-                    : tabletScreens[d.index],
-            ],
-          ),
+          child: ref.watch(newLookProvider)
+              ? LookTabs(
+                  index: nav.index, axis: Axis.vertical, children: screens)
+              : IndexedStack(index: nav.index, children: screens),
         ),
         const ScanIndicator(),
       ],

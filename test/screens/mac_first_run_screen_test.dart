@@ -17,6 +17,8 @@ import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/mac_first_run_screen.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/widgets/lcs_mark.dart';
+import 'package:comic_reader_app/widgets/spinrack_mark.dart';
 
 import 'mac_first_run_fakes.dart';
 
@@ -166,6 +168,8 @@ void main() {
         const MacFolder(path: '/Volumes/Comics', online: true, writable: false),
       ]);
       expect(find.text('Choose your comics folders'), findsOneWidget);
+      expect(find.byType(LcsMark), findsOneWidget);
+      expect(find.byType(SpinRackMark), findsNothing);
       expect(find.text('Comics'), findsOneWidget);
       expect(find.text('/Volumes/Comics'), findsOneWidget);
       expect(find.text('read-only'), findsOneWidget);
@@ -240,6 +244,10 @@ void main() {
       await toIpad(t, fake);
       expect(find.text('Read on your iPad'), findsOneWidget);
       expect(find.text('http://192.168.1.20:18081'), findsOneWidget);
+      expect(find.byType(Image), findsNothing); // it holds the password
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      await t.pump();
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('secret-pw'), findsNothing);
       await t.tap(find.text('Show'));
@@ -252,8 +260,7 @@ void main() {
       final fake = await pump(t, [_comics]);
       await toIpad(t, fake);
       expect(
-          find.text(
-              "This Mac isn't on a network right now. Connect it to Wi-Fi to read on your iPad."),
+          find.textContaining("This Mac isn't on a network right now"),
           findsOneWidget);
       expect(find.byType(Image), findsNothing);
     });

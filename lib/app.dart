@@ -10,6 +10,7 @@ import 'config/platform.dart';
 import 'config/scheme.dart';
 import 'widgets/mac_menus.dart';
 import 'widgets/mac_title_bar.dart';
+import 'providers/accent_provider.dart';
 import 'providers/app_breadcrumbs.dart';
 import 'providers/free_shelf_provider.dart';
 import 'providers/reading_pace_provider.dart';
@@ -23,6 +24,8 @@ import 'screens/onboarding_screen.dart';
 import 'services/breadcrumb_route_observer.dart';
 import 'widgets/app_shell.dart';
 import 'widgets/connectivity_overlay.dart';
+import 'widgets/look_theme.dart';
+import 'widgets/look_motion.dart';
 import 'widgets/reduce_motion.dart';
 import 'widgets/spinrack_splash.dart';
 
@@ -79,7 +82,19 @@ class ComicReaderApp extends ConsumerWidget {
               statusBarIconBrightness:
                   dark ? Brightness.light : Brightness.dark,
             ),
-            child: ReduceMotion(child: app),
+            child: ReduceMotion(
+              child: Theme(
+                data: lookTheme(
+                        Theme.of(context), ref.watch(highlightProvider))
+                    .copyWith(
+                        pageTransitionsTheme: isAndroid
+                            ? null
+                            : const PageTransitionsTheme(builders: {
+                                TargetPlatform.iOS: LookPageTransitions(),
+                              })),
+                child: app,
+              ),
+            ),
           );
         }
         // Above the Navigator, so the menus and ⌘F work on every route.

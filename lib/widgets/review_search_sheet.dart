@@ -7,18 +7,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
 import '../models/review_item.dart';
 import '../providers/providers.dart';
+import 'look_review.dart';
+import 'look_theme.dart';
 import 'shimmer_box.dart';
 
 /// Pick a ComicVine/GCD volume. Pops with the chosen hit (null if dismissed).
 Future<VolumeHit?> showReviewSearchSheet(
   BuildContext context, {
   required String initialQuery,
-}) => showModalBottomSheet<VolumeHit>(
-  context: context,
-  isScrollControlled: true,
-  backgroundColor: context.scheme.bgRaised,
-  builder: (_) => _SearchSheet(initialQuery: initialQuery),
-);
+}) {
+  final look = lookOn(context);
+  return showAppSheet<VolumeHit>(
+    context,
+    (_) => look
+        ? LookVolumeSearch(initialQuery)
+        : _SearchSheet(initialQuery: initialQuery),
+    color: context.scheme.bgRaised,
+  );
+}
 
 String hitSubtitle(String publisher, String year, int issues) => [
   if (publisher.isNotEmpty) publisher,
