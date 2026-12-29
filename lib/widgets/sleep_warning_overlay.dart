@@ -303,6 +303,7 @@ class _SleepWarningOverlayState extends ConsumerState<SleepWarningOverlay>
         // Swallow taps outside the controls: the page underneath must not turn.
         GestureDetector(
           behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
           onTap: () {},
           child: ColoredBox(color: dim.withValues(alpha: 0.35 * p)),
         ),

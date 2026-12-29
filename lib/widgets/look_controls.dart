@@ -491,7 +491,6 @@ class LookRow extends StatelessWidget {
       container: true,
       button: true,
       selected: selected,
-      onTap: tap,
       child: FocusTap(
           onTap: () {
             HapticFeedback.selectionClick();

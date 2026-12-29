@@ -98,11 +98,16 @@ class _OneHandMenuState extends State<OneHandMenu> {
         fit: StackFit.expand,
         children: [
           Positioned.fill(
-            child: GestureDetector(
-              key: const Key('oneHand.scrim'),
-              behavior: HitTestBehavior.opaque,
-              onTap: widget.onDismiss,
-              child: const ColoredBox(color: Color(0x59000000)),
+            child: Semantics(
+              container: true,
+              button: true,
+              label: 'Close menu',
+              child: GestureDetector(
+                key: const Key('oneHand.scrim'),
+                behavior: HitTestBehavior.opaque,
+                onTap: widget.onDismiss,
+                child: const ColoredBox(color: Color(0x59000000)),
+              ),
             ),
           ),
           if (_pages)

@@ -48,6 +48,7 @@ class _Head extends StatelessWidget {
             container: true,
             button: true,
             label: 'Back',
+            excludeSemantics: true,
             onTap: () => Navigator.pop(context),
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
