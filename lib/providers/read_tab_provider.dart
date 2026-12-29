@@ -8,6 +8,7 @@ import '../services/mirror/library_view.dart';
 import '../services/mirror/mirror_database.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
+import 'stats_provider.dart';
 
 class ReadTabData {
   final List<ReadingProgress> continueReading;
@@ -38,12 +39,19 @@ final readTabProvider = StreamProvider.autoDispose<ReadTabData>((ref) {
 
   // Stats stay network-only (out of mirror scope): emit null immediately so
   // the shelves render from the mirror, then patch stats in when they load.
-  final stats$ = Stream.fromFuture(
-    client
-        .fetchStatsSummary()
-        .then<StatsSummary?>((s) => s)
-        .catchError((_) => null),
-  ).startWith(null);
+  // Refetched after each recorded session, keeping the last figure (also on
+  // a failed refetch) so This Week doesn't blank out meanwhile.
+  final recorded = PublishSubject<void>();
+  ref.listen(sessionsRecordedProvider, (_, _) => recorded.add(null));
+  ref.onDispose(recorded.close);
+  StatsSummary? last;
+  final stats$ = recorded
+      .startWith(null)
+      .asyncMap((_) => client
+          .fetchStatsSummary()
+          .then<StatsSummary?>((s) => last = s)
+          .catchError((_) => last))
+      .startWith(null);
 
   return Rx.combineLatest3(
     db.watchReadingList(),
