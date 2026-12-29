@@ -135,3 +135,16 @@ final class ServerCodeScanner: NSObject, DataScannerViewControllerDelegate {
     FlutterError(code: "unavailable", message: "The camera isn't available", details: nil)
   }
 }
+
+private extension UIApplication {
+  /// What to present the scanner from: the key window's topmost view
+  /// controller, nil when there is no window.
+  var topViewController: UIViewController? {
+    let windows = connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap { $0.windows }
+    var top = (windows.first(where: { $0.isKeyWindow }) ?? windows.first)?.rootViewController
+    while let presented = top?.presentedViewController {
+      top = presented
+    }
+    return top
+  }
+}
