@@ -594,6 +594,212 @@ class LookSheet extends StatelessWidget {
   }
 }
 
+/// Asks before something that can't be undone: [body], then [action] and
+/// Cancel. True only for [action].
+Future<bool> confirmLook(BuildContext context,
+        {required String title,
+        required String body,
+        required String action}) async =>
+    await showLookSheet<bool>(
+      context,
+      (sheet) => LookSheet(
+        title: title,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(body,
+                style: TextStyle(
+                    fontSize: 16.5, height: 1.35, color: sheet.scheme.tx)),
+            const SizedBox(height: 18),
+            LookPlainButton(action, onTap: () => Navigator.pop(sheet, true)),
+            const SizedBox(height: 10),
+            LookPlainButton('Cancel', onTap: () => Navigator.pop(sheet)),
+          ],
+        ),
+      ),
+    ) ??
+    false;
+
+/// Asks for a name. Null when it is closed or left empty.
+Future<String?> askLookName(BuildContext context,
+        {required String title,
+        required String action,
+        String hint = 'Name',
+        String value = ''}) =>
+    showLookSheet<String>(
+        context,
+        (_) => _NameSheet(
+            title: title, action: action, hint: hint, value: value));
+
+class _NameSheet extends StatefulWidget {
+  final String title, action, hint, value;
+  const _NameSheet(
+      {required this.title,
+      required this.action,
+      required this.hint,
+      required this.value});
+
+  @override
+  State<_NameSheet> createState() => _NameSheetState();
+}
+
+class _NameSheetState extends State<_NameSheet> {
+  late final _name = TextEditingController(text: widget.value)
+    ..selection =
+        TextSelection(baseOffset: 0, extentOffset: widget.value.length);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _done() {
+    final name = _name.text.trim();
+    if (name.isNotEmpty) Navigator.pop(context, name);
+  }
+
+  @override
+  Widget build(BuildContext context) => LookSheet(
+        title: widget.title,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LookNameBox(
+                controller: _name, hint: widget.hint, onSubmitted: _done),
+            const SizedBox(height: 12),
+            LookPlainButton(widget.action, onTap: _done),
+          ],
+        ),
+      );
+}
+
+/// A framed box to type a name in; it has the keyboard at once.
+class LookNameBox extends StatelessWidget {
+  final TextEditingController controller;
+  final String hint;
+  final VoidCallback onSubmitted;
+  const LookNameBox(
+      {super.key,
+      required this.controller,
+      required this.hint,
+      required this.onSubmitted});
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.scheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      decoration: BoxDecoration(border: Border.all(color: s.ink, width: 2)),
+      child: TextField(
+        controller: controller,
+        autofocus: true,
+        textCapitalization: TextCapitalization.sentences,
+        cursorColor: s.tx,
+        style: TextStyle(fontSize: 17, color: s.tx),
+        decoration: InputDecoration(
+            hintText: hint,
+            hintStyle: TextStyle(fontSize: 17, color: s.t2),
+            border: InputBorder.none),
+        onSubmitted: (_) => onSubmitted(),
+      ),
+    );
+  }
+}
+
+/// A word to tap, in a header or at the end of a row.
+class LookWord extends StatelessWidget {
+  final String label;
+
+  /// What VoiceOver says, when [label] alone isn't enough.
+  final String? semanticLabel;
+  final VoidCallback onTap;
+  const LookWord(this.label,
+      {super.key, this.semanticLabel, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        container: true,
+        button: true,
+        label: semanticLabel ?? label,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: FocusTap(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          ring: context.scheme.tx,
+          radius: 0,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 44, minWidth: 44),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: Text(label,
+                    textScaler: MediaQuery.textScalerOf(context)
+                        .clamp(maxScaleFactor: 1.6),
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: context.scheme.tx)),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+/// A setting that is on or off: the whole line taps.
+class LookSwitchRow extends ConsumerWidget {
+  final String title;
+  final String? subtitle;
+  final bool value;
+  final ValueChanged<bool> onChanged;
+  const LookSwitchRow(this.title,
+      {super.key,
+      this.subtitle,
+      required this.value,
+      required this.onChanged});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final fill = ref.watch(highlightProvider), s = context.scheme;
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    void tap() => onChanged(!value);
+    return MergeSemantics(
+      child: Semantics(
+        toggled: value,
+        child: LookRow(
+          title,
+          subtitle: subtitle,
+          onTap: tap,
+          trailing: Container(
+            width: 52,
+            height: 30,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+                color: value ? fill : null,
+                border:
+                    Border.all(color: value ? s.ink : s.t2, width: 2)),
+            child: AnimatedAlign(
+              duration:
+                  still ? Duration.zero : const Duration(milliseconds: 140),
+              alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+              child: SizedBox.square(
+                dimension: 20,
+                child: ColoredBox(color: value ? Scheme.onAccent(fill) : s.t2),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A line under a heading, as ink.
 class LookRule extends StatelessWidget {
   const LookRule({super.key});

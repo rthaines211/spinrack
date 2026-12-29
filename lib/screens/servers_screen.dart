@@ -12,8 +12,11 @@ import '../widgets/local_import_button.dart';
 import '../providers/download_provider.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/server_actions.dart';
 import '../providers/source_provider.dart';
+import '../widgets/look_controls.dart';
+import '../widgets/look_servers.dart';
 import '../widgets/pro_sheet.dart';
 import 'onboarding_screen.dart';
 
@@ -27,6 +30,14 @@ class ServersScreen extends ConsumerWidget {
     final sources = ref.watch(sourceListProvider);
     // The local source's row counts its comics.
     if (sources.any(_local)) ref.watch(downloadStateProvider);
+    if (ref.watch(newLookProvider)) {
+      return LookServersPage(
+        onAdd: () => _add(context, ref),
+        onEdit: (s) => _edit(context, ref, s),
+        onSignOut: (s) => _signOut(context, ref, s),
+        comicCount: (s) => _comicCount(ref, s),
+      );
+    }
     final active = ref.watch(activeSourceProvider);
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     return Scaffold(
@@ -170,7 +181,9 @@ Future<bool> confirmLeaveServer(
     {required String title,
     required String body,
     required String action}) async {
-  final ok = await showDialog<bool>(
+  final ask = ref.read(newLookProvider)
+      ? confirmLook(context, title: title, body: body, action: action)
+      : showDialog<bool>(
     context: context,
     builder: (ctx) => AlertDialog(
       backgroundColor: ctx.scheme.s1,
@@ -185,7 +198,7 @@ Future<bool> confirmLeaveServer(
       ],
     ),
   );
-  if (ok != true || !context.mounted) return false;
+  if (await ask != true || !context.mounted) return false;
   final actions = ref.read(serverActionsProvider);
   final pending = await actions.pendingCount(s);
   if (pending == 0) return true;

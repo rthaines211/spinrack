@@ -7,7 +7,7 @@
 set -euo pipefail
 APP="${1:?usage: sign-app.sh <app> <identity>}"
 ID="${2:?usage: sign-app.sh <app> <identity>}"
-ENT="$(cd "$(dirname "$0")/.." && pwd)/Runner/Release.entitlements"
+RUNNER="$(cd "$(dirname "$0")/.." && pwd)/Runner"
 F="$APP/Contents/Frameworks"
 
 sign() { codesign --force --sign "$ID" --options runtime --timestamp "$@"; }
@@ -23,5 +23,5 @@ for code in "$F"/*.dylib "$F"/*.framework; do
 	[ -e "$code" ] || continue
 	sign "$code"
 done
-sign "$APP/Contents/MacOS/gutter-server"
-sign --entitlements "$ENT" "$APP"
+sign --entitlements "$RUNNER/Helper.entitlements" "$APP/Contents/MacOS/gutter-server"
+sign --entitlements "$RUNNER/Release.entitlements" "$APP"

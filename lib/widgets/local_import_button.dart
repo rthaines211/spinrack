@@ -6,8 +6,10 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../config/app_theme.dart';
 import '../providers/local_import_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../services/local_import.dart' show LocalImportError;
 import 'import_sheet.dart';
+import 'look_controls.dart';
 
 /// "Import comics" for the local source: picks files or a folder in Files,
 /// imports the comics, and says what happened. A tap while it runs offers to
@@ -99,6 +101,10 @@ class LocalImportButton extends ConsumerWidget {
                     value: pdf == null ? null : pdf.page / pdf.pages))
             : Icon(Icons.add, color: accent),
       );
+    }
+    if (intoLocal && ref.watch(newLookProvider)) {
+      return LookPlainButton(label,
+          icon: Icons.folder_open_rounded, onTap: onPressed ?? () {});
     }
     if (intoLocal) {
       return OutlinedButton.icon(

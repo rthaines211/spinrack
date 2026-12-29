@@ -9,7 +9,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
 import '../models/reading_queue.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/queue_provider.dart';
+import '../widgets/look_queues.dart';
 import 'series_detail_screen.dart';
 
 class QueueDetailScreen extends ConsumerWidget {
@@ -18,6 +20,7 @@ class QueueDetailScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(newLookProvider)) return LookQueuePage(queueId: queueId);
     final queuesAsync = ref.watch(queuesProvider);
     final library = ref.watch(mirrorLibraryProvider).value ?? [];
 

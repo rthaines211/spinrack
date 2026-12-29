@@ -67,6 +67,8 @@ elif name == "codesign":
         if flag("skip") and (fake / "skip").read_text() in t:
             print("code object is not signed at all", file=sys.stderr); sys.exit(1)
         if not any(s and t.startswith(s) for s in done): sys.exit(1)
+        if "--entitlements" in a and t.endswith("gutter-server") and not flag("no-ents"):
+            print("<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>")
         if "--entitlements" not in a:
             print("CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1\nAuthority=Developer ID Application: Test (TEAM123456)\nTimestamp=today\nTeamIdentifier=TEAM123456", file=sys.stderr)
 elif name == "xcrun":
@@ -116,7 +118,8 @@ class Release(unittest.TestCase):
         shutil.copytree(ROOT / "macos/scripts", self.repo / "macos/scripts",
                         ignore=shutil.ignore_patterns("__pycache__"))
         (self.repo / "macos/Runner").mkdir()
-        shutil.copy(ROOT / "macos/Runner/Release.entitlements", self.repo / "macos/Runner")
+        for e in ("Release", "Helper"):
+            shutil.copy(ROOT / f"macos/Runner/{e}.entitlements", self.repo / "macos/Runner")
         self.set_key(KEY)
         (self.repo / "pubspec.yaml").write_text("name: x\nversion: 1.1.1+16\n")
         (self.repo / "docs/lcs/releases").mkdir(parents=True)
@@ -225,7 +228,16 @@ class Release(unittest.TestCase):
         for c in signs[:-1]:
             self.assertIn("--options runtime --timestamp", c)
             self.assertNotIn("--deep", c)
-        self.assertEqual([Path(c.split()[-1]).name for c in signs if "--entitlements" in c], ["LCS.app"])
+        self.assertEqual([(Path(c.split()[-1]).name, Path(c.split()[c.split().index("--entitlements") + 1]).name)
+                          for c in signs if "--entitlements" in c],
+                         [("gutter-server", "Helper.entitlements"), ("LCS.app", "Release.entitlements")])
+
+    def test_a_server_that_would_draw_pdfs_slowly_stops_it(self):
+        (self.fake / "no-ents").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no Helper.entitlements", out)
+        self.assertFalse(self.calls("xcrun notarytool submit"))
 
     def test_an_unsigned_program_stops_it_before_apple(self):
         (self.fake / "skip").write_text("Autoupdate")
@@ -296,10 +308,11 @@ class BundledLicenses(unittest.TestCase):
         self.assertFalse((tmp / "out").exists())
         (tmp / "mod/LICENSE").write_text("MIT\n")
         (tmp / "mod/c/COPYING").write_text("LGPL\n")
+        (tmp / "src/LICENSE-pdfium.txt").write_text("BSD\n")
         r = run()
         self.assertEqual(r.returncode, 0, r.stderr)
         heads = [l for l in (tmp / "out").read_text().splitlines() if l.startswith("===")]
-        self.assertEqual(heads, ["=== LCS server", "=== example.com/m", "=== example.com/m (c)"])
+        self.assertEqual(heads, ["=== LCS server", "=== LCS server (pdfium)", "=== example.com/m", "=== example.com/m (c)"])
 
 
 if __name__ == "__main__":
