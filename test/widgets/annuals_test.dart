@@ -300,6 +300,12 @@ void main() {
       expect(find.text('Show as its own series'), findsNothing);
     });
 
+    testWidgets('a series with nothing in it still opens', (t) async {
+      await _pump(t, SeriesDetail.fromJson({'id': 'e', 'name': 'Empty'}));
+      expect(t.takeException(), isNull);
+      expect(find.text('This series has no issues.'), findsOneWidget);
+    });
+
     testWidgets('annuals come out again, with Undo', (t) async {
       final semantics = t.ensureSemantics();
       await _pump(t, _batman());

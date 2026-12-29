@@ -643,7 +643,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
 
   Widget _covers(
       BuildContext context, double width, List<SeriesIssue> issues) {
-    final annuals = issues.first.annual;
+    final annuals = issues.firstOrNull?.annual ?? false;
     final missing = _unreadFirst || annuals
         ? const <int>[]
         : missingIssueNumbers(_detail.issues);
