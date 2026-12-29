@@ -26,6 +26,7 @@ import 'focus_tap.dart';
 import 'look_controls.dart';
 import 'look_cover_header.dart';
 import 'look_library.dart' show lookMargin;
+import 'look_motion.dart';
 import 'look_parts.dart';
 import 'look_series.dart' show resumeLabel;
 import 'look_shelf.dart';
@@ -128,8 +129,10 @@ class _LookQueuesPageState extends ConsumerState<LookQueuesPage> {
                 color: context.scheme.ink, child: const SizedBox(width: 3)),
             Expanded(
                 flex: 49,
-                child: LookQueuePage(
-                    key: ValueKey(open.id), queueId: open.id, panel: true)),
+                child: LookEnter(
+                    key: ValueKey(open.id),
+                    from: const Offset(16, 0),
+                    child: LookQueuePage(queueId: open.id, panel: true))),
           ],
         );
       }),
@@ -378,6 +381,7 @@ class _QueueCard extends ConsumerWidget {
           },
           ring: s.tx,
           radius: 0,
+          pressedScale: .98,
           child: Container(
             foregroundDecoration:
                 BoxDecoration(border: Border.all(color: s.ink, width: 3)),
@@ -834,7 +838,8 @@ class _Bar extends ConsumerWidget {
         decoration: BoxDecoration(
             border: Border.all(color: context.scheme.ink, width: 1.5)),
         alignment: Alignment.centerLeft,
-        child: FractionallySizedBox(
+        child: AnimatedFractionallySizedBox(
+            duration: lookTime(context, lookMove),
             widthFactor: value.clamp(.04, 1),
             heightFactor: 1,
             child: ColoredBox(color: ref.watch(highlightProvider))),

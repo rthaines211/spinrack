@@ -34,7 +34,9 @@ import 'issue_list_view.dart';
 import 'look_controls.dart';
 import 'look_cover_header.dart';
 import 'look_library.dart';
+import 'look_motion.dart';
 import 'look_parts.dart';
+import 'look_shelf.dart';
 import 'metadata_edit_sheet.dart';
 import 'missing_issue_slot.dart';
 import 'rename_preview_sheet.dart';
@@ -48,6 +50,9 @@ import 'splash_cover.dart';
 class LookSeriesPage extends ConsumerStatefulWidget {
   final SeriesDetail detail;
 
+  /// [detail] is only what the Library knows: its issues come in a moment.
+  final bool loading;
+
   /// The issue the button opens; null when nothing here can be opened.
   final SeriesIssue? resume;
 
@@ -59,6 +64,7 @@ class LookSeriesPage extends ConsumerStatefulWidget {
   const LookSeriesPage({
     super.key,
     required this.detail,
+    this.loading = false,
     required this.resume,
     this.onClose,
     required this.onOpen,
@@ -115,6 +121,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
         child: LayoutBuilder(
           builder: (context, box) => CoverStripe(
             comicId: faced?.id,
+            loading: widget.loading,
             builder: (context, stripe) => Stack(
               children: [
                 NotificationListener<ScrollNotification>(
@@ -122,7 +129,15 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
                   child: CustomScrollView(
                       slivers: _slivers(context, box.maxWidth, stripe)),
                 ),
-                if (_past) _bar(context),
+                if (_past)
+                  Positioned(
+                      left: 0,
+                      right: 0,
+                      top: 0,
+                      child: LookEnter(
+                          time: lookQuick,
+                          from: const Offset(0, -10),
+                          child: _bar(context))),
               ],
             ),
           ),
@@ -142,40 +157,36 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
   Widget _more() => LookIconButton(Icons.more_horiz_rounded,
       label: 'More', onTap: () => _openMenu(context));
 
-  Widget _bar(BuildContext context) => Positioned(
-        left: 0,
-        right: 0,
-        top: 0,
-        child: Container(
-          height: _barHeight(context),
-          padding: EdgeInsets.only(
-              top: MediaQuery.paddingOf(context).top,
-              left: _panel ? 20 : 6,
-              right: 8),
-          decoration: BoxDecoration(
-            color: context.scheme.bg,
-            border:
-                Border(bottom: BorderSide(color: context.scheme.ink, width: 3)),
-          ),
-          child: Row(
-            children: [
-              if (!_panel) ...[_backOrClose(), const SizedBox(width: 4)],
-              Expanded(
-                child: MediaQuery.withClampedTextScaling(
-                  maxScaleFactor: 1.3,
-                  child: LookHeading(_detail.name, fontSize: 25, maxLines: 1),
-                ),
+  Widget _bar(BuildContext context) => Container(
+        height: _barHeight(context),
+        padding: EdgeInsets.only(
+            top: MediaQuery.paddingOf(context).top,
+            left: _panel ? 20 : 6,
+            right: 8),
+        decoration: BoxDecoration(
+          color: context.scheme.bg,
+          border:
+              Border(bottom: BorderSide(color: context.scheme.ink, width: 3)),
+        ),
+        child: Row(
+          children: [
+            if (!_panel) ...[_backOrClose(), const SizedBox(width: 4)],
+            Expanded(
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 1.3,
+                child: LookHeading(_detail.name, fontSize: 25, maxLines: 1),
               ),
-              _more(),
-              if (_panel) _backOrClose(),
-            ],
-          ),
+            ),
+            _more(),
+            if (_panel) _backOrClose(),
+          ],
         ),
       );
 
   List<Widget> _slivers(
       BuildContext context, double width, StripeColors stripe) {
-    final one = _detail.issues.length == 1;
+    final one =
+        (widget.loading ? _detail.issueCount : _detail.issues.length) == 1;
     final splash = one && width < 600;
     final margin = width >= 600 ? 28.0 : 20.0;
     // Lines and buttons stop short of an iPad's full width.
@@ -199,16 +210,22 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
       SliverToBoxAdapter(
         child: column([
           SizedBox(height: splash ? 14 : 16),
-          _mainButton(context, stripe),
+          if (widget.loading)
+            Container(
+                height: 58,
+                decoration: BoxDecoration(
+                    border: Border.all(color: context.scheme.ink, width: 3)))
+          else
+            _mainButton(context, stripe),
           const SizedBox(height: 4),
-          _actions(context),
+          if (!widget.loading) _actions(context),
           if ((_detail.description ?? '').trim().isNotEmpty)
             _Summary(_detail.description!.trim()),
           _Credits(detail: _detail),
           if (one) SizedBox(height: MediaQuery.paddingOf(context).bottom + 28),
         ]),
       ),
-      if (!one) ...[
+      if (!one && !widget.loading) ...[
         SliverToBoxAdapter(child: _issuesHeader(context, margin)),
         SliverPadding(
           padding: EdgeInsets.fromLTRB(margin, _list ? 0 : 12, margin,
@@ -221,13 +238,29 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
 
   // -- Header ---------------------------------------------------------------
 
-  Widget _cover(BuildContext context) {
+  /// [landing] is how the page's cut crosses the cover, for the one flying in
+  /// from the Library.
+  Widget _cover(BuildContext context,
+      {required ({Axis axis, double cut, double overlap}) landing}) {
+    final cover = _picture(context);
+    // Beside the Library there is no page to fly to.
+    return _panel
+        ? cover
+        : LookSeriesHero(
+            seriesId: _detail.id, landing: landing, child: cover);
+  }
+
+  Widget _picture(BuildContext context) {
     final faced = _faced;
     final source = ref.watch(activeSourceProvider);
-    if (faced == null) return ColoredBox(color: context.scheme.s2);
+    if (faced == null) {
+      return LookSeriesPicture.of(_detail.id, _detail.coverUrl);
+    }
     return ExcludeSemantics(
       child: SplashCover(
         comicId: faced.id,
+        // The series' own cover is here already: no gray page meanwhile.
+        meanwhile: _panel ? null : LookSeriesPicture.of(_detail.id, _detail.coverUrl),
         urls: [
           // The first page is the sharp one; /cover is a thumbnail.
           source.page(faced.id, 0),
@@ -307,7 +340,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
     return LookCoverHeader(
       width: width,
       panel: _panel,
-      cover: _cover(context),
+      cover: _cover(context, landing: LookCoverHeader.landing),
       stripe: stripe,
       onCover: _mainAction(),
       leading: _panel ? null : _backOrClose(disc: true),
@@ -333,7 +366,10 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
             top: 0,
             height: cover,
             child:
-                GestureDetector(onTap: _mainAction(), child: _cover(context))),
+                GestureDetector(
+                    onTap: _mainAction(),
+                    child: _cover(context,
+                        landing: (axis: Axis.vertical, cut: cut, overlap: 24)))),
         Padding(
           padding: EdgeInsets.only(top: cover - cut),
           child: CutPanel.below(
@@ -970,8 +1006,7 @@ class LookIssueTile extends ConsumerWidget {
       label: [issue.displayName, line, if (here) 'downloaded'].join(', '),
       onTap: onTap,
       onLongPress: onLongPress,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
+      child: LookPress(
         onTap: onTap,
         onLongPress: onLongPress,
         child: Column(
@@ -1113,8 +1148,8 @@ class LookIssueRow extends ConsumerWidget {
               excludeSemantics: true,
               onTap: onTap,
               onLongPress: onLongPress,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
+              child: LookPress(
+                scale: .985,
                 onTap: onTap,
                 onLongPress: onLongPress,
                 child: Padding(
@@ -1125,9 +1160,10 @@ class LookIssueRow extends ConsumerWidget {
                         width: 38,
                         height: 58,
                         child: InkFrame(
-                          child: read
-                              ? Opacity(opacity: .6, child: _IssueCover(issue))
-                              : _IssueCover(issue),
+                          child: AnimatedOpacity(
+                              duration: lookTime(context, lookMove),
+                              opacity: read ? .6 : 1,
+                              child: _IssueCover(issue)),
                         ),
                       ),
                       const SizedBox(width: 13),

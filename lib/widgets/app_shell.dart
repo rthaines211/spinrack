@@ -27,6 +27,7 @@ import 'chapter_review_sheet.dart';
 import 'desktop_sidebar.dart';
 import 'floating_tab_bar.dart';
 import 'icon_rail.dart';
+import 'look_motion.dart';
 import 'look_nav.dart';
 import 'scan_indicator.dart';
 
@@ -146,7 +147,7 @@ class AppShell extends ConsumerWidget {
                 removeBottom: true,
                 child: Stack(
                   children: [
-                    IndexedStack(index: tabIndex, children: screens),
+                    LookTabs(index: tabIndex, children: screens),
                     const Align(
                         alignment: Alignment.bottomCenter,
                         child: ScanIndicator()),
@@ -232,6 +233,10 @@ class AppShell extends ConsumerWidget {
   Widget _screens(BuildContext context, WidgetRef ref) {
     final nav = ref.watch(navigationProvider);
     final hidden = ref.watch(hiddenDestinationsProvider);
+    final screens = [
+      for (final d in NavDestination.values)
+        hidden.contains(d) ? const SizedBox.shrink() : tabletScreens[d.index],
+    ];
     return Column(
       children: [
         // IndexedStack, not a switch: rebuilding the destination on
@@ -239,15 +244,10 @@ class AppShell extends ConsumerWidget {
         // providers, so switching felt like a cold start. The phone
         // path has always kept its screens alive this way.
         Expanded(
-          child: IndexedStack(
-            index: nav.index,
-            children: [
-              for (final d in NavDestination.values)
-                hidden.contains(d)
-                    ? const SizedBox.shrink()
-                    : tabletScreens[d.index],
-            ],
-          ),
+          child: ref.watch(newLookProvider)
+              ? LookTabs(
+                  index: nav.index, axis: Axis.vertical, children: screens)
+              : IndexedStack(index: nav.index, children: screens),
         ),
         const ScanIndicator(),
       ],
