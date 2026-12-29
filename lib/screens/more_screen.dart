@@ -30,6 +30,7 @@ class MoreScreen extends ConsumerStatefulWidget {
 
 class _MoreScreenState extends ConsumerState<MoreScreen> {
   /// Last probe: null = not checked yet, 0 = unreachable, else HTTP status.
+  /// Only its 401 (signed out) is used; online/offline is connectivityProvider.
   int? _status;
   Timer? _pollTimer;
 
@@ -65,10 +66,13 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
     final queueCount = downloadState.value?.queue.length ?? 0;
     final completedCount = downloadState.value?.completed.length ?? 0;
     final totalDownloads = queueCount + completedCount;
-    final serverUp = _status != null && _status! >= 200 && _status! < 300;
     // A 401 means the server answered but rejected our credentials: say so,
     // rather than calling a reachable server offline.
     final signedOut = _status == 401;
+    // Online/offline is the app's state, which waits for 3 failed checks, so
+    // this tile agrees with Settings and the offline banner. One slow probe
+    // here used to show "Offline" beside them.
+    final serverUp = online && !signedOut;
 
     return Scaffold(
       backgroundColor: context.scheme.bg,
@@ -107,13 +111,11 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
                           : null,
                       child: _StatusTile(
                       label: 'Server',
-                      value: _status == null
-                          ? '...'
-                          : serverUp
-                              ? 'Online'
-                              : signedOut
-                                  ? 'Signed out'
-                                  : 'Offline',
+                      value: serverUp
+                          ? 'Online'
+                          : signedOut
+                              ? 'Signed out'
+                              : 'Offline',
                       sub: signedOut ? 'Wrong password' : null,
                       icon: signedOut
                           ? Icons.lock_outline_rounded

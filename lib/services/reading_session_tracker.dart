@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import '../services/api_client.dart';
 import '../services/sync_queue.dart';
 
@@ -12,6 +13,11 @@ class ReadingSessionTracker {
 
   ApiClient? client;
   SyncQueue? syncQueue;
+  /// Called once a session is saved (not when it's queued offline).
+  void Function()? onRecorded;
+
+  @visibleForTesting
+  set startedAtForTesting(DateTime t) => _sessionStart = t;
 
   ReadingSessionTracker({
     required this.comicId,
@@ -21,9 +27,13 @@ class ReadingSessionTracker {
     _sessionStart = DateTime.now();
   }
 
-  void updateCaptures({required ApiClient client, SyncQueue? syncQueue}) {
+  void updateCaptures(
+      {required ApiClient client,
+      SyncQueue? syncQueue,
+      void Function()? onRecorded}) {
     this.client = client;
     this.syncQueue = syncQueue;
+    this.onRecorded = onRecorded;
   }
 
   void pause(int currentPage) {
@@ -57,7 +67,7 @@ class ReadingSessionTracker {
       startedAt: startedAt,
       pagesRead: pagesRead,
       durationS: durationS,
-    ).catchError((_) {
+    ).then((_) => onRecorded?.call()).catchError((_) {
       syncQueue?.enqueue({
         'type': 'session',
         'payload': {

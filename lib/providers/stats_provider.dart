@@ -8,8 +8,22 @@ import '../models/reading_session.dart';
 import '../models/stats_summary.dart';
 import 'providers.dart';
 
+/// Bumped when a reading session reaches the server or the device store, so
+/// stats shown elsewhere (This Week, Stats) refetch. The reader records its
+/// session in dispose(), after the screen beneath has already refreshed.
+final sessionsRecordedProvider =
+    NotifierProvider<SessionsRecordedNotifier, int>(SessionsRecordedNotifier.new);
+
+class SessionsRecordedNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state++;
+}
+
 final statsSummaryProvider =
     FutureProvider.autoDispose<StatsSummary>((ref) async {
+  ref.watch(sessionsRecordedProvider);
   // Komga: sessions live on the device; names and covers from the mirror.
   if (!ref.watch(isCustomSourceProvider)) {
     final sessions = await ref.watch(localSessionStoreProvider)?.all() ?? [];

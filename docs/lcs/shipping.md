@@ -16,9 +16,8 @@ The app works on Ryan's Macs. These are what it needs before anyone else can ins
 | 6 | Tried on a Mac that never had it | Not done: see [Try it](#try-it) |
 | 7 | A page to download it from | Text in [download-page.md](download-page.md) |
 
-Not blockers, but a stranger would see them: the sidebar and first run show SpinRack's icon, and
-a series with no year shows "0" ([issues](../issues.md) 4 and 3). A new look for LCS is being designed
-(Dec 23). The one-time steps and the trial don't depend on it; the first public release is better after it.
+The new look for LCS (#167, #168) is in. Not blockers, but a stranger would see them: first run still
+shows SpinRack's icon, and a series with no year may show "0" ([issues](../issues.md) 4 and 3).
 
 Build loop entries (`tools/build-loop/roadmap.md`): 1 to 5 are merged. 6 is merged except ⌘K, which
 nobody has built; it isn't needed for a download. 7 is this. 8 (`gutter-server/macapp`) is still
@@ -30,6 +29,12 @@ On the Mac mini, in `~/Projects/gutter`. No session should do these or see what 
 
 1. **Developer ID certificate.** Xcode > Settings > Accounts > your team > Manage Certificates >
    **+** > **Developer ID Application**.
+
+   Xcode can answer "This operation can only be performed by the Account Holder" even when you are
+   (it did on Dec 29). Then make it on Apple's site: Keychain Access > Certificate Assistant >
+   Request a Certificate From a Certificate Authority > Saved to disk; then developer.apple.com/account
+   > Certificates > **+** > Developer ID Application, upload that file, download the certificate and
+   double-click it.
 2. **Notary login.** Make an app-specific password at account.apple.com, then run this and paste
    the password when it asks:
 

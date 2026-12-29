@@ -20,7 +20,8 @@ class StatsScreen extends ConsumerWidget {
     if (!ref.watch(proProvider)) {
       return Scaffold(
         backgroundColor: context.scheme.bg,
-        body: Center(
+        body: Stack(children: [
+          Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(
@@ -39,6 +40,13 @@ class StatsScreen extends ConsumerWidget {
             ),
           ),
         ),
+          const SafeArea(
+            child: Padding(
+              padding: EdgeInsets.fromLTRB(20, 4, 20, 0),
+              child: _StatsBackButton(),
+            ),
+          ),
+        ]),
       );
     }
     final summaryAsync = ref.watch(statsSummaryProvider);
@@ -66,6 +74,7 @@ class StatsScreen extends ConsumerWidget {
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
                   child: Row(
                     children: [
+                      const _StatsBackButton(),
                       Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -115,6 +124,26 @@ class StatsScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Back from Stats when it was pushed (More on the phone). A rail tab has
+/// nothing to go back to, so it draws nothing there. Same look as Downloads'.
+class _StatsBackButton extends StatelessWidget {
+  const _StatsBackButton();
+
+  @override
+  Widget build(BuildContext context) {
+    if (!Navigator.canPop(context)) return const SizedBox.shrink();
+    return IconButton(
+      tooltip: 'Back',
+      onPressed: () => Navigator.pop(context),
+      padding: EdgeInsets.zero,
+      alignment: Alignment.centerLeft,
+      constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+      icon: Icon(Icons.arrow_back_ios_rounded,
+          size: 20, color: context.scheme.t2),
     );
   }
 }
