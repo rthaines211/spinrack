@@ -8,9 +8,9 @@ The app works on Ryan's Macs. These are what it needs before anyone else can ins
 
 | # | What's missing | State |
 |---|---|---|
-| 1 | Signed with a Developer ID, hardened runtime, notarized by Apple | Scripts ready, not run yet |
-| 2 | Updates itself | Sparkle is wired in with the update key; an update not tried yet |
-| 3 | A disk image to download | `release.sh` makes it, not run yet |
+| 1 | Signed with a Developer ID, hardened runtime, notarized by Apple | Done in the Dec 29 trial: app and disk image `source=Notarized Developer ID` |
+| 2 | Updates itself | Key and signed feed work (Dec 29 trial); an update not tried in a test account yet |
+| 3 | A disk image to download | `make lcs-trial` made it on Dec 29 |
 | 4 | Shows the licenses of its server, the code inside it (unarr is LGPL) and Sparkle | Done: LCS > Licenses |
 | 5 | A privacy text that is true for LCS | Done: LCS > Privacy, `PRIVACY.md` |
 | 6 | Tried on a Mac that never had it | Not done: see [Try it](#try-it) |
@@ -97,7 +97,8 @@ port 8081. With the real LCS running, the test also shows what a taken port look
    Check for Updates. It installs, comes back, serves comics, and doesn't ask for the keychain.
    (Sparkle documents that saved address as an old way to set the feed. If this version ignores it,
    build both trials with that address in Info.plist instead, and never commit it.)
-7. Change one byte of the served LCS.dmg and try again: Sparkle must refuse it.
+7. Change one byte of the served LCS.dmg and try again: Sparkle must refuse it. Do this before the
+   good update in step 6: once that is installed, nothing newer is offered.
 
 **The real LCS on the Mac mini** is signed with another certificate today. The first Developer ID
 build over it can ask for the keychain password once, or need the server's password saved again.
