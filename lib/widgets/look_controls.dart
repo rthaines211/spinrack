@@ -639,11 +639,12 @@ class LookSheet extends StatelessWidget {
 }
 
 /// Asks before something that can't be undone: [body], then [action] and
-/// Cancel. True only for [action].
+/// [cancel]. True only for [action].
 Future<bool> confirmLook(BuildContext context,
         {required String title,
         required String body,
-        required String action}) async =>
+        required String action,
+        String cancel = 'Cancel'}) async =>
     await showLookSheet<bool>(
       context,
       (sheet) => LookSheet(
@@ -657,7 +658,7 @@ Future<bool> confirmLook(BuildContext context,
             const SizedBox(height: 18),
             LookPlainButton(action, onTap: () => Navigator.pop(sheet, true)),
             const SizedBox(height: 10),
-            LookPlainButton('Cancel', onTap: () => Navigator.pop(sheet)),
+            LookPlainButton(cancel, onTap: () => Navigator.pop(sheet)),
           ],
         ),
       ),

@@ -21,7 +21,9 @@ import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/look_stats.dart';
 import 'package:comic_reader_app/widgets/splash_cover.dart';
 import 'package:comic_reader_app/widgets/stats_share_card.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -30,6 +32,18 @@ import '../providers/pro_provider_test.dart' show FakeProStore;
 
 final _pixel = MemoryImage(base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
+
+/// Covers that don't go through [coverImageProvider] fail at once. Otherwise
+/// the real cache looks for a directory (path_provider has no plugin here), and
+/// on a busy computer that error lands in whichever test is running.
+class _NoImages extends Fake implements BaseCacheManager {
+  @override
+  Stream<FileResponse> getFileStream(String url,
+          {String? key,
+          Map<String, String>? headers,
+          bool withProgress = false}) =>
+      Stream.error(Exception('no images in tests'));
+}
 
 ReadingSession _session(int daysAgo, int pages, {int id = 0}) {
   final now = DateTime.now();
@@ -160,6 +174,8 @@ Future<void> _close(WidgetTester t) async {
 }
 
 void main() {
+  setUpAll(() => CachedNetworkImageProvider.defaultCacheManager = _NoImages());
+
   testWidgets('the week: a panel for each day read, then its numbers',
       (t) async {
     final handle = t.ensureSemantics();

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -27,14 +28,17 @@ import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/library_screen.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
+import 'package:comic_reader_app/services/comic_files.dart';
 import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/services/local_client.dart';
 import 'package:comic_reader_app/services/local_import.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/connectivity_overlay.dart';
 import 'package:comic_reader_app/widgets/download_button.dart';
+import 'package:comic_reader_app/widgets/import_sheet.dart';
 import 'package:comic_reader_app/widgets/issue_list_view.dart';
 import 'package:comic_reader_app/widgets/local_import_button.dart';
+import 'package:comic_reader_app/widgets/look_controls.dart';
 import 'package:comic_reader_app/widgets/pro_sheet.dart';
 import 'package:comic_reader_app/widgets/series_detail_header.dart';
 
@@ -55,8 +59,79 @@ class _Online extends ConnectivityNotifier {
 
 late Directory tmp;
 
+/// Files with [paths] picked, as if already on the device, or [pickNext]'s
+/// answer. A path in [clouds] fails to arrive, with that problem, as many
+/// times as it is listed.
+class FakeComicFiles implements ComicFiles {
+  FakeComicFiles(List<String> paths) {
+    pickNext = () async => pickOf(paths);
+  }
+
+  late Future<ComicPick?> Function() pickNext;
+  final clouds = <String, List<FetchProblem>>{};
+  final fetched = <String>[];
+  bool? pickedFolder;
+  int closed = 0;
+
+  /// When set, a fetch waits for it, or for [stop].
+  Completer<void>? gate;
+
+  /// [paths] picked one by one, or found under [root].
+  static ComicPick pickOf(List<String> paths,
+          {String? root, List<String> unread = const []}) =>
+      (
+        comics: [
+          for (final (i, path) in paths.indexed)
+            (
+              index: i,
+              name: p.basename(path),
+              folder: root == null
+                  ? ''
+                  : p.dirname(p.relative(path, from: p.dirname(root))),
+              size: File(path).existsSync() ? File(path).lengthSync() : null,
+            ),
+        ],
+        unread: unread,
+      );
+
+  @override
+  Future<ComicPick?> pick({bool folder = false}) {
+    pickedFolder = folder;
+    return pickNext();
+  }
+
+  @override
+  Future<String> fetch(PickedComic comic, {required String name}) async {
+    await gate?.future;
+    fetched.add(name);
+    final problems = clouds[comic.name];
+    if (problems != null && problems.isNotEmpty) {
+      throw ComicFetchException(problems.removeAt(0));
+    }
+    // Under a folder of its own, as the app's temp directory is.
+    final to = p.join(tmp.path, 'fetched', name);
+    Directory(p.dirname(to)).createSync();
+    final from = Directory(tmp.path)
+        .listSync(recursive: true)
+        .whereType<File>()
+        .firstWhere((f) =>
+            p.basename(f.path) == comic.name &&
+            (comic.folder.isEmpty ||
+                p.dirname(f.path).endsWith(comic.folder)));
+    from.copySync(to);
+    return to;
+  }
+
+  @override
+  Future<void> stop() async => gate?.completeError(
+      const ComicFetchException(FetchProblem.stopped));
+
+  @override
+  Future<void> close() async => closed++;
+}
+
 Future<ProviderContainer> container(
-    {Future<List<String>> Function()? picker,
+    {ComicFiles? files,
     List<String> picked = const [],
     bool realConnectivity = false,
     ServerSource start = local}) async {
@@ -78,7 +153,7 @@ Future<ProviderContainer> container(
       return db;
     }),
     downloadManagerProvider.overrideWithValue(manager),
-    comicFilePickerProvider.overrideWithValue(picker ?? () async => picked),
+    comicFilesProvider.overrideWithValue(files ?? FakeComicFiles(picked)),
     pdfPagesProvider.overrideWithValue(const FakePdfPages(3)),
   ]);
   addTearDown(c.dispose);
@@ -98,6 +173,17 @@ Future<void> settle(WidgetTester t, {bool Function()? until}) async {
 }
 
 bool Function() shows(Finder f) => () => f.evaluate().isNotEmpty;
+
+/// Taps [what] in the import sheet, once it has slid in.
+Future<void> choose(WidgetTester t, String what,
+    {bool Function()? until}) async {
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 500));
+  await t.tap(find.text(what));
+  await t.pump();
+  await t.pump(const Duration(milliseconds: 500));
+  await settle(t, until: until);
+}
 
 void main() {
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
@@ -126,7 +212,7 @@ void main() {
     final seen = <({int done, int total})?>[];
     c.listen(localImportProvider, (_, next) => seen.add(next));
 
-    final outcomes = await c.read(localImportProvider.notifier).pickAndImport();
+    final outcomes = (await c.read(localImportProvider.notifier).pickAndImport())!.outcomes;
 
     expect(outcomes, [
       (fileName: 'Saga 001.cbz', problem: null),
@@ -152,7 +238,7 @@ void main() {
     final pages = <({int page, int pages})?>[];
     c.listen(pdfImportProvider, (_, next) => pages.add(next));
 
-    final outcomes = await c.read(localImportProvider.notifier).pickAndImport();
+    final outcomes = (await c.read(localImportProvider.notifier).pickAndImport())!.outcomes;
 
     expect(outcomes.map((o) => o.problem), [null, null]);
     expect(pages, [
@@ -161,8 +247,8 @@ void main() {
       (page: 3, pages: 3),
       null,
     ]);
-    expect(File(p.join(tmp.path, 'Bone 001.pdf')).existsSync(), false,
-        reason: 'the picker copy is deleted');
+    expect(Directory(p.join(tmp.path, 'fetched')).listSync(), isEmpty,
+        reason: 'the fetched copies are deleted');
     final series = await c.read(mirrorDbProvider).watchLibrary().first;
     expect(series.map((s) => s.series.name).toSet(), {'Bone', 'Saga'});
   });
@@ -170,17 +256,19 @@ void main() {
   test('pickAndImport(intoLocal): opens the Library, and a cancel does nothing',
       () async {
     final good = writeZip(tmp, 'Saga 001.cbz', {'1.png': png});
-    var picked = <String>[];
-    final c = await container(picker: () async => picked);
+    final files = FakeComicFiles([good]);
+    final pick = files.pickNext;
+    files.pickNext = () async => null;
+    final c = await container(files: files);
     await c.read(docsDirProvider.future);
     c.read(navigationProvider.notifier).go(NavDestination.downloads);
     final import = c.read(localImportProvider.notifier);
 
-    expect(await import.pickAndImport(intoLocal: true), isEmpty);
+    expect(await import.pickAndImport(intoLocal: true), isNull);
     expect(c.read(navigationProvider), NavDestination.downloads);
 
-    picked = [good];
-    expect((await import.pickAndImport(intoLocal: true)).single.problem, isNull);
+    files.pickNext = pick;
+    expect((await import.pickAndImport(intoLocal: true))!.outcomes.single.problem, isNull);
     expect(c.read(navigationProvider), NavDestination.library);
     expect(c.read(activeSourceProvider).id, 'loc');
     // The readers look pages up by the download names (001, 002…).
@@ -226,7 +314,7 @@ void main() {
       });
       await t.pumpWidget(UncontrolledProviderScope(
           container: c, child: const MaterialApp(home: LibraryScreen())));
-      await settle(t, until: shows(find.textContaining('Import CBZ files')));
+      await settle(t, until: shows(find.textContaining('Import CBZ,')));
       return c;
     }
 
@@ -257,7 +345,8 @@ void main() {
       final c = await pumpLibrary(t, picked: [good, empty]);
 
       await t.tap(find.widgetWithText(FilledButton, 'Import comics'));
-      await settle(t, until: shows(find.text('Imported 1 of 2')));
+      await choose(t, 'Choose comics',
+          until: shows(find.text('Imported 1 of 2')));
 
       expect(find.text('Imported 1 of 2'), findsOneWidget);
       expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
@@ -280,7 +369,7 @@ void main() {
       final c = await pumpLibrary(t, picked: [good, locked, cbr]);
 
       await t.tap(find.widgetWithText(FilledButton, 'Import comics'));
-      await settle(t);
+      await choose(t, 'Choose comics');
       await settle(t); // three isolates
 
       expect(find.text('Imported 2 of 3'), findsOneWidget);
@@ -295,7 +384,8 @@ void main() {
       final good = writeZip(tmp, 'Saga 001.cbz', {'1.png': png});
       await pumpLibrary(t, picked: [good]);
       await t.tap(find.byTooltip('Import comics'));
-      await settle(t, until: shows(find.text('Imported 1 comic')));
+      await choose(t, 'Choose comics',
+          until: shows(find.text('Imported 1 comic')));
       expect(find.text('Imported 1 comic'), findsOneWidget);
     });
 
@@ -324,7 +414,7 @@ void main() {
                             body: LocalImportButton(intoLocal: true))
                         : const Scaffold(body: Text('shell'))))));
     await t.tap(find.text('Import comics from Files'));
-    await settle(t,
+    await choose(t, 'Choose comics',
         until: shows(find.text('Notes.cbz: No pages found in it.')));
     expect(find.text('shell'), findsOneWidget);
     expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
@@ -336,48 +426,384 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
-    testWidgets('pickComics gives the picked paths; cancel gives none', (t) async {
-      Object? answer = ['/tmp/a.cbz', '/tmp/b.cbz'];
-      final calls = <String>[];
+    testWidgets('pick, fetch, stop and close reach the platform', (t) async {
+      final calls = <(String, Object?)>[];
+      Object? answer = {
+        'files': [
+          {'name': '1.cbz', 'folder': 'Comics/Saga', 'size': 5},
+          {'name': 'Bone.pdf', 'folder': 'Comics'},
+        ],
+        'unread': ['Comics/Locked'],
+      };
       messenger.setMockMethodCallHandler(channel, (call) async {
-        calls.add(call.method);
+        calls.add((call.method, call.arguments));
         return answer;
       });
-      final c = ProviderContainer();
-      addTearDown(c.dispose);
-      expect(await c.read(comicFilePickerProvider)(), ['/tmp/a.cbz', '/tmp/b.cbz']);
-      answer = <String>[];
-      expect(await c.read(comicFilePickerProvider)(), isEmpty);
+      const files = ComicFiles();
+      final pick = await files.pick(folder: true);
+      expect(pick!.comics, [
+        (index: 0, name: '1.cbz', folder: 'Comics/Saga', size: 5),
+        (index: 1, name: 'Bone.pdf', folder: 'Comics', size: null),
+      ]);
+      expect(pick.unread, ['Comics/Locked']);
+      answer = '/tmp/Bone.pdf';
+      expect(await files.fetch(pick.comics[1], name: 'Bone.pdf'), '/tmp/Bone.pdf');
       answer = null;
-      expect(await c.read(comicFilePickerProvider)(), isEmpty);
-      expect(calls, ['pickComics', 'pickComics', 'pickComics']);
+      expect(await files.pick(), isNull, reason: 'cancelled');
+      await files.stop();
+      await files.close();
+      expect([for (final (m, a) in calls) (m, '$a')], [
+        ('pickComics', '${{'folder': true, 'extensions': comicFileExtensions}}'),
+        ('fetchComic', '${{'index': 1, 'name': 'Bone.pdf'}}'),
+        ('pickComics', '${{'folder': false, 'extensions': comicFileExtensions}}'),
+        ('stopComics', 'null'),
+        ('closeComics', 'null'),
+      ]);
+    });
+
+    testWidgets('every failure ComicFiles.swift names is understood', (t) async {
+      final swift = File('ios/Runner/ComicFiles.swift').readAsStringSync();
+      final body = RegExp(r'enum Failure[^{]*\{([^}]*)\}').firstMatch(swift)![1]!;
+      final names = RegExp(r'case (\w+)').allMatches(body).map((m) => m[1]!);
+      expect(names.toSet(), {for (final f in FetchProblem.values) f.name});
+      for (final name in names) {
+        messenger.setMockMethodCallHandler(
+            channel, (_) async => throw PlatformException(code: name));
+        await expectLater(
+            const ComicFiles().pick(),
+            throwsA(isA<ComicFetchException>()
+                .having((e) => e.problem.name, 'problem', name)));
+      }
+      messenger.setMockMethodCallHandler(
+          channel, (_) async => throw PlatformException(code: 'busy'));
+      await expectLater(
+          const ComicFiles().pick(), throwsA(isA<PlatformException>()));
     });
 
     testWidgets('no picker on this platform: a message, not a crash', (t) async {
       // No handler, as on Android.
-      final c = await container(
-          picker: () => throw MissingPluginException('pickComics'));
+      final files = FakeComicFiles(const [])
+        ..pickNext = () => throw MissingPluginException('pickComics');
+      final c = await container(files: files);
       await t.pumpWidget(UncontrolledProviderScope(
           container: c,
           child: const MaterialApp(home: Scaffold(body: LocalImportButton()))));
       await t.tap(find.text('Import comics'));
-      await t.pump();
+      await choose(t, 'Choose comics');
       expect(find.text('Could not open the file picker.'), findsOneWidget);
     });
   });
 
-  test('the picker\'s copies are deleted, imported or not', () async {
+  test('the fetched copies are deleted, imported or not; the originals stay',
+      () async {
     final good = writeZip(tmp, 'Saga 001.cbz', {'1.png': png});
     final bad = p.join(tmp.path, 'Bad.cbz');
     File(bad).writeAsStringSync('not a zip');
     final c = await container(picked: [good, bad]);
     await c.read(docsDirProvider.future);
-    final outcomes = await c.read(localImportProvider.notifier).pickAndImport();
+    final outcomes = (await c.read(localImportProvider.notifier).pickAndImport())!.outcomes;
     expect(outcomes.map((o) => o.problem), [null, 'Not a CBZ, CBR or PDF file.']);
-    expect(File(good).existsSync(), false);
-    expect(File(bad).existsSync(), false);
+    expect(Directory(p.join(tmp.path, 'fetched')).listSync(), isEmpty);
+    expect(File(good).existsSync(), true);
+    expect(File(bad).existsSync(), true);
     // The comic itself is in the library.
     expect(c.read(downloadManagerProvider)!.currentState.completed.length, 1);
+  });
+
+  group('from a cloud', () {
+    test('one that was cut off is tried again; one that is broken is named',
+        () async {
+      final files = FakeComicFiles([
+        writeZip(tmp, 'Saga 001.cbz', {'1.png': png}),
+        writeZip(tmp, 'Saga 002.cbz', {'1.png': png}),
+      ]);
+      files.clouds['Saga 001.cbz'] = [FetchProblem.network];
+      files.clouds['Saga 002.cbz'] = [FetchProblem.read];
+      final c = await container(files: files);
+      final report = (await c.read(localImportProvider.notifier).pickAndImport())!;
+      expect(report.outcomes, [
+        (fileName: 'Saga 001.cbz', problem: null),
+        (fileName: 'Saga 002.cbz', problem: "Files couldn't open it."),
+      ]);
+      expect(files.fetched, ['Saga 001.cbz', 'Saga 001.cbz', 'Saga 002.cbz']);
+      expect((report.ended, report.notTried), (null, 0));
+      expect(files.closed, 1);
+    });
+
+    for (final problem in [
+      FetchProblem.network,
+      FetchProblem.signIn,
+      FetchProblem.space
+    ]) {
+      test('${problem.name} ends it and counts what is left', () async {
+        final files = FakeComicFiles([
+          for (var i = 1; i <= 4; i++)
+            writeZip(tmp, 'Saga 00$i.cbz', {'1.png': png}),
+        ]);
+        files.clouds['Saga 002.cbz'] = [problem, problem];
+        final c = await container(files: files);
+        final report =
+            (await c.read(localImportProvider.notifier).pickAndImport())!;
+        expect((report.imported, report.ended, report.notTried), (1, problem, 3));
+        expect(files.fetched, isNot(contains('Saga 003.cbz')));
+        expect(c.read(localImportProvider), isNull);
+        final series = await c.read(mirrorDbProvider).watchLibrary().first;
+        expect(series.map((s) => s.series.name), ['Saga'],
+            reason: 'what came is in the Library');
+      });
+    }
+
+    test('a slow one says it is downloading, and Stop drops it', () async {
+      final files = FakeComicFiles([
+        writeZip(tmp, 'Saga 001.cbz', {'1.png': png}),
+        writeZip(tmp, 'Saga 002.cbz', {'1.png': png}),
+      ])
+        ..gate = Completer<void>();
+      final c = await container(files: files);
+      final import = c.read(localImportProvider.notifier);
+      expect(import.canStop, false);
+      final slow = Completer<void>();
+      c.listen(comicFetchingProvider, (_, on) {
+        if (on) slow.complete();
+      });
+      final running = import.pickAndImport();
+      await slow.future;
+      expect(import.canStop, true);
+      expect(await import.pickAndImport(), isNull, reason: 'one at a time');
+
+      await import.stop();
+      final report = (await running)!;
+
+      expect((report.imported, report.ended, report.notTried),
+          (0, FetchProblem.stopped, 2));
+      expect(c.read(comicFetchingProvider), false);
+      expect(import.canStop, false);
+      expect(files.closed, 1);
+      // And the next one starts afresh.
+      files.gate = null;
+      expect((await import.pickAndImport())!.imported, 2);
+    });
+
+    test('a comic that is here already is not fetched', () async {
+      final files =
+          FakeComicFiles([writeZip(tmp, 'Saga 001.cbz', {'1.png': png})]);
+      final c = await container(files: files);
+      final import = c.read(localImportProvider.notifier);
+      await import.pickAndImport();
+      final again = (await import.pickAndImport())!;
+      expect(again.outcomes.single.problem, 'Already imported.');
+      expect(files.fetched, ['Saga 001.cbz']);
+    });
+  });
+
+  group('a folder', () {
+    FakeComicFiles folderOf(List<String> names, {List<String> unread = const []}) {
+      final root = p.join(tmp.path, 'Comics');
+      final paths = [
+        for (final name in names)
+          writeZip(
+              Directory(p.join(root, p.dirname(name)))
+                ..createSync(recursive: true),
+              p.basename(name),
+              {'1.png': png})
+      ];
+      return FakeComicFiles(const [])
+        ..pickNext = () async =>
+            FakeComicFiles.pickOf(paths, root: root, unread: unread);
+    }
+
+    test('asks first, names comics by their folders, and next time gets only '
+        'the new ones', () async {
+      final files = folderOf(['Saga/001.cbz', 'Saga/002.cbz', 'Bone 001.cbz']);
+      final c = await container(files: files);
+      final import = c.read(localImportProvider.notifier);
+      final asked = <FolderImport>[];
+      Future<bool> yes(FolderImport f) async {
+        asked.add(f);
+        return true;
+      }
+
+      final first = (await import.pickAndImport(folder: true, confirm: yes))!;
+      expect(files.pickedFolder, true);
+      expect(first.outcomes.map((o) => o.fileName),
+          ['Saga 001.cbz', 'Saga 002.cbz', 'Bone 001.cbz']);
+      expect(first.imported, 3);
+      expect(asked.single.comics, 3);
+      expect(asked.single.bytes, greaterThan(0));
+      final series = await c.read(mirrorDbProvider).watchLibrary().first;
+      expect(series.map((s) => s.series.name).toSet(), {'Saga', 'Bone'});
+
+      final more = folderOf(['Saga/001.cbz', 'Saga/002.cbz', 'Saga/003.cbz']);
+      files.pickNext = more.pickNext;
+      files.fetched.clear();
+      final next = (await import.pickAndImport(folder: true, confirm: yes))!;
+      expect((next.imported, next.alreadyHere), (1, 2));
+      expect(files.fetched, ['Saga 003.cbz']);
+
+      asked.clear();
+      final none = (await import.pickAndImport(folder: true, confirm: yes))!;
+      expect(none.outcomes, isEmpty);
+      expect(none.alreadyHere, 3);
+      expect(asked, isEmpty, reason: 'nothing to ask about');
+    });
+
+    test('no: nothing is fetched, and the app stays where it was', () async {
+      final files = folderOf(['Saga 001.cbz']);
+      final c = await container(
+          files: files,
+          start: const ServerSource(
+              id: 'srv',
+              name: 'Komga',
+              type: SourceType.komga,
+              baseUrl: 'https://k.example',
+              authType: AuthType.none));
+      c.read(navigationProvider.notifier).go(NavDestination.downloads);
+      final report = await c.read(localImportProvider.notifier).pickAndImport(
+          folder: true, intoLocal: true, confirm: (_) async => false);
+      expect(report, isNull);
+      expect(files.fetched, isEmpty);
+      expect(files.closed, 1);
+      expect(c.read(localImportProvider), isNull);
+      expect(c.read(activeSourceProvider).id, 'srv');
+      expect(c.read(navigationProvider), NavDestination.downloads);
+    });
+
+    testWidgets('from the button: count and size, Import, and folders that '
+        "didn't open", (t) async {
+      final files = folderOf(['Saga/001.cbz'], unread: ['Comics/Locked']);
+      final c = await container(files: files);
+      await t.runAsync(() => c.read(docsDirProvider.future));
+      await t.pumpWidget(UncontrolledProviderScope(
+          container: c,
+          child: const MaterialApp(home: Scaffold(body: LocalImportButton()))));
+      await t.tap(find.text('Import comics'));
+      await choose(t, 'Choose a folder',
+          until: shows(find.text('Import 1 comic?')));
+      expect(find.textContaining("Couldn't open the folder: Comics/Locked."),
+          findsOneWidget);
+      expect(find.text('Looking for comics'), findsOneWidget);
+      await choose(t, 'Import', until: shows(find.text('Imported 1 of 1')));
+      expect(find.text('Imported 1 of 1'), findsOneWidget);
+    });
+  });
+
+  group('the words', () {
+    Future<BuildContext> page(WidgetTester t) async {
+      await t.pumpWidget(const MaterialApp(home: Scaffold(body: SizedBox())));
+      return t.element(find.byType(SizedBox));
+    }
+
+    testWidgets('a folder that does not fit is not imported', (t) async {
+      final context = await page(t);
+      final answer = confirmFolderImport(context, (
+        comics: 40,
+        alreadyHere: 0,
+        bytes: 10 << 30,
+        freeBytes: 4 << 30,
+        unread: const [],
+      ));
+      await t.pumpAndSettle();
+      expect(find.text('No room for 40 comics'), findsOneWidget);
+      expect(find.textContaining('about 10.0 GB'), findsOneWidget);
+      expect(find.text('Import'), findsNothing);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(await answer, false);
+    });
+
+    testWidgets('look D asks and tells in its own sheets', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await t.pumpWidget(ProviderScope(
+          overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+          child: const MaterialApp(home: Scaffold(body: SizedBox()))));
+      final context = t.element(find.byType(SizedBox));
+      final stop = confirmStopImport(context, look: true);
+      await t.pumpAndSettle();
+      expect(find.byType(LookSheet), findsOneWidget);
+      expect(find.text('Keep going'), findsOneWidget);
+      await t.tap(find.text('Stop'));
+      await t.pumpAndSettle();
+      expect(await stop, true);
+      showImportReport(
+          const ImportReport(
+              outcomes: [(fileName: 'a.cbz', problem: 'No pages found in it.')]),
+          ScaffoldMessenger.of(context),
+          context,
+          look: true);
+      await t.pumpAndSettle();
+      expect(find.byType(LookSheet), findsOneWidget);
+      expect(find.text('a.cbz: No pages found in it.'), findsOneWidget);
+    });
+
+    for (final (report, text) in [
+      (const ImportReport(), 'No comics in that folder'),
+      (
+        const ImportReport(alreadyHere: 37),
+        'Nothing new: 37 comics already here'
+      ),
+      (
+        const ImportReport(
+            outcomes: [(fileName: 'a.cbz', problem: null)], alreadyHere: 2),
+        'Imported 1 comic. 2 were already here'
+      ),
+      (
+        const ImportReport(
+            outcomes: [(fileName: 'a.cbz', problem: null)],
+            ended: FetchProblem.stopped,
+            notTried: 5),
+        'Stopped. Imported 1 comic'
+      ),
+      (
+        const ImportReport(
+            outcomes: [(fileName: 'a.cbz', problem: null)],
+            ended: FetchProblem.network,
+            notTried: 3),
+        'Lost the connection to your cloud. 3 comics are left. '
+            'Import again to get the rest.'
+      ),
+    ]) {
+      testWidgets(text, (t) async {
+        final context = await page(t);
+        showImportReport(report, ScaffoldMessenger.of(context), context);
+        await t.pump();
+        expect(find.text(text), findsOneWidget);
+      });
+    }
+
+    for (final (size, look) in const [
+      (Size(1024, 1366), false),
+      (Size(390, 700), false),
+      (Size(1024, 1366), true),
+      (Size(390, 700), true),
+    ]) {
+      testWidgets('the sheet fits at $size (look D: $look) and says how to turn a cloud on',
+          (t) async {
+        t.view.physicalSize = size;
+        t.view.devicePixelRatio = 1;
+        addTearDown(t.view.reset);
+        SharedPreferences.setMockInitialValues({});
+        final prefs = await SharedPreferences.getInstance();
+        await t.pumpWidget(ProviderScope(
+            overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+            child: const MaterialApp(home: Scaffold(body: SizedBox()))));
+        final chosen = showImportSheet(t.element(find.byType(SizedBox)),
+            look: look);
+        await t.pumpAndSettle();
+        for (final cloud in ['Dropbox', 'Google Drive', 'OneDrive']) {
+          expect(find.textContaining(cloud), findsWidgets);
+        }
+        await t.ensureVisible(find.text("Don't see your cloud in Files?"));
+        await t.tap(find.text("Don't see your cloud in Files?"));
+        await t.pumpAndSettle();
+        expect(find.textContaining('Turn your cloud on'), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await t.ensureVisible(find.text('Choose a folder'));
+        await t.tap(find.text('Choose a folder'));
+        await t.pumpAndSettle();
+        expect(await chosen, ImportFrom.folder);
+      });
+    }
   });
 
   group('iCloud backup flags', () {
