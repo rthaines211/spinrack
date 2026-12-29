@@ -773,6 +773,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     FirstSyncCard.shows(ref.watch(syncProgressProvider)))) {
               return _lookEmpty(filter, unfiltered: unfiltered);
             }
+            if (ref.watch(macNoFoldersProvider)) {
+              return SliverFillRemaining(
+                child: Center(
+                  child: Text(
+                    'No comics folders yet.\nAdd one on the Server page.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: context.scheme.t2),
+                  ),
+                ),
+              );
+            }
             if (unfiltered && ref.watch(isLocalSourceProvider)) {
               return SliverFillRemaining(
                 child: Center(

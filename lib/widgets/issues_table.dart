@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -82,6 +84,26 @@ Future<void> markIssues(
   }
 }
 
+/// Where [issue]'s file is. A series can keep comics in folders inside its own
+/// ("Naruto/Volume 1"), which only the id knows: on a Gutter server it is the
+/// file's path from the library folder ("Naruto/Volume 1/Ch 1.cbz").
+String issuePath(String folderPath, SeriesIssue issue) {
+  try {
+    final parts =
+        utf8.decode(base64Url.decode(base64Url.normalize(issue.id))).split('/');
+    if (parts.last == issue.name) {
+      for (var i = parts.length - 1; i > 0; i--) {
+        if (folderPath.endsWith('/${parts.take(i).join('/')}')) {
+          return '$folderPath/${parts.skip(i).join('/')}';
+        }
+      }
+    }
+  } on FormatException {
+    // Not a path.
+  }
+  return '$folderPath/${issue.name}';
+}
+
 /// The right-click menu for [issues] of a series, clicked on [clicked].
 Future<void> showIssuesMenu(
     BuildContext context, WidgetRef ref, Offset at, List<SeriesIssue> issues,
@@ -114,7 +136,7 @@ Future<void> showIssuesMenu(
     case 'finder':
       await ref
           .read(macServerClientProvider)
-          .revealInFinder('$folderPath/${clicked.name}');
+          .revealInFinder(issuePath(folderPath, clicked));
   }
 }
 

@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/library_filter.dart';
 import '../models/series.dart';
 import '../services/mirror/library_view.dart';
+import 'mac_server_provider.dart';
 import 'download_provider.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
@@ -74,6 +75,7 @@ final libraryFilterProvider =
 /// Filtering/sorting is local (services/mirror/library_view.dart); the
 /// SyncEngine keeps the mirror current in the background.
 final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
+  if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
   final db = ref.watch(mirrorDbProvider);
   final filter = ref.watch(libraryFilterProvider);
   // Watched only for the "On iPad" view, so download progress doesn't

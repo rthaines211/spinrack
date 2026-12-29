@@ -6,17 +6,27 @@ class LcsMark extends StatelessWidget {
   final double size;
   final Color color;
   final Color door;
+
+  /// Tile behind the mark, with [radius] corners; null for none.
+  final Color? background;
+  final double radius;
   const LcsMark({
     super.key,
     required this.size,
     this.color = const Color(0xFFF8F0DD),
     this.door = const Color(0xFF0A84FF),
+    this.background,
+    this.radius = 8,
   });
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
-        child: CustomPaint(
-            size: Size.square(size), painter: _HousePainter(color, door)),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+              color: background, borderRadius: BorderRadius.circular(radius)),
+          child: CustomPaint(
+              size: Size.square(size), painter: _HousePainter(color, door)),
+        ),
       );
 }
 

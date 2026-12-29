@@ -17,6 +17,8 @@ import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/mac_first_run_screen.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/widgets/lcs_mark.dart';
+import 'package:comic_reader_app/widgets/spinrack_mark.dart';
 
 import 'mac_first_run_fakes.dart';
 
@@ -166,6 +168,8 @@ void main() {
         const MacFolder(path: '/Volumes/Comics', online: true, writable: false),
       ]);
       expect(find.text('Choose your comics folders'), findsOneWidget);
+      expect(find.byType(LcsMark), findsOneWidget);
+      expect(find.byType(SpinRackMark), findsNothing);
       expect(find.text('Comics'), findsOneWidget);
       expect(find.text('/Volumes/Comics'), findsOneWidget);
       expect(find.text('read-only'), findsOneWidget);
