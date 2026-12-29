@@ -11,5 +11,6 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   FlutterSecureStorage.setMockInitialValues({});
   isStore = false;
   isMac = false;
+  newLook = false;
   await testMain();
 }

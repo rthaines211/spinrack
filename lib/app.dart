@@ -1,17 +1,20 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/app_theme.dart';
 import 'config/flavor.dart';
 import 'config/platform.dart';
+import 'config/scheme.dart';
 import 'widgets/mac_menus.dart';
 import 'widgets/mac_title_bar.dart';
 import 'providers/app_breadcrumbs.dart';
 import 'providers/free_shelf_provider.dart';
 import 'providers/reading_pace_provider.dart';
 import 'providers/mac_first_run_provider.dart';
+import 'providers/new_look_provider.dart';
 import 'screens/mac_first_run_screen.dart';
 import 'providers/scheme_provider.dart';
 import 'providers/source_provider.dart';
@@ -34,7 +37,7 @@ class ComicReaderApp extends ConsumerWidget {
     ref.watch(sourceAuthSyncProvider);
     ref.watch(readingPaceLearnerProvider);
     final breadcrumbs = ref.read(appBreadcrumbsProvider.notifier);
-    final scheme = ref.watch(schemeProvider).scheme;
+    final schemes = ref.watch(appSchemesProvider);
     // The Mac runs its own server, so it never asks for one.
     final needsServer = !isMac &&
         ref.watch(activeSourceProvider.select((s) => s.baseUrl.isEmpty));
@@ -42,7 +45,11 @@ class ComicReaderApp extends ConsumerWidget {
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: isMac ? macAppFullName : appName,
-      theme: AppTheme.themeData(scheme),
+      // themeMode picks between them only for the Automatic theme; any other
+      // choice, dark ones too, is `theme`.
+      theme: AppTheme.themeData(schemes.light),
+      darkTheme: AppTheme.themeData(schemes.dark),
+      themeMode: schemes.mode,
       navigatorObservers: [
         // The Navigator reports its initial route while it is first built
         // (from runApp's root attach, outside any frame), and Riverpod
@@ -62,6 +69,19 @@ class ComicReaderApp extends ConsumerWidget {
         final app = needsServer || isMac
             ? splash
             : ConnectivityOverlay(child: splash);
+        // Look D: the clock and battery follow the theme, except over a
+        // screen that says otherwise (Read's cover).
+        if (ref.watch(newLookProvider)) {
+          final dark = context.scheme.dark;
+          return AnnotatedRegion<SystemUiOverlayStyle>(
+            value: SystemUiOverlayStyle(
+              statusBarBrightness: dark ? Brightness.dark : Brightness.light,
+              statusBarIconBrightness:
+                  dark ? Brightness.light : Brightness.dark,
+            ),
+            child: ReduceMotion(child: app),
+          );
+        }
         // Above the Navigator, so the menus and ⌘F work on every route.
         return ReduceMotion(
             child: isMac ? MacMenus(child: MacTitleBar(child: app)) : app);

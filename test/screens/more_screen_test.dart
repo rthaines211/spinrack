@@ -1,3 +1,6 @@
+import 'package:comic_reader_app/models/stats_summary.dart';
+import 'package:comic_reader_app/providers/read_tab_provider.dart';
+import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/models/download_item.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/download_provider.dart';
@@ -93,5 +96,44 @@ void main() {
     await _pump(t, 200);
     expect(find.text('Online'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('look D: the week and the streak show here, not in the old look',
+      (t) async {
+    addTearDown(() => newLook = false);
+    for (final look in [true, false]) {
+      newLook = look;
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          connectivityProvider.overrideWith(_Online.new),
+          apiClientProvider.overrideWithValue(_FakeApi(200)),
+          readTabProvider.overrideWith((ref) => Stream.value(ReadTabData(
+                continueReading: const [],
+                recentSeries: const [],
+                stats: StatsSummary.fromJson({
+                  'all_time': const <String, dynamic>{},
+                  'this_week': const <String, dynamic>{},
+                  'this_month': const <String, dynamic>{},
+                  'pages_per_day': [
+                    {'date': '2026-12-01', 'pages': 500},
+                    for (var d = 11; d <= 17; d++)
+                      {'date': '2026-12-$d', 'pages': 10},
+                  ],
+                  'streak': {'current': 3},
+                })))),
+        ],
+        child: const MaterialApp(home: MoreScreen()),
+      ));
+      await t.pump();
+      await t.pump();
+      await t.drag(find.byType(ListView), const Offset(0, -400));
+      await t.pump();
+      expect(find.text('70 pages this week, 3 day streak'),
+          look ? findsOneWidget : findsNothing);
+      await t.pumpWidget(const SizedBox());
+    }
   });
 }
