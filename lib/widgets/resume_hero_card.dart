@@ -32,6 +32,16 @@ final heroComicInfoProvider = FutureProvider.family<ComicInfo?, String>((
   }
 });
 
+/// The hero's title: "Series #n" from ComicInfo, else the file's name.
+String heroTitle(ReadingProgress progress, ComicInfo? info) {
+  final series = info?.series?.trim() ?? '';
+  final number = info?.number?.trim() ?? '';
+  if (series.isNotEmpty && number.isNotEmpty) return '$series #$number';
+  final path = progress.issueName ?? comicIdToPath(progress.comicId);
+  return stripComicExtension(
+      path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path);
+}
+
 /// A chapter we trust enough to name: ComicInfo-sourced (the only kind /info
 /// returns) and titled `"<Story>" <Series> #<n> …`.
 class TrustedChapter {
@@ -45,7 +55,6 @@ final _chapterTitle = RegExp(r'^"([^"]+)"\s+(.+?#\s*\d+[\w.]*)');
 
 /// Chapters that parse cleanly, sorted by page. Empty when any chapter fails
 /// to parse: a half-trusted list would mislabel the gaps.
-@visibleForTesting
 List<TrustedChapter> trustedChapters(List<ComicInfoChapter> chapters) {
   final out = <TrustedChapter>[];
   for (final c in chapters) {
@@ -140,15 +149,7 @@ class ResumeHeroCard extends ConsumerWidget {
     final tablet = LayoutBreakpoint.isTablet(context);
     final info = ref.watch(heroComicInfoProvider(progress.comicId)).value;
 
-    final path = progress.issueName ?? comicIdToPath(progress.comicId);
-    final fileName = stripComicExtension(
-      path.split('/').where((s) => s.isNotEmpty).lastOrNull ?? path,
-    );
-    final series = info?.series?.trim() ?? '';
-    final number = info?.number?.trim() ?? '';
-    final title = series.isNotEmpty && number.isNotEmpty
-        ? '$series #$number'
-        : fileName;
+    final title = heroTitle(progress, info);
 
     final page = progress.currentPage;
     final total = math.max(progress.totalPages, 1);

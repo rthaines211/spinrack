@@ -26,10 +26,9 @@ final coverColorStoreProvider = Provider<CoverColorStore?>((ref) {
       p.join(docsDir, 'cache', source, 'cover_colors.json'));
 });
 
-/// The image a cover's color is read from: the one its tile shows, from the
-/// same cache.
-@visibleForTesting
-final coverColorImageProvider = Provider.autoDispose
+/// A cover or page image by URL, with the source's login, from the cache the
+/// rest of the app shows covers from. Tests override it.
+final coverImageProvider = Provider.autoDispose
     .family<ImageProvider, String>((ref, url) => CachedNetworkImageProvider(url,
         headers: imageHeadersFor(ref.watch(activeSourceProvider), url)));
 
@@ -53,7 +52,7 @@ final coverColorProvider =
   return () async {
     try {
       final pixels =
-          await coverPixels(ref.read(coverColorImageProvider(url)));
+          await coverPixels(ref.read(coverImageProvider(url)));
       final color = await compute(pickCoverColor, pixels);
       unawaited(store.put(url, color));
       return color;

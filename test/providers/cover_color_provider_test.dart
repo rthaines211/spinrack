@@ -48,7 +48,7 @@ void main() {
       docsDirProvider.overrideWith((ref) => dir.path),
       connectivityProvider.overrideWith(() => net),
       issueCoverPathsProvider.overrideWith((ref) => Stream.value(paths)),
-      coverColorImageProvider.overrideWith((ref, url) => images[url]!()),
+      coverImageProvider.overrideWith((ref, url) => images[url]!()),
     ]);
     addTearDown(c.dispose);
     c.listen(connectivityProvider, (_, _) {});
@@ -127,7 +127,7 @@ void main() {
     expect(c.read(coverColorStoreProvider)!['http://s/a'], isNull);
 
     broken = false;
-    c.invalidate(coverColorImageProvider);
+    c.invalidate(coverImageProvider);
     net.online();
     final end = DateTime.now().add(const Duration(seconds: 20));
     while (c.read(coverColorProvider('a')).value == CoverColor.none &&

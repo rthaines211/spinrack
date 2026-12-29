@@ -14,6 +14,7 @@ import 'arc_common.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/read_tab_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
@@ -28,6 +29,7 @@ import '../widgets/this_week_card.dart';
 import '../widgets/up_next_card.dart';
 import 'reader_screen.dart';
 import 'series_detail_screen.dart';
+import 'splash_read_screen.dart';
 import '../widgets/cover_flight_route.dart';
 
 class ReadScreen extends ConsumerWidget {
@@ -35,6 +37,7 @@ class ReadScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    if (ref.watch(newLookProvider)) return const SplashReadScreen();
     final dataAsync = ref.watch(readTabProvider);
     final serverUrl = ref.watch(activeSourceProvider.select((s) => s.baseUrl));
     final tablet = LayoutBreakpoint.isTablet(context);
@@ -74,16 +77,7 @@ class ReadScreen extends ConsumerWidget {
     if (offline) {
       // Offline, the shelves hold only what can open: comics on the device,
       // and series with at least one.
-      final on = ref.watch(onDeviceProvider);
-      data = ReadTabData(
-        continueReading: data.continueReading
-            .where((p) => on.comicIds.contains(p.comicId))
-            .toList(),
-        recentSeries: data.recentSeries
-            .where((s) => on.perSeries.containsKey(s.id))
-            .toList(),
-        stats: data.stats,
-      );
+      data = data.onDevice(ref.watch(onDeviceProvider));
     }
     final empty = data.heroProgress == null && data.justAdded.isEmpty;
     final firstSync =
@@ -155,7 +149,7 @@ class ReadScreen extends ConsumerWidget {
             ResumeHeroCard(
               progress: data.heroProgress!,
               serverUrl: serverUrl,
-              onTap: () => _openReader(context, ref, data.heroProgress!),
+              onTap: () => openReader(context, ref, data.heroProgress!),
             ),
 
           // This week activity card
@@ -176,7 +170,7 @@ class ReadScreen extends ConsumerWidget {
               children: data.upNext.map((p) => UpNextCard(
                 progress: p,
                 serverUrl: serverUrl,
-                onTap: () => _openReader(context, ref, p),
+                onTap: () => openReader(context, ref, p),
               )).toList(),
             ),
 
@@ -320,7 +314,9 @@ class ReadScreen extends ConsumerWidget {
     );
   }
 
-  void _openReader(BuildContext context, WidgetRef ref, ReadingProgress progress) {
+  /// Opens the reader where [progress] left off.
+  static void openReader(
+      BuildContext context, WidgetRef ref, ReadingProgress progress) {
     // Gutter ids decode to a path (folder = series); Komga's don't, so its
     // issue name stands in.
     final decoded = comicIdToPath(progress.comicId);

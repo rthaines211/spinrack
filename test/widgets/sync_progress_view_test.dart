@@ -1,3 +1,6 @@
+import 'package:comic_reader_app/widgets/look_parts.dart';
+import 'package:comic_reader_app/providers/providers.dart';
+import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/app_theme.dart';
 import 'package:comic_reader_app/config/scheme.dart';
 import 'package:comic_reader_app/models/server_source.dart';
@@ -198,5 +201,49 @@ void main() {
             find.byType(LinearProgressIndicator)).value,
         1);
     await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('look D: a framed bar and a big Try again, at any text size',
+      (t) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    Future<void> pump(Widget card, {double text = 1}) => t.pumpWidget(
+          ProviderScope(
+            overrides: [sharedPrefsProvider.overrideWithValue(prefs)],
+            child: MaterialApp(
+              theme: AppTheme.themeData(Scheme.whitePaper),
+              home: MediaQuery(
+                data: MediaQueryData(textScaler: TextScaler.linear(text)),
+                child: Scaffold(body: card),
+              ),
+            ),
+          ),
+        );
+    await pump(const SyncCard(
+        title: 'Syncing with Home', line: '3 of 9 series', value: .33));
+    expect(find.byType(LookHeading), findsOneWidget);
+    expect(
+        t
+            .widget<LinearProgressIndicator>(
+                find.byType(LinearProgressIndicator))
+            .value,
+        .33);
+    var retried = 0;
+    await pump(
+        SyncCard(
+            title: "Couldn't reach Home",
+            line: 'Check that the server is running.',
+            showBar: false,
+            onRetry: () => retried++),
+        text: 3.2);
+    expect(t.takeException(), isNull);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    await t.scrollUntilVisible(find.byType(LookButton), 200);
+    await t.ensureVisible(find.byType(LookButton));
+    await t.pump();
+    await t.tap(find.byType(LookButton));
+    expect(retried, 1);
   });
 }

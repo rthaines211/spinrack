@@ -1,3 +1,5 @@
+import 'package:comic_reader_app/models/stats_summary.dart';
+import 'package:comic_reader_app/providers/read_tab_provider.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -88,5 +90,42 @@ void main() {
     ));
     await t.pump();
     expect(find.byTooltip('Back'), findsNothing);
+  });
+
+  testWidgets('look D without Pro: the week and streak still show', (t) async {
+    isStore = true;
+    newLook = true;
+    addTearDown(() {
+      isStore = false;
+      newLook = false;
+    });
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await t.pumpWidget(ProviderScope(
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        proStoreProvider.overrideWithValue(FakeProStore()),
+        readTabProvider.overrideWith((ref) => Stream.value(ReadTabData(
+                continueReading: const [],
+                recentSeries: const [],
+                stats: StatsSummary.fromJson({
+                  'all_time': const <String, dynamic>{},
+                  'this_week': const <String, dynamic>{},
+                  'this_month': const <String, dynamic>{},
+                  'pages_per_day': [
+                    {'date': '2026-12-01', 'pages': 500},
+                    for (var d = 11; d <= 17; d++)
+                      {'date': '2026-12-$d', 'pages': 10},
+                  ],
+                  'streak': {'current': 3},
+                })))),
+      ],
+      child: const MaterialApp(home: StatsScreen()),
+    ));
+    await t.pump();
+    await t.pump();
+    expect(find.text('70 pages this week, 3 day streak'), findsOneWidget);
+    expect(find.text('Reading stats are part of Pro.'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
   });
 }
