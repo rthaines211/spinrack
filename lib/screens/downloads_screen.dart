@@ -13,10 +13,12 @@ import '../providers/accent_provider.dart';
 import '../providers/cache_providers.dart';
 import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../services/download_manager.dart';
 import '../widgets/cover_flight_route.dart';
+import '../widgets/look_downloads.dart';
 import 'reader_screen.dart';
 import '../config/layout_breakpoint.dart';
 
@@ -50,6 +52,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (ref.watch(newLookProvider)) return const LookDownloadsPage();
     final state =
         ref.watch(downloadStateProvider).value ?? const DownloadManagerState();
     // Only the active source's comics: rows open, name and order through it

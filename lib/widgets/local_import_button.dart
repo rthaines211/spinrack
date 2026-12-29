@@ -6,7 +6,9 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../config/app_theme.dart';
 import '../providers/local_import_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../services/local_import.dart' show LocalImportError;
+import 'look_controls.dart';
 
 /// "Import comics" for the local source: picks files, imports them, and says
 /// what happened to each. [compact] is the Library header's icon button.
@@ -96,6 +98,10 @@ class LocalImportButton extends ConsumerWidget {
                 dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
             : Icon(Icons.add, color: accent),
       );
+    }
+    if (intoLocal && ref.watch(newLookProvider)) {
+      return LookPlainButton(label,
+          icon: Icons.folder_open_rounded, onTap: onPressed ?? () {});
     }
     if (intoLocal) {
       return OutlinedButton.icon(

@@ -92,8 +92,6 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
   bool get _again =>
       _detail.issueCount > 0 && _detail.readCount >= _detail.issueCount;
 
-  static bool _hasNumber(SeriesIssue i) => (i.number ?? '').isNotEmpty;
-
   /// The issue whose cover the page wears: the one the button opens.
   SeriesIssue? get _faced => _again
       ? _detail.issues.firstOrNull
@@ -408,17 +406,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
                   '${LayoutBreakpoint.deviceNoun}.',
           icon: Icons.cloud_off_rounded);
     }
-    final issue = widget.resume;
-    final reading = issue?.status == 'in_progress';
-    final String label;
-    if (_again || issue == null || issue.status == 'completed') {
-      label = 'Read again';
-    } else if (_detail.issues.length == 1 || !_hasNumber(issue)) {
-      label = reading ? 'Keep reading' : 'Start reading';
-    } else {
-      final first = _detail.readCount == 0 && !reading;
-      label = '${first ? 'Start' : 'Read'} #${issue.number}';
-    }
+    final label = resumeLabel(_detail, widget.resume);
     return LookButton(
         label: label,
         semanticLabel: '$label, ${_detail.name}',
@@ -1205,6 +1193,22 @@ class LookIssueRow extends ConsumerWidget {
   }
 }
 
+/// What the button that opens [issue] says: "Start #1", "Read #4", "Read
+/// again", or "Keep reading" when there is no number to give.
+String resumeLabel(SeriesDetail detail, SeriesIssue? issue) {
+  final again =
+      detail.issueCount > 0 && detail.readCount >= detail.issueCount;
+  final reading = issue?.status == 'in_progress';
+  if (again || issue == null || issue.status == 'completed') {
+    return 'Read again';
+  }
+  if (detail.issues.length == 1 || (issue.number ?? '').isEmpty) {
+    return reading ? 'Keep reading' : 'Start reading';
+  }
+  final first = detail.readCount == 0 && !reading;
+  return '${first ? 'Start' : 'Read'} #${issue.number}';
+}
+
 /// Marks a whole series and offers Undo, which puts each issue back where it
 /// was. Unread also drops bookmarks for good, so that is asked first.
 Future<void> markSeriesWithUndo(BuildContext context, SeriesDetail detail,
@@ -1223,30 +1227,15 @@ Future<void> markSeriesWithUndo(BuildContext context, SeriesDetail detail,
     }
     if (bookmarks > 0) {
       if (!context.mounted) return;
-      final ok = await showLookSheet<bool>(
+      final ok = await confirmLook(
         context,
-        (sheet) => LookSheet(
-          title: 'Mark unread?',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                  bookmarks == 1
-                      ? 'This also removes the bookmark you made in it.'
-                      : 'This also removes the $bookmarks bookmarks you made '
-                          'in it.',
-                  style: TextStyle(
-                      fontSize: 16.5, height: 1.35, color: sheet.scheme.tx)),
-              const SizedBox(height: 18),
-              LookPlainButton('Mark unread and remove them',
-                  onTap: () => Navigator.pop(sheet, true)),
-              const SizedBox(height: 10),
-              LookPlainButton('Cancel', onTap: () => Navigator.pop(sheet)),
-            ],
-          ),
-        ),
+        title: 'Mark unread?',
+        body: bookmarks == 1
+            ? 'This also removes the bookmark you made in it.'
+            : 'This also removes the $bookmarks bookmarks you made in it.',
+        action: 'Mark unread and remove them',
       );
-      if (ok != true) return;
+      if (!ok) return;
     }
   }
   unawaited(HapticFeedback.mediumImpact());
@@ -1421,6 +1410,11 @@ class LookIssueMenu extends ConsumerWidget {
                 icon: Icons.delete_outline_rounded,
                 onTap: () =>
                     then(() => confirmDeleteImported(page, _pageRef(page), issue)))
+          else if (download?.status == DownloadStatus.completed)
+            LookRow('Remove the download',
+                icon: Icons.delete_outline_rounded,
+                onTap: () => then(() => reader(downloadManagerProvider)
+                    ?.delete(download!.comicId, download.sourceId)))
           else if (download == null ||
               download.status == DownloadStatus.failed)
             LookRow('Download',
@@ -1598,23 +1592,10 @@ class _PickSheetState extends State<_PickSheet> {
                 onTap: () => setState(() => _naming = true))
           else ...[
             const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              decoration:
-                  BoxDecoration(border: Border.all(color: s.ink, width: 2)),
-              child: TextField(
+            LookNameBox(
                 controller: _name,
-                autofocus: true,
-                textCapitalization: TextCapitalization.sentences,
-                cursorColor: s.tx,
-                style: TextStyle(fontSize: 17, color: s.tx),
-                decoration: InputDecoration(
-                    hintText: widget.newLabel,
-                    hintStyle: TextStyle(fontSize: 17, color: s.t2),
-                    border: InputBorder.none),
-                onSubmitted: (_) => _create(),
-              ),
-            ),
+                hint: widget.newLabel,
+                onSubmitted: _create),
             const SizedBox(height: 10),
             LookPlainButton('Create and add', onTap: _create),
           ],
