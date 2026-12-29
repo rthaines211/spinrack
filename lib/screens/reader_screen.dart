@@ -179,13 +179,17 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   late PageController _pageController;
   PagePrefetcher? _prefetcher;
 
-  /// Mac two-page layout: its own controller over spread units, alive only
-  /// while that layout shows; the units it pages through; decoded sizes for
-  /// pairing when the server has no manifest.
+  /// Two-page layout: its own controller over spread units, alive only while
+  /// that layout shows; the units it pages through; decoded sizes for pairing
+  /// when the server has no manifest.
   PageController? _spreadController;
   List<List<int>> _units = const [];
   final Map<int, Size> _spreadSizes = {};
   bool _spreadJumping = false;
+
+  /// A page turn brought up the unit on screen, so the page reported is the
+  /// unit's, not one the reader was already on.
+  bool _spreadTurned = false;
 
   /// The page view last put on the current page, and whether one is being put
   /// there now: a move that isn't a page turn.
@@ -882,20 +886,23 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     setState(() => _readyPages.add(page));
     if (isCurrent) CoverReveal.of(context)?.ready();
 
-    // First-run hint: check once per reader session, after the first page
-    // the user sees has loaded.
-    if (!_onboardingChecked) {
-      _onboardingChecked = true;
-      shouldShowTapZoneOnboarding().then((show) {
-        if (!mounted) return;
-        if (show) {
-          setState(() => _showOnboarding = true);
-        } else if (ref.read(zonePeekProvider) &&
-            ref.read(settingsProvider).value?.tapZoneLayout != 'disabled') {
-          setState(() => _peekZones = true);
-        }
-      });
-    }
+    _checkOnboarding();
+  }
+
+  /// First-run hint: check once per reader session, after the first page
+  /// the user sees has loaded.
+  void _checkOnboarding() {
+    if (_onboardingChecked) return;
+    _onboardingChecked = true;
+    shouldShowTapZoneOnboarding().then((show) {
+      if (!mounted) return;
+      if (show) {
+        setState(() => _showOnboarding = true);
+      } else if (ref.read(zonePeekProvider) &&
+          ref.read(settingsProvider).value?.tapZoneLayout != 'disabled') {
+        setState(() => _peekZones = true);
+      }
+    });
   }
 
   bool _coverEasePending = true;
@@ -933,11 +940,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final state = ref.read(readerProvider(_readerKey)).value;
     if (state == null) return;
     final page = state.currentPage;
-    final dims = _imageDimensions[page];
-    if (dims == null) return;
-
     final viewport = MediaQuery.of(context).size;
-    final displayRect = _displayRectFor(page, viewport);
+    final displayRect = _spreadController != null
+        ? _spreadPageRects()
+            .values
+            .fold<Rect?>(null, (all, r) => all?.expandToInclude(r) ?? r)
+        : _displayRectFor(page, viewport);
     if (displayRect == null) return;
 
     // Collapse any active multi-step sequence so InteractiveViewer is in single-step mode.
@@ -1349,7 +1357,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   void _toggleOneHandPanels(ReaderSettings global) {
     _closeOneHandMenu();
     final settings = _effective(global);
-    if (settings.zoomMode != 'off') {
+    // Zoom left on for upright reading isn't showing over two pages.
+    if (settings.zoomMode != 'off' && _spreadController == null) {
       _saveSettings(settings.copyWith(zoomMode: 'off'), settings);
       return;
     }
@@ -1358,7 +1367,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       showProSheet(context, reason: zoomTrialOver);
       return;
     }
-    _saveSettings(settings.copyWith(zoomMode: 'panels'), settings);
+    _saveSettings(
+        settings.copyWith(
+            zoomMode: settings.zoomMode == 'off' ? 'panels' : null,
+            // Two pages have no zoom steps. (The Mac's listener does this.)
+            pageLayout: _spreadController != null && !isMac ? 'single' : null),
+        settings);
   }
 
   void _openSettingsFromMenu() {
@@ -1391,21 +1405,31 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// (Save Image, Copy, Messages...). Off a panel, or on a page without panel
   /// data, says so instead.
   Future<void> _clipPanel(ReaderSettings settings, Offset pos) async {
-    final page = ref.read(readerProvider(_readerKey)).value?.currentPage;
+    var page = ref.read(readerProvider(_readerKey)).value?.currentPage;
+    Rect? spreadRect;
+    if (_spreadController != null) {
+      // Two pages: the one under the tap.
+      final at = _transformController.toScene(pos);
+      final hit = _spreadPageRects().entries.where((e) => e.value.contains(at)).firstOrNull;
+      if (hit == null) return _clipHint('No panel here. Tap inside a panel to clip it.');
+      (page, spreadRect) = (hit.key, hit.value);
+    }
     final provider = page == null ? null : _pageProviders[page];
     if (page == null || provider == null || settings.readingMode != 'page' || _clipOutline != null) return;
     ui.Image? image;
     try {
       // Sidecars load only with zoom on; with it off, fetch this one now.
       final pb = _bubbles[page] ?? await _bubbleRepo?.forPage(_comicId, page);
-      final display = mounted ? _displayRectFor(page, MediaQuery.sizeOf(context)) : null;
+      final display = !mounted
+          ? null
+          : spreadRect ?? _displayRectFor(page, MediaQuery.sizeOf(context));
       if (display == null || !mounted) return;
       if (pb == null || pb.panels.isEmpty) return _clipHint('No panels detected on this page yet.');
       final pagePx = Size(pb.width.toDouble(), pb.height.toDouble());
       final m = _transformController.value;
       final k = _panController.currentIndex;
       // A panel step clips its panel wherever the press lands: on the iPad it covers the page.
-      final Rect? panel = _panelActive(page, settings) && k >= 1 && k <= pb.panels.length && !_offStep
+      final Rect? panel = spreadRect == null && _panelActive(page, settings) && k >= 1 && k <= pb.panels.length && !_offStep
           ? _panelsOf(pb, settings)[k - 1]
           : panelAt(pb.panels, (MatrixUtils.transformPoint(Matrix4.inverted(m), pos) - display.topLeft) /
               (display.width / pagePx.width));
@@ -1704,6 +1728,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // Set before jumpToPage, whose onPageChanged must not count as a turn.
     _jumpAt = target;
     _sessionTracker.jumped(from, target);
+    _spreadTurned = false;
     if (_spreadController case final spread? when spread.hasClients) {
       _jumpSpread(_spreadIndex(_units, target));
     } else if (settings.readingMode != 'scroll') {
@@ -1733,16 +1758,52 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   int _spreadIndex(List<List<int>> units, int page) =>
       page > units.last.last ? units.length : unitOf(units, page);
 
-  /// The Mac two-page layout. Units come from the manifest, else from the
-  /// sizes decoded so far (unknown = portrait), and are rebuilt as those
-  /// arrive, keeping the current page in view.
+  /// Two pages at once: picked, and there's room for them. On the Mac zoom
+  /// being on wins; elsewhere zoom is for the single pages of an upright iPad.
+  bool _twoUp(ReaderSettings s) =>
+      s.readingMode == 'page' &&
+      s.pageLayout == 'double' &&
+      (isMac ? s.zoomMode == 'off' : LayoutBreakpoint.fitsTwoPages(context));
+
+  /// Page [i]'s size as decoded in either layout.
+  Size? _decodedSize(int i) =>
+      _spreadSizes[i] ??
+      switch (_imageDimensions[i]) {
+        (final w, final h) => Size(w.toDouble(), h.toDouble()),
+        null => null,
+      };
+
+  /// The two-page layout's pages on screen and where each sits, unzoomed.
+  Map<int, Rect> _spreadPageRects() {
+    final page = ref.read(readerProvider(_readerKey)).value?.currentPage;
+    if (page == null || _units.isEmpty || page > _units.last.last) return const {};
+    final unit = _units[unitOf(_units, page)];
+    final settings = ref.read(settingsProvider).value ?? const ReaderSettings();
+    final shown = _dir(settings) == 'rtl' ? unit.reversed.toList() : unit;
+    return Map.fromIterables(
+        shown,
+        unitRects([for (final p in shown) _decodedSize(p)],
+            MediaQuery.sizeOf(context)));
+  }
+
+  /// Zoom from the other layout means nothing in this one.
+  void _dropZoom() {
+    _panAnim.stop();
+    _isZoomed = false;
+    _lockedTransform = null;
+    _transformController.value = Matrix4.identity();
+  }
+
+  /// The two-page layout. Units come from the manifest, else from the sizes
+  /// decoded so far (unknown = portrait), and are rebuilt as those arrive,
+  /// keeping the current page in view.
   Widget _buildSpreadReader(ReaderState readerState, ReaderSettings settings,
       int pageCount, ApiClient client) {
     final manifest = ref.watch(pageManifestProvider(_comicId)).value;
     final useManifest = manifest != null && manifest.length == pageCount;
     final units = pairPages(useManifest
         ? manifest
-        : [for (var i = 0; i < pageCount; i++) _spreadSizes[i]]);
+        : [for (var i = 0; i < pageCount; i++) _decodedSize(i)]);
     // Before the first report the provider's page is still its starting 0.
     final page = _initialPageApplied || _scrollReported
         ? readerState.currentPage
@@ -1750,7 +1811,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (_spreadController == null) {
       _units = units;
       _spreadController = PageController(initialPage: _spreadIndex(units, page));
+      _spreadTurned = false;
+      _landAtEnd = false;
       _panController.reset();
+      _dropZoom();
+      // A curl cut short by the turn sideways can't say it's over itself.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _curling.value = false;
+      });
       if (!_initialPageApplied) {
         _initialPageApplied = true;
         if (page != readerState.currentPage) {
@@ -1775,8 +1843,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       localPagesPath: _localPagesPath,
       rtl: _dir(settings) == 'rtl',
       background: _bgColor(settings.theme),
+      transformationController: _transformController,
+      isZoomed: _isZoomed,
+      onZoomChanged: _onZoomChanged,
+      onTransformEnd: _onTransformEnd,
+      allowPan: () => _userZoomed,
+      onPageProvider: (p, provider) => _pageProviders[p] = provider,
       onImageLoaded: (p, w, h) {
         CoverReveal.of(context)?.ready();
+        _checkOnboarding();
         if (_spreadSizes.containsKey(p)) return;
         _spreadSizes[p] = Size(w.toDouble(), h.toDouble());
         // Only pairing from decoded sizes needs a rebuild.
@@ -1787,6 +1862,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onPageChanged: (p) {
         if (_spreadJumping) return;
         _landAtEnd = false;
+        _spreadTurned = true;
+        // As in single pages: a locked zoom carries over, any other ends here.
+        final locked = settings.zoomLock ? _lockedTransform : null;
+        if (locked == null) {
+          setState(_dropZoom);
+        } else {
+          _transformController.value = locked;
+          _panController.setTransforms([locked]);
+        }
         ref.read(readerProvider(_readerKey).notifier).goToPage(p);
         _countTurn(p);
         hideChrome();
@@ -2347,6 +2431,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   /// Save progress and leave: the toolbar's close and the left-edge swipe.
   Future<void> _exitReader() async {
+    // Opened or turned sideways on the last pair: both its pages were on
+    // screen, so leaving from it is leaving from the last page.
+    if (_spreadController != null && _units.isNotEmpty) {
+      final page = ref.read(readerProvider(_readerKey)).value?.currentPage;
+      if (page != null && page < _units.last.last && _units.last.contains(page)) {
+        ref.read(readerProvider(_readerKey).notifier).goToPage(_units.last.last);
+      }
+    }
     await ref.read(readerProvider(_readerKey).notifier).saveProgressNow();
     if (mounted) Navigator.of(context).pop();
   }
@@ -2419,6 +2511,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (isStore || !ref.read(isCustomSourceProvider)) return null;
     final settings = ref.read(settingsProvider).value ?? const ReaderSettings();
     if (settings.zoomMode == 'off' || settings.readingMode != 'page') return null;
+    if (_spreadController != null) return null; // no zoom showing over two pages
     final reader = ref.read(readerProvider(_readerKey)).value;
     final page = reader?.currentPage;
     if (page == null || page >= (reader?.info?.pageCount ?? 0)) return null;
@@ -2726,6 +2819,25 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     int pageCount,
     ApiClient client,
   ) {
+    final spread = _twoUp(settings);
+    final leftSpread = !spread && _spreadController != null;
+    if (leftSpread) {
+      final old = _spreadController!;
+      _spreadController = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      _dropZoom();
+      // The last pair reports its last page (finishing reads as finished).
+      // Turned upright, start at its first: that one may not be read yet.
+      if (_spreadTurned &&
+          _units.last.length == 2 &&
+          readerState.currentPage == _units.last.last) {
+        final first = _units.last.first;
+        readerState = readerState.copyWith(currentPage: first);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) ref.read(readerProvider(_readerKey).notifier).goToPage(first);
+        });
+      }
+    }
     _lastReaderStateCapture = readerState;
 
     final isRtl = _dir(settings) == 'rtl';
@@ -2745,7 +2857,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       _jumpOrigin = null;
       ref.read(readerProvider(_readerKey).notifier).holdProgressAt(null);
     }
-    if (orientationChanged || directionChanged || modeChanged || fitChanged) {
+    if (orientationChanged || directionChanged || modeChanged || fitChanged || leftSpread) {
       // Use PageController as source of truth — provider state may be stale
       // due to the 2-second save debounce.
       final controllerPage = _pageController.hasClients
@@ -2821,16 +2933,6 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       pageUrlBuilder: (p) => client.pageUrl(_comicId, p),
       headersFor: (url) => imageHeadersFor(source, url),
     );
-
-    final spread = isMac &&
-        settings.readingMode == 'page' &&
-        settings.pageLayout == 'double' &&
-        settings.zoomMode == 'off';
-    if (!spread && _spreadController != null) {
-      final old = _spreadController!;
-      _spreadController = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
-    }
 
     final jumpChip = _buildJumpChip();
     final isTablet = LayoutBreakpoint.isTablet(context);
@@ -3165,7 +3267,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                         : readerState.currentPage,
                     totalPages: pageCount,
                     pageUrlBuilder: (p) => client.pageUrl(widget.comicId, p),
-                    // Mac only: server thumbnails, right-to-left, two-page highlight.
+                    // Mac only: server thumbnails, right-to-left.
                     thumbUrlBuilder: isMac
                         ? (p) => ref
                             .read(activeSourceProvider)
@@ -3174,7 +3276,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                     rtl: isMac && _dir(settings) == 'rtl',
                     highlightPages:
                         // Nothing on the end card (unitOf would say the cover).
-                        isMac && _spreadController != null && _units.isNotEmpty &&
+                        _spreadController != null && _units.isNotEmpty &&
                                 readerState.currentPage < pageCount
                             ? _units[unitOf(_units, readerState.currentPage)].toSet()
                             : const {},
@@ -3294,7 +3396,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               localPagesPath: _localPagesPath,
               accent: accent,
               panelsOn: ref.read(isCustomSourceProvider) || onDevicePanels
-                  ? settings.zoomMode != 'off'
+                  ? settings.zoomMode != 'off' && !spread
                   : null,
               onPanels: () => _toggleOneHandPanels(settings),
               onBack: () {

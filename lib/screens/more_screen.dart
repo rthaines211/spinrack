@@ -87,7 +87,8 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
       body: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.only(bottom: 120),
+          padding: EdgeInsets.only(
+              bottom: ref.watch(newLookProvider) ? 24 : 120),
           children: [
             const Padding(
               padding: EdgeInsets.fromLTRB(20, 4, 20, 20),

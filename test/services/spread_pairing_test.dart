@@ -24,4 +24,24 @@ void main() {
     expect(pairPages([]), <List<int>>[]);
     expect(unitOf([[0], [1, 2], [3]], 2), 1);
   });
+  test('unitRects: two pages meet in the middle, each as large as fits', () {
+    const view = Size(1200, 800);
+    expect(unitRects([p, p], view), const [
+      Rect.fromLTWH(80, 0, 520, 800),
+      Rect.fromLTWH(600, 0, 520, 800),
+    ]);
+    // Wide pages are held to their half; different sizes each fit their own.
+    expect(unitRects([const Size(600, 600), p], view), const [
+      Rect.fromLTWH(0, 100, 600, 600),
+      Rect.fromLTWH(600, 0, 520, 800),
+    ]);
+  });
+  test('unitRects: one page is centered, an unknown one fills its share', () {
+    const view = Size(1200, 800);
+    expect(unitRects([l], view), const [Rect.fromLTWH(80, 0, 1040, 800)]);
+    expect(unitRects([null, null], view), const [
+      Rect.fromLTWH(0, 0, 600, 800),
+      Rect.fromLTWH(600, 0, 600, 800),
+    ]);
+  });
 }

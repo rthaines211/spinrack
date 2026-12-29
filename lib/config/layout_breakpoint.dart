@@ -19,6 +19,19 @@ class LayoutBreakpoint {
   static bool isDesktop(BuildContext context) =>
       isMac && MediaQuery.sizeOf(context).width >= desktop;
 
+  /// A window big enough for two comic pages side by side once it's wider
+  /// than tall: the Mac, an iPad or tablet, an unfolded foldable. 600 on the
+  /// short side, so a phone held sideways (about 440 tall) stays on one page.
+  static bool offersTwoPages(BuildContext context) =>
+      isMac || MediaQuery.sizeOf(context).shortestSide >= 600;
+
+  /// [offersTwoPages], and turned that way now. An upright iPad keeps single
+  /// pages and shows two when it's turned sideways.
+  static bool fitsTwoPages(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return isMac || (offersTwoPages(context) && size.width > size.height);
+  }
+
   /// The detail panel's share of a split view: 46% portrait, 40% landscape;
   /// on a foldable with a vertical hinge (or a half-open fold) the panel
   /// takes the side right of it, so neither pane straddles the crease.
@@ -42,12 +55,17 @@ class LayoutBreakpoint {
   /// view still says iPad.
   static String get deviceNoun {
     final (tablet, phone) = isAndroid ? ('tablet', 'phone') : ('iPad', 'iPhone');
+    return isTabletDevice ? tablet : phone;
+  }
+
+  /// Whether the screen in use is a tablet's, however wide the app's window.
+  static bool get isTabletDevice {
     final views = PlatformDispatcher.instance.views;
-    if (views.isEmpty) return tablet;
+    if (views.isEmpty) return true;
     final d = views.first.display;
     // 700, not 600: the iPhone Duo's inner screen is 626pt; the smallest
     // iPad (mini) is 744pt. A foldable's outer screen is a phone, unfolded a
     // tablet: the display is the screen in use.
-    return d.size.shortestSide / d.devicePixelRatio >= 700 ? tablet : phone;
+    return d.size.shortestSide / d.devicePixelRatio >= 700;
   }
 }

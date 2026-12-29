@@ -16,9 +16,13 @@ import '../providers/download_provider.dart';
 import '../providers/source_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../screens/reader_screen.dart';
 import '../screens/series_detail_screen.dart';
 import '../services/issue_gaps.dart';
+import 'look_controls.dart';
+import 'look_parts.dart';
+import 'look_series.dart';
 import 'missing_issue_slot.dart';
 import 'riffle_entry.dart';
 import 'series_detail_header.dart';
@@ -97,6 +101,20 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   }
 
   Widget _buildLoadingState() {
+    // The mirror answers in a frame or two: hold the page's shape, no more.
+    if (ref.watch(newLookProvider)) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: Container(
+          height: MediaQuery.paddingOf(context).top + 330,
+          decoration: BoxDecoration(
+            color: context.scheme.s2,
+            border:
+                Border(bottom: BorderSide(color: context.scheme.ink, width: 4)),
+          ),
+        ),
+      );
+    }
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -132,6 +150,43 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   }
 
   Widget _buildErrorState(Object err) {
+    void retry() {
+      // The provider streams from the mirror — a "not in mirror" error
+      // only clears after a sync pull, so kick one off alongside.
+      unawaited(
+          ref.read(syncEngineProvider)?.sync().catchError((_) {}) ??
+              Future.value());
+      ref.invalidate(seriesDetailProvider(widget.seriesId));
+    }
+
+    if (ref.watch(newLookProvider)) {
+      return SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LookIconButton(
+                  widget.onClose == null
+                      ? Icons.arrow_back_ios_new_rounded
+                      : Icons.close_rounded,
+                  label: widget.onClose == null ? 'Back' : 'Close',
+                  size: 21,
+                  onTap: widget.onClose ?? () => Navigator.maybePop(context)),
+              LookMessage(
+                title: "Couldn't open this series",
+                line: '$err',
+                actions: [
+                  LookButton(
+                      label: 'Try again',
+                      colors: highlightStripe(ref),
+                      onTap: retry),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -140,16 +195,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
             style: TextStyle(color: context.scheme.t2)),
           const SizedBox(height: 16),
           GestureDetector(
-            onTap: () {
-              // The provider streams from the mirror — a "not in mirror" error
-              // only clears after a sync pull, so kick one off alongside.
-              unawaited(ref
-                      .read(syncEngineProvider)
-                      ?.sync()
-                      .catchError((_) {}) ??
-                  Future.value());
-              ref.invalidate(seriesDetailProvider(widget.seriesId));
-            },
+            onTap: retry,
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
               decoration: BoxDecoration(
@@ -195,6 +241,17 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
       );
     } else {
       resumeIssue = detail.nextUnread;
+    }
+
+    if (ref.watch(newLookProvider)) {
+      return LookSeriesPage(
+        key: ValueKey(widget.seriesId),
+        detail: detail,
+        resume: resumeIssue,
+        onClose: widget.onClose,
+        onOpen: (issue, {page}) => _openIssue(detail, issue, page: page),
+        onDownload: () => _downloadSeries(detail),
+      );
     }
 
     return CustomScrollView(
@@ -567,7 +624,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
     );
   }
 
-  void _openIssue(SeriesDetail detail, SeriesIssue issue) {
+  void _openIssue(SeriesDetail detail, SeriesIssue issue, {int? page}) {
     final issueIndex = detail.issues.indexOf(issue);
     final route = readerRoute<void>(
       context,
@@ -575,7 +632,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
       builder: (_) => ReaderScreen(
         comicId: issue.id,
         comicPath: issue.name,
-        initialPage: issue.currentPage ?? 0,
+        initialPage: page ?? issue.currentPage ?? 0,
         seriesIssues: detail.issues,
         currentIssueIndex: issueIndex >= 0 ? issueIndex : 0,
         seriesId: widget.seriesId,
@@ -609,9 +666,6 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: const Text('Downloads initializing, try again in a moment'),
-            backgroundColor: context.scheme.s2,
-            behavior: SnackBarBehavior.floating,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
             duration: const Duration(seconds: 2),
           ),
         );
@@ -632,6 +686,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
       headers: {...headers, ...source.authHeaders},
       onDevice: ref.read(onDeviceProvider).comicIds,
       accent: widget.accent,
+      look: ref.read(newLookProvider),
     );
     if (picked == null || !mounted) return;
     if (!requireProDownloads(

@@ -218,52 +218,87 @@ Future<void> markSeriesRead({
 /// issue in the outbox. Local and OPDS sources have no server progress, so
 /// the mirror write is the whole change there.
 Future<void> setSeriesReadState(ProviderReader reader, SeriesDetail detail,
-    {required bool read}) async {
+    {required bool read, bool awaitServer = true}) async {
   final issues = detail.issues
       .where((i) => i.status != (read ? 'completed' : 'unread'))
       .toList();
-  if (issues.isEmpty) return;
+  await _writeStates(reader,
+      save: [
+        if (read)
+          for (final i in issues) (i, i.totalPages ?? 1),
+      ],
+      clear: [if (!read) ...issues],
+      awaitServer: awaitServer);
+}
+
+/// Puts every issue back to what it was in [before], for the Undo after
+/// [setSeriesReadState] to [read]. Issues that call left alone stay alone.
+Future<void> restoreSeriesReadState(ProviderReader reader, SeriesDetail before,
+    {required bool read}) {
+  final issues = before.issues
+      .where((i) => i.status != (read ? 'completed' : 'unread'));
+  final save = <(SeriesIssue, int)>[];
+  final clear = <SeriesIssue>[];
+  for (final i in issues) {
+    final page = i.status == 'completed' ? i.totalPages ?? 1 : i.currentPage;
+    i.status == 'unread' || page == null ? clear.add(i) : save.add((i, page));
+  }
+  return _writeStates(reader, save: save, clear: clear);
+}
+
+Future<void> _writeStates(ProviderReader reader,
+    {required List<(SeriesIssue, int)> save,
+    required List<SeriesIssue> clear,
+    bool awaitServer = true}) async {
+  if (save.isEmpty && clear.isEmpty) return;
   final db = reader(mirrorDbProvider);
   final updates = [
-    for (final i in issues)
+    for (final (i, page) in save)
       {
         'comic_id': i.id,
-        'current_page': i.totalPages ?? 1,
+        'current_page': page,
         'total_pages': i.totalPages ?? 1,
       }
   ];
   for (final u in updates) {
-    final id = u['comic_id'] as String;
-    if (read) {
-      await db.saveProgressLocal(
-          comicId: id,
-          currentPage: u['current_page'] as int,
-          totalPages: u['total_pages'] as int);
-    } else {
-      await db.deleteProgressLocal(id);
-    }
+    await db.saveProgressLocal(
+        comicId: u['comic_id'] as String,
+        currentPage: u['current_page'] as int,
+        totalPages: u['total_pages'] as int);
   }
-  final client = reader(apiClientProvider);
-  try {
-    if (read) {
-      await client.batchUpdateProgress(updates);
-    } else {
-      await client.batchDeleteProgress([for (final i in issues) i.id]);
-    }
-  } catch (_) {
-    final queue = reader(syncQueueProvider);
-    for (final u in updates) {
-      await queue?.enqueue(read
-          ? {'type': 'progress', 'payload': u}
-          : {
-              'type': 'progress_delete',
-              'payload': {'comic_id': u['comic_id']}
-            });
-    }
+  for (final i in clear) {
+    await db.deleteProgressLocal(i.id);
   }
-  try {
-    await reader(syncEngineProvider)?.sync();
-  } catch (_) {}
+  Future<void> pushToServer() async {
+    final client = reader(apiClientProvider);
+    try {
+      if (updates.isNotEmpty) await client.batchUpdateProgress(updates);
+    } catch (_) {
+      final queue = reader(syncQueueProvider);
+      for (final u in updates) {
+        await queue?.enqueue({'type': 'progress', 'payload': u});
+      }
+    }
+    try {
+      if (clear.isNotEmpty) {
+        await client.batchDeleteProgress([for (final i in clear) i.id]);
+      }
+    } catch (_) {
+      final queue = reader(syncQueueProvider);
+      for (final i in clear) {
+        await queue?.enqueue({
+          'type': 'progress_delete',
+          'payload': {'comic_id': i.id}
+        });
+      }
+    }
+    try {
+      await reader(syncEngineProvider)?.sync();
+    } catch (_) {}
+  }
+
+  final push = pushToServer();
+  if (awaitServer) await push;
 }
 
 /// Shows the rename dialog for a comic file.
