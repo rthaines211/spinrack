@@ -65,6 +65,15 @@ class QueueActions {
   Future<void> rename(ReadingQueue q, String name) =>
       _commit(q.copyWith(name: name, updatedAt: DateTime.now()));
 
+  /// Saves the order of the queues themselves: [order] is all of them.
+  Future<void> place(List<ReadingQueue> order) async {
+    for (final (i, q) in order.indexed) {
+      if (q.position != i) {
+        await _commit(q.copyWith(position: i, updatedAt: DateTime.now()));
+      }
+    }
+  }
+
   Future<void> delete(ReadingQueue q) async {
     await db.deleteQueueLocal(q.id);
     await outbox?.enqueue({
