@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:flutter/services.dart';
@@ -438,16 +439,107 @@ void main() {
       expect(maxSolidRarBytes, 512 * 1024 * 1024);
     });
 
-    test('isRar and isSolidRar', () {
+    /// A copy of fixture [name] with the bytes from [at] on replaced by
+    /// [bytes]. Header checksums stay wrong: koni doesn't check them.
+    String patched(String name, Map<int, List<int>> at, {String? as}) {
+      final data = File('test/fixtures/rar/$name').readAsBytesSync();
+      at.forEach((from, bytes) => data.setAll(from, bytes));
+      final path = p.join(tmp.path, as ?? name);
+      File(path).writeAsBytesSync(data);
+      return path;
+    }
+
+    Matcher failsWith(LocalImportError error) => throwsA(
+        isA<LocalImportException>().having((e) => e.error, 'error', error));
+
+    // synthetic_comic.cbr: where each page's compression info stands (four
+    // bytes, seven bits each: method 3, no solid, a 128 KB dictionary).
+    const compressionInfo = [0x8f, 0x1de, 0x2ca];
+
+    test('a file marked solid counts as solid when its archive is not',
+        () async {
+      final dir = p.join(tmp.path, 'pages');
+      for (final path in [
+        patched('solid_rar4.rar', {10: [0]}), // main header, flags
+        patched('best_solid.rar', {16: [0]}), // main header, archive flags
+      ]) {
+        await expectLater(unpackRar(path, dir, maxSolidBytes: 1),
+            failsWith(LocalImportError.tooLarge));
+      }
+      expect(Directory(dir).existsSync(), false);
+    });
+
+    test('a page that declares too much is refused before it is unpacked',
+        () async {
+      final dir = p.join(tmp.path, 'pages');
+      final cbr = rar('synthetic_comic.cbr');
+      await expectLater(unpackRar(cbr, dir, maxPageBytes: 1031),
+          failsWith(LocalImportError.tooLarge));
+      expect(Directory(dir).existsSync(), false);
+      expect((await unpackRar(cbr, dir, maxPageBytes: 1032)).pageCount, 3);
+      expect(maxRarPageBytes, 128 * 1024 * 1024);
+    });
+
+    test('a dictionary that declares 4 GB is refused before it is made',
+        () async {
+      final dir = p.join(tmp.path, 'pages');
+      final path = patched('synthetic_comic.cbr', {
+        // 0x180 | 15 << 10: the same method, the biggest dictionary.
+        compressionInfo.first: [0x80, 0xfb, 0x80, 0x00],
+      });
+      await expectLater(
+          unpackRar(path, dir), failsWith(LocalImportError.tooLarge));
+      expect(Directory(dir).existsSync(), false);
+    });
+
+    test('a solid comic gives the same pages', () async {
+      final plain = p.join(tmp.path, 'plain'), solid = p.join(tmp.path, 'solid');
+      await unpackRar(rar('synthetic_comic.cbr'), plain);
+      final path = patched(
+          'synthetic_comic.cbr',
+          {
+            // Pages 2 and 3 carry on from page 1: 0x180 | 0x40.
+            for (final at in compressionInfo.skip(1)) at: [0xc0, 0x83, 0x80, 0],
+          },
+          as: 'solid.cbr');
+      // The solid limit applies, so the patch did make it solid.
+      await expectLater(unpackRar(path, solid, maxSolidBytes: 1),
+          failsWith(LocalImportError.tooLarge));
+      final got = await unpackRar(path, solid);
+      expect((got.pageCount, got.firstPage), (3, p.join(solid, '001.png')));
+      for (final f in ['001.png', '002.png', '003.png']) {
+        expect(File(p.join(solid, f)).readAsBytesSync(),
+            File(p.join(plain, f)).readAsBytesSync());
+      }
+    });
+
+    test('a RAR4 whose size leads back to its own header ends', () async {
+      const name = '1.jpg';
+      final header = ByteData(45)
+        ..setUint8(2, 0x74) // file
+        ..setUint16(3, 0x8100, Endian.little) // with 64-bit sizes
+        ..setUint16(5, 45, Endian.little)
+        ..setUint32(7, 0x100000000 - 45, Endian.little) // packed: -45
+        ..setUint32(11, 1, Endian.little)
+        ..setUint8(24, 29)
+        ..setUint8(25, 0x30)
+        ..setUint16(26, name.length, Endian.little)
+        ..setUint32(32, 0xffffffff, Endian.little);
+      final path = p.join(tmp.path, 'Loop 001.cbr');
+      File(path).writeAsBytesSync([
+        ...File('test/fixtures/rar/solid_rar4.rar').readAsBytesSync().take(20),
+        ...header.buffer.asUint8List().take(40),
+        ...ascii.encode(name),
+      ]);
+      expect(await errorOf(path), LocalImportError.notAZip);
+    });
+
+    test('isRar', () {
       List<int> head(String f) => File('test/fixtures/rar/$f').readAsBytesSync();
       expect(isRar(head('synthetic_comic.cbr')), true);
+      expect(isRar(head('solid_rar4.rar')), true);
       expect(isRar([0x50, 0x4b, 3, 4]), false);
-      expect(isSolidRar(head('best_solid.rar')), true);
-      expect(isSolidRar(head('solid_rar4.rar')), true);
-      expect(isSolidRar(head('synthetic_comic.cbr')), false);
-      expect(isSolidRar(head('encrypted_headers.rar')), false);
-      expect(isSolidRar([]), false);
-      expect(isSolidRar(head('synthetic_comic.cbr').sublist(0, 13)), false);
+      expect(isRar([]), false);
     });
   });
 }
