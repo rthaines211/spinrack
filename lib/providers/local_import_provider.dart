@@ -48,10 +48,15 @@ class FreeShelfDownloadException implements Exception {
 typedef ImportOutcome = ({String fileName, String? problem});
 
 String importProblem(LocalImportError e) => switch (e) {
-      LocalImportError.notAZip => 'Not a CBZ file.',
+      LocalImportError.notAZip => 'Not a CBZ or CBR file.',
       LocalImportError.noImages => 'No pages found in it.',
       LocalImportError.alreadyImported => 'Already imported.',
-      LocalImportError.tooLarge => 'Too large (over 4 GB unpacked).',
+      LocalImportError.tooLarge =>
+        'Too large (over 4 GB unpacked, or 512 MB for a solid RAR).',
+      LocalImportError.encrypted =>
+        'Password-protected. Remove the password and try again.',
+      LocalImportError.unsupported =>
+        'This kind of RAR file isn\'t supported (it may be one part of a set).',
     };
 
 /// How far a running import is, or null when none runs.

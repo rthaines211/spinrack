@@ -27,12 +27,15 @@ private final class ComicPicker: NSObject, UIDocumentPickerDelegate {
     while let presented = top.presentedViewController {
       top = presented
     }
-    // .cbz has no system type: Info.plist imports one, and whatever the
-    // extension resolves to on this device (ours, another app's, or a
-    // dynamic type) is what the files are tagged with.
+    // .cbz and .cbr have no system type: Info.plist imports them, and
+    // whatever each extension resolves to on this device (ours, another
+    // app's, or a dynamic type) is what the files are tagged with. Plain
+    // .rar stays unpickable.
     var types: [UTType] = [.zip]
-    if let cbz = UTType(filenameExtension: "cbz") {
-      types.insert(cbz, at: 0)
+    for ext in ["cbr", "cbz"] {
+      if let type = UTType(filenameExtension: ext) {
+        types.insert(type, at: 0)
+      }
     }
     let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
     picker.allowsMultipleSelection = true
