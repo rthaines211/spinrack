@@ -127,7 +127,7 @@ bool _solidTooLong(Iterable<Rar5FileHeader> headers) {
 /// total more than [maxSolidBytes], a page over [maxPageBytes], a dictionary
 /// over [maxDictionaryBytes]. On failure [pagesDir] is left for the caller to
 /// delete. Run it off the UI isolate.
-Future<({int pageCount, int size, String firstPage})> unpackRar(
+Future<UnpackedComic> unpackRar(
     String path, String pagesDir,
     {int maxBytes = maxUnpackedBytes,
     int maxSolidBytes = maxSolidRarBytes,
@@ -201,7 +201,12 @@ Future<({int pageCount, int size, String firstPage})> unpackRar(
         out.closeSync();
       }
     }
-    return (pageCount: pages.length, size: size, firstPage: dest(0));
+    return (
+      pageCount: pages.length,
+      size: size,
+      firstPage: dest(0),
+      epub: null
+    );
   } on ArchiveException catch (e) {
     fail(_problem(e)); // FileSystemException goes through: a full disk isn't the file's fault
   } finally {

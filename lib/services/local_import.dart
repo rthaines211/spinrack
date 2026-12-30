@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import 'comic_info_xml.dart';
 import 'download_manager.dart' show isDownloadComplete;
+import 'epub.dart';
 import 'pdf_pages.dart';
 import 'rar_unpack.dart';
 
@@ -19,6 +20,13 @@ enum LocalImportError {
   encrypted,
   unsupported,
   damagedPdf,
+
+  /// An ePUB with its store's copy lock on.
+  locked,
+
+  /// An ePUB of text, not of pictures.
+  textBook,
+  damagedEpub,
 }
 
 /// ponytail: one fixed ceiling on what a zip may unpack to (a zip bomb
@@ -43,6 +51,18 @@ typedef ImportedComic = ({
   String comicName,
   String? number,
   int pageCount,
+
+  /// The book says its pages turn right to left (an ePUB can).
+  bool rightToLeft,
+});
+
+/// A comic's pages written as pictures; [epub] is what an ePUB says about
+/// itself, null for every other kind of file.
+typedef UnpackedComic = ({
+  int pageCount,
+  int size,
+  String firstPage,
+  EpubDetails? epub,
 });
 
 /// Series name and issue number from a comic's file name: bracketed groups
@@ -127,7 +147,7 @@ bool isImported(String docsDir, String sourceId, String fileName) =>
     isDownloadComplete(
         p.join(docsDir, 'downloads', sourceId, importedComicId(fileName)));
 
-/// Brings the CBZ, CBR or PDF at [cbzPath] (its first bytes decide which, not
+/// Brings the CBZ, CBR, PDF or comic ePUB at [cbzPath] (its first bytes decide which, not
 /// its extension) into the downloads layout
 /// (`<docsDir>/downloads/<sourceId>/<comicId>/pages/<n>.<ext>`, then
 /// `metadata.json` last), so the reader opens it like any downloaded comic.
@@ -138,7 +158,8 @@ bool isImported(String docsDir, String sourceId, String fileName) =>
 /// DownloadManager.enqueue or the Pro gate. [extra] (JSON values) goes into
 /// `metadata.json` beside the import's own keys, which win on a clash: the
 /// free shelf keeps a book's publisher and scan credits there. What a CBZ's
-/// own ComicInfo.xml says goes in as `info` (see [readComicInfo]).
+/// own ComicInfo.xml says goes in as `info` (see [readComicInfo]), or else what
+/// an ePUB says; an ePUB that names its series is filed under it.
 Future<ImportedComic> importCbz({
   required String cbzPath,
   required String docsDir,
@@ -186,16 +207,12 @@ Future<ImportedComic> _importFile(
     String docsDir,
     String sourceId,
     Map<String, dynamic>? extra,
-    Future<({int pageCount, int size, String firstPage})> Function(
-            String pagesDir)
-        toPages) async {
+    Future<UnpackedComic> Function(String pagesDir) toPages) async {
   final fileName = p.basename(cbzPath);
   Never fail(LocalImportError e) => throw LocalImportException(e, fileName);
 
-  final parsed = parseComicFileName(fileName);
   final comicName = p.basenameWithoutExtension(fileName);
   final comicId = importedComicId(fileName);
-  final seriesId = localId('s', parsed.series);
   final comicDir = p.join(docsDir, 'downloads', sourceId, comicId);
   if (isDownloadComplete(comicDir)) fail(LocalImportError.alreadyImported);
 
@@ -205,6 +222,9 @@ Future<ImportedComic> _importFile(
   try {
     final unpacked = await toPages(p.join(comicDir, 'pages'));
     final size = unpacked.size;
+    final epub = unpacked.epub;
+    final parsed = _filedUnder(fileName, epub);
+    final seriesId = localId('s', parsed.series);
 
     // ponytail: the first issue imported gives the series its cover, not
     // the lowest-numbered one.
@@ -218,7 +238,9 @@ Future<ImportedComic> _importFile(
     final tmp = File(p.join(comicDir, 'metadata.json.tmp'));
     tmp.writeAsStringSync(
         jsonEncode({
+          if (epub != null && epub.info.isNotEmpty) 'info': epub.info,
           ...?extra,
+          if (epub?.rightToLeft ?? false) 'reading_direction': 'rtl',
           'comic_id': comicId,
           'source_id': sourceId,
           'series_id': seriesId,
@@ -238,6 +260,7 @@ Future<ImportedComic> _importFile(
       comicName: comicName,
       number: parsed.number,
       pageCount: unpacked.pageCount,
+      rightToLeft: epub?.rightToLeft ?? false,
     );
   } catch (_) {
     // Any failure (a bad zip, a full disk): leave no partial comic behind.
@@ -246,6 +269,23 @@ Future<ImportedComic> _importFile(
     } catch (_) {}
     rethrow;
   }
+}
+
+/// The series and number of the comic in [fileName]. Shops name ePUBs after a
+/// web address or an ISBN, so what the book itself says comes first.
+({String series, String? number}) _filedUnder(
+    String fileName, EpubDetails? epub) {
+  final named = parseComicFileName(fileName);
+  final series = epub?.series;
+  if (series != null) {
+    return (series: series, number: epub!.number ?? named.number);
+  }
+  final title = epub?.title;
+  // "9781974700523.epub" says nothing; its title does.
+  if (title == null || named.series.contains(RegExp(r'\p{L}', unicode: true))) {
+    return named;
+  }
+  return parseComicFileName('$title.epub');
 }
 
 /// A file's first bytes, as many as there are up to [n].
@@ -272,7 +312,7 @@ bool isPdf(List<int> head) {
 /// names a download has), one at a time. Throws [LocalImportException] for a
 /// file that is locked, damaged, empty, or would draw past [maxBytes]; on any
 /// failure [pagesDir] is left for the caller to delete.
-Future<({int pageCount, int size, String firstPage})> drawPdf(
+Future<UnpackedComic> drawPdf(
     String pdfPath, String pagesDir, PdfPages pdf,
     {int maxBytes = maxUnpackedBytes,
     void Function(int done, int total)? onPage}) async {
@@ -290,7 +330,7 @@ Future<({int pageCount, int size, String firstPage})> drawPdf(
       if (size > maxBytes) fail(LocalImportError.tooLarge);
       onPage?.call(i + 1, count);
     }
-    return (pageCount: count, size: size, firstPage: page(0));
+    return (pageCount: count, size: size, firstPage: page(0), epub: null);
   } on PlatformException catch (e) {
     final error = pdfImportError(e);
     if (error == null) rethrow;
@@ -299,12 +339,13 @@ Future<({int pageCount, int size, String firstPage})> drawPdf(
 }
 
 /// Unpacks the page images of the CBZ at [cbzPath] into [pagesDir] as
-/// `<n>.<ext>` (the names a download has), in natural name order. Shared by
-/// [importCbz] and whole-file downloads. Throws [LocalImportException]
+/// `<n>.<ext>` (the names a download has), in natural name order, or in the
+/// book's own order when the zip is an ePUB. Shared by [importCbz] and
+/// whole-file downloads. Throws [LocalImportException]
 /// (named [fileName]) for a file that isn't a zip, has no images, or would
 /// unpack past [maxBytes]; on any failure [pagesDir] is left for the caller
 /// to delete. Synchronous: run it in an isolate.
-({int pageCount, int size, String firstPage}) unpackCbzSync(
+UnpackedComic unpackCbzSync(
     String cbzPath, String pagesDir,
     {int maxBytes = maxUnpackedBytes, String? fileName}) {
   final name = fileName ?? p.basename(cbzPath);
@@ -323,20 +364,32 @@ Future<({int pageCount, int size, String firstPage})> drawPdf(
 
   final input = InputFileStream(cbzPath);
   try {
-    final List<ArchiveFile> pages;
+    final Archive archive;
     try {
-      pages = ZipDecoder()
-          .decodeStream(input)
-          .files
-          .where((f) => f.isFile && !f.isSymbolicLink && isPageEntry(f.name))
-          .toList()
-        ..sort((a, b) => compareNatural(a.name, b.name));
+      archive = ZipDecoder().decodeStream(input);
     } catch (_) {
       fail(LocalImportError.notAZip);
     }
+    final ({List<EpubPage> pages, EpubDetails details})? book;
+    try {
+      book = readEpub(archive);
+    } on EpubException catch (e) {
+      fail(switch (e.problem) {
+        EpubProblem.locked => LocalImportError.locked,
+        EpubProblem.textBook => LocalImportError.textBook,
+        EpubProblem.noPictures => LocalImportError.noImages,
+        EpubProblem.damaged => LocalImportError.damagedEpub,
+      });
+    }
+    final pages = book?.pages ??
+        ([
+          for (final f in archive.files)
+            if (f.isFile && !f.isSymbolicLink && isPageEntry(f.name))
+              (entry: f, extension: p.extension(f.name).toLowerCase()),
+        ]..sort((a, b) => compareNatural(a.entry.name, b.entry.name)));
     if (pages.isEmpty) fail(LocalImportError.noImages);
     // The declared sizes, checked before anything is written.
-    if (pages.fold<int>(0, (n, f) => n + f.size) > maxBytes) {
+    if (pages.fold<int>(0, (n, f) => n + f.entry.size) > maxBytes) {
       fail(LocalImportError.tooLarge);
     }
 
@@ -344,17 +397,18 @@ Future<({int pageCount, int size, String firstPage})> drawPdf(
     var size = 0;
     String? first;
     for (var i = 0; i < pages.length; i++) {
-      final ext = p.extension(pages[i].name).toLowerCase();
       // Same names as a download (`001`, `002`…): the readers match on them.
-      final dest = p.join(pagesDir, '${pageFileName(i)}$ext');
+      final dest = p.join(pagesDir, '${pageFileName(i)}${pages[i].extension}');
       first ??= dest;
       final out = OutputFileStream(dest);
       try {
-        pages[i].writeContent(out);
+        pages[i].entry.writeContent(out);
       } on FileSystemException {
         rethrow; // disk full: not the zip's fault
       } catch (_) {
-        fail(LocalImportError.notAZip);
+        fail(book == null
+            ? LocalImportError.notAZip
+            : LocalImportError.damagedEpub);
       } finally {
         out.closeSync();
       }
@@ -362,7 +416,12 @@ Future<({int pageCount, int size, String firstPage})> drawPdf(
       // A size the zip lied about.
       if (size > maxBytes) fail(LocalImportError.tooLarge);
     }
-    return (pageCount: pages.length, size: size, firstPage: first!);
+    return (
+      pageCount: pages.length,
+      size: size,
+      firstPage: first!,
+      epub: book?.details
+    );
   } finally {
     input.closeSync();
   }

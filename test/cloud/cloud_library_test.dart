@@ -11,6 +11,8 @@ import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/services/cloud/cloud_client.dart';
 import 'package:comic_reader_app/services/cloud/cloud_drive.dart';
 import 'package:comic_reader_app/services/cloud/remote_zip.dart';
+import 'package:comic_reader_app/services/download_manager.dart'
+    show readsRightToLeft;
 import 'package:comic_reader_app/services/source_auth_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -51,7 +53,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('an id is safe in a path and gives the file back', () {
-    for (final name in ['a.cbz', 'a.CBR', 'a.pdf']) {
+    for (final name in ['a.cbz', 'a.CBR', 'a.pdf', 'a.epub']) {
       final id = cloudComicId(_f(name, id: 'id:été-漫画_?/&'));
       expect(cloudFileId(id), 'id:été-漫画_?/&');
       expect(id, matches(RegExp(r'^[A-Za-z0-9_-]+$')));
@@ -155,11 +157,13 @@ void main() {
         },
       );
 
-      test('the whole cloud leaves PDFs out', () async {
+      test('the whole cloud leaves PDFs and ePUBs out', () async {
+        box.add('/Books/Dune.epub', utf8.encode('PK'), id: 'id:novel');
         final e = await cloudEnv(box, folder: '');
         final sync = await client(e).fetchSync(since: 0);
         expect(sync.progressIds, hasLength(4));
         expect(sync.progressIds.map(cloudFileId), isNot(contains('id:tax')));
+        expect(sync.progressIds.map(cloudFileId), isNot(contains('id:novel')));
       });
 
       test('progress stays when a file is moved or renamed', () async {
@@ -363,6 +367,25 @@ void main() {
               isNot(contains('x-device-id')),
             );
           }
+        });
+
+        test('an ePUB, in the order of the book', () async {
+          box.add(
+            '/Comics/Star 3.epub',
+            File('test/fixtures/epub/store_manga.epub').readAsBytesSync(),
+            id: 'id:e1',
+          );
+          final epub = cloudComicId(_f('a.epub', id: 'id:e1'));
+          final e = await cloudEnv(box);
+          final m = e.container.read(downloadManagerProvider)!;
+          download(e, epub);
+          await _until(() => m.currentState.completed.isNotEmpty);
+          expect(m.currentState.completed.single.error, isNull);
+          expect(pages(e, epub), hasLength(7));
+          expect(
+            readsRightToLeft('${e.docs.path}/downloads/cloud1/$epub'),
+            isTrue,
+          );
         });
 
         test('a token that ran out in the queue is replaced', () async {

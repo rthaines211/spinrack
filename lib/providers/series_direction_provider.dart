@@ -2,14 +2,16 @@ import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../config/platform.dart';
 import '../models/reader_settings.dart';
 import 'providers.dart';
 
 const _prefsKey = 'reader_series_direction';
 
 /// Per-series reading direction ('ltr' | 'rtl') over the global setting.
-/// Kept on the device (the server has no column for it); the Mac only.
+/// Kept on the device (the server has no column for it). On the Mac, Aa's
+/// direction is always the series'; on the iPad and iPhone only a series that
+/// has one here keeps its own, and it gets one from an ePUB that says it reads
+/// right to left.
 class SeriesDirectionNotifier extends Notifier<Map<String, String>> {
   @override
   Map<String, String> build() {
@@ -32,10 +34,11 @@ final seriesDirectionProvider =
     NotifierProvider<SeriesDirectionNotifier, Map<String, String>>(
         SeriesDirectionNotifier.new);
 
-/// [s] with the series' own direction, when it has one (Mac only).
+/// [s] with the series' own direction, when it has one, or else the book's
+/// ([bookIsRtl]: it says its pages turn right to left).
 ReaderSettings effectiveReaderSettings(
-    ReaderSettings s, String? seriesId, Map<String, String> overrides) {
-  final d = seriesId == null ? null : overrides[seriesId];
-  if (!isMac || d == null) return s;
-  return s.copyWith(readingDirection: d);
+    ReaderSettings s, String? seriesId, Map<String, String> overrides,
+    {bool bookIsRtl = false}) {
+  final d = overrides[seriesId] ?? (bookIsRtl ? 'rtl' : null);
+  return d == null ? s : s.copyWith(readingDirection: d);
 }

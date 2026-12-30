@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/scan_status.dart';
 import '../models/series.dart';
 import 'collection_provider.dart';
 import 'library_provider.dart';
@@ -64,26 +65,33 @@ void showSeries(WidgetRef ref,
 /// The last scan the server told of, in ms: it forgets when it restarts.
 const _lastScanKey = 'mac_last_scan';
 
-/// When the server last finished a scan; null while it isn't running, hasn't
-/// scanned yet, or can't say.
-final lastScanProvider = FutureProvider.autoDispose<DateTime?>((ref) async {
+/// What the server says of its scans; null while it isn't running or can't say.
+final macScanProvider = FutureProvider.autoDispose<ScanStatus?>((ref) async {
   final running =
       ref.watch(macServerProvider.select((s) => s?.state == 'running'));
   // Again once a scan started from here is done.
   ref.watch(scanStatusProvider.select((s) => s.phase));
   final api = ref.watch(apiClientProvider);
-  final prefs = ref.watch(sharedPrefsProvider);
   if (!running) return null;
   try {
-    final at = (await api.getScanStatus()).lastScanAt;
-    // Go's zero time means not since it started.
-    if (at == null || at.year < 2000) {
-      final saved = prefs.getInt(_lastScanKey);
-      return saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
-    }
-    await prefs.setInt(_lastScanKey, at.millisecondsSinceEpoch);
-    return at.toLocal();
+    return await api.getScanStatus();
   } catch (_) {
     return null;
   }
+});
+
+/// When the server last finished a scan; null while it isn't running, hasn't
+/// scanned yet, or can't say.
+final lastScanProvider = FutureProvider.autoDispose<DateTime?>((ref) async {
+  final prefs = ref.watch(sharedPrefsProvider);
+  final status = await ref.watch(macScanProvider.future);
+  if (status == null) return null;
+  final at = status.lastScanAt;
+  // Go's zero time means not since it started.
+  if (at == null || at.year < 2000) {
+    final saved = prefs.getInt(_lastScanKey);
+    return saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
+  }
+  await prefs.setInt(_lastScanKey, at.millisecondsSinceEpoch);
+  return at.toLocal();
 });

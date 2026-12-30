@@ -38,6 +38,9 @@ class FakeComicServer {
   Map<String, dynamic> settings = {};
   /// Served at /comics/{id}/manifest.
   List<Size> manifest = const [];
+
+  /// What /info says of the comic's own direction ('rtl' for a manga ePUB).
+  String? bookDirection;
   /// comicId -> page -> sidecar JSON for GET /comics/{id}/pages/{n}/bubbles.
   final Map<String, Map<int, Map<String, dynamic>>> bubbles = {};
 
@@ -137,6 +140,7 @@ class FakeComicServer {
         'title': 'Test Comic',
         'page_count': pages.length,
         'chapters': <dynamic>[],
+        'reading_direction': ?bookDirection,
       });
     } else if (pageMatch != null) {
       final pages = comics[Uri.decodeComponent(pageMatch.group(1)!)];

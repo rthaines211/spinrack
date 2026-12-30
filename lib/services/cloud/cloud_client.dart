@@ -33,7 +33,8 @@ String cloudComicId(CloudFile f) {
 String cloudFileId(String comicId) =>
     utf8.decode(base64Url.decode(base64Url.normalize(comicId.substring(1))));
 
-/// Whether the comic can only be read once its file is here: a CBR or PDF.
+/// Whether the comic can only be read once its file is here: a CBR, PDF or
+/// ePUB.
 /// A CBZ is read page by page from where it is.
 bool isCloudWholeFile(String comicId) => comicId.startsWith('w');
 
@@ -114,8 +115,10 @@ class CloudClient extends ApiClient with LocalReaderData {
     final before = {for (final f in await files()) f.id: f.stamp};
     final found = await pages.drive.comics(folder);
     // Somebody's whole cloud is mostly other people's PDFs: bills, manuals.
+    // And novels, which only opening an ePUB tells from comics.
     if (folder.isWhole) {
-      found.removeWhere((f) => p.extension(f.name).toLowerCase() == '.pdf');
+      found.removeWhere((f) => const {'.pdf', '.epub'}
+          .contains(p.extension(f.name).toLowerCase()));
     }
     for (final f in found) {
       final was = before[f.id];

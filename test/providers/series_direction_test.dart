@@ -29,12 +29,24 @@ void main() {
     expect(effectiveReaderSettings(ltr, null, o).readingDirection, 'ltr');
   });
 
-  test('ios ignores overrides', () async {
+  test('a right-to-left book, unless its series was set otherwise', () async {
+    final c = await make({});
+    await c.read(seriesDirectionProvider.notifier).set('s1', 'ltr');
+    final o = c.read(seriesDirectionProvider);
+    String dir(String? id) =>
+        effectiveReaderSettings(ltr, id, o, bookIsRtl: true).readingDirection;
+    expect(dir('s1'), 'ltr');
+    expect(dir('s2'), 'rtl');
+    expect(dir(null), 'rtl');
+  });
+
+  test('the iPad keeps a series\' own direction too', () async {
     isMac = false;
     final c = await make({});
     await c.read(seriesDirectionProvider.notifier).set('s1', 'rtl');
     final o = c.read(seriesDirectionProvider);
-    expect(effectiveReaderSettings(ltr, 's1', o).readingDirection, 'ltr');
+    expect(effectiveReaderSettings(ltr, 's1', o).readingDirection, 'rtl');
+    expect(effectiveReaderSettings(ltr, 's2', o).readingDirection, 'ltr');
   });
 
   test('persists across a new container', () async {

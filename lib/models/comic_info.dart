@@ -21,6 +21,9 @@ class ComicInfo {
   final int pageCount;
   final List<ComicInfoChapter> chapters;
 
+  /// The book itself says its pages turn right to left (an ePUB can).
+  final bool rightToLeft;
+
   const ComicInfo({
     required this.title,
     this.series,
@@ -31,6 +34,7 @@ class ComicInfo {
     this.publisher,
     required this.pageCount,
     this.chapters = const [],
+    this.rightToLeft = false,
   });
 
   factory ComicInfo.fromJson(Map<String, dynamic> json) {
@@ -46,6 +50,7 @@ class ComicInfo {
       chapters: (json['chapters'] as List<dynamic>? ?? [])
           .map((e) => ComicInfoChapter.fromJson(e as Map<String, dynamic>))
           .toList(),
+      rightToLeft: json['reading_direction'] == 'rtl',
     );
   }
 }
