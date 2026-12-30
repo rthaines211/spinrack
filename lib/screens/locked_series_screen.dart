@@ -11,7 +11,7 @@ import '../providers/collection_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/lock_provider.dart';
 import '../providers/source_provider.dart';
-import '../services/device_lock.dart' show unlockNameProvider;
+import '../services/device_lock.dart' show unlockNameProvider, yourPasscode;
 import '../services/series_locks.dart';
 import '../widgets/look_controls.dart';
 import '../widgets/look_library.dart' show LookField, lookMargin;
@@ -86,9 +86,11 @@ class LockedSeriesScreen extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _Note('A locked series is hidden everywhere in SpinRack '
-                          'until $name shows it. If $name fails or is off, '
-                          "this ${LayoutBreakpoint.deviceNoun}'s passcode "
-                          'works too.'),
+                          'until you unlock it with $name.'
+                          // Already the passcode where there is no Face ID.
+                          '${name == yourPasscode ? '' : ' If $name fails or '
+                              'is off, this ${LayoutBreakpoint.deviceNoun}\'s '
+                              'passcode works too.'}'),
                       const SizedBox(height: 20),
                       const _Rules(),
                       const _Locked(),

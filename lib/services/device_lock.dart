@@ -11,6 +11,10 @@ bool get canLockSeries => !isAndroid && !isMac;
 /// Whether comics can be read privately. Not on the Mac, which is a server.
 bool get canReadPrivately => !isMac;
 
+/// [DeviceLock.name] where there is no Face ID or Touch ID, as
+/// `DeviceLock.swift` says it.
+const yourPasscode = 'your passcode';
+
 enum UnlockResult {
   ok,
 

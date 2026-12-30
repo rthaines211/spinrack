@@ -403,7 +403,7 @@ class PrivacyRows extends ConsumerWidget {
       children: [
         if (canLockSeries)
           LookRow('Locked series',
-              subtitle: 'Hidden until $name shows them',
+              subtitle: 'Hidden until you unlock them with $name',
               trailing: _Next(locked == 0 ? null : '$locked'),
               onTap: () => _push(
                   context, const LockedSeriesScreen(), '/locked-series')),

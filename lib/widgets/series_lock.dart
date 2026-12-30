@@ -263,6 +263,9 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
   Widget build(BuildContext context) {
     if (!canLockSeries) return widget.child;
     ref.listen(locksOpenProvider, _onOpen);
+    // Kept up to date while the locks are open too, when nothing else asks:
+    // what a rule covers must be known the moment they close.
+    ref.listen(lockedSeriesIdsProvider, (_, _) {});
     return Stack(
       fit: StackFit.expand,
       children: [

@@ -238,6 +238,16 @@ void main() {
       await done(t);
     });
 
+    testWidgets('with Face ID off, speaks of the passcode once', (t) async {
+      lock.unlocksWith = yourPasscode;
+      await pump(t, const LockedSeriesScreen());
+      expect(
+          find.text('A locked series is hidden everywhere in SpinRack until '
+              'you unlock it with your passcode.'),
+          findsOneWidget);
+      await done(t);
+    });
+
     testWidgets('fits a phone with the largest text', (t) async {
       await pump(t, const LockedSeriesScreen(),
           size: const Size(375, 667),
@@ -429,6 +439,21 @@ void main() {
       expect(find.byType(LockCover), findsNothing);
       expect(find.text('Page of saga'), findsOneWidget);
       semantics.dispose();
+      await done(t);
+    });
+
+    testWidgets('a rule nothing has looked at yet still covers its series',
+        (t) async {
+      lock.answer = UnlockResult.ok;
+      await pump(t, const Text('Library'),
+          locks: const SeriesLocks(rules: [LockRule(LockBy.genre, 'Mature')]));
+      await t.runAsync(() => c.read(locksOpenProvider.notifier).open('x'));
+      navigator.currentState!
+          .push(MaterialPageRoute<void>(builder: (_) => const _Page('saga')));
+      await settle(t);
+      c.read(locksOpenProvider.notifier).close();
+      await t.pump();
+      expect(find.byType(LockCover), findsOneWidget);
       await done(t);
     });
 

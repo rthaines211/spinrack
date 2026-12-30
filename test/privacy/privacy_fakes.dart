@@ -24,6 +24,7 @@ class FakeLock extends DeviceLock {
   FakeLock([this.answer = UnlockResult.ok]);
   UnlockResult answer;
   final asked = <String>[];
+  String unlocksWith = 'Face ID';
 
   /// Whether leaving the app would cover it now.
   bool covers = false;
@@ -36,7 +37,7 @@ class FakeLock extends DeviceLock {
   }
 
   @override
-  Future<String> name() async => 'Face ID';
+  Future<String> name() async => unlocksWith;
   @override
   Future<void> coverWhenLeft(bool on) async => covers = on;
   @override
