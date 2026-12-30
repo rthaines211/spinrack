@@ -331,14 +331,13 @@ class _MetadataEditSheetState extends ConsumerState<MetadataEditSheet> {
               ),
             ),
 
-            // PDF caption
-            if (_isIssueMode &&
-                widget.issue!.name.toLowerCase().endsWith('.pdf'))
+            // PDF or ePUB caption
+            if (_unwritten case final kind?)
               Padding(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
                 child: Text(
-                  'PDF: metadata is stored in the library database, not written to the file',
+                  '$kind: metadata is stored in the library database, not written to the file',
                   style: TextStyle(
                     color: context.scheme.t3,
                     fontSize: 12,
@@ -363,8 +362,15 @@ class _MetadataEditSheetState extends ConsumerState<MetadataEditSheet> {
     );
   }
 
-  bool get _pdf =>
-      _isIssueMode && widget.issue!.name.toLowerCase().endsWith('.pdf');
+  /// What kind of file the issue is, when the server never writes into one.
+  String? get _unwritten {
+    final name = _isIssueMode ? widget.issue!.name.toLowerCase() : '';
+    return name.endsWith('.pdf')
+        ? 'PDF'
+        : name.endsWith('.epub')
+            ? 'ePUB'
+            : null;
+  }
 
   /// Look D's: the same fields in ink frames, Save at the foot.
   Widget _look(BuildContext context) {
@@ -379,7 +385,9 @@ class _MetadataEditSheetState extends ConsumerState<MetadataEditSheet> {
         );
     return LookSheet(
       title: _isIssueMode ? 'Edit issue' : 'Edit series',
-      subtitle: _pdf ? 'Kept by your server, not in the PDF itself' : null,
+      subtitle: _unwritten == null
+          ? null
+          : 'Kept by your server, not in the $_unwritten itself',
       footer: LookButton(
           label: 'Save', colors: highlightStripe(ref), onTap: _save),
       child: Column(

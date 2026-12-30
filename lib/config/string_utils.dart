@@ -2,7 +2,7 @@ import 'dart:convert';
 
 String stripComicExtension(String name) {
   return name.replaceAll(
-      RegExp(r'\.(cbz|cbr|cb7|pdf)$', caseSensitive: false), '');
+      RegExp(r'\.(cbz|cbr|cb7|pdf|epub)$', caseSensitive: false), '');
 }
 
 /// "640 MB" or "2.1 GB".

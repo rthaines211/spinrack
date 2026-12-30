@@ -122,6 +122,34 @@ void main() {
     m.dispose();
   });
 
+  group('an ePUB', () {
+    List<int> epub(String name) =>
+        File('test/fixtures/epub/$name').readAsBytesSync();
+
+    test('is unpacked in its own order and keeps its direction', () async {
+      final m = DownloadManager(
+          baseDir: tempDir.path, httpClient: fileClient(epub('store_manga.epub')));
+      enqueue(m);
+      await pumpUntil(() => m.isDownloaded('c1', 'src1'));
+      expect(metadata('c1')['page_count'], 7);
+      expect(readsRightToLeft(comicDir('c1')), isTrue);
+      m.dispose();
+    });
+
+    for (final (name, error) in [
+      ('locked.epub', 'This ePUB is copy-locked by its store'),
+      ('novel.epub', 'This ePUB is a text book, not a comic'),
+    ]) {
+      test('$name says why', () async {
+        final m = DownloadManager(
+            baseDir: tempDir.path, httpClient: fileClient(epub(name)));
+        await expectLater(
+            fetch(m), throwsA(predicate((e) => '$e'.contains(error))));
+        m.dispose();
+      });
+    }
+  });
+
   group('fetchToRead', () {
     test('gets the comic for the reader without listing it as a download',
         () async {

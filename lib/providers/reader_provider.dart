@@ -199,7 +199,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     late final source = ref.read(activeSourceProvider);
 
     // A catalog that serves whole files, not pages (Calibre-Web, BookOrbit),
-    // and a cloud's CBR or PDF: get the file first, then read it from the
+    // and a cloud's CBR, PDF or ePUB: get the file first, then read it from the
     // device like a download. Free, unlike a download: it's the only way to
     // read these, and the copy goes when the reader closes (DownloadManager).
     final cloud = _client is CloudClient;
@@ -306,10 +306,13 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         if (isDownloadComplete(comicDir)) {
           final pageCount =
               Directory('$comicDir/pages').listSync().whereType<File>().length;
-          info = ComicInfo(title: comicPath, pageCount: pageCount);
+          info = ComicInfo(
+              title: comicPath,
+              pageCount: pageCount,
+              rightToLeft: readsRightToLeft(comicDir));
           infoSource = 'local';
           if (cloud) {
-            // The only time a CBR or PDF shows its first page.
+            // The only time a CBR, PDF or ePUB shows its first page.
             final first = localPageFile('$comicDir/pages', 0);
             if (first != null) {
               Clouds.of(source).keepCover(comicId, first).ignore();

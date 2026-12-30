@@ -215,6 +215,8 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
   bool _left = false;
   late final ValueNotifier<int> _private;
 
+  late final LockedPlaces _places;
+
   /// For [_tellCover], which a reader calls as it closes, with the app too.
   late final ProviderContainer _container;
 
@@ -224,6 +226,7 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
     _container = ProviderScope.containerOf(context, listen: false);
     _private = ref.read(privateComicsProvider).onScreen
       ..addListener(_tellCover);
+    _places = ref.read(lockedPlacesProvider)..addListener(_onLeave);
     if (!canLockSeries) return;
     _life = AppLifecycleListener(
       // Not onInactive: Face ID's own prompt, Control Center and Split View
@@ -240,6 +243,7 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
   void dispose() {
     _life?.dispose();
     _private.removeListener(_tellCover);
+    _places.removeListener(_onLeave);
     super.dispose();
   }
 
@@ -285,6 +289,18 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
       names.setPublisher(null);
     }
     if (hidden.locksName(LockBy.genre, filter.genre)) names.setGenre(null);
+  }
+
+  /// What was locked can close under the cover: a widget's tap opens another
+  /// comic. Then there is nothing left to cover.
+  void _onLeave() {
+    if (!_covered) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_covered) return;
+      if (_places.showsAny(ref.read(hiddenSeriesProvider).ids)) return;
+      setState(() => _covered = false);
+      _tellCover();
+    });
   }
 
   Future<void> _open() =>

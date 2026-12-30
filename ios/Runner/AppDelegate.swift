@@ -61,6 +61,7 @@ import UserNotifications
     serverCodeScanner = ServerCodeScanner(messenger: engineBridge.applicationRegistrar.messenger())
     deviceLock = DeviceLock(messenger: engineBridge.applicationRegistrar.messenger())
     PushBridge.shared.attach(messenger: engineBridge.applicationRegistrar.messenger())
+    WidgetBridge.shared.attach(messenger: engineBridge.applicationRegistrar.messenger())
     // Sleep timer -> Shortcuts app (shortcuts:// run-shortcut URL).
     FlutterMethodChannel(
       name: "app.comic_reader/open_url",

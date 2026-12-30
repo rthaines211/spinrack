@@ -316,14 +316,19 @@ class ReadScreen extends ConsumerWidget {
 
   /// Opens the reader where [progress] left off.
   static void openReader(
-      BuildContext context, WidgetRef ref, ReadingProgress progress) {
+          BuildContext context, WidgetRef ref, ReadingProgress progress) =>
+      Navigator.push(context, readerAt(context, progress))
+          .then((_) => ref.invalidate(readTabProvider));
+
+  /// The reader, where [progress] left off.
+  static Route<void> readerAt(BuildContext context, ReadingProgress progress) {
     // Gutter ids decode to a path (folder = series); Komga's don't, so its
     // issue name stands in.
     final decoded = comicIdToPath(progress.comicId);
     final path = decoded != progress.comicId
         ? decoded
         : progress.issueName ?? decoded;
-    Navigator.push(context, readerRoute(
+    return readerRoute(
       context,
       comicId: progress.comicId,
       builder: (_) => ReaderScreen(
@@ -335,7 +340,7 @@ class ReadScreen extends ConsumerWidget {
             ? 0
             : progress.currentPage,
       ),
-    )).then((_) => ref.invalidate(readTabProvider));
+    );
   }
 
   String _dateLabel() {

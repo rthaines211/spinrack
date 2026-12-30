@@ -28,6 +28,16 @@
 		B0A1C0DE0000000000000002 /* PrivacyInfo.xcprivacy in Resources */ = {isa = PBXBuildFile; fileRef = B0A1C0DE0000000000000001 /* PrivacyInfo.xcprivacy */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		BA717BD06DE59327676C2C04 /* Pods_RunnerTests.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B223C9F6E8EEE73CBBF16D7B /* Pods_RunnerTests.framework */; };
+		51D6E7000000000000000010 /* WidgetData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000020 /* WidgetData.swift */; };
+		51D6E7000000000000000011 /* Kit.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000021 /* Kit.swift */; };
+		51D6E7000000000000000012 /* KeepReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000022 /* KeepReading.swift */; };
+		51D6E7000000000000000013 /* YourWeek.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000023 /* YourWeek.swift */; };
+		51D6E7000000000000000014 /* JustAdded.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000024 /* JustAdded.swift */; };
+		51D6E7000000000000000015 /* SpinRackWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000025 /* SpinRackWidgets.swift */; };
+		51D6E7000000000000000030 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000031 /* WidgetBridge.swift */; };
+		51D6E7000000000000000032 /* Example in Resources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000033 /* Example */; };
+		51D6E7000000000000000034 /* Bangers-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000035 /* Bangers-Regular.ttf */; };
+		51D6E7000000000000000036 /* SpinRackWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000001 /* SpinRackWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,6 +47,13 @@
 			proxyType = 1;
 			remoteGlobalIDString = 97C146ED1CF9000F007C117D;
 			remoteInfo = Runner;
+		};
+		51D6E7000000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 97C146E61CF9000F007C117D /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 51D6E7000000000000000000;
+			remoteInfo = SpinRackWidgets;
 		};
 /* End PBXContainerItemProxy section */
 
@@ -49,6 +66,17 @@
 			files = (
 			);
 			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		51D6E7000000000000000004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				51D6E7000000000000000036 /* SpinRackWidgets.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXCopyFilesBuildPhase section */
@@ -90,6 +118,19 @@
 		B223C9F6E8EEE73CBBF16D7B /* Pods_RunnerTests.framework */ = {isa = PBXFileReference; explicitFileType = wrapper.framework; includeInIndex = 0; path = Pods_RunnerTests.framework; sourceTree = BUILT_PRODUCTS_DIR; };
 		B9DA9020344927DEEC737583 /* Pods-Runner.debug.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-Runner.debug.xcconfig"; path = "Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"; sourceTree = "<group>"; };
 		C3E5C97D805A19E5F9899FC8 /* Pods-RunnerTests.profile.xcconfig */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = text.xcconfig; name = "Pods-RunnerTests.profile.xcconfig"; path = "Target Support Files/Pods-RunnerTests/Pods-RunnerTests.profile.xcconfig"; sourceTree = "<group>"; };
+		51D6E7000000000000000020 /* WidgetData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetData.swift; sourceTree = "<group>"; };
+		51D6E7000000000000000021 /* Kit.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kit.swift; sourceTree = "<group>"; };
+		51D6E7000000000000000022 /* KeepReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeepReading.swift; sourceTree = "<group>"; };
+		51D6E7000000000000000023 /* YourWeek.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YourWeek.swift; sourceTree = "<group>"; };
+		51D6E7000000000000000024 /* JustAdded.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JustAdded.swift; sourceTree = "<group>"; };
+		51D6E7000000000000000025 /* SpinRackWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpinRackWidgets.swift; sourceTree = "<group>"; };
+		51D6E7000000000000000031 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
+		51D6E7000000000000000033 /* Example */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Example; sourceTree = "<group>"; };
+		51D6E7000000000000000035 /* Bangers-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Bangers-Regular.ttf"; path = "../assets/fonts/Bangers-Regular.ttf"; sourceTree = SOURCE_ROOT; };
+		51D6E7000000000000000037 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		51D6E7000000000000000038 /* SpinRackWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SpinRackWidgets.entitlements; sourceTree = "<group>"; };
+		51D6E7000000000000000039 /* Widgets.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Widgets.xcconfig; path = Flutter/Widgets.xcconfig; sourceTree = "<group>"; };
+		51D6E7000000000000000001 /* SpinRackWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = SpinRackWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -106,6 +147,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				650297EEC1E9ED34A44839C6 /* Pods_Runner.framework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		51D6E7000000000000000005 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -127,6 +175,7 @@
 				9740EEB21CF90195004384FC /* Debug.xcconfig */,
 				7AFA3C8E1D35360C0083082E /* Release.xcconfig */,
 				9740EEB31CF90195004384FC /* Generated.xcconfig */,
+				51D6E7000000000000000039 /* Widgets.xcconfig */,
 			);
 			name = Flutter;
 			sourceTree = "<group>";
@@ -136,6 +185,7 @@
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
+				51D6E7000000000000000008 /* SpinRackWidgets */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
 				D4832BEA6A701A0EB6C59129 /* Pods */,
@@ -148,6 +198,7 @@
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
 				331C8081294A63A400263BE5 /* RunnerTests.xctest */,
+				51D6E7000000000000000001 /* SpinRackWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -167,6 +218,7 @@
 				C0A1B2C3D4E5F60718293A12 /* PurchaseIntentBridge.swift */,
 				5C0DE5CA22E4A1B2C3D4E502 /* ServerCodeScanner.swift */,
 				DE71CE10C4E4A1B2C3D4E502 /* DeviceLock.swift */,
+				51D6E7000000000000000031 /* WidgetBridge.swift */,
 				C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */,
 				C0A1B2C3D4E5F60718293A22 /* PdfBridge.swift */,
 				C0A1B2C3D4E5F60718293A32 /* PdfPages.swift */,
@@ -202,6 +254,23 @@
 			name = Frameworks;
 			sourceTree = "<group>";
 		};
+		51D6E7000000000000000008 /* SpinRackWidgets */ = {
+			isa = PBXGroup;
+			children = (
+				51D6E7000000000000000020 /* WidgetData.swift */,
+				51D6E7000000000000000021 /* Kit.swift */,
+				51D6E7000000000000000022 /* KeepReading.swift */,
+				51D6E7000000000000000023 /* YourWeek.swift */,
+				51D6E7000000000000000024 /* JustAdded.swift */,
+				51D6E7000000000000000025 /* SpinRackWidgets.swift */,
+				51D6E7000000000000000033 /* Example */,
+				51D6E7000000000000000035 /* Bangers-Regular.ttf */,
+				51D6E7000000000000000037 /* Info.plist */,
+				51D6E7000000000000000038 /* SpinRackWidgets.entitlements */,
+			);
+			path = SpinRackWidgets;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -229,6 +298,7 @@
 			buildConfigurationList = 97C147051CF9000F007C117D /* Build configuration list for PBXNativeTarget "Runner" */;
 			buildPhases = (
 				32005B18F46A1143E0E65B93 /* [CP] Check Pods Manifest.lock */,
+				51D6E7000000000000000004 /* Embed Foundation Extensions */,
 				9740EEB61CF901F6004384FC /* Run Script */,
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
@@ -240,11 +310,29 @@
 			buildRules = (
 			);
 			dependencies = (
+				51D6E7000000000000000003 /* PBXTargetDependency */,
 			);
 			name = Runner;
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
+		};
+		51D6E7000000000000000000 /* SpinRackWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 51D6E7000000000000000009 /* Build configuration list for PBXNativeTarget "SpinRackWidgets" */;
+			buildPhases = (
+				51D6E7000000000000000007 /* Sources */,
+				51D6E7000000000000000005 /* Frameworks */,
+				51D6E7000000000000000006 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = SpinRackWidgets;
+			productName = SpinRackWidgets;
+			productReference = 51D6E7000000000000000001 /* SpinRackWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 /* End PBXNativeTarget section */
 
@@ -256,6 +344,9 @@
 				LastUpgradeCheck = 1510;
 				ORGANIZATIONNAME = "";
 				TargetAttributes = {
+					51D6E7000000000000000000 = {
+						CreatedOnToolsVersion = 26.0;
+					};
 					331C8080294A63A400263BE5 = {
 						CreatedOnToolsVersion = 14.0;
 						TestTargetID = 97C146ED1CF9000F007C117D;
@@ -281,6 +372,7 @@
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
 				331C8080294A63A400263BE5 /* RunnerTests */,
+				51D6E7000000000000000000 /* SpinRackWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -302,6 +394,15 @@
 				97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */,
 				B0A1C0DE0000000000000002 /* PrivacyInfo.xcprivacy in Resources */,
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		51D6E7000000000000000006 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				51D6E7000000000000000032 /* Example in Resources */,
+				51D6E7000000000000000034 /* Bangers-Regular.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -420,6 +521,7 @@
 				C0A1B2C3D4E5F60718293A11 /* PurchaseIntentBridge.swift in Sources */,
 				5C0DE5CA22E4A1B2C3D4E501 /* ServerCodeScanner.swift in Sources */,
 				DE71CE10C4E4A1B2C3D4E501 /* DeviceLock.swift in Sources */,
+				51D6E7000000000000000030 /* WidgetBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A01 /* PanelBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A21 /* PdfBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A31 /* PdfPages.swift in Sources */,
@@ -431,6 +533,19 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		51D6E7000000000000000007 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				51D6E7000000000000000010 /* WidgetData.swift in Sources */,
+				51D6E7000000000000000011 /* Kit.swift in Sources */,
+				51D6E7000000000000000012 /* KeepReading.swift in Sources */,
+				51D6E7000000000000000013 /* YourWeek.swift in Sources */,
+				51D6E7000000000000000014 /* JustAdded.swift in Sources */,
+				51D6E7000000000000000015 /* SpinRackWidgets.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -438,6 +553,11 @@
 			isa = PBXTargetDependency;
 			target = 97C146ED1CF9000F007C117D /* Runner */;
 			targetProxy = 331C8085294A63A400263BE5 /* PBXContainerItemProxy */;
+		};
+		51D6E7000000000000000003 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 51D6E7000000000000000000 /* SpinRackWidgets */;
+			targetProxy = 51D6E7000000000000000002 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -747,6 +867,83 @@
 			};
 			name = Release;
 		};
+		51D6E7000000000000000040 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 51D6E7000000000000000039 /* Widgets.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SpinRackWidgets/SpinRackWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = N5CXCS4RMU;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SpinRackWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GUTTER_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		51D6E7000000000000000041 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 51D6E7000000000000000039 /* Widgets.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SpinRackWidgets/SpinRackWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = N5CXCS4RMU;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SpinRackWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GUTTER_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		51D6E7000000000000000042 /* Profile */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = 51D6E7000000000000000039 /* Widgets.xcconfig */;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = SpinRackWidgets/SpinRackWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
+				DEVELOPMENT_TEAM = N5CXCS4RMU;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = SpinRackWidgets/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = "$(FLUTTER_BUILD_NAME)";
+				PRODUCT_BUNDLE_IDENTIFIER = "$(GUTTER_BUNDLE_ID).widgets";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Profile;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -776,6 +973,16 @@
 				97C147061CF9000F007C117D /* Debug */,
 				97C147071CF9000F007C117D /* Release */,
 				249021D4217E4FDB00AE95B9 /* Profile */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		51D6E7000000000000000009 /* Build configuration list for PBXNativeTarget "SpinRackWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				51D6E7000000000000000040 /* Debug */,
+				51D6E7000000000000000041 /* Release */,
+				51D6E7000000000000000042 /* Profile */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

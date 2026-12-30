@@ -1,0 +1,85 @@
+{
+ "store_manga.epub": {
+  "pages": [
+   "item/image/cover.jpg",
+   "item/image/z-01.jpg",
+   "item/image/white.png",
+   "item/image/a-02.jpg",
+   "item/image/wide.jpg",
+   "item/image/white.png",
+   "item/image/m-03.jpg"
+  ],
+  "rtl": true,
+  "series": "Star Bakers",
+  "number": "3",
+  "title": "",
+  "writer": "Aiko Mori",
+  "penciller": "Ren Ito",
+  "publisher": "Test Press",
+  "genre": "Fantasy",
+  "date": "2024-05",
+  "summary": "Bread & stars."
+ },
+ "kcc.epub": {
+  "pages": [
+   "OEBPS/Images/my book/kcc-0000-kcc.jpg",
+   "OEBPS/Images/my book/kcc-0001-kcc.jpg",
+   "OEBPS/Images/my book/kcc-0002-kcc.jpg",
+   "OEBPS/Images/my book/kcc-0003-kcc.jpg"
+  ],
+  "rtl": true,
+  "title": "Moon Dogs v02",
+  "writer": "A. Person"
+ },
+ "calibre.epub": {
+  "pages": [
+   "cover.jpeg",
+   "images/00002.png",
+   "images/00001.png",
+   "images/00010.png"
+  ],
+  "rtl": false,
+  "series": "Roads & Rails",
+  "number": "2",
+  "title": "The Long Way",
+  "writer": "Jo Doe"
+ },
+ "cover_apart.epub": {
+  "pages": [
+   "OPS/front.jpg",
+   "OPS/Pic1.JPG",
+   "OPS/Pic2.JPG"
+  ],
+  "rtl": false,
+  "title": "Loose Ends"
+ },
+ "mixed_wrappers.epub": {
+  "pages": [
+   "b/1.jpg",
+   "b/two.webp",
+   "b/three",
+   "b/four.gif"
+  ],
+  "rtl": false,
+  "title": "Odds"
+ },
+ "novel.epub": {
+  "error": "text"
+ },
+ "lettered.epub": {
+  "error": "text"
+ },
+ "locked.epub": {
+  "error": "locked"
+ },
+ "empty.epub": {
+  "error": "empty"
+ },
+ "really_a_cbz.epub": {
+  "pages": [
+   "2.jpg",
+   "10.jpg"
+  ],
+  "rtl": false
+ }
+}
