@@ -63,6 +63,9 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   String _issueSort = 'number';
   String _issueViewMode = 'list'; // 'list' or 'grid'
 
+  /// The Annuals tab is picked.
+  bool _annualsTab = false;
+
   /// When the issue grid first showed for this series; tiles built within a
   /// short window of it riffle. Null until the grid builds with data.
   DateTime? _riffleFrom;
@@ -74,7 +77,10 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   @override
   void didUpdateWidget(SeriesDetailPanel old) {
     super.didUpdateWidget(old);
-    if (old.seriesId != widget.seriesId) _riffleFrom = null;
+    if (old.seriesId != widget.seriesId) {
+      _riffleFrom = null;
+      _annualsTab = false;
+    }
   }
 
   List<SeriesIssue> _sortedIssues(List<SeriesIssue> issues) {
@@ -253,10 +259,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
 
   Widget _buildContent(BuildContext context, SeriesDetail detail, String serverUrl) {
     final isPanel = widget.onClose != null;
-    final annuals = detail.annuals;
-    final groups = _issueSort == 'number' && annuals.isNotEmpty
-        ? [detail.regular, annuals]
-        : [_sortedIssues(detail.issues)];
+    final onAnnuals = _onAnnuals(detail);
+    final shown = _sortedIssues(onAnnuals ? detail.annuals : detail.regular);
 
     final isOffline = !ref.watch(connectivityProvider);
     final sourceId = ref.watch(activeSourceProvider).id;
@@ -350,24 +354,21 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
 
         // Issues header with view toggle + sort
         SliverToBoxAdapter(
-          child: detail.issues.length > 1 ? _buildIssuesHeader() : const SizedBox.shrink(),
+          child: detail.issues.length > 1 ? _buildIssuesHeader(detail) : const SizedBox.shrink(),
         ),
 
-        // Issue list / grid, then the annuals (one group when by status)
-        for (final (k, group) in groups.indexed) ...[
-          if (k > 0) SliverToBoxAdapter(child: _buildAnnualsHeader(detail)),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(16, 0, 16,
-                k < groups.length - 1 ? 0 : isPanel ? 40 : 120),
-            sliver: _buildIssueSliver(
-              sortedIssues: group,
-              detail: detail,
-              serverUrl: serverUrl,
-              isOffline: isOffline,
-              downloadedComicIds: downloadedComicIds,
-            ),
+        // Issue list / grid: the open tab's
+        SliverPadding(
+          key: ValueKey(onAnnuals),
+          padding: EdgeInsets.fromLTRB(16, 0, 16, isPanel ? 40 : 120),
+          sliver: _buildIssueSliver(
+            sortedIssues: shown,
+            detail: detail,
+            serverUrl: serverUrl,
+            isOffline: isOffline,
+            downloadedComicIds: downloadedComicIds,
           ),
-        ],
+        ),
       ],
     );
   }
@@ -438,42 +439,99 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
       ? widget.onClose!()
       : Navigator.maybePop(context);
 
-  Widget _buildAnnualsHeader(SeriesDetail detail) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 18, 8, 3),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                  detail.countAnnuals ? 'Annuals' : 'Annuals, not counted',
-                  style: const TextStyle(
+  /// Issues and Annuals, one at a time: annuals under a long run of issues
+  /// were a long way down.
+  bool _onAnnuals(SeriesDetail d) =>
+      d.annuals.isNotEmpty && (_annualsTab || d.regular.isEmpty);
+
+  /// How many the open tab has.
+  String _tabLine(SeriesDetail d) {
+    if (!_onAnnuals(d)) {
+      final n = d.regular.length;
+      return n == 1 ? '1 issue' : '$n issues';
+    }
+    final n = d.annuals.length;
+    return [
+      n == 1 ? '1 annual' : '$n annuals',
+      if (!d.countAnnuals) 'not counted',
+    ].join(', ');
+  }
+
+  Widget _buildTabs(SeriesDetail detail) {
+    final annuals = _onAnnuals(detail);
+    Widget tab(String label, bool value) => Semantics(
+          container: true,
+          button: true,
+          selected: annuals == value,
+          label: label,
+          excludeSemantics: true,
+          onTap: () => _showTab(value),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _showTab(value),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 10, 18, 10),
+              child: Text(label,
+                  style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w800,
                     letterSpacing: -0.4,
+                    color: annuals == value
+                        ? context.scheme.tx
+                        : context.scheme.t3,
                   )),
             ),
-            if (detail.annualSeries.isNotEmpty &&
-                ref.watch(isCustomSourceProvider) &&
-                ref.watch(connectivityProvider))
-              IconButton(
-                tooltip: 'Change annuals',
-                icon: Icon(Icons.more_horiz_rounded, color: context.scheme.t2),
-                onPressed: () => showAnnualSeries(context, detail),
-              ),
-          ],
-        ),
-      );
-
-  Widget _buildIssuesHeader() {
+          ),
+        );
     return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Row(children: [
+              Flexible(child: tab('Issues', false)),
+              Flexible(child: tab('Annuals', true)),
+            ]),
+          ),
+          if (annuals &&
+              detail.annualSeries.isNotEmpty &&
+              ref.watch(isCustomSourceProvider) &&
+              ref.watch(connectivityProvider))
+            IconButton(
+              tooltip: 'Change annuals',
+              icon: Icon(Icons.more_horiz_rounded, color: context.scheme.t2),
+              onPressed: () => showAnnualSeries(context, detail),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showTab(bool annuals) => setState(() {
+        if (annuals != _annualsTab) _riffleFrom = null;
+        _annualsTab = annuals;
+      });
+
+  Widget _buildIssuesHeader(SeriesDetail detail) {
+    final annuals = _onAnnuals(detail);
+    final tabbed = detail.annuals.isNotEmpty && detail.regular.isNotEmpty;
+    final header = Padding(
       padding: const EdgeInsets.fromLTRB(20, 1, 20, 3),
       child: Row(
         children: [
-          const Text('Issues', style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.4,
-          )),
-          const Spacer(),
+          Expanded(
+            child: tabbed
+                ? Text(_tabLine(detail),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: context.scheme.t2))
+                : Text(annuals ? 'Annuals' : 'Issues',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    )),
+          ),
           // View toggle. Each half takes taps over a 44pt-tall box around the
           // 30pt pill; the header's vertical padding is trimmed 7pt to match.
           SizedBox(
@@ -542,6 +600,10 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
         ],
       ),
     );
+    if (!tabbed) return header;
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [_buildTabs(detail), header]);
   }
 
   void _setViewMode(String mode) => setState(() {
