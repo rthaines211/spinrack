@@ -2423,8 +2423,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// Series name + issue number, e.g. "Batman #80".
   String _topBarTitle(ComicInfo? info) {
     final name = _seriesName ?? info?.series ?? info?.title ?? '';
-    final number = info?.number;
-    return number == null || number.isEmpty ? name : '$name #$number';
+    final issue = _topBarIssue(info);
+    return issue.isEmpty ? name : '$name $issue';
+  }
+
+  /// The part of [_topBarTitle] that is never cut: "#80".
+  String _topBarIssue(ComicInfo? info) {
+    final number = info?.number ?? '';
+    return number.isEmpty ? '' : '#$number';
   }
 
   /// The issue's own title when it has one, else the current chapter's.
@@ -2480,7 +2486,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
 
-  ReaderMoreMenu _moreMenu({String? sheetTitle}) {
+  ReaderMoreMenu _moreMenu({String? sheetTitle, String sheetIssue = ''}) {
     final hasSeries = _seriesId != null && _seriesId!.isNotEmpty;
     final scrollMode =
         ref.read(settingsProvider).value?.readingMode == 'scroll';
@@ -2502,6 +2508,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           fixPage == null ? null : () => _fixPage(fixPage, LabelMode.balloons),
       onCredits: _showCredits,
       sheetTitle: sheetTitle,
+      sheetIssue: sheetIssue,
       // The bar shows the moon only while the timer runs.
       onSleepTimer:
           sheetTitle != null && SleepTimer.instance.remaining == null
@@ -2513,10 +2520,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   void _showMoreMenu() {
     setState(() => _moreOpen = true);
     final sheet = lookOn(context) && !_hasRail;
+    final info = ref.read(readerProvider(_readerKey)).value?.info;
     final menu = _moreMenu(
-        sheetTitle: sheet
-            ? _topBarTitle(ref.read(readerProvider(_readerKey)).value?.info)
-            : null);
+        sheetTitle: sheet ? _topBarTitle(info) : null,
+        sheetIssue: _topBarIssue(info));
     // Look D's list grows out of the bar beside it.
     final from = !lookOn(context) || lookStill(context)
         ? Offset.zero
@@ -3061,6 +3068,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       railOnLeft: railOnLeft,
       entrance: _overlayAnim,
       title: _topBarTitle(readerState.info),
+      issue: _topBarIssue(readerState.info),
       subtitleLead: _topBarLead(readerState),
       pagesLeft: (pageCount - readerState.currentPage - 1)
           .clamp(0, pageCount),

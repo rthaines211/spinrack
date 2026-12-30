@@ -75,27 +75,36 @@ class LookChromeBox extends StatelessWidget {
       );
 }
 
-/// The comic's name in the reader's bar, on the highlight color.
+/// The comic's name on the bar or above the rail, in the highlight color. A
+/// long one gets smaller, then takes two lines ([fitLookTitle]); VoiceOver
+/// always reads all of it.
 class LookReaderTitle extends ConsumerWidget {
   final String title;
+
+  /// The end of [title] that is never cut: "#80".
+  final String issue;
   final double fontSize;
   final VoidCallback? onTap;
   const LookReaderTitle(this.title,
-      {super.key, this.fontSize = 20, required this.onTap});
+      {super.key, this.issue = '', this.fontSize = 20, required this.onTap});
 
   static const _pad = 10.0;
 
-  /// How wide the tag is with all of its words.
-  static double widthOf(BuildContext context, String title, double fontSize) {
+  static double _min(double fontSize) => (fontSize * .8).roundToDouble();
+
+  /// Whether the tag fits [room] on one line, at worst a bit smaller.
+  static bool fitsLine(
+      BuildContext context, String title, double fontSize, double room) {
+    final size = _min(fontSize);
     final p = TextPainter(
         text: TextSpan(
-            text: title, style: lookDisplayStyle(title, fontSize: fontSize)),
+            text: title, style: lookDisplayStyle(title, fontSize: size)),
         textDirection: Directionality.of(context),
         textScaler: _scaler(context))
       ..layout();
     final width = p.width + _pad * 2 + 1;
     p.dispose();
-    return width;
+    return width <= room;
   }
 
   static TextScaler _scaler(BuildContext context) =>
@@ -115,21 +124,35 @@ class LookReaderTitle extends ConsumerWidget {
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Container(
-              color: fill,
-              padding: const EdgeInsets.fromLTRB(_pad, 6, _pad, 4),
-              child: Text(title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textScaler: _scaler(context),
-                  style: lookDisplayStyle(title,
-                      fontSize: fontSize, color: Scheme.onAccent(fill))),
-            ),
-          ),
+          child: LayoutBuilder(builder: (context, box) {
+            final fit = fitLookTitle(title,
+                issue: issue,
+                // A pixel over, for the rounding.
+                maxWidth: box.maxWidth - _pad * 2 - 1,
+                size: fontSize,
+                minSize: _min(fontSize),
+                textScaler: _scaler(context),
+                textDirection: Directionality.of(context));
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Container(
+                color: fill,
+                padding: const EdgeInsets.fromLTRB(_pad, 6, _pad, 4),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: fit.width + 1),
+                  child: Text(fit.text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textWidthBasis: TextWidthBasis.longestLine,
+                      textScaler: _scaler(context),
+                      style: lookDisplayStyle(fit.text,
+                          fontSize: fit.size, color: Scheme.onAccent(fill))),
+                ),
+              ),
+            );
+          }),
         ),
       ),
     );

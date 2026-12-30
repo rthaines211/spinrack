@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -36,6 +38,70 @@ TextStyle lookDisplayStyle(String text, {required double fontSize, Color? color}
             fontSize: fontSize * .82,
             height: 1.12,
             color: color);
+
+/// A comic's name as [fitLookTitle] fits it: the words, their size, and how wide
+/// they are.
+typedef LookTitleFit = ({String text, double size, double width});
+
+/// [title] fitted into [maxWidth]: a bit smaller first (down to [minSize]),
+/// then on two lines, and only then shortened. [issue], the end of [title]
+/// ("#80"), always stays.
+LookTitleFit fitLookTitle(
+  String title, {
+  String issue = '',
+  required double maxWidth,
+  required double size,
+  required double minSize,
+  TextScaler textScaler = TextScaler.noScaling,
+  TextDirection textDirection = TextDirection.ltr,
+}) {
+  final p = TextPainter(
+      textDirection: textDirection, textScaler: textScaler, maxLines: 2);
+  void lay(String text, double size, double width) => p
+    ..text = TextSpan(text: text, style: lookDisplayStyle(text, fontSize: size))
+    ..layout(maxWidth: width);
+  // Whole words on up to two lines. A word wider than the line would break.
+  bool holds(String text, double size, double width) {
+    lay(text, size, width);
+    return !p.didExceedMaxLines && p.minIntrinsicWidth <= width;
+  }
+
+  // The narrowest box with the same two lines, so the number isn't left alone
+  // under a full line.
+  LookTitleFit even(String text, double size) {
+    lay(text, size, double.infinity);
+    var lo = math.max(p.width / 2, p.minIntrinsicWidth), hi = maxWidth;
+    while (hi - lo > 1) {
+      final mid = (lo + hi) / 2;
+      holds(text, size, mid) ? hi = mid : lo = mid;
+    }
+    return (text: text, size: size, width: hi);
+  }
+
+  try {
+    for (var s = size; s >= minSize; s--) {
+      lay(title, s, double.infinity);
+      if (p.width <= maxWidth) return (text: title, size: s, width: p.width);
+    }
+    for (var s = size; s >= minSize; s--) {
+      if (holds(title, s, maxWidth)) return even(title, s);
+    }
+    final tail = issue.isNotEmpty && title.endsWith(issue) ? ' $issue' : '';
+    final name = title
+        .substring(0, title.length - (tail.isEmpty ? 0 : issue.length))
+        .characters;
+    String cut(int n) =>
+        '${name.take(n).toString().replaceFirst(RegExp(r'[\s,:;.\-–—]+$'), '')}…$tail';
+    var lo = 0, hi = name.length;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) ~/ 2;
+      holds(cut(mid), minSize, maxWidth) ? lo = mid : hi = mid - 1;
+    }
+    return (text: cut(lo), size: minSize, width: maxWidth);
+  } finally {
+    p.dispose();
+  }
+}
 
 /// A page or section heading.
 class LookHeading extends StatelessWidget {
