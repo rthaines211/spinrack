@@ -21,11 +21,14 @@ final _bangersText = RegExp(
     r'\u0300-\u0304\u0306-\u030C\u0323\u0326-\u0328\u1E80-\u1E85\u1E9E\u1EA0-\u1EF9'
     r'\u2013\u2014\u2018-\u201A\u201C-\u201E\u2020-\u2022\u2026\u2039\u203A\u20AC\u2122]*$');
 
+/// Whether Bangers has every letter of [text].
+bool hasDisplayLetters(String text) => _bangersText.hasMatch(text);
+
 /// The style for a heading or main button reading [text]: Bangers, or the bold
 /// system font for all of it when Bangers lacks one of its letters (Cyrillic,
 /// Greek, Japanese), rather than a word in two fonts.
 TextStyle lookDisplayStyle(String text, {required double fontSize, Color? color}) =>
-    _bangersText.hasMatch(text)
+    hasDisplayLetters(text)
         ? TextStyle(
             fontFamily: 'Bangers',
             fontWeight: FontWeight.w400,

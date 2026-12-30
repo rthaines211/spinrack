@@ -13,6 +13,7 @@ import '../providers/providers.dart';
 import '../services/device_lock.dart';
 import '../services/review_prompt.dart';
 import '../providers/new_look_provider.dart';
+import '../services/widgets/widget_store.dart' show hasWidgets;
 import 'guided_zoom_preview.dart';
 import 'look_pro.dart';
 import 'look_theme.dart';
@@ -32,6 +33,7 @@ List<(IconData, String)> get _features => [
   (Icons.insights_outlined, 'Reading stats'),
   if (canLockSeries)
     (Icons.lock_outline, 'Locked series and private reading'),
+  if (hasWidgets) (Icons.widgets_outlined, 'Home and Lock Screen widgets'),
 ];
 
 /// True when Pro is unlocked; otherwise opens the paywall and returns false.

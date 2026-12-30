@@ -8,6 +8,7 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
 import '../services/device_lock.dart';
+import '../services/widgets/widget_store.dart' show hasWidgets;
 import 'guided_zoom_preview.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
@@ -150,6 +151,12 @@ class LookProPage extends ConsumerWidget {
             Icons.lock_rounded,
             'Locked series and private reading',
             'Hide series behind Face ID, or read and leave no history',
+          ),
+        if (hasWidgets)
+          (
+            Icons.widgets_rounded,
+            'Home and Lock Screen widgets',
+            'Your comic, your week and what is new',
           ),
       ];
 
