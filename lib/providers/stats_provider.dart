@@ -47,11 +47,14 @@ final recentSessionsProvider =
     FutureProvider.autoDispose<List<ReadingSession>>((ref) async {
   ref.watch(sessionsRecordedProvider);
   final hidden = ref.watch(hiddenSeriesProvider).ids;
+  final comics = await ref.watch(hiddenComicsProvider.future);
   List<ReadingSession> shown(List<ReadingSession> all) => hidden.isEmpty
       ? all
       : [
           for (final s in all)
-            hidden.contains(s.seriesId) ? withoutName(s) : s,
+            hidden.contains(s.seriesId) || comics.contains(s.comicId)
+                ? withoutName(s)
+                : s,
         ];
   final since = panelsSince(DateTime.now());
   bool recent(ReadingSession s) => !s.startedAt.toLocal().isBefore(since);
@@ -97,6 +100,7 @@ class StatsHistoryNotifier extends Notifier<StatsHistoryState> {
     ref.watch(apiClientProvider);
     ref.watch(localSessionStoreProvider);
     _hidden = ref.watch(hiddenSeriesProvider).ids;
+    ref.listen(hiddenComicsProvider, (_, _) {});
     // Keeps the mirror library alive for local (Komga) history names.
     ref.listen(mirrorLibraryProvider, (_, _) {});
     // ponytail: _loadPage writes state, so it cannot run until build() returns.
@@ -121,13 +125,15 @@ class StatsHistoryNotifier extends Notifier<StatsHistoryState> {
               _byId(await ref.read(mirrorLibraryProvider.future)),
               page: page,
               limit: 20);
+      final comics = await ref.read(hiddenComicsProvider.future);
       if (!ref.mounted) return;
       if (gen != _generation) return;
       state = state.copyWith(
         sessions: [
           ...state.sessions,
           for (final s in result.sessions)
-            if (!_hidden.contains(s.seriesId)) s,
+            if (!_hidden.contains(s.seriesId) && !comics.contains(s.comicId))
+              s,
         ],
         loaded: (state.loaded ?? 0) + result.sessions.length,
         total: result.total,

@@ -9,11 +9,15 @@ import '../config/platform.dart';
 import '../models/download_item.dart';
 import '../models/series.dart';
 import '../models/server_source.dart';
+import '../services/cloud/cloud_client.dart' show cloudFileId;
+import '../services/cloud/cloud_drive.dart';
+import '../services/cloud/clouds.dart';
 import '../services/page_fetcher.dart';
 import '../services/device_lock.dart';
 import '../services/download_manager.dart';
 import '../services/series_locks.dart';
 import '../services/mirror/cover_syncer.dart' show evictCover;
+import 'local_import_provider.dart' show pdfPagesProvider;
 import 'mirror_provider.dart';
 import 'lock_provider.dart';
 import 'providers.dart';
@@ -25,6 +29,20 @@ final _docsDirProvider = FutureProvider<String>((ref) async {
   final dir = await appDataDirectory();
   return dir.path;
 });
+
+/// Asks a comic's cloud where the file is.
+CloudFileResolver cloudFileResolver(Ref ref) =>
+    (sourceId, comicId, {bool fresh = false}) async {
+      final source =
+          ref.read(sourceListProvider).firstWhere((s) => s.id == sourceId);
+      try {
+        return await Clouds.of(source)
+            .drive
+            .address(cloudFileId(comicId), fresh: fresh);
+      } on CloudException catch (e) {
+        throw DownloadProblem(cloudProblemText(e.problem, source.type.label));
+      }
+    };
 
 /// Provides the DownloadManager instance, initialized with the documents directory.
 final downloadManagerProvider = Provider<DownloadManager?>((ref) {
@@ -43,6 +61,8 @@ final downloadManagerProvider = Provider<DownloadManager?>((ref) {
       }
       return const {};
     },
+    pdf: ref.read(pdfPagesProvider),
+    cloudFile: cloudFileResolver(ref),
     // A local source's library is what's on disk: list it again.
     onDeleted: (sourceId, seriesId) {
       if (!ref.mounted) return;
@@ -166,10 +186,13 @@ final shownDownloadsProvider =
   if (ref.watch(locksOpenProvider)) return (state: state, lockedBytes: 0);
   final here = ref.watch(activeSourceIdProvider);
   final hidden = ref.watch(hiddenSeriesProvider).ids;
+  final comics = ref.watch(hiddenComicsProvider).value ?? const {};
   final prefs = ref.watch(sharedPrefsProvider);
   // What is coming in can be from another server, with its own locks.
   final others = <String, Set<String>>{};
-  bool locked(DownloadItem i) => (i.sourceId == here
+  bool locked(DownloadItem i) =>
+      i.sourceId == here && comics.contains(i.comicId) ||
+      (i.sourceId == here
           ? hidden
           : others[i.sourceId] ??= canLockSeries
               ? SeriesLocks.decode(prefs.getString(seriesLocksKey(i.sourceId)))

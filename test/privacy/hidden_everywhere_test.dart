@@ -359,6 +359,48 @@ void main() {
         ['bone']);
   });
 
+  test('an annual read when it was a series of its own goes with its series',
+      () async {
+    ReadingSession annual() => ReadingSession(
+        id: 9,
+        comicId: 'saga-2', // in Saga now
+        seriesId: 'saga-annual',
+        seriesName: 'Saga Annual',
+        comicName: 'Saga Annual 1',
+        coverUrl: '/x',
+        startedAt: DateTime.now(),
+        pagesRead: 4,
+        durationS: 60);
+    server.sessions = [annual(), _session(2, 'bone')];
+    final c = await locked(overrides: [
+      downloadStateProvider
+          .overrideWith((_) => Stream.value(DownloadManagerState(completed: [
+                DownloadItem(
+                    comicId: 'saga-2',
+                    sourceId: 'g',
+                    seriesId: 'saga-annual',
+                    seriesName: 'Saga Annual',
+                    comicName: 'Saga Annual 1',
+                    totalBytes: 50,
+                    downloadedBytes: 50,
+                    status: DownloadStatus.completed,
+                    addedAt: DateTime(2026)),
+              ]))),
+    ]);
+    c.listen(shownDownloadsProvider, (_, _) {});
+    final shown = await eventually(() => c.read(shownDownloadsProvider),
+        (s) => s.lockedBytes > 0);
+    expect(shown.state.completed, isEmpty);
+    expect(shown.lockedBytes, 50);
+    final (week, _) = await both(c, recentSessionsProvider);
+    expect(week.map((s) => s.seriesName), isNot(contains('Saga Annual')));
+    c.listen(statsHistoryProvider, (_, _) {});
+    await eventually(() => c.read(statsHistoryProvider),
+        (s) => s.sessions.isNotEmpty && !s.loading);
+    expect(c.read(statsHistoryProvider).sessions.map((s) => s.seriesId),
+        ['bone']);
+  });
+
   test('a sync that brings nothing new leaves the lock alone', () async {
     final c = await locked();
     await db.applySync(const SyncResponse(

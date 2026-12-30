@@ -38,6 +38,8 @@ import '../widgets/one_hand_menu.dart';
 import '../widgets/reader_toolbar.dart';
 import '../providers/rail_side_provider.dart';
 import '../services/page_prefetcher.dart';
+import '../services/reading_order.dart';
+import '../providers/annuals_provider.dart';
 import '../services/spread_detector.dart';
 import '../services/display_rect_calculator.dart';
 import '../services/page_transform_calculator.dart';
@@ -61,6 +63,7 @@ import '../widgets/bedtime_card.dart';
 import '../providers/cache_providers.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
+import '../services/cloud/cloud_client.dart' show isCloudWholeFile;
 import '../services/opds_client.dart' show isOpdsFileComic;
 import '../services/download_manager.dart';
 import '../providers/mirror_provider.dart';
@@ -76,7 +79,6 @@ import '../services/label_client.dart';
 import '../services/label_editor.dart';
 import 'label_screen.dart';
 import '../config/scheme.dart';
-import '../models/comic_info.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/menu_pop.dart';
 import '../config/layout_breakpoint.dart';
@@ -657,10 +659,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         )) {
       _downloadManagerCapture?.delete(_comicId, _sourceIdCapture);
     }
-    // A copy got only to read this (a catalog that serves whole files).
-    if (isOpdsFileComic(_comicId)) {
-      _downloadManagerCapture?.discardTemporary(_comicId, _sourceIdCapture);
-    }
+    // A copy got only to read this, if there is one (a catalog that serves
+    // whole files, a CBR or PDF in a cloud).
+    _downloadManagerCapture?.discardTemporary(_comicId, _sourceIdCapture);
 
     final currentPage = _lastReaderStateCapture?.currentPage ?? _startPage;
     _sessionTracker.endSessionWithPage(currentPage);
@@ -2074,7 +2075,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   WidgetBuilder? _buildEndCardBuilder(ReaderState state) {
     if (!state.hasSeriesContext) return null;
 
-    final issues = state.seriesIssues!;
+    final run = state.seriesIssues!;
+    final current = state.currentIssue;
+    // An arc's issues name their series, and all of them count there.
+    final issues = ref.read(countAnnualsProvider) || current?.seriesId != null
+        ? run
+        : [
+            for (final i in run)
+              if (!i.annual) i,
+          ];
     final baseReadCount = issues.where((i) {
       final cp = i.currentPage;
       final tp = i.totalPages;
@@ -2085,7 +2094,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // If the user is on the end card, count the current issue too.
     final pageCount = state.info?.pageCount ?? 0;
     final onEndCard = pageCount > 0 && state.currentPage == pageCount;
-    final readCount = onEndCard
+    final readCount = onEndCard && issues.contains(current)
         ? (baseReadCount + 1).clamp(0, issues.length)
         : baseReadCount;
 
@@ -2101,20 +2110,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final readable = _nextReadable(state);
     final rawNext = readable.issue;
     final skipped = readable.skipped;
-    final resolvedNext = rawNext == null
-        ? null
-        : SeriesIssue(
-            id: rawNext.id,
-            name: rawNext.name,
-            number: rawNext.number,
-            coverUrl: rawNext.coverUrl.isEmpty ||
-                    rawNext.coverUrl.startsWith('http')
-                ? rawNext.coverUrl
-                : '$baseUrl${rawNext.coverUrl}',
-            status: rawNext.status,
-            currentPage: rawNext.currentPage,
-            totalPages: rawNext.totalPages,
-          );
+    final resolvedNext = rawNext?.copyWith(
+        coverUrl: rawNext.coverUrl.isEmpty || rawNext.coverUrl.startsWith('http')
+            ? rawNext.coverUrl
+            : '$baseUrl${rawNext.coverUrl}');
 
     return buildEndCardPageBuilder(
       currentIssueTitle: currentTitle,
@@ -2125,12 +2124,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       nextIssue: resolvedNext,
       offlineNote: skipped == null
           ? null
-          : '${skipped.number != null && skipped.number!.isNotEmpty ? '#${skipped.number}' : skipped.name} isn\'t on this ${LayoutBreakpoint.deviceNoun}',
+          : '${skipped.isNumbered ? skipped.displayName : skipped.name} isn\'t on this ${LayoutBreakpoint.deviceNoun}',
       onNext: _advanceToNextIssue,
       onBackToSeries: _leaveFinished,
       onClose: _leaveFinished,
       comicId: state.comicId,
-      currentNumber: info?.number,
+      currentIssueName: current?.annual ?? false
+          ? current!.displayName
+          : (info?.number ?? '').isEmpty
+              ? null
+              : 'Issue #${info!.number}',
       onPick: _openPick,
     );
   }
@@ -2460,10 +2463,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   /// Series name + issue number, e.g. "Batman #80".
-  String _topBarTitle(ComicInfo? info) {
-    final name = _seriesName ?? info?.series ?? info?.title ?? '';
-    final number = info?.number;
-    return number == null || number.isEmpty ? name : '$name #$number';
+  String _topBarTitle(ReaderState? state) {
+    final info = state?.info;
+    final current = state?.currentIssue;
+    if (current != null && current.annual && _seriesName != null) {
+      return current.nameIn(_seriesName!);
+    }
+    return issueTitle(
+        _seriesName ?? info?.series ?? info?.title ?? '', info?.number,
+        fileName: state?.comicPath ?? '');
   }
 
   /// The issue's own title when it has one, else the current chapter's.
@@ -2575,7 +2583,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final sheet = lookOn(context) && !_hasRail;
     final menu = _moreMenu(
         sheetTitle: sheet
-            ? _topBarTitle(ref.read(readerProvider(_readerKey)).value?.info)
+            ? _topBarTitle(ref.read(readerProvider(_readerKey)).value)
             : null);
     // Look D's list grows out of the bar beside it.
     final from = !lookOn(context) || lookStill(context)
@@ -2855,7 +2863,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // not unmount the PageView, or the remount lands on the provider's page.
     if ((settingsAsync.isLoading && !settingsAsync.hasValue) ||
         (readerAsync.isLoading && !readerAsync.hasValue)) {
-      final fetching = isOpdsFileComic(_comicId) && _localPagesPath == null;
+      final fetching = _localPagesPath == null &&
+          (ref.watch(isCloudSourceProvider)
+              ? isCloudWholeFile(_comicId)
+              : isOpdsFileComic(_comicId));
       if (fetching) CoverReveal.of(context)?.ready();
       return Scaffold(
         backgroundColor: Colors.black,
@@ -2895,7 +2906,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           // Its file just landed: read the pages from it, never the network.
           if (pageCount > 0 &&
               _localPagesPath == null &&
-              isOpdsFileComic(_comicId)) {
+              readerState.fromFile) {
             if (!_relookedForPages) {
               _relookedForPages = true;
               _checkLocalDownload();
@@ -3120,7 +3131,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       rail: rail,
       railOnLeft: railOnLeft,
       entrance: _overlayAnim,
-      title: _topBarTitle(readerState.info),
+      title: _topBarTitle(readerState),
       subtitleLead: _topBarLead(readerState),
       private: _private,
       pagesLeft: (pageCount - readerState.currentPage - 1)

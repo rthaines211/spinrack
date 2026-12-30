@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/library_filter.dart';
 import '../models/series.dart';
 import '../services/mirror/library_view.dart';
+import 'annuals_provider.dart';
 import 'mac_server_provider.dart';
 import 'download_provider.dart';
 import 'lock_provider.dart';
@@ -86,7 +87,7 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
       ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
       : null;
   return db
-      .watchLibrary()
+      .watchLibrary(countAnnuals: ref.watch(countAnnualsProvider))
       .asyncMap((all) async {
         // Very first launch: the mirror is empty because the initial sync
         // hasn't completed. Suppress the emission so the screen stays in its
@@ -105,7 +106,10 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
 final seriesDetailProvider =
     StreamProvider.autoDispose.family<SeriesDetail, String>((ref, seriesId) {
   final db = ref.watch(mirrorDbProvider);
-  return db.watchSeriesDetail(seriesId).map((detail) {
+  return db
+      .watchSeriesDetail(seriesId,
+          countAnnuals: ref.watch(countAnnualsProvider))
+      .map((detail) {
     if (detail == null) {
       throw Exception('Series not in local mirror: $seriesId');
     }

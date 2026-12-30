@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
@@ -5,6 +7,8 @@ import 'package:path/path.dart' as p;
 import '../config/server_url.dart';
 import '../models/server_source.dart';
 import '../services/app_logger.dart';
+import '../services/cloud/cloud_drive.dart';
+import '../services/cloud/clouds.dart';
 import '../services/local_session_store.dart';
 import '../services/source_files.dart';
 import '../services/sync_queue.dart';
@@ -12,6 +16,7 @@ import '../services/sync_queue_drainer.dart';
 import 'cache_providers.dart';
 import 'download_provider.dart';
 import 'lock_provider.dart';
+import 'mirror_provider.dart';
 import 'private_reading_provider.dart';
 import 'providers.dart';
 import 'source_provider.dart';
@@ -140,6 +145,59 @@ class ServerActions {
     return _ref.read(activeSourceProvider).id;
   }
 
+  /// The id the next cloud gets: the blank default's on a first launch, so it
+  /// becomes the default source, else a new one. Asked before signing in,
+  /// because the sign-in is saved under it.
+  String nextCloudId() =>
+      _ref
+          .read(sourceListProvider)
+          .where((s) => s.isDefault && s.baseUrl.isEmpty)
+          .firstOrNull
+          ?.id ??
+      generateSourceId();
+
+  /// Adds the cloud that [tokens] opens, with [folder] as its library, and
+  /// switches to it. [id] is from [nextCloudId].
+  Future<void> addCloud(
+      {required String id,
+      required SourceType type,
+      required CloudAccount account,
+      required CloudFolder folder,
+      required CloudTokens tokens}) async {
+    final list = _ref.read(sourceListProvider.notifier);
+    final source = ServerSource.cloud(
+        id: id, type: type, account: account.label, folder: folder.encode());
+    Clouds.forget(id);
+    await Clouds.of(source).drive.use(tokens);
+    final blank = _ref.read(sourceListProvider).any((s) => s.id == id);
+    blank ? list.setDefaultServer(source) : list.add(source);
+    _ref.read(activeSourceIdProvider.notifier).select(id);
+  }
+
+  /// Another folder of the same cloud as the library. Progress and downloads
+  /// stay: they belong to the files, not to the folder.
+  Future<void> setCloudFolder(ServerSource s, CloudFolder folder) async {
+    _ref
+        .read(sourceListProvider.notifier)
+        .edit(s.id, s.copyWith(catalogPath: folder.encode()));
+    _ref.read(activeSourceIdProvider.notifier).select(s.id);
+    await syncNow();
+  }
+
+  /// Signed in to [s] again, after its permission ran out.
+  Future<void> signedInAgain(ServerSource s, CloudTokens tokens) async {
+    await Clouds.of(s).drive.use(tokens);
+    if (_ref.read(activeSourceProvider).id == s.id) unawaited(syncNow());
+  }
+
+  /// Lists the active source again. What goes wrong shows where every sync's
+  /// trouble does.
+  Future<void> syncNow() async {
+    try {
+      await _ref.read(syncEngineProvider)?.sync(force: true);
+    } catch (_) {}
+  }
+
   /// Signs out of [s] and forgets it. The last server leaves a blank default
   /// source (fresh id, no URL), so the app shows onboarding.
   Future<void> signOut(ServerSource s) async {
@@ -174,6 +232,19 @@ class ServerActions {
   /// pending when the file is unlinked; on iOS the open handle keeps the
   /// inode alive until then, and the id is never reused.
   Future<void> _forget(String id) async {
+    final cloud = _ref
+        .read(sourceListProvider)
+        .where((s) => s.id == id && s.type.isCloud)
+        .firstOrNull;
+    if (cloud != null) {
+      // Takes the app off the account's list too, when it can be reached.
+      try {
+        await Clouds.of(cloud).drive.revoke().timeout(const Duration(seconds: 8));
+      } catch (e) {
+        debugPrint('forget $id permission: $e');
+      }
+      Clouds.forget(id);
+    }
     _ref.read(sourceListProvider.notifier).remove(id);
     final prefs = _ref.read(sharedPrefsProvider);
     await prefs.remove(seriesLocksKey(id));

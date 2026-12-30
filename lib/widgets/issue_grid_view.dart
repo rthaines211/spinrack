@@ -76,7 +76,9 @@ class IssueGridTile extends ConsumerWidget {
                           color: context.scheme.s1,
                           child: Center(
                             child: Text(
-                              issue.number ?? '?',
+                              issue.annual
+                                  ? issue.displayName
+                                  : issue.number ?? '?',
                               style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w600,
@@ -100,7 +102,9 @@ class IssueGridTile extends ConsumerWidget {
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          '#${issue.number ?? '?'}',
+                          issue.annual
+                              ? issue.displayName
+                              : '#${issue.number ?? '?'}',
                           // On the black badge fill, not a scheme surface —
                           // stays light in every theme.
                           style: const TextStyle(

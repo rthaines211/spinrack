@@ -25,7 +25,7 @@ class LocalClient extends ApiClient with LocalReaderData {
     required super.deviceId,
     super.onRequestOutcome,
     this.sessions,
-  }) : super(baseUrl: localBaseUrl, httpClient: _NoServer());
+  }) : super(baseUrl: localBaseUrl, httpClient: NoServer());
 
   /// Null until the documents directory is known.
   final String? libraryDir;
@@ -216,7 +216,7 @@ class LocalClient extends ApiClient with LocalReaderData {
 
 /// Answers every request 404 without touching the network, so a call this
 /// client doesn't override fails as "not found", never as "offline".
-class _NoServer extends http.BaseClient {
+class NoServer extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async =>
       http.StreamedResponse(Stream.value(utf8.encode('{"error":"no server"}')), 404,

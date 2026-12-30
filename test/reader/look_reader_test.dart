@@ -198,6 +198,52 @@ void main() {
     await disposeReader(t);
   });
 
+  group('annuals', () {
+    SeriesIssue annual(String id, {bool read = false}) => SeriesIssue(
+        id: id,
+        name: 'Moth Season Annual 001.cbz',
+        number: '1',
+        coverUrl: '',
+        annual: true,
+        annualName: 'Annual 1',
+        status: read ? 'completed' : 'unread',
+        currentPage: read ? 10 : null,
+        totalPages: 10);
+
+    testWidgets('are named at the end of the issue before, and counted',
+        (t) async {
+      await open(t,
+          page: 10, issues: [issue('c1', 4), annual('c2'), issue('c3', 5)], at: 0);
+      expect(find.bySemanticsLabel(RegExp('Annual 1')), findsWidgets);
+      expect(find.text('1 of 3 read'), findsOneWidget);
+      await t.tap(find.byKey(const Key('endcard.next')));
+      await settleImages(t);
+      expect(t.widget<ReaderScreen>(find.byType(ReaderScreen)).comicId, 'c2');
+      await disposeReader(t);
+    });
+
+    testWidgets('are left out of the count when Settings says so', (t) async {
+      await open(t,
+          page: 10,
+          issues: [issue('c1', 4), annual('c2'), issue('c3', 5)],
+          at: 0,
+          prefs: {'count_annuals': false});
+      expect(find.text('1 of 2 read'), findsOneWidget);
+      await disposeReader(t);
+    });
+
+    testWidgets('finishing one is not finishing an issue then', (t) async {
+      await open(t,
+          page: 10,
+          issues: [issue('c0', 4), annual('c1'), issue('c2', 5)],
+          at: 1,
+          prefs: {'count_annuals': false});
+      expect(find.textContaining('Annual 1 complete.'), findsOneWidget);
+      expect(find.text('0 of 2 read'), findsOneWidget);
+      await disposeReader(t);
+    });
+  });
+
   testWidgets('end of a series: another comic opens where it was left',
       (t) async {
     await open(t,
@@ -243,7 +289,7 @@ void main() {
       totalCount: 12,
       nextIssue: next,
       offlineNote: note,
-      currentNumber: '4',
+      currentIssueName: 'Issue #4',
       onNext: () {},
       onBackToSeries: () {},
       onClose: () {},

@@ -11,6 +11,7 @@ import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../models/server_source.dart';
 import '../providers/new_look_provider.dart';
+import '../widgets/cloud_button.dart';
 import '../widgets/local_import_button.dart';
 import '../widgets/look_setup.dart';
 import '../services/kavita_client.dart';
@@ -400,6 +401,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           onScan: !_komga && canScanServerCode ? _scan : null,
           onCameraSettings: _cameraOff ? openCameraSettings : null,
           error: _error,
+          clouds: widget.initial == null,
           busy: _probing,
           onConnect: _canConnect ? _connect : null,
           fields: [
@@ -586,6 +588,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       const TextButton(
                           onPressed: openCameraSettings,
                           child: Text('Open Settings')),
+                  ],
+                  if (widget.initial == null) ...[
+                    const SizedBox(height: 12),
+                    const CloudButton(),
                   ],
                   // No server needed. iOS only in v1 (no Android picker).
                   if (widget.onConnected == null && !isAndroid && !isMac) ...[

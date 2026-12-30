@@ -491,7 +491,8 @@ class _SeriesSection extends ConsumerWidget {
     final issue = detail?.issues.where((i) => i.id == item.comicId).firstOrNull;
     final page = issue?.currentPage ?? 0;
     final total = issue?.totalPages ?? 0;
-    final index = detail?.issues.indexWhere((i) => i.id == item.comicId) ?? -1;
+    final run = detail?.inReadingOrder;
+    final index = run?.indexWhere((i) => i.id == item.comicId) ?? -1;
     Navigator.of(context).push(readerRoute<void>(
       context,
       comicId: item.comicId,
@@ -501,7 +502,7 @@ class _SeriesSection extends ConsumerWidget {
         // A finished book reopens at the start; its saved page is one past
         // the last image.
         initialPage: total > 0 && page >= total ? 0 : page,
-        seriesIssues: index >= 0 ? detail!.issues : null,
+        seriesIssues: index >= 0 ? run : null,
         currentIssueIndex: index >= 0 ? index : null,
         seriesId: item.seriesId.isEmpty ? null : item.seriesId,
         seriesName: detail?.name ?? item.seriesName,

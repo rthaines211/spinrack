@@ -1229,9 +1229,8 @@ class _Hours extends ConsumerWidget {
 
 /// "Moth Season #4", from the mirror when it has the issue.
 String sessionName(ReadingSession s, SeriesIssue? issue) {
-  final number = issue?.number?.trim() ?? '';
-  if (number.isNotEmpty && s.seriesName.isNotEmpty) {
-    return '${s.seriesName} #$number';
+  if (issue != null && issue.isNumbered && s.seriesName.isNotEmpty) {
+    return issue.nameIn(s.seriesName);
   }
   if (s.comicName.isNotEmpty) return s.comicName;
   if (issue != null) return issue.displayName;

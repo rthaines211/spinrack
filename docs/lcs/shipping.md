@@ -146,7 +146,7 @@ Replace it only after the test account passes, and with Ryan's yes.
   - The next scan joins folders an existing library had as separate series. Reading progress,
     bookmarks, queues, collections and matches move along, and no file is moved or renamed.
   - Some folders stay their own series: a year in the name ("Batman Vol. 2 (2011)" inside
-    "Batman"), "Annuals", a "Specials" with nothing else beside it, a folder matched to another
+    "Batman"), "Annuals" (its comics show as annuals on that series' page), a "Specials" with nothing else beside it, a folder matched to another
     book than the rest or with its own typed-in details, and the same series folder in a second
     library folder.
   - A joined series can't be renamed or organized yet.

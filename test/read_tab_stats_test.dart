@@ -10,6 +10,7 @@ import 'package:comic_reader_app/services/reading_session_tracker.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// This week's pages = 10 x the number of stats fetches; counts session posts.
 class _FakeApi extends ApiClient {
@@ -63,11 +64,14 @@ void main() {
   // The reader posts its session in dispose(), after the Read tab's refetch
   // on pop: This Week kept showing the pages from before the read.
   test('the Read tab refetches stats when a session is recorded', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final db = MirrorDatabase(NativeDatabase.memory());
     await db.setSyncState('last_server_time', '1');
     final api = _FakeApi();
     final c = ProviderContainer(overrides: [
       hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
+      sharedPrefsProvider.overrideWithValue(prefs),
       mirrorDbProvider.overrideWithValue(db),
       apiClientProvider.overrideWithValue(api),
     ]);

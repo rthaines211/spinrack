@@ -242,7 +242,7 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
                 online
                     ? '${stripComicExtension(queue.first.comicName)} is coming '
                         'in now'
-                    : 'Waiting for your server'
+                    : 'Waiting for a connection'
               )
             : held.isEmpty
                 ? (
@@ -406,7 +406,7 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
   Widget _queue(BuildContext context, List<DownloadItem> queue) {
     final online = ref.watch(connectivityProvider);
     final active = ref.watch(activeSourceIdProvider);
-    return _section(context, online ? 'Now' : 'Waiting for your server', [
+    return _section(context, online ? 'Now' : 'Waiting for a connection', [
       for (final (i, item) in queue.indexed)
         LookRow(
           stripComicExtension(item.comicName),

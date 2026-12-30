@@ -14,6 +14,8 @@ Not picked by him yet: a locked series is **left out completely** instead of sho
 ## Locked series
 
 - Left out of: the Library, its search, filters and counts, Read, queues, story arcs, creators, Review, smart filters, collections, Downloads, the reader's end page, the opening picture and the Pro page's wall of covers.
+- A cloud's Folders page leaves out its files, and a folder that holds nothing else.
+- An annual goes with the series it shows in, also in Stats and Downloads from when it was a series of its own (`hiddenComicsProvider`).
 - Stats keep the totals and the days. A locked series has no name or cover there, and a genre, publisher or writer that only it has is not listed.
 - Downloads keep one line, "Locked series", with the room they take.
 - Shown again: the Locked row at the end of the Library, or Settings > Locked series.
@@ -38,6 +40,7 @@ The first lock asks for Face ID once, so nobody locks series away behind somethi
 | Komga, Kavita | yes | yes | no: SpinRack can't see their collections |
 | On this iPad | yes, from the CBZ's own details | same | no |
 | OPDS | no | no | no: a catalog lists none of them |
+| Dropbox | no | no | no: files are known by name only |
 
 The page says so where the rule would be. What the rules matched is saved, so a launch hides those series before the library is read, and a collection's rule works offline.
 

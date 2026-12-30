@@ -24,6 +24,9 @@ import '../widgets/series_lock.dart';
 /// Said on the page, so a rule that can't work is never a riddle.
 String? lockRuleProblem(LockBy by, ServerSource source) =>
     switch ((by, source.type)) {
+      (LockBy.publisher || LockBy.genre, final t) when t.isCloud =>
+        '${t.label} knows files by name, not by publisher or genre. '
+            'Lock its series one at a time.',
       (LockBy.collection, SourceType.custom) => null,
       (LockBy.collection, SourceType.komga || SourceType.kavita) =>
         "SpinRack can't see ${source.type.label}'s collections. "
@@ -185,7 +188,8 @@ class _Rules extends ConsumerWidget {
               icon: Icons.add_rounded,
               onTap: () => _add(context, ref, by)),
       const SizedBox(height: 10),
-      if (source.type != SourceType.opds) _Note(lockRuleNote(source)),
+      if (LockBy.values.any((by) => lockRuleProblem(by, source) == null))
+        _Note(lockRuleNote(source)),
     ]);
   }
 

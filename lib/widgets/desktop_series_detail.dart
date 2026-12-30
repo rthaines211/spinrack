@@ -16,6 +16,7 @@ import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../screens/reader_screen.dart';
+import 'annual_sheets.dart';
 import 'cover_flight_route.dart';
 import 'issues_table.dart';
 import 'shop_parts.dart';
@@ -23,7 +24,8 @@ import 'shop_parts.dart';
 /// Opens [issue] in the reader with the rest of [detail] as its run.
 void openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issue,
     {int? page}) {
-  final i = detail.issues.indexOf(issue);
+  final run = detail.inReadingOrder;
+  final i = run.indexWhere((r) => r.id == issue.id);
   Navigator.of(context).push(readerRoute<void>(
     context,
     comicId: issue.id,
@@ -31,7 +33,7 @@ void openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issu
       comicId: issue.id,
       comicPath: issue.name,
       initialPage: page ?? issue.currentPage ?? 0,
-      seriesIssues: detail.issues,
+      seriesIssues: run,
       currentIssueIndex: i >= 0 ? i : 0,
       seriesId: detail.id,
       seriesName: detail.name,
@@ -43,7 +45,7 @@ void openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issu
 /// (all read) the first.
 SeriesIssue? resumeIssueOf(SeriesDetail d) =>
     d.issues.where((i) => i.status == 'in_progress').firstOrNull ??
-    d.issues.where((i) => i.status == 'unread').firstOrNull ??
+    d.nextUnread ??
     d.issues.firstOrNull;
 
 /// "DC, 2016–2020": publisher, first year (start year, else year) and the
@@ -244,6 +246,9 @@ class _Page extends ConsumerWidget {
             ]),
           ),
         ),
+      AnnualSuggestion(d,
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+          onMoved: ref.read(desktopSeriesProvider.notifier).close),
       Expanded(
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SizedBox(width: 184 + 24 + 22, child: _About(detail: d)),
@@ -274,7 +279,6 @@ class _About extends ConsumerWidget {
         .join(', ');
     final meta = seriesMetaLine(d);
     final resume = resumeIssueOf(d);
-    final number = resume?.number ?? '';
     final quiet = TextStyle(fontSize: 13, height: 1.35, color: c.t2);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 4, 22, 24),
@@ -312,12 +316,23 @@ class _About extends ConsumerWidget {
           Text('${d.readCount} of ${d.issueCount} read', style: quiet),
           const SizedBox(height: 14),
           ShopButton(
-            number.isEmpty ? 'Read' : 'Read #$number',
+            resume == null || !resume.isNumbered
+                ? 'Read'
+                : 'Read ${resume.displayName}',
             primary: true,
             height: 30,
             onPressed:
                 resume == null ? null : () => openSeriesIssue(context, d, resume),
           ),
+          if (d.isAnnual) ...[
+            const SizedBox(height: 8),
+            ShopButton(
+              'Put in Another Series…',
+              height: 30,
+              onPressed: () => chooseAnnualParent(context, d,
+                  onMoved: ref.read(desktopSeriesProvider.notifier).close),
+            ),
+          ],
           if (d.folderPath.isNotEmpty &&
               source.baseUrl.startsWith('http://127.0.0.1:')) ...[
             const SizedBox(height: 8),
@@ -345,23 +360,58 @@ class _IssueShelves extends ConsumerWidget {
           const gap = 20.0;
           final fit =
               shelfFit(box.maxWidth - 24 - 2 * shelfInset, target: 98, gap: gap);
-          final issues = detail.issues;
+          // The regular issues, then the annuals on shelves of their own; null
+          // is the heading between them.
+          final annuals = detail.annuals;
+          List<List<SeriesIssue>> shelves(List<SeriesIssue> issues) => [
+                for (var k = 0; k < issues.length; k += fit.count)
+                  issues.skip(k).take(fit.count).toList(),
+              ];
+          final rows = [
+            ...shelves(detail.regular),
+            if (annuals.isNotEmpty) null,
+            ...shelves(annuals),
+          ];
           return ListView.builder(
             padding: const EdgeInsets.fromLTRB(0, 4, 24, 28),
-            itemCount: (issues.length / fit.count).ceil(),
-            itemBuilder: (_, row) => Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Shelf(cover: fit.cover, gap: gap, items: [
-                for (final i in issues.skip(row * fit.count).take(fit.count))
-                  _IssueOnShelf(
-                      key: ValueKey('issue-${i.id}'),
-                      detail: detail,
-                      issue: i,
-                      width: fit.cover),
-              ]),
-            ),
+            itemCount: rows.length,
+            itemBuilder: (_, row) => switch (rows[row]) {
+              null => _AnnualsHeading(detail),
+              final issues => Padding(
+                  padding: const EdgeInsets.only(bottom: 18),
+                  child: Shelf(cover: fit.cover, gap: gap, items: [
+                    for (final i in issues)
+                      _IssueOnShelf(
+                          key: ValueKey('issue-${i.id}'),
+                          detail: detail,
+                          issue: i,
+                          width: fit.cover),
+                  ]),
+                ),
+            },
           );
         },
+      );
+}
+
+/// Over the annuals, with the way to take out one that isn't.
+class _AnnualsHeading extends ConsumerWidget {
+  final SeriesDetail detail;
+  const _AnnualsHeading(this.detail);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Padding(
+        padding: const EdgeInsets.fromLTRB(shelfInset, 6, 0, 12),
+        child: Row(children: [
+          Flexible(
+              child: ShopHeading(
+                  detail.countAnnuals ? 'Annuals' : 'Annuals, not counted')),
+          if (detail.annualSeries.isNotEmpty) ...[
+            const SizedBox(width: 12),
+            ShopButton('Change…',
+                onPressed: () => showAnnualSeries(context, detail)),
+          ],
+        ]),
       );
 }
 
@@ -389,7 +439,8 @@ class _IssueOnShelf extends ConsumerWidget {
       onMenu: (at) => showIssuesMenu(context, ref, at, [issue],
           clicked: issue,
           seriesId: detail.id,
-          folderPath: detail.folderPath),
+          folderPath: detail.folderPath,
+          detail: detail),
       cover: CoverAnchor(
         comicId: issue.id,
         imageUrl: cover,
@@ -436,6 +487,7 @@ class _Files extends ConsumerWidget {
               seriesId: detail.id,
               issues: detail.issues,
               folderPath: path,
+              detail: detail,
               onOpen: (i) => openSeriesIssue(context, detail, i),
             ),
           ),

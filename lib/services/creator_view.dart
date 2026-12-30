@@ -67,7 +67,7 @@ CreatorProfile ownedOnlyProfile(int id, String name, List<MirrorSeries> owned) {
 
 /// Total issues read across [owned] series.
 int issuesRead(List<MirrorSeries> owned) =>
-    owned.fold(0, (sum, m) => sum + m.series.readCount);
+    owned.fold(0, (sum, m) => sum + m.series.readCount + m.series.uncountedRead);
 
 /// The creator summary matching [c] in [candidates], by ID when [c.id] is
 /// non-zero, otherwise by case-insensitive name.
@@ -95,6 +95,7 @@ CreatorSummary? _findSummary(List<CreatorSummary> candidates, Creator c) {
     final s = m.series;
     final ids = <int>{};
     final names = <String>{};
+    final read = s.readCount + s.uncountedRead;
     for (final c in s.creators) {
       if (c.id != 0) ids.add(c.id);
       names.add(c.name.toLowerCase());
@@ -102,10 +103,10 @@ CreatorSummary? _findSummary(List<CreatorSummary> candidates, Creator c) {
     names.addAll(splitCreators(s.writer).map((n) => n.toLowerCase()));
     names.addAll(splitCreators(s.penciller).map((n) => n.toLowerCase()));
     for (final id in ids) {
-      byId[id] = (byId[id] ?? 0) + s.readCount;
+      byId[id] = (byId[id] ?? 0) + read;
     }
     for (final name in names) {
-      byName[name] = (byName[name] ?? 0) + s.readCount;
+      byName[name] = (byName[name] ?? 0) + read;
     }
   }
   return (byId: byId, byName: byName);

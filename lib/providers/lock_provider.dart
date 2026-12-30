@@ -242,6 +242,15 @@ final hiddenSeriesProvider = Provider<HiddenSeries>((ref) {
   return HiddenSeries(ref.watch(lockedSeriesIdsProvider), locks);
 });
 
+/// The comics of the hidden series. What was read or downloaded names the
+/// series it was in then: an annual that now shows inside a locked series had
+/// one of its own.
+final hiddenComicsProvider = FutureProvider<Set<String>>((ref) async {
+  final ids = ref.watch(hiddenSeriesProvider).ids;
+  if (ids.isEmpty) return const {};
+  return ref.watch(mirrorDbProvider).comicIdsIn(ids);
+});
+
 /// The collections to show: not one that is locked as a whole, and none of the
 /// locked series in the others. [collectionsProvider] has them all.
 final shownCollectionsProvider = Provider<AsyncValue<List<Collection>>>((ref) {

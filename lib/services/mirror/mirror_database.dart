@@ -11,6 +11,7 @@ import '../../models/reading_progress.dart';
 import '../../models/reading_queue.dart';
 import '../../models/series.dart';
 import '../../models/sync_response.dart';
+import '../reading_order.dart';
 
 part 'mirror_database.g.dart';
 
@@ -426,6 +427,14 @@ class MirrorDatabase extends _$MirrorDatabase {
     });
   }
 
+  /// The mirrored issues of [seriesIds].
+  Future<Set<String>> comicIdsIn(Set<String> seriesIds) async {
+    final rows = await (select(issueRows)
+          ..where((t) => t.seriesId.isIn(seriesIds)))
+        .get();
+    return {for (final r in rows) r.id};
+  }
+
   /// The series a mirrored issue belongs to, or null if it isn't mirrored.
   Future<String?> seriesIdForComic(String comicId) async {
     final row = await (select(issueRows)..where((t) => t.id.equals(comicId)))
@@ -677,8 +686,9 @@ class MirrorDatabase extends _$MirrorDatabase {
 
   /// All mirrored series with progress-derived read counts and last-read
   /// timestamps. Single SQL statement so drift re-emits on any change to
-  /// series, issues, or progress.
-  Stream<List<MirrorSeries>> watchLibrary() {
+  /// series, issues, or progress. Without [countAnnuals] a series' annuals
+  /// are left out of its counts.
+  Stream<List<MirrorSeries>> watchLibrary({bool countAnnuals = true}) {
     final query = customSelect('''
       SELECT s.payload AS payload,
         (SELECT COUNT(*) FROM issue_rows i
@@ -700,7 +710,24 @@ class MirrorDatabase extends _$MirrorDatabase {
             AND (p.comic_id IS NULL
                  OR p.total_pages = 0
                  OR p.current_page < p.total_pages)
-          ORDER BY i.position LIMIT 1) AS next_unread_issue_id
+          ORDER BY i.position LIMIT 1) AS next_unread_issue_id,
+        -- Only where a payload mentions annuals: what puts them in order.
+        CASE WHEN EXISTS (SELECT 1 FROM issue_rows i
+                           WHERE i.series_id = s.id
+                             AND instr(lower(i.payload), 'annual') > 0)
+        THEN (SELECT json_group_array(json_object(
+                'id', a.id,
+                'name', json_extract(a.payload, '\$.name'),
+                'format', json_extract(a.payload, '\$.format'),
+                'cover_date', json_extract(a.payload, '\$.cover_date'),
+                'read_after', json_extract(a.payload, '\$.read_after'),
+                'annual', json_extract(a.payload, '\$.annual'),
+                'at', a.current_page, 'of', a.total_pages))
+              FROM (SELECT i.id, i.payload, p.current_page, p.total_pages
+                      FROM issue_rows i
+                      LEFT JOIN progress_rows p ON p.comic_id = i.id
+                     WHERE i.series_id = s.id ORDER BY i.position) a)
+        END AS issues
       FROM series_rows s
     ''', readsFrom: {seriesRows, issueRows, progressRows});
     return query.watch().map((rows) => rows.map((r) {
@@ -709,17 +736,55 @@ class MirrorDatabase extends _$MirrorDatabase {
           map['read_count'] = r.read<int>('read_count');
           map['started'] = r.read<bool>('started');
           final lastRead = r.read<String?>('last_read_at');
+          var next = r.read<String?>('next_unread_issue_id');
+          final issues = _withAnnuals(r.read<String?>('issues'));
+          if (issues != null) {
+            next = nextUnreadOf(issues)?.id;
+            if (!countAnnuals) {
+              int read(bool annual) => issues
+                  .where((i) => i.annual == annual && i.status == 'completed')
+                  .length;
+              map['issue_count'] = issues.where((i) => !i.annual).length;
+              map['read_count'] = read(false);
+              map['uncounted_read'] = read(true);
+            }
+          }
           return MirrorSeries(
             series: Series.fromJson(map),
             lastReadAt: lastRead == null ? null : DateTime.tryParse(lastRead),
-            nextUnreadIssueId: r.read<String?>('next_unread_issue_id'),
+            nextUnreadIssueId: next,
           );
         }).toList());
   }
 
+  /// The issues of a series that has annuals among them, from
+  /// [watchLibrary]'s `issues` column; null for any other series.
+  static List<SeriesIssue>? _withAnnuals(String? json) {
+    if (json == null) return null;
+    final issues = groupAnnuals([
+      for (final i in (jsonDecode(json) as List).cast<Map<String, dynamic>>())
+        SeriesIssue(
+          id: i['id'] as String,
+          name: i['name'] as String? ?? '',
+          coverUrl: '',
+          format: i['format'] as String?,
+          coverDate: i['cover_date'] as String?,
+          readAfter: i['read_after'] as String?,
+          annual: i['annual'] == 1,
+          status: switch ((i['at'], i['of'])) {
+            (final int at, final int of) =>
+              of > 0 && at >= of ? 'completed' : 'in_progress',
+            _ => 'unread',
+          },
+        ),
+    ]);
+    return issues.any((i) => i.annual) ? issues : null;
+  }
+
   /// Series detail with issue statuses derived from mirrored progress.
   /// Emits null when the series isn't in the mirror.
-  Stream<SeriesDetail?> watchSeriesDetail(String seriesId) {
+  Stream<SeriesDetail?> watchSeriesDetail(String seriesId,
+      {bool countAnnuals = true}) {
     final query = customSelect('''
       SELECT s.payload AS series_payload,
              i.payload AS issue_payload,
@@ -764,7 +829,7 @@ class MirrorDatabase extends _$MirrorDatabase {
       }
       seriesMap['issues'] = issues;
       seriesMap['read_count'] = readCount;
-      return SeriesDetail.fromJson(seriesMap);
+      return SeriesDetail.fromJson(seriesMap, countAnnuals: countAnnuals);
     });
   }
 
@@ -779,7 +844,9 @@ class MirrorDatabase extends _$MirrorDatabase {
           });
 
   /// In-progress comics, newest first — the "Continue Reading" shelf.
-  Stream<List<ReadingProgress>> watchReadingList() {
+  /// [listedOnly] leaves out comics that aren't in the library: a cloud keeps
+  /// the progress of one that is out of its folder for now.
+  Stream<List<ReadingProgress>> watchReadingList({bool listedOnly = false}) {
     final query = customSelect('''
       SELECT p.comic_id AS comic_id, p.current_page AS current_page,
              p.total_pages AS total_pages, p.updated_at AS updated_at,
@@ -788,6 +855,7 @@ class MirrorDatabase extends _$MirrorDatabase {
       FROM progress_rows p
       LEFT JOIN issue_rows i ON i.id = p.comic_id
       WHERE p.current_page < p.total_pages
+        ${listedOnly ? 'AND i.id IS NOT NULL' : ''}
       ORDER BY p.updated_at DESC
     ''', readsFrom: {progressRows, issueRows});
     return query.watch().map((rows) => rows
