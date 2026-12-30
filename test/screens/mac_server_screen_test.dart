@@ -96,6 +96,7 @@ class _Api extends ApiClient {
   _Api() : super(baseUrl: 'http://t', deviceId: 'd');
   final calls = <String>[];
   DateTime? lastScan;
+  List<String> locked = const [];
   bool fail = false;
 
   /// Holds a started scan open.
@@ -103,7 +104,8 @@ class _Api extends ApiClient {
   @override
   Future<ScanStatus> getScanStatus() async {
     if (fail) throw ApiException(500, 'no');
-    return ScanStatus(lastScanAt: lastScan, isScanning: busy);
+    return ScanStatus(
+        lastScanAt: lastScan, isScanning: busy, lockedEpubs: locked);
   }
 
   @override
@@ -467,6 +469,17 @@ void main() {
       await t.pumpAndSettle();
       expect(panel, findsNothing);
     });
+  });
+
+  testWidgets('copy-locked ePUBs are named, with why they are missing', (t) async {
+    await _pump(t, _status(),
+        api: _Api()..locked = ['A.epub', 'B.epub', 'C.epub', 'D.epub', 'E.epub']);
+    expect(
+        find.text("A.epub, B.epub, C.epub and 2 more aren't listed: the stores "
+            'they came from copy-locked them.'),
+        findsOneWidget);
+    expect(lockedEpubsLine(['A.epub']),
+        "A.epub isn't listed: the store it came from copy-locked it.");
   });
 
   group('the sign', () {

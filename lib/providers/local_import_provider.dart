@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../config/flavor.dart';
 import '../models/free_shelf.dart';
 import '../models/server_source.dart';
 import '../services/comic_files.dart';
@@ -79,7 +80,7 @@ typedef FolderImport = ({
 typedef _Job = ({String name, Future<String> Function() fetch});
 
 String importProblem(LocalImportError e) => switch (e) {
-      LocalImportError.notAZip => 'Not a CBZ, CBR or PDF file.',
+      LocalImportError.notAZip => 'Not a CBZ, CBR, PDF or ePUB file.',
       LocalImportError.noImages => 'No pages found in it.',
       LocalImportError.alreadyImported => 'Already imported.',
       LocalImportError.tooLarge =>
@@ -90,6 +91,12 @@ String importProblem(LocalImportError e) => switch (e) {
         'This kind of RAR file isn\'t supported (it may be one part of a set, or a solid RAR).',
       LocalImportError.damagedPdf =>
         'This PDF is damaged. Download it again and try once more.',
+      LocalImportError.locked =>
+        'Copy-locked by the store it came from, so it can\'t be opened here.',
+      LocalImportError.textBook =>
+        'A text book. $appName opens ePUBs whose pages are pictures.',
+      LocalImportError.damagedEpub =>
+        'This ePUB is damaged. Download it again and try once more.',
     };
 
 /// Draws PDF pages for the import; tests give their own.

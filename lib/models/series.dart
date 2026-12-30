@@ -366,7 +366,7 @@ class SeriesIssue {
     }
     // Un-numbered issues (one-shots, OGNs) fall back to the file name;
     // never show the archive extension.
-    return name.replaceFirst(RegExp(r'\.(cbz|cbr|cb7|cbt|zip|rar|pdf)$', caseSensitive: false), '');
+    return name.replaceFirst(RegExp(r'\.(cbz|cbr|cb7|cbt|zip|rar|pdf|epub)$', caseSensitive: false), '');
   }
 
   /// [displayName] says which issue this is, not only its file's name.
