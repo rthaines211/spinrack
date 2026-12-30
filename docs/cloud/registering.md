@@ -30,7 +30,46 @@ Free. Up to 50 people can sign in before Dropbox has to approve the app; see
 before a release with Dropbox in it. Two weeks after the 50th person, new
 sign-ins stop until it is approved.
 
+## OneDrive
+
+Free to use, and no review for personal accounts, but the sign-up asks for a
+phone and a card to check who you are. Work accounts mostly need their
+company's admin to allow the app.
+
+1. Sign up for Azure at <https://azure.microsoft.com/free>, then open **App
+   registrations** at <https://entra.microsoft.com> and press **New registration**.
+2. Name it `SpinRack` and choose **Accounts in any organizational directory and
+   personal Microsoft accounts**. Leave the redirect URI empty.
+3. **Authentication** → **Add a platform** → **iOS / macOS**, bundle id
+   `com.ryanhaines.gutter`. It shows `msauth.com.ryanhaines.gutter://auth`,
+   which every build of SpinRack uses.
+4. **API permissions** → **Microsoft Graph** → **Delegated**: `Files.Read`
+   (`User.Read` is already there).
+5. Copy the **Application (client) ID** into `Makefile.local`:
+   `ONEDRIVE_CLIENT_ID = <the id>`
+
+Microsoft changes how downloads are addressed on 1 April 2027. SpinRack takes
+both answers (`OneDriveDrive._ask`), the new one only against the stand-in: try
+it after that day.
+
+## Google Drive
+
+Free at this size, but reading a whole Drive is a "restricted" permission.
+Until Google approves the app: a warning page at every new sign-in, and at most
+100 people ever. Google says about 6 weeks, with a video and a verified domain;
+some apps have been sent to a paid yearly security check.
+
+1. Make a project at <https://console.cloud.google.com> and turn on the
+   **Google Drive API**.
+2. **Google Auth Platform**: audience **External**, name `SpinRack`; under
+   **Data access** add `.../auth/drive.readonly`; under **Audience** add your
+   own address as a test user. While it is in **Testing**, sign-ins last 7 days;
+   **Publish app** ends that, and the warning page stays.
+3. **Clients** → **Create client** → **iOS**, bundle id `com.ryanhaines.gutter`.
+4. Copy the client ID into `Makefile.local`: `GOOGLE_CLIENT_ID = <the id>`
+
 ## Trying a build
 
-On the iPad: More, Servers, **Open Dropbox**. Sign in on Dropbox's page, open
+On the iPad: More, Servers, **Open Dropbox** (or **Open a cloud drive**, with
+more than one). Sign in on the cloud's own page, open
 the folder the comics are in and press **Use this folder**.

@@ -7,7 +7,7 @@ import 'package:comic_reader_app/services/cloud/remote_zip.dart';
 import 'package:comic_reader_app/services/local_import.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'fake_dropbox.dart' show cbz;
+import 'fake_cloud.dart' show cbz;
 
 /// Reads [file] by range, and says how much was read.
 class _File {
