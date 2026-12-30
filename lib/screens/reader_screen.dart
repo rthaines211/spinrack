@@ -110,16 +110,13 @@ import '../config/string_utils.dart';
 
 
 /// The series a comic belongs to, from its folder: the id is the folder's
-/// slug, as the server makes it. Null for a comic at the library root.
-({String id, String name})? seriesFromComicPath(String path) {
+/// slug, as the server makes it, or null when only the server knows it. Null
+/// for a comic at the library root.
+({String? id, String name})? seriesFromComicPath(String path) {
   final parts = path.split('/');
   if (parts.length < 2) return null;
   final name = parts[parts.length - 2];
-  final id = name
-      .toLowerCase()
-      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-      .replaceAll(RegExp(r'^-+|-+$'), '');
-  return id.isEmpty ? null : (id: id, name: name);
+  return (id: serverSeriesSlug(name), name: name);
 }
 
 /// "Delete issues when I finish them": true when closing on the last page.
@@ -391,7 +388,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final folder = seriesFromComicPath(_comicPath);
     _seriesId = (widget.seriesId?.isNotEmpty ?? false) ? widget.seriesId : folder?.id;
     _seriesName = (widget.seriesName?.isNotEmpty ?? false) ? widget.seriesName : folder?.name;
-    // Komga ids carry no folder: ask the mirror.
+    // Komga ids carry no folder, and some names aren't in the id: ask the mirror.
     if (_seriesId == null) {
       ref.read(mirrorDbProvider).seriesIdForComic(_comicId).then((id) {
         if (mounted) setState(() => _seriesId ??= id);
