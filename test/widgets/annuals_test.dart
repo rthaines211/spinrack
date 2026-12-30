@@ -1,3 +1,4 @@
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/config/app_theme.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/platform.dart';
@@ -160,6 +161,8 @@ Future<void> _pump(WidgetTester t, SeriesDetail d,
       coversDirProvider.overrideWithValue(null),
       queuesProvider.overrideWith((ref) => Stream.value(const [])),
       seriesDetailProvider.overrideWith((ref, id) => Stream.value(d)),
+      // The menu's lock row reads this one.
+      wholeLibraryProvider.overrideWith((ref) => Stream.value(const [])),
       mirrorLibraryProvider.overrideWith((ref) => Stream.value([
             _inLibrary('x', 'Aquaman'),
             _inLibrary('ann', 'Batman Annual'),
