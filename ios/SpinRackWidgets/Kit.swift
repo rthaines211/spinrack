@@ -120,7 +120,8 @@ struct Sheet {
   let ink: Scheme
 
   init(_ size: CGSize, width: CGFloat, ink: Scheme) {
-    k = size.width / width
+    // Never nothing: iOS can ask before it knows the size.
+    k = max(size.width, 1) / width
     w = width
     h = size.height / k
     self.ink = ink
@@ -355,7 +356,7 @@ struct CoverPicture: View {
             kCGImageSourceCreateThumbnailFromImageAlways: true,
             kCGImageSourceCreateThumbnailWithTransform: true,
             // A cover is about one and a half times as tall as it is wide.
-            kCGImageSourceThumbnailMaxPixelSize: max(120, width * 2 * 1.55),
+            kCGImageSourceThumbnailMaxPixelSize: max(120, width * 3 * 1.55),
           ] as [CFString: Any] as CFDictionary)
     else { return nil }
     return UIImage(cgImage: image)

@@ -59,7 +59,7 @@ struct KeepReadingView: View {
       if reading == nil { s.box(Rack(size: 62 * s.k, color: s.ink.tx), x: 47, y: 9, w: 62, h: 62) }
       s.cutBelow(top: 82, cut: 17, band: 7, line: 2, fill: fill)
       if entry.needsPro {
-        s.stamp(x: s.w / 2, y: 44)
+        s.stamp(x: 108, y: 56)
         s.big("Keep reading", 20, x: 14, y: s.h - 35)
         s.line("See Pro", 12.5, x: 14, y: s.h - 18)
       } else if let reading {
