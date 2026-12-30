@@ -13,7 +13,6 @@ import 'package:comic_reader_app/models/server_source.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
-import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/queue_provider.dart';
 import 'package:comic_reader_app/providers/review_provider.dart';
