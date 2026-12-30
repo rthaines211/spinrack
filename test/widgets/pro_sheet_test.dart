@@ -32,7 +32,21 @@ Future<FakeProStore> pumpHost(WidgetTester t, void Function(BuildContext, Widget
   return store;
 }
 
+/// `Restore Purchases` in the old look.
+final _restore = find.textContaining(RegExp('^restore purchases\$', caseSensitive: false));
+
+/// In both looks: the App Store app has look D since 1.2.
 void main() {
+  for (final look in [false, true]) {
+    group(look ? 'look D:' : 'old look:', () {
+      setUp(() => newLook = look);
+      tearDown(() => newLook = false);
+      _tests();
+    });
+  }
+}
+
+void _tests() {
   tearDown(() => isStore = false);
 
   testWidgets('store: sheet shows the price, Restore works, and it closes on unlock',
@@ -43,13 +57,13 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Downloads are part of Pro.'), findsOneWidget);
     expect(find.textContaining(r'$12.99'), findsOneWidget);
-    await t.ensureVisible(find.text('Restore Purchases'));
-    await t.tap(find.text('Restore Purchases'));
+    await t.ensureVisible(_restore);
+    await t.tap(_restore);
     await t.pump();
     expect(store.restores, 1);
     store.controller.add([purchase(PurchaseStatus.restored)]);
     await t.pumpAndSettle();
-    expect(find.text('Restore Purchases'), findsNothing);
+    expect(_restore, findsNothing);
     await t.pump(const Duration(seconds: 6)); // let the restore check finish
     expect(find.text('No purchase to restore.'), findsNothing);
   });
@@ -60,7 +74,7 @@ void main() {
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
     expect(result, isTrue);
-    expect(find.text('Restore Purchases'), findsNothing);
+    expect(_restore, findsNothing);
   });
 
   testWidgets('requirePro: locked store build opens the sheet', (t) async {
@@ -70,7 +84,7 @@ void main() {
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
     expect(result, isFalse);
-    expect(find.text('Restore Purchases'), findsOneWidget);
+    expect(_restore, findsOneWidget);
   });
 
   testWidgets('already unlocked: the sheet says so instead of selling', (t) async {
@@ -86,8 +100,8 @@ void main() {
     await pumpHost(t, (c, _) => showProSheet(c));
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
-    await t.ensureVisible(find.text('Restore Purchases'));
-    await t.tap(find.text('Restore Purchases'));
+    await t.ensureVisible(_restore);
+    await t.tap(_restore);
     await t.pump(const Duration(seconds: 6));
     expect(find.text('No purchase to restore.'), findsOneWidget);
   });
@@ -126,7 +140,7 @@ void main() {
       await t.pumpAndSettle();
       expect(results, [true, true, true]);
       expect(find.textContaining('last free download'), findsOneWidget);
-      expect(find.text('Restore Purchases'), findsOneWidget);
+      expect(_restore, findsOneWidget);
     });
 
     testWidgets('none left: the sheet instead, and no download', (t) async {
@@ -179,7 +193,7 @@ void main() {
       await t.pumpAndSettle();
       expect(results, [true]);
       expect(find.textContaining('free download'), findsNothing);
-      expect(find.text('Restore Purchases'), findsNothing);
+      expect(_restore, findsNothing);
     });
   });
 }

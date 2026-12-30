@@ -54,7 +54,10 @@ class ImportSheet extends StatelessWidget {
               Text(
                   'They stay on this ${LayoutBreakpoint.deviceNoun}, apart '
                   'from your server, and the Library switches to them. '
-                  'To go back, open More, then Servers.',
+                  // An iPad has no More: Settings is on its rail.
+                  'To go back, open '
+                  '${LayoutBreakpoint.isTablet(context) ? 'Settings' : 'More'}, '
+                  'then Servers.',
                   style: TextStyle(
                       fontSize: 15.5, height: 1.35, color: context.scheme.tx)),
             ],

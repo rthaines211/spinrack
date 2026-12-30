@@ -189,7 +189,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ref.read(accentProvider.notifier).selectPreset(preset);
                       },
                     ),
-                    if (NewLookNotifier.available)
+                    if (NewLookNotifier.offersOldLook)
                       _ToggleRow(
                         label: 'Old look',
                         value: true,

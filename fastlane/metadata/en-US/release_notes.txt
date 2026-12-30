@@ -1,10 +1,14 @@
-Manga: guided zoom now steps through the panels right to left when that's your reading direction. On a two-page spread it starts with the right page.
+SpinRack has a new look.
 
-Reading times learn your pace. After a few reading sessions, every estimate in the app goes by how fast you read.
+Covers come first. Read opens on the comic you're in the middle of, as big as it fits, and every page takes a stripe of color from its cover. The Library, series pages, reader, queues, downloads and settings are redrawn to match. Pick white, dark or sepia, or let it follow your device.
 
-Reader settings now pop out of the Aa button, and stay open while you switch between Pages and Scroll.
+More ways to bring your comics, no server needed:
+• Import PDF and CBR files, not only CBZ
+• Import from Dropbox, Google Drive, OneDrive or iCloud Drive through the Files app
+• Import a whole folder at once, where your cloud allows it
 
-Fixes and polish:
-• On iPhone, the comic's title now shows at the top of the reader. All pages, Issue details and Credits are under •••
-• Going from Scroll to Pages keeps you on the page you were reading
-• With Reduce Motion on in your device's settings, covers, the start-up screen and loading animations stay calm
+On iPad: read two pages side by side. Hold it sideways, tap Aa and pick Two Pages.
+
+Also new:
+• The Library and series pages show who made a comic, when it came out and its genres
+• With Pro, Stats draws your week as a comic page, a panel for each day you read

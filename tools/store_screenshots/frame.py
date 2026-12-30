@@ -6,7 +6,7 @@ Usage:
       --capture raw/read.png --out out/ [--locales en-US,fr-FR] [--clear-status-bar 44]
 
 Writes out/<locale>/<device>-<shot>.png for each locale in captions.json.
-Sizes: ipad = 13" (2064x2752), iphone = 6.9" (1320x2868). Captures should be
+Sizes: ipad and ipad-side = 13" (2064x2752), iphone = 6.9" (1320x2868). Captures should be
 native screenshots from that device or simulator; smaller ones are scaled up
 and look soft. Style matches the set already in App Store Connect: caption
 yellow background, Bangers title, device frame bleeding off the bottom.
@@ -23,6 +23,8 @@ BEZEL = (17, 15, 20)
 DEVICES = {
     # canvas, screen width, bezel, screen corner radius, caption block height
     "ipad":   dict(size=(2064, 2752), screen_w=1640, bezel=34, radius=60, top=150, title=150, sub=62),
+    # The iPad held sideways, whole, in the upright picture the set uses.
+    "ipad-side": dict(size=(2064, 2752), screen_w=1850, bezel=30, radius=50, top=330, title=170, sub=66),
     "iphone": dict(size=(1320, 2868), screen_w=1060, bezel=30, radius=120, top=150, title=120, sub=50),
 }
 BODY_FONTS = [
@@ -79,7 +81,7 @@ def frame(device, capture, title, sub):
     draw.text((W / 2, y), title.upper(), font=tf, fill=INK, anchor="ms")
     y += 30 + d["sub"]
     draw.text((W / 2, y), sub, font=sf, fill=INK, anchor="ms")
-    y += 90
+    y += 220 if device == "ipad-side" else 90
 
     sw = d["screen_w"]
     shot = capture.convert("RGB")
