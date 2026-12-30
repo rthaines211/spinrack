@@ -7,11 +7,12 @@ import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/library_provider.dart';
 import '../providers/lock_provider.dart';
+import '../providers/new_look_provider.dart';
 import '../providers/private_reading_provider.dart';
 import '../services/device_lock.dart';
 import '../services/series_locks.dart';
 import 'look_controls.dart';
-import 'look_library.dart' show lookMargin;
+import 'look_motion.dart';
 import 'look_parts.dart';
 import 'pro_sheet.dart';
 
@@ -75,7 +76,7 @@ Future<void> setSeriesLock(BuildContext context, WidgetRef ref, Series series,
     navigator.popUntil((r) => r.isFirst);
   }
   _say(messenger,
-      '${series.name} is locked. Find it under Locked, at the end of the Library.');
+      '${series.name} is locked. Find it under Locked, at the top of the Library.');
 }
 
 /// "Lock with Face ID" or "Take the lock off", for a series' menu. Nothing
@@ -122,39 +123,75 @@ class SeriesLockRow extends ConsumerWidget {
   }
 }
 
-/// The end of the Library: how many series are locked, and the way to them.
-class LockedRow extends ConsumerWidget {
-  const LockedRow({super.key});
+/// The Library's own way to the locked series, up with its other controls:
+/// Face ID shows them in a section at the top, and a second tap hides them.
+/// Not there until something is locked, so it is in nobody else's way.
+class LockedButton extends ConsumerWidget {
+  const LockedButton({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final n = ref.watch(lockedCountProvider);
-    if (n == 0) return const SizedBox.shrink();
+    if (ref.watch(lockedCountProvider) == 0) return const SizedBox.shrink();
     final open = ref.watch(locksOpenProvider);
+    void tap() => open
+        ? ref.read(locksOpenProvider.notifier).close()
+        : openLocks(context, ref);
+    final icon = open ? Icons.lock_open_rounded : Icons.lock_rounded;
+    final says = open ? 'Hide locked series' : 'Show locked series';
+    if (ref.watch(newLookProvider)) {
+      return LookChip('Locked',
+          icon: icon, semanticLabel: says, on: open, onTap: tap);
+    }
+    final s = context.scheme;
+    return Semantics(
+      container: true,
+      button: true,
+      label: says,
+      excludeSemantics: true,
+      onTap: tap,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          HapticFeedback.selectionClick();
+          tap();
+        },
+        child: Container(
+          width: 32,
+          height: 32,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: open ? s.tx : s.s1,
+            shape: BoxShape.circle,
+            border: Border.all(color: s.borderFaint, width: 0.5),
+          ),
+          child: Icon(icon, size: 15, color: open ? s.bg : s.t2),
+        ),
+      ),
+    );
+  }
+}
+
+/// Under the Library's Locked heading: when they hide again, or that none of
+/// them is in this view.
+class LockedLine extends ConsumerWidget {
+  final bool none;
+  const LockedLine({super.key, required this.none});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
     final minutes = ref.watch(lockDelayProvider);
-    final margin = lookMargin(context);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(margin, 0, margin, 28),
-      child: Column(children: [
-        const LookRule(),
-        open
-            ? LookRow(
-                'Your locked series are showing',
-                icon: Icons.lock_open_rounded,
-                subtitle: minutes == 0
-                    ? 'They hide when you leave SpinRack'
-                    : 'They hide after $minutes minutes away',
-                trailing: LookWord('Hide now',
-                    onTap: ref.read(locksOpenProvider.notifier).close),
-                onTap: null,
-              )
-            : LookRow(
-                'Locked',
-                icon: Icons.lock_rounded,
-                subtitle: '$n series',
-                onTap: () => openLocks(context, ref),
-              ),
-      ]),
+    return LookEnter(
+      from: const Offset(0, 8),
+      child: Text(
+        none
+            ? 'None of your locked series are in this view.'
+            : minutes == 0
+                ? 'These hide when you leave SpinRack.'
+                : 'These hide after $minutes minutes away.',
+        textScaler:
+            MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.6),
+        style: TextStyle(fontSize: 14, height: 1.3, color: context.scheme.t2),
+      ),
     );
   }
 }

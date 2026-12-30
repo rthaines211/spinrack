@@ -1,4 +1,4 @@
-// The lock as it shows: its page, the Library's row, the menus and the cover.
+// The lock as it shows: its page, the Library's button and section, the menus and the cover.
 
 import 'dart:async';
 
@@ -117,7 +117,9 @@ void main() {
     c.dispose();
     await t.pump(const Duration(seconds: 1));
     unawaited(t.runAsync(db.close));
-    await t.pump(const Duration(seconds: 1));
+    // The first cover asked for in a run has the image cache clean up 10
+    // seconds later.
+    await t.pump(const Duration(seconds: 11));
   }
 
   void life(WidgetTester t, List<AppLifecycleState> states) {
@@ -322,17 +324,17 @@ void main() {
         await tap(t, 'Lock with Face ID');
         expect(find.text('Saga'), findsNothing);
         expect(find.text('Bone'), findsOneWidget);
-        expect(find.text('1 series'), findsOneWidget);
+        expect(find.byType(LockedButton), findsOneWidget);
 
         // A search doesn't give it away.
         c.read(libraryFilterProvider.notifier).setQuery('saga');
         await settle(t);
         expect(find.text('Saga'), findsNothing);
-        expect(find.byType(LockedRow), findsNothing);
         c.read(libraryFilterProvider.notifier).setQuery('');
         await settle(t);
 
-        await tap(t, 'Locked');
+        await t.tap(find.byType(LockedButton));
+        await settle(t);
         expect(find.text('Saga'), findsOneWidget);
         life(t, leave);
         await t.pump();
@@ -361,45 +363,169 @@ void main() {
       });
     }
 
-    testWidgets('with everything locked, says nothing is missing', (t) async {
+    testWidgets('with everything locked, says where they are', (t) async {
       await pump(t, const LibraryScreen(),
           size: const Size(700, 1100),
-          locks: const SeriesLocks(
-              ids: {'saga', 'bone', 'monstress', 'akira'}));
-      expect(find.text('4 series'), findsOneWidget);
-      expect(find.text('Locked'), findsOneWidget);
+          locks: const SeriesLocks(ids: {'saga', 'bone', 'monstress', 'akira'}));
+      expect(find.text('All locked'), findsOneWidget);
+      await tap(t, 'Locked');
+      expect(find.text('Saga'), findsOneWidget);
+      expect(find.text('All locked'), findsNothing);
+      expect(find.text('Everything else'), findsNothing);
       await done(t);
     });
   });
 
-  group("the Library's row", () {
-    testWidgets('counts, opens, and hides again', (t) async {
-      await pump(t, const Scaffold(body: LockedRow()),
-          locks: const SeriesLocks(rules: [LockRule(LockBy.publisher, 'Image')]));
-      expect(find.text('2 series'), findsOneWidget);
-      await tap(t, 'Locked');
-      expect(find.text('Your locked series are showing'), findsOneWidget);
-      expect(find.text('They hide when you leave SpinRack'), findsOneWidget);
-      await tap(t, 'Hide now');
-      expect(find.text('2 series'), findsOneWidget);
+  group("the Library's Locked button", () {
+    double top(WidgetTester t, String text) => t.getTopLeft(find.text(text)).dy;
+
+    testWidgets('is not there with nothing locked', (t) async {
+      await pump(t, const LibraryScreen(), size: const Size(700, 1100));
+      expect(find.textContaining('ocked'), findsNothing);
       await done(t);
     });
 
-    testWidgets('is not there with nothing locked', (t) async {
-      await pump(t, const Scaffold(body: LockedRow()));
-      expect(find.textContaining('ocked'), findsNothing);
+    for (final look in [true, false]) {
+      testWidgets('shows them on top and hides them (new look: $look)',
+          (t) async {
+        newLook = look;
+        final semantics = t.ensureSemantics();
+        await pump(t, const LibraryScreen(),
+            size: const Size(700, 2600),
+            locks:
+                const SeriesLocks(rules: [LockRule(LockBy.publisher, 'Image')]));
+        await t.tap(find.bySemanticsLabel('Show locked series'));
+        await settle(t);
+        expect(lock.asked, ['Show your locked series']);
+        expect(find.text('These hide when you leave SpinRack.'), findsOneWidget);
+        // Before Akira, though their names come after; and only there.
+        for (final name in ['Monstress', 'Saga']) {
+          expect(find.text(name), findsOneWidget);
+          expect(top(t, name), lessThan(top(t, 'Akira')));
+        }
+        expect(top(t, 'Bone'), greaterThan(top(t, 'Akira')));
+
+        await t.tap(find.bySemanticsLabel('Hide locked series'));
+        await settle(t);
+        expect(c.read(locksOpenProvider), isFalse);
+        expect(find.text('Saga'), findsNothing);
+        expect(find.textContaining('These hide'), findsNothing);
+        // Hidden is locked: showing them again asks again.
+        await t.tap(find.bySemanticsLabel('Show locked series'));
+        await settle(t);
+        expect(lock.asked, hasLength(2));
+        semantics.dispose();
+        await done(t);
+      });
+    }
+
+    testWidgets('Face ID cancelled shows nothing', (t) async {
+      lock.answer = UnlockResult.no;
+      await pump(t, const LibraryScreen(),
+          size: const Size(700, 2600), locks: const SeriesLocks(ids: _saga));
+      await tap(t, 'Locked');
+      expect(find.text('Saga'), findsNothing);
+      expect(find.textContaining('These hide'), findsNothing);
       await done(t);
     });
 
     testWidgets('with no passcode any more, opens and says so', (t) async {
       lock.answer = UnlockResult.noPasscode;
-      await pump(t, const Scaffold(body: LockedRow()),
-          locks: const SeriesLocks(ids: _saga));
+      await pump(t, const LibraryScreen(),
+          size: const Size(700, 2600), locks: const SeriesLocks(ids: _saga));
       await tap(t, 'Locked');
       expect(find.textContaining('has no passcode'), findsOneWidget);
-      expect(c.read(locksOpenProvider), isTrue);
+      expect(find.text('Saga'), findsOneWidget);
       await done(t);
     });
+
+    testWidgets('works from the end of a long Library, and keeps the place '
+        'when they hide', (t) async {
+      await pump(t, const LibraryScreen(),
+          size: const Size(600, 700), locks: const SeriesLocks(ids: _saga));
+      await t.runAsync(() => addSeries(db, 60));
+      await settle(t);
+      final list = t
+          .state<ScrollableState>(find
+              .descendant(
+                  of: find.byType(CustomScrollView),
+                  matching: find.byType(Scrollable))
+              .first)
+          .position;
+      list.jumpTo(list.maxScrollExtent);
+      await settle(t);
+      expect(find.byType(LockedButton).hitTestable(), findsOneWidget);
+      await t.tap(find.byType(LockedButton));
+      await settle(t);
+      expect(find.text('Saga').hitTestable(), findsOneWidget);
+
+      // Down among the others again, hiding them moves nothing on screen.
+      list.jumpTo(3000);
+      await settle(t);
+      final name = find.textContaining('Series ').hitTestable().first;
+      final text = t.widget<Text>(name).data!;
+      final was = top(t, text);
+      c.read(locksOpenProvider.notifier).close();
+      await settle(t);
+      expect(top(t, text), moreOrLessEquals(was, epsilon: 1));
+      await done(t);
+    });
+
+    testWidgets('with a search on, says when none of them fits', (t) async {
+      await pump(t, const LibraryScreen(),
+          size: const Size(700, 2600), locks: const SeriesLocks(ids: _saga));
+      await tap(t, 'Locked');
+      c.read(libraryFilterProvider.notifier).setQuery('bone');
+      await settle(t);
+      expect(find.text('None of your locked series are in this view.'),
+          findsOneWidget);
+      expect(find.text('Bone'), findsOneWidget);
+      c.read(libraryFilterProvider.notifier).setQuery('saga');
+      await settle(t);
+      expect(find.text('Saga'), findsOneWidget);
+      expect(find.text('Nothing matches'), findsNothing);
+      await done(t);
+    });
+
+    testWidgets('a plain grid heads the rest too', (t) async {
+      await pump(t, const LibraryScreen(),
+          size: const Size(700, 2600), locks: const SeriesLocks(ids: _saga));
+      c.read(libraryFilterProvider.notifier).setSort('recent');
+      await tap(t, 'Locked');
+      expect(top(t, 'Saga'), lessThan(top(t, 'Everything else')));
+      expect(top(t, 'Bone'), greaterThan(top(t, 'Everything else')));
+      await done(t);
+    });
+
+    testWidgets('a smart filter keeps them on top as well', (t) async {
+      await pump(t, const LibraryScreen(),
+          size: const Size(700, 2600), locks: const SeriesLocks(ids: _saga));
+      c.read(librarySmartFilterProvider.notifier).select(1);
+      await settle(t);
+      expect(find.text('saga'), findsNothing);
+      await tap(t, 'Locked');
+      expect(top(t, 'saga'), lessThan(top(t, 'bone')));
+      await done(t);
+    });
+
+    for (final (look, size, text) in [
+      // 600, not a phone's width: the test font is twice as wide.
+      (true, const Size(600, 900), 1.6),
+      (false, const Size(600, 900), 1.0),
+    ]) {
+      testWidgets('fits ${size.width.round()} wide at text size $text '
+          '(new look: $look)', (t) async {
+        newLook = look;
+        await pump(t, const LibraryScreen(),
+            size: size, text: text, locks: const SeriesLocks(ids: _saga));
+        expect(find.byType(LockedButton).hitTestable(), findsOneWidget);
+        await t.tap(find.byType(LockedButton));
+        await settle(t);
+        expect(find.byType(LockedButton).hitTestable(), findsOneWidget);
+        expect(t.takeException(), isNull);
+        await done(t);
+      });
+    }
   });
 
   group('leaving the app', () {

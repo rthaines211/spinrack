@@ -18,7 +18,7 @@ Not picked by him yet: a locked series is **left out completely** instead of sho
 - An annual goes with the series it shows in, also in Stats and Downloads from when it was a series of its own (`hiddenComicsProvider`).
 - Stats keep the totals and the days. A locked series has no name or cover there, and a genre, publisher or writer that only it has is not listed.
 - Downloads keep one line, "Locked series", with the room they take.
-- Shown again: the Locked row at the end of the Library, or Settings > Locked series.
+- Shown again: the Locked button at the top of the Library, or Settings > Locked series. The button is beside the views and stays put while they scroll; it is there only when something is locked. After Face ID the Library starts with a Locked section, and the series are in it instead of among the others, in every view, filter and search. A second tap hides them, which is locking them: showing them again asks again. (Until Dec 30 this was a row at the end of the Library. Ryan, after trying it: "it's a lot of scrolling".)
 - They close when the app is left, or 5 or 15 minutes later. A launch always starts closed.
 - A comic or a series page left open is covered on return and asks by itself, once.
 
