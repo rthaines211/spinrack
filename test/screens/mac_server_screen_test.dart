@@ -424,6 +424,39 @@ void main() {
       expect(copied, [_lan, 'secret-pw']);
     });
 
+    testWidgets("Get SpinRack swaps the server's code for the App Store's",
+        (t) async {
+      final (mac, _) = await _pump(t, _status());
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      await t.ensureVisible(find.text('Get SpinRack'));
+      await t.tap(find.text('Get SpinRack'));
+      await t.pump();
+      await t.pump();
+      // One code on screen, and it isn't the one with the password.
+      expect(codes(mac).last, 'qr https://apps.apple.com/app/id6831270255');
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.bySemanticsLabel('QR code for SpinRack in the App Store'),
+          findsOneWidget);
+      expect(find.text(_lan), findsNothing);
+      expect(find.text(scanCodeSteps), findsNothing); // they are for the other code
+
+      await t.tap(find.text('Back to My Code'));
+      await t.pump();
+      expect(find.byType(Image), findsNothing); // hidden again, not left open
+      expect(find.text('Show Code'), findsOneWidget);
+    });
+
+    testWidgets('Get SpinRack is there while the server is off', (t) async {
+      await _pump(t, _status(state: 'stopped'));
+      await t.ensureVisible(find.text('Get SpinRack'));
+      await t.tap(find.text('Get SpinRack'));
+      await t.pump();
+      await t.pump();
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('Copy Link'), findsOneWidget);
+    });
+
     testWidgets('without a network there is no address or QR code', (t) async {
       final (mac, _) = await _pump(t, _status(urls: const []));
       expect(find.textContaining("isn't on a network"), findsOneWidget);
