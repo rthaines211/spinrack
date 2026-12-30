@@ -8,6 +8,7 @@ import '../models/series.dart';
 import '../providers/cloud_provider.dart';
 import '../providers/server_actions.dart';
 import '../providers/source_provider.dart';
+import '../services/reading_order.dart';
 import '../services/cloud/cloud_drive.dart';
 import '../services/local_import.dart' show compareNatural;
 import '../widgets/cover_flight_route.dart';
@@ -304,6 +305,7 @@ class _CloudTile extends ConsumerWidget {
       id: comic.comicId,
       name: comic.name,
       number: comic.number,
+      annual: isAnnualFile(comic.name),
       title: mixed && comic.number != null ? comic.seriesName : null,
       coverUrl: '',
       status: at == null

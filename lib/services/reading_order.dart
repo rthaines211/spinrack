@@ -14,11 +14,14 @@ String annualNameOf(String fileName, String? number) {
 
 final _annual = RegExp(r'\bannual\b', caseSensitive: false);
 
+/// Whether a file's own name says it is an annual.
+bool isAnnualFile(String fileName) => _annual.hasMatch(fileName.split('/').last);
+
 /// "Batman #4" or, for an annual's file, "Batman Annual 4". Just [series]
 /// without a number. A series named for its annuals keeps the number.
 String issueTitle(String series, String? number, {String fileName = ''}) {
   final n = (number ?? '').trim();
-  if (_annual.hasMatch(fileName.split('/').last) && !_annual.hasMatch(series)) {
+  if (isAnnualFile(fileName) && !_annual.hasMatch(series)) {
     return '$series ${annualNameOf(fileName, n)}';
   }
   return n.isEmpty ? series : '$series #$n';
@@ -28,7 +31,7 @@ bool _looksAnnual(SeriesIssue i) {
   if (i.annual) return true;
   final format = (i.format ?? '').trim().toLowerCase();
   if (format.isNotEmpty) return format == 'annual';
-  return _annual.hasMatch(i.name.split('/').last);
+  return isAnnualFile(i.name);
 }
 
 /// A series' regular issues, then its annuals, marked and named. LCS says
