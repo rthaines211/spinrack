@@ -75,27 +75,100 @@ class LookChromeBox extends StatelessWidget {
       );
 }
 
-/// The comic's name in the reader's bar, on the highlight color.
+/// A comic's name on the bar as [LookReaderTitle] draws it: the words, their
+/// size, and how wide they are.
+typedef LookTitleFit = ({String text, double size, double width});
+
+/// [title] fitted into [maxWidth]: a bit smaller first (down to [minSize]),
+/// then on two lines, and only then shortened. [issue], the end of [title]
+/// ("#80"), always stays.
+LookTitleFit fitReaderTitle(
+  String title, {
+  String issue = '',
+  required double maxWidth,
+  required double size,
+  required double minSize,
+  TextScaler textScaler = TextScaler.noScaling,
+  TextDirection textDirection = TextDirection.ltr,
+}) {
+  final p = TextPainter(
+      textDirection: textDirection, textScaler: textScaler, maxLines: 2);
+  void lay(String text, double size, double width) => p
+    ..text = TextSpan(text: text, style: lookDisplayStyle(text, fontSize: size))
+    ..layout(maxWidth: width);
+  // Whole words on up to two lines. A word wider than the line would break.
+  bool holds(String text, double size, double width) {
+    lay(text, size, width);
+    return !p.didExceedMaxLines && p.minIntrinsicWidth <= width;
+  }
+
+  // The narrowest box with the same two lines, so the number isn't left alone
+  // under a full line.
+  LookTitleFit even(String text, double size) {
+    lay(text, size, double.infinity);
+    var lo = math.max(p.width / 2, p.minIntrinsicWidth), hi = maxWidth;
+    while (hi - lo > 1) {
+      final mid = (lo + hi) / 2;
+      holds(text, size, mid) ? hi = mid : lo = mid;
+    }
+    return (text: text, size: size, width: hi);
+  }
+
+  try {
+    for (var s = size; s >= minSize; s--) {
+      lay(title, s, double.infinity);
+      if (p.width <= maxWidth) return (text: title, size: s, width: p.width);
+    }
+    for (var s = size; s >= minSize; s--) {
+      if (holds(title, s, maxWidth)) return even(title, s);
+    }
+    final tail = issue.isNotEmpty && title.endsWith(issue) ? ' $issue' : '';
+    final name = title
+        .substring(0, title.length - (tail.isEmpty ? 0 : issue.length))
+        .characters;
+    String cut(int n) =>
+        '${name.take(n).toString().replaceFirst(RegExp(r'[\s,:;.\-–—]+$'), '')}…$tail';
+    var lo = 0, hi = name.length;
+    while (lo < hi) {
+      final mid = (lo + hi + 1) ~/ 2;
+      holds(cut(mid), minSize, maxWidth) ? lo = mid : hi = mid - 1;
+    }
+    return (text: cut(lo), size: minSize, width: maxWidth);
+  } finally {
+    p.dispose();
+  }
+}
+
+/// The comic's name on the bar or above the rail, in the highlight color. A
+/// long one gets smaller, then takes two lines ([fitReaderTitle]); VoiceOver
+/// always reads all of it.
 class LookReaderTitle extends ConsumerWidget {
   final String title;
+
+  /// The end of [title] that is never cut: "#80".
+  final String issue;
   final double fontSize;
   final VoidCallback? onTap;
   const LookReaderTitle(this.title,
-      {super.key, this.fontSize = 20, required this.onTap});
+      {super.key, this.issue = '', this.fontSize = 20, required this.onTap});
 
   static const _pad = 10.0;
 
-  /// How wide the tag is with all of its words.
-  static double widthOf(BuildContext context, String title, double fontSize) {
+  static double _min(double fontSize) => (fontSize * .8).roundToDouble();
+
+  /// Whether the tag fits [room] on one line, at worst a bit smaller.
+  static bool fitsLine(
+      BuildContext context, String title, double fontSize, double room) {
+    final size = _min(fontSize);
     final p = TextPainter(
         text: TextSpan(
-            text: title, style: lookDisplayStyle(title, fontSize: fontSize)),
+            text: title, style: lookDisplayStyle(title, fontSize: size)),
         textDirection: Directionality.of(context),
         textScaler: _scaler(context))
       ..layout();
     final width = p.width + _pad * 2 + 1;
     p.dispose();
-    return width;
+    return width <= room;
   }
 
   static TextScaler _scaler(BuildContext context) =>
@@ -115,21 +188,35 @@ class LookReaderTitle extends ConsumerWidget {
         onTap: onTap,
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 44),
-          child: Align(
-            alignment: AlignmentDirectional.centerStart,
-            widthFactor: 1,
-            heightFactor: 1,
-            child: Container(
-              color: fill,
-              padding: const EdgeInsets.fromLTRB(_pad, 6, _pad, 4),
-              child: Text(title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textScaler: _scaler(context),
-                  style: lookDisplayStyle(title,
-                      fontSize: fontSize, color: Scheme.onAccent(fill))),
-            ),
-          ),
+          child: LayoutBuilder(builder: (context, box) {
+            final fit = fitReaderTitle(title,
+                issue: issue,
+                // A pixel over, for the rounding.
+                maxWidth: box.maxWidth - _pad * 2 - 1,
+                size: fontSize,
+                minSize: _min(fontSize),
+                textScaler: _scaler(context),
+                textDirection: Directionality.of(context));
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              widthFactor: 1,
+              heightFactor: 1,
+              child: Container(
+                color: fill,
+                padding: const EdgeInsets.fromLTRB(_pad, 6, _pad, 4),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(maxWidth: fit.width + 1),
+                  child: Text(fit.text,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textWidthBasis: TextWidthBasis.longestLine,
+                      textScaler: _scaler(context),
+                      style: lookDisplayStyle(fit.text,
+                          fontSize: fit.size, color: Scheme.onAccent(fill))),
+                ),
+              ),
+            );
+          }),
         ),
       ),
     );

@@ -2423,8 +2423,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// Series name + issue number, e.g. "Batman #80".
   String _topBarTitle(ComicInfo? info) {
     final name = _seriesName ?? info?.series ?? info?.title ?? '';
-    final number = info?.number;
-    return number == null || number.isEmpty ? name : '$name #$number';
+    final issue = _topBarIssue(info);
+    return issue.isEmpty ? name : '$name $issue';
+  }
+
+  /// The part of [_topBarTitle] that is never cut: "#80".
+  String _topBarIssue(ComicInfo? info) {
+    final number = info?.number ?? '';
+    return number.isEmpty ? '' : '#$number';
   }
 
   /// The issue's own title when it has one, else the current chapter's.
@@ -3061,6 +3067,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       railOnLeft: railOnLeft,
       entrance: _overlayAnim,
       title: _topBarTitle(readerState.info),
+      issue: _topBarIssue(readerState.info),
       subtitleLead: _topBarLead(readerState),
       pagesLeft: (pageCount - readerState.currentPage - 1)
           .clamp(0, pageCount),

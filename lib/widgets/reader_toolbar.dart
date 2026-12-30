@@ -27,6 +27,9 @@ import 'reader_more_menu.dart' show MoreItem;
 class ReaderTopBar extends ConsumerWidget {
   final String title;
 
+  /// The end of [title] that look D never cuts: "#80".
+  final String issue;
+
   /// Issue title or current chapter; shown uppercased before the time left.
   final String? subtitleLead;
 
@@ -70,6 +73,7 @@ class ReaderTopBar extends ConsumerWidget {
   const ReaderTopBar({
     super.key,
     required this.title,
+    this.issue = '',
     this.subtitleLead,
     required this.pagesLeft,
     required this.isBookmarked,
@@ -372,7 +376,9 @@ class ReaderTopBar extends ConsumerWidget {
                                 border:
                                     Border.all(color: Colors.black, width: 3)),
                             child: LookReaderTitle(title,
-                                fontSize: 24, onTap: onTitleTap),
+                                issue: issue,
+                                fontSize: 24,
+                                onTap: onTitleTap),
                           ),
                         ))
                     : glass(
@@ -403,10 +409,9 @@ class ReaderTopBar extends ConsumerWidget {
               final room = box.maxWidth - 44 * (actions.length + 1) -
                   18 -
                   (sleepRemaining?.call() == null ? 0 : 34);
-              final fits =
-                  LookReaderTitle.widthOf(context, title, size) <= room;
-              final tag =
-                  LookReaderTitle(title, fontSize: size, onTap: onTitleTap);
+              final fits = LookReaderTitle.fitsLine(context, title, size, room);
+              final tag = LookReaderTitle(title,
+                  issue: issue, fontSize: size, onTap: onTitleTap);
               final row = Row(children: [
                 back,
                 const SizedBox(width: 6),
