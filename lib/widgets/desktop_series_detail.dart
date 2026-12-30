@@ -19,6 +19,7 @@ import '../screens/reader_screen.dart';
 import 'annual_sheets.dart';
 import 'cover_flight_route.dart';
 import 'issues_table.dart';
+import 'match_picker.dart';
 import 'shop_parts.dart';
 
 /// Opens [issue] in the reader with the rest of [detail] as its run.
@@ -240,6 +241,9 @@ class _PillSide extends ConsumerWidget {
   }
 }
 
+void _openMatch(BuildContext context, SeriesDetail d) => showMatchPanel(context,
+    seriesId: d.id, name: d.name, issueCount: d.issueCount);
+
 class _Page extends ConsumerWidget {
   final SeriesDetail detail;
   final bool files;
@@ -267,13 +271,10 @@ class _Page extends ConsumerWidget {
                   size: 16, color: context.scheme.t2),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('Not matched yet.',
+                child: Text("LCS isn't sure which series this is.",
                     style: TextStyle(fontSize: 13, color: context.scheme.tx)),
               ),
-              ShopButton('Review',
-                  onPressed: () => ref
-                      .read(navigationProvider.notifier)
-                      .go(NavDestination.review)),
+              ShopButton('Choose…', onPressed: () => _openMatch(context, d)),
             ]),
           ),
         ),
@@ -354,6 +355,15 @@ class _About extends ConsumerWidget {
             height: 30,
             onPressed:
                 resume == null ? null : () => openSeriesIssue(context, d, resume),
+          ),
+          const SizedBox(height: 8),
+          ShopButton(
+            // 'manual' details are typed in, not from a match.
+            const {'auto', 'confirmed'}.contains(d.enrichmentStatus)
+                ? 'Change Match…'
+                : 'Find a Match…',
+            height: 30,
+            onPressed: () => _openMatch(context, d),
           ),
           if (d.isAnnual) ...[
             const SizedBox(height: 8),

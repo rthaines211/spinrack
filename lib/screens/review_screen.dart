@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,24 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
 import '../models/review_item.dart';
 import '../config/layout_breakpoint.dart';
+import '../config/platform.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/review_provider.dart';
-import '../services/api_client.dart';
+import '../services/api_error.dart';
 import '../widgets/look_review.dart';
+import '../widgets/mac_inbox.dart';
 import '../widgets/look_theme.dart' show noteBar;
 import '../widgets/review_search_sheet.dart';
 import '../widgets/shimmer_box.dart';
-
-String _errorText(Object e) {
-  if (e is! ApiException) return "Couldn't reach the server";
-  try {
-    final j = jsonDecode(e.message);
-    if (j is Map && j['error'] is String) return j['error'] as String;
-  } catch (_) {}
-  return e.message;
-}
 
 class ReviewScreen extends ConsumerWidget {
   const ReviewScreen({super.key});
@@ -39,7 +30,7 @@ class ReviewScreen extends ConsumerWidget {
       await action();
     } catch (e) {
       if (!context.mounted) return;
-      messenger.showSnackBar(noteBar(context, _errorText(e), bad: true));
+      messenger.showSnackBar(noteBar(context, apiErrorText(e), bad: true));
     }
   }
 
@@ -74,10 +65,11 @@ class ReviewScreen extends ConsumerWidget {
       notifier.skip();
     }
 
+    if (isMac) return const MacInbox();
     if (ref.watch(newLookProvider)) {
       return LookReviewPage(
         queue: q,
-        errorText: _errorText,
+        errorText: apiErrorText,
         onRefresh: () => notifier.reload().catchError((_) {}),
         onRight: right,
         onSearch: () => search(q.value!.current!),
@@ -106,7 +98,7 @@ class ReviewScreen extends ConsumerWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(_errorText(e), style: TextStyle(color: s.t2)),
+                Text(apiErrorText(e), style: TextStyle(color: s.t2)),
                 const SizedBox(height: 12),
                 OutlinedButton(
                   onPressed: () => _run(context, notifier.reload),

@@ -724,19 +724,36 @@ class ApiClient {
     return (sessions: sessions, total: map['total'] as int);
   }
 
-  Future<({int count, List<ReviewItem> items})> fetchReviewQueue() async {
+  /// The Inbox: series a person has to match. [waiting] more haven't been
+  /// looked up yet; [problem] is 'key' when ComicVine refuses the API key.
+  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
+      fetchReviewQueue() async {
     final map = await _get('/review') as Map<String, dynamic>;
     final items = (map['items'] as List<dynamic>? ?? [])
         .map((e) => ReviewItem.fromJson(e as Map<String, dynamic>))
         .toList();
-    return (count: map['count'] as int? ?? items.length, items: items);
+    return (
+      count: map['count'] as int? ?? items.length,
+      items: items,
+      waiting: map['waiting'] as int? ?? 0,
+      problem: map['problem'] as String?,
+    );
   }
 
-  Future<List<VolumeHit>> searchReviewVolumes(String query) async {
+  /// What a series is matched to.
+  Future<SeriesMatch> fetchSeriesMatch(String seriesId) async =>
+      SeriesMatch.fromJson(
+          await _get('/review/${Uri.encodeComponent(seriesId)}')
+              as Map<String, dynamic>);
+
+  /// With [seriesId] the likeliest for that series come first.
+  Future<List<VolumeHit>> searchReviewVolumes(String query,
+      {String? seriesId}) async {
     if (query.trim().isEmpty) return [];
-    final data =
-        await _get('/review/search?q=${Uri.encodeQueryComponent(query.trim())}')
-            as List<dynamic>;
+    final data = await _get('/review/search'
+            '?q=${Uri.encodeQueryComponent(query.trim())}'
+            '${seriesId == null ? '' : '&series=${Uri.encodeQueryComponent(seriesId)}'}')
+        as List<dynamic>;
     return data
         .map((e) => VolumeHit.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -745,17 +762,32 @@ class ApiClient {
   Future<void> confirmReview(String seriesId) =>
       _postNoContent('/review/${Uri.encodeComponent(seriesId)}/confirm');
 
-  Future<void> pinReviewVolume(String seriesId, VolumeHit hit) =>
-      _postNoContent('/review/${Uri.encodeComponent(seriesId)}/volume',
-          {'source': hit.source, 'volume_id': hit.volumeId});
+  /// [replace] lets the pick take the place of a confirmed match.
+  Future<void> pinReviewVolume(String seriesId, VolumeHit hit,
+          {bool replace = false}) =>
+      _postNoContent(
+          '/review/${Uri.encodeComponent(seriesId)}/volume',
+          {
+            'source': hit.source,
+            'volume_id': hit.volumeId,
+            if (replace) 'replace': true,
+          },
+          // A long run's issues come from ComicVine a hundred at a time.
+          const Duration(seconds: 90));
 
   Future<void> dontMatchReview(String seriesId) =>
       _postNoContent('/review/${Uri.encodeComponent(seriesId)}/dont-match');
 
+  /// Takes the match off and puts the series back in the Inbox.
+  Future<void> resetMatch(String seriesId) =>
+      _postNoContent('/review/${Uri.encodeComponent(seriesId)}/reset');
+
   // 204 responses have no body, so _postWithBody's jsonDecode can't be used.
   Future<void> _postNoContent(String path,
-      [Map<String, dynamic> body = const {}]) async {
-    final response = await _request(method: 'POST', path: path, body: body);
+      [Map<String, dynamic> body = const {},
+      Duration timeout = const Duration(seconds: 30)]) async {
+    final response = await _request(
+        method: 'POST', path: path, body: body, timeout: timeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, response.body);
     }

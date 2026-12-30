@@ -13,7 +13,6 @@ import 'package:comic_reader_app/models/server_source.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
-import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/queue_provider.dart';
 import 'package:comic_reader_app/providers/review_provider.dart';
@@ -151,6 +150,8 @@ Future<ProviderContainer> pumpDetail(WidgetTester t, SeriesDetail d,
   return ProviderScope.containerOf(t.element(find.byType(DesktopSeriesDetail)));
 }
 
+const _unsure = "LCS isn't sure which series this is.";
+
 void main() {
   setUp(() => isMac = true);
   tearDown(() => isMac = false);
@@ -246,21 +247,33 @@ void main() {
   });
 
   testWidgets('banner when unmatched', (t) async {
-    final c = await pumpDetail(t, series(threeIssues), review: ['s1']);
-    expect(find.text('Not matched yet.'), findsOneWidget);
-    await t.tap(find.text('Review'));
+    await pumpDetail(t, series(threeIssues), review: ['s1']);
+    expect(find.text(_unsure), findsOneWidget);
+    await t.tap(find.text('Choose…'));
     await t.pump();
-    expect(c.read(navigationProvider), NavDestination.review);
+    expect(find.text('Close'), findsOneWidget); // the picker
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the button says whether there is a match to change', (t) async {
+    await pumpDetail(t, series(threeIssues));
+    expect(find.text('Find a Match…'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await pumpDetail(
+        t,
+        SeriesDetail.fromJson(
+            {'id': 's1', 'name': 'Saga', 'enrichment_status': 'auto'}));
+    expect(find.text('Change Match…'), findsOneWidget);
   });
 
   testWidgets('no banner while matching is off', (t) async {
     await pumpDetail(t, series(threeIssues), review: ['s1'], matchingData: null);
-    expect(find.text('Not matched yet.'), findsNothing);
+    expect(find.text(_unsure), findsNothing);
   });
 
   testWidgets('no banner when matched', (t) async {
     await pumpDetail(t, series(threeIssues), review: ['other']);
-    expect(find.text('Not matched yet.'), findsNothing);
+    expect(find.text(_unsure), findsNothing);
   });
 
   testWidgets('esc goes back', (t) async {

@@ -101,6 +101,34 @@ void main() {
     expect(jsonDecode(req.body), {'source': 'comicvine', 'volume_id': '141907'});
   });
 
+  test('a match can be read, replaced and reset', () async {
+    var client = clientReturning(
+        200,
+        jsonEncode({
+          'series_id': 's/1', 'name': 'N (2020)', 'state': 'matched', 'auto': true,
+          'match': {'source': 'comicvine', 'volume_id': '9', 'name': 'N', 'year': '2020'},
+        }));
+    final m = await client.fetchSeriesMatch('s/1');
+    expect(requests.last.url.path, '/review/s%2F1');
+    expect((m.state, m.auto, m.match!.label), ('matched', true, 'N (2020)'));
+
+    await client.searchReviewVolumes('n', seriesId: 's/1').catchError((_) => <VolumeHit>[]);
+    expect(requests.last.url.queryParameters, {'q': 'n', 'series': 's/1'});
+
+    client = clientReturning(204, '');
+    await client.pinReviewVolume('a', m.match!, replace: true);
+    expect(jsonDecode(requests.last.body),
+        {'source': 'comicvine', 'volume_id': '9', 'replace': true});
+    await client.resetMatch('a');
+    expect(requests.last.url.path, '/review/a/reset');
+  });
+
+  test('the words to look a series up by leave the brackets out', () {
+    expect(matchQuery('Night Courier (2019)'), 'Night Courier');
+    expect(matchQuery('Night (UK)  Courier'), 'Night Courier');
+    expect(matchQuery('(2019)'), '');
+  });
+
   test('confirmReview and dontMatchReview accept 204', () async {
     final client = clientReturning(204, '');
     await client.confirmReview('a');

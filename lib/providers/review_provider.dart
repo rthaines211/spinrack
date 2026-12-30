@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/platform.dart';
 import '../models/review_item.dart';
 import '../services/api_client.dart';
 import 'lock_provider.dart';
@@ -11,10 +14,16 @@ class ReviewQueueState {
   final int cursor;
   final bool busy;
 
+  /// Series not looked up yet, and 'key' when ComicVine refuses the API key.
+  final int waiting;
+  final String? problem;
+
   const ReviewQueueState({
     this.items = const [],
     this.cursor = 0,
     this.busy = false,
+    this.waiting = 0,
+    this.problem,
   });
 
   ReviewItem? get current => items.isEmpty ? null : items[cursor];
@@ -27,6 +36,8 @@ class ReviewQueueState {
     items: items ?? this.items,
     cursor: cursor ?? this.cursor,
     busy: busy ?? this.busy,
+    waiting: waiting,
+    problem: problem,
   );
 }
 
@@ -34,8 +45,26 @@ class ReviewQueueNotifier extends AsyncNotifier<ReviewQueueState> {
   @override
   Future<ReviewQueueState> build() async {
     ref.watch(hiddenSeriesProvider);
+    ref.onDispose(() => _later?.cancel());
     final r = await ref.watch(apiClientProvider).fetchReviewQueue();
-    return ReviewQueueState(items: _shown(r.items));
+    _lookAgain(r.waiting);
+    return ReviewQueueState(
+        items: _shown(r.items), waiting: r.waiting, problem: r.problem);
+  }
+
+  Timer? _later;
+
+  /// LCS is still looking series up: see in a minute what else needs a person.
+  void _lookAgain(int waiting) {
+    _later?.cancel();
+    if (!isMac || waiting == 0) return;
+    _later = Timer(const Duration(minutes: 1), () async {
+      try {
+        await reload();
+      } catch (_) {
+        // The server stopped; its return builds this again.
+      }
+    });
   }
 
   /// Not the locked series.
@@ -56,12 +85,15 @@ class ReviewQueueNotifier extends AsyncNotifier<ReviewQueueState> {
   Future<void> _load() async {
     final r = await ref.read(apiClientProvider).fetchReviewQueue();
     if (!ref.mounted) return;
+    _lookAgain(r.waiting);
     final items = _shown(r.items);
     final cursor = state.value?.cursor ?? 0;
     state = AsyncData(
       ReviewQueueState(
         items: items,
         cursor: items.isEmpty ? 0 : cursor.clamp(0, items.length - 1),
+        waiting: r.waiting,
+        problem: r.problem,
       ),
     );
   }
@@ -94,6 +126,8 @@ class ReviewQueueNotifier extends AsyncNotifier<ReviewQueueState> {
         ReviewQueueState(
           items: items,
           cursor: items.isEmpty ? 0 : latest.cursor.clamp(0, items.length - 1),
+          waiting: latest.waiting,
+          problem: latest.problem,
         ),
       );
     } catch (_) {

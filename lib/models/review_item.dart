@@ -11,6 +11,10 @@ class ReviewItem {
   final int guessIssueCount;
   final String guessCoverUrl;
 
+  /// The series it could be, likeliest first; empty when the server only has a
+  /// guess.
+  final List<VolumeHit> candidates;
+
   const ReviewItem({
     required this.seriesId,
     required this.name,
@@ -23,7 +27,23 @@ class ReviewItem {
     required this.guessYear,
     required this.guessIssueCount,
     required this.guessCoverUrl,
+    this.candidates = const [],
   });
+
+  /// What to offer before anyone searches.
+  List<VolumeHit> get choices => candidates.isNotEmpty || !hasGuess
+      ? candidates
+      : [
+          VolumeHit(
+            source: guessSource,
+            volumeId: guessVolumeId,
+            name: guessName,
+            year: guessYear,
+            publisher: guessPublisher,
+            issueCount: guessIssueCount,
+            coverUrl: guessCoverUrl,
+          ),
+        ];
 
   bool get hasGuess => guessVolumeId.isNotEmpty;
   bool get isCollection => state == 'collection';
@@ -40,6 +60,10 @@ class ReviewItem {
         guessYear: j['guess_year'] as String? ?? '',
         guessIssueCount: (j['guess_issue_count'] as num?)?.toInt() ?? 0,
         guessCoverUrl: j['guess_cover_url'] as String? ?? '',
+        candidates: [
+          for (final c in j['candidates'] as List? ?? const [])
+            VolumeHit.fromJson(c as Map<String, dynamic>),
+        ],
       );
 }
 
@@ -70,5 +94,50 @@ class VolumeHit {
         publisher: j['publisher'] as String? ?? '',
         issueCount: (j['issue_count'] as num?)?.toInt() ?? 0,
         coverUrl: j['cover_url'] as String? ?? '',
+      );
+
+  /// The same published series; ids alone overlap between databases.
+  bool isSame(VolumeHit? other) =>
+      other != null && source == other.source && volumeId == other.volumeId;
+
+  /// "Night Courier (2019)".
+  String get label => year.isEmpty ? name : '$name ($year)';
+}
+
+/// The words to look [name] up by: without the year and other brackets, which
+/// ComicVine's search takes literally.
+String matchQuery(String name) => name
+    .replaceAll(RegExp(r'\([^)]*\)'), ' ')
+    .replaceAll(RegExp(r'\s+'), ' ')
+    .trim();
+
+/// What a series in the library is matched to.
+class SeriesMatch {
+  final String seriesId, name;
+
+  /// 'matched', 'unsure', 'no_match', 'skipped' (a person said it has none),
+  /// 'waiting' (not looked up yet) or 'collection'.
+  final String state;
+
+  /// Nobody confirmed the match.
+  final bool auto;
+  final VolumeHit? match;
+
+  const SeriesMatch({
+    required this.seriesId,
+    required this.name,
+    required this.state,
+    this.auto = false,
+    this.match,
+  });
+
+  factory SeriesMatch.fromJson(Map<String, dynamic> j) => SeriesMatch(
+        seriesId: j['series_id'] as String? ?? '',
+        name: j['name'] as String? ?? '',
+        state: j['state'] as String? ?? '',
+        auto: j['auto'] as bool? ?? false,
+        match: j['match'] == null
+            ? null
+            : VolumeHit.fromJson(j['match'] as Map<String, dynamic>),
       );
 }
