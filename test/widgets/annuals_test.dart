@@ -103,6 +103,23 @@ SeriesDetail _batman(
       ],
     }, countAnnuals: count);
 
+/// [_batman] with only the issues whose id [keep] takes.
+SeriesDetail _only(bool Function(String id) keep) {
+  final d = _batman();
+  return SeriesDetail(
+    id: d.id,
+    name: d.name,
+    folderPath: d.folderPath,
+    issueCount: 2,
+    readCount: 0,
+    coverUrl: '',
+    issues: [
+      for (final i in d.issues)
+        if (keep(i.id)) i,
+    ],
+  );
+}
+
 /// Annuals LCS left by themselves.
 SeriesDetail _loose({bool suggest = true}) => SeriesDetail.fromJson({
       'id': 'ann',
@@ -223,36 +240,69 @@ void main() {
   group('look D', () {
     setUp(() => newLook = true);
 
-    testWidgets('annuals stand in a group of their own, after the issues',
+    testWidgets('annuals have a tab of their own, at the top of the list',
         (t) async {
       final semantics = t.ensureSemantics();
       await _pump(t, _batman(read: ['r1', 'a1']));
+      // Issues first, with the way to the annuals above them.
       expect(find.text('3 issues'), findsOneWidget);
-      expect(find.text('2 annuals, 1 read'), findsOneWidget);
       expect(find.textContaining('2 of 5 read'), findsOneWidget);
-      expect(_top(t, find.text('Annuals')), greaterThan(_top(t, _tile('r3'))));
-      expect(_top(t, _tile('a1')), greaterThan(_top(t, find.text('Annuals'))));
+      expect(_tile('r3'), findsOneWidget);
+      expect(_tile('a1'), findsNothing);
+      expect(_top(t, find.text('Annuals')), lessThan(_top(t, _tile('r1'))));
+      expect(find.bySemanticsLabel('Change annuals'), findsNothing);
+
+      await _tap(t, find.text('Annuals'));
+      expect(find.text('2 annuals, 1 read'), findsOneWidget);
       expect(find.text('Annual 1'), findsOneWidget);
       expect(find.text('Annual 2'), findsOneWidget);
       expect(find.text('Missing'), findsNothing);
+      expect(_tile('r1'), findsNothing);
+      expect(_top(t, find.text('Annuals')), lessThan(_top(t, _tile('a1'))));
 
       // The same in the list.
       await _tap(t, find.bySemanticsLabel('Show a list'));
-      expect(_top(t, _tile('a1')), greaterThan(_top(t, find.text('Annuals'))));
-      expect(_top(t, find.text('Annuals')), greaterThan(_top(t, _tile('r3'))));
+      expect(_top(t, _tile('a2')), greaterThan(_top(t, _tile('a1'))));
+      expect(_tile('r1'), findsNothing);
 
-      // By state they mix, and there is one group.
+      // By state, each tab sorts its own.
       await _tap(t, find.bySemanticsLabel('Show unread first'));
-      expect(find.text('Annuals'), findsNothing);
       expect(_top(t, _tile('a1')), greaterThan(_top(t, _tile('a2'))));
+      await _tap(t, find.text('Issues'));
+      expect(_tile('a1'), findsNothing);
+      expect(_top(t, _tile('r1')), greaterThan(_top(t, _tile('r3'))));
       semantics.dispose();
+    });
+
+    testWidgets('no annuals, no tabs', (t) async {
+      await _pump(t, _only((i) => !i.startsWith('a')));
+      expect(find.text('Issues'), findsOneWidget);
+      expect(find.text('Annuals'), findsNothing);
+      expect(_tile('r1'), findsOneWidget);
+    });
+
+    testWidgets('nothing but annuals: they are what the page lists', (t) async {
+      await _pump(t, _only((i) => i.startsWith('a')));
+      expect(find.text('Issues'), findsNothing);
+      expect(find.text('Annuals'), findsOneWidget);
+      expect(_tile('a1'), findsOneWidget);
+    });
+
+    testWidgets('the tabs fit a phone with large text', (t) async {
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await _pump(t, _batman(), size: const Size(390, 1800));
+      await _tap(t, find.text('Annuals'));
+      expect(_tile('a1'), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('not counted: the series is finished without them', (t) async {
       await _pump(t, _batman(count: false, read: ['r1', 'r2', 'r3']));
-      expect(find.text('2 annuals, not counted'), findsOneWidget);
       expect(find.textContaining('All 3 read'), findsOneWidget);
       expect(find.text('Read again'), findsOneWidget);
+      await _tap(t, find.text('Annuals'));
+      expect(find.text('2 annuals, not counted'), findsOneWidget);
     });
 
     testWidgets('the button and Next follow the reading order', (t) async {
@@ -269,6 +319,7 @@ void main() {
 
     testWidgets('a hold chooses when an annual is read', (t) async {
       await _pump(t, _batman());
+      await _tap(t, find.text('Annuals'));
       await t.longPress(_tile('a1'));
       await _settle(t);
       expect(find.text('Batman Annual 1'), findsOneWidget);
@@ -286,6 +337,7 @@ void main() {
 
     testWidgets('going back to when it came out', (t) async {
       await _pump(t, _batman(after: 'r1'));
+      await _tap(t, find.text('Annuals'));
       await t.longPress(_tile('a1'));
       await _settle(t);
       expect(find.text('After #1'), findsOneWidget);
@@ -312,6 +364,7 @@ void main() {
     testWidgets('annuals come out again, with Undo', (t) async {
       final semantics = t.ensureSemantics();
       await _pump(t, _batman());
+      await _tap(t, find.text('Annuals'));
       await _tap(t, find.bySemanticsLabel('Change annuals'));
       await _tap(t, find.text('Batman Annual'));
       expect(_client.asked, ['ann in none']);
@@ -358,7 +411,8 @@ void main() {
         (t) async {
       final semantics = t.ensureSemantics();
       await _pump(t, _batman(), online: false);
-      expect(find.text('Annuals'), findsOneWidget);
+      await _tap(t, find.text('Annuals'));
+      expect(_tile('a1'), findsOneWidget);
       expect(find.bySemanticsLabel('Change annuals'), findsNothing);
       await _pump(t, _loose(), online: false);
       expect(find.textContaining('put them there'), findsNothing);
@@ -370,19 +424,35 @@ void main() {
   });
 
   group('the old look', () {
-    testWidgets('has the group in both views', (t) async {
-      await _pump(t, _batman(), size: const Size(700, 2200));
-      expect(_top(t, _tile('a1')), greaterThan(_top(t, find.text('Annuals'))));
-      expect(_top(t, find.text('Annuals')), greaterThan(_top(t, _tile('r3'))));
+    testWidgets('has the tab in both views', (t) async {
       final semantics = t.ensureSemantics();
+      await _pump(t, _batman(), size: const Size(700, 2200));
+      expect(find.text('3 issues'), findsOneWidget);
+      expect(_tile('a1'), findsNothing);
+      expect(_top(t, find.text('Annuals')), lessThan(_top(t, _tile('r1'))));
+      await _tap(t, find.text('Annuals'));
+      expect(find.text('2 annuals'), findsOneWidget);
+      expect(_tile('a1'), findsOneWidget);
+      expect(_tile('r1'), findsNothing);
       await _tap(t, find.bySemanticsLabel('Grid view'));
-      expect(_top(t, _tile('a1')), greaterThan(_top(t, find.text('Annuals'))));
       expect(find.text('Annual 1'), findsWidgets);
+      expect(_tile('r1'), findsNothing);
+      await _tap(t, find.text('Issues').last);
+      expect(_tile('r1'), findsOneWidget);
+      expect(_tile('a1'), findsNothing);
       semantics.dispose();
+    });
+
+    testWidgets('and fits a phone', (t) async {
+      await _pump(t, _batman(count: false), size: const Size(600, 2200));
+      await _tap(t, find.text('Annuals'));
+      expect(find.text('2 annuals, not counted'), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('and the same choices', (t) async {
       await _pump(t, _batman(), size: const Size(700, 2200));
+      await _tap(t, find.text('Annuals'));
       await t.longPress(_tile('a1'));
       await _settle(t);
       await _tap(t, find.text('Choose When to Read It'));
@@ -406,12 +476,14 @@ void main() {
     setUp(() => isMac = true);
     const window = Size(1280, 900);
 
-    testWidgets('annuals stand on their own shelves, and come out again',
+    testWidgets('annuals have a tab of their own, and come out again',
         (t) async {
       await _pump(t, _batman(), size: window);
-      expect(_top(t, find.text('Annual 1')),
-          greaterThan(_top(t, find.text('Annuals'))));
-      expect(_top(t, find.text('Annuals')), greaterThan(_top(t, find.text('#3'))));
+      expect(_top(t, find.text('Annuals')), lessThan(_top(t, find.text('#3'))));
+      expect(find.text('Annual 1'), findsNothing);
+      await _tap(t, find.text('Annuals'));
+      expect(find.text('Annual 1'), findsOneWidget);
+      expect(find.text('#3'), findsNothing);
       await _tap(t, find.text('Change…'));
       await _tap(t, find.text('Batman Annual'));
       expect(_client.asked, ['ann in none']);
@@ -420,6 +492,7 @@ void main() {
     testWidgets('right-click chooses when one is read, not where its file is',
         (t) async {
       await _pump(t, _batman(), size: window);
+      await _tap(t, find.text('Annuals'));
       await t.tap(find.text('Annual 1'), buttons: kSecondaryButton);
       await _settle(t);
       expect(find.text('Show in Finder'), findsOneWidget); // the series' own
@@ -428,18 +501,36 @@ void main() {
       expect(_client.asked, ['a1 after "r3"']);
     });
 
-    testWidgets('files list them after the issues, as A1', (t) async {
+    testWidgets('files have the tab too, and list them as A1', (t) async {
       await _pump(t, _batman(), size: window);
       ProviderScope.containerOf(t.element(find.byType(DesktopSeriesDetail)))
           .read(seriesFilesProvider.notifier)
           .show(true);
       await _settle(t);
-      final rows = t.widget<IssuesTable>(find.byType(IssuesTable)).issues;
-      expect([for (final i in sortIssues(rows, IssueSort.number, true)) i.id],
-          ['r1', 'r2', 'r3', 'a1', 'a2']);
-      expect([for (final i in sortIssues(rows, IssueSort.number, false)) i.id],
-          ['r3', 'r2', 'r1', 'a2', 'a1']);
+      List<String> rows() => [
+            for (final i
+                in t.widget<IssuesTable>(find.byType(IssuesTable)).issues)
+              i.id
+          ];
+      expect(rows(), ['r1', 'r2', 'r3']);
+      expect(find.text('A1'), findsNothing);
+      await _tap(t, find.text('Annuals'));
+      expect(rows(), ['a1', 'a2']);
       expect(find.text('A1'), findsOneWidget);
+    });
+
+    testWidgets('no annuals, no tabs', (t) async {
+      await _pump(t, _only((i) => !i.startsWith('a')), size: window);
+      expect(find.text('Annuals'), findsNothing);
+      expect(find.text('#1'), findsOneWidget);
+    });
+
+    test('a mixed list still keeps annuals after the rest', () {
+      final all = _batman().issues;
+      expect([for (final i in sortIssues(all, IssueSort.number, true)) i.id],
+          ['r1', 'r2', 'r3', 'a1', 'a2']);
+      expect([for (final i in sortIssues(all, IssueSort.number, false)) i.id],
+          ['r3', 'r2', 'r1', 'a2', 'a1']);
     });
 
     testWidgets('annuals by themselves', (t) async {

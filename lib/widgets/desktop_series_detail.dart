@@ -170,41 +170,72 @@ class _ViewSwitch extends ConsumerWidget {
     final c = ShopColors.watch(ref, context);
     Widget side(IconData icon, String label, bool value) => Tooltip(
           message: label,
-          child: Semantics(
-            button: true,
-            selected: files == value,
+          child: _PillSide(
             label: label,
-            excludeSemantics: true,
+            on: files == value,
             onTap: () => ref.read(seriesFilesProvider.notifier).show(value),
-            child: Material(
-              color: files == value ? c.button : Colors.transparent,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(6),
-                side: files == value
-                    ? BorderSide(color: c.buttonBorder)
-                    : BorderSide.none,
-              ),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(6),
-                focusColor: c.accent.withValues(alpha: 0.25),
-                onTap: () => ref.read(seriesFilesProvider.notifier).show(value),
-                child: SizedBox(
-                    width: 34,
-                    height: 24,
-                    child: Icon(icon,
-                        size: 15, color: files == value ? c.tx : c.t2)),
-              ),
-            ),
+            child: SizedBox(
+                width: 34,
+                child:
+                    Icon(icon, size: 15, color: files == value ? c.tx : c.t2)),
           ),
         );
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-          color: c.well, borderRadius: BorderRadius.circular(8)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        side(Icons.grid_view_rounded, 'Covers', false),
-        side(Icons.view_list_rounded, 'Files', true),
-      ]),
+    return _Pill(children: [
+      side(Icons.grid_view_rounded, 'Covers', false),
+      side(Icons.view_list_rounded, 'Files', true),
+    ]);
+  }
+}
+
+/// A few choices side by side, one of them on.
+class _Pill extends ConsumerWidget {
+  final List<Widget> children;
+  const _Pill({required this.children});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Container(
+        padding: const EdgeInsets.all(2),
+        decoration: BoxDecoration(
+            color: ShopColors.watch(ref, context).well,
+            borderRadius: BorderRadius.circular(8)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      );
+}
+
+class _PillSide extends ConsumerWidget {
+  final String label;
+  final bool on;
+  final VoidCallback onTap;
+  final Widget child;
+  const _PillSide(
+      {required this.label,
+      required this.on,
+      required this.onTap,
+      required this.child});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Semantics(
+      container: true,
+      button: true,
+      selected: on,
+      label: label,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        color: on ? c.button : Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(6),
+          side: on ? BorderSide(color: c.buttonBorder) : BorderSide.none,
+        ),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(6),
+          focusColor: c.accent.withValues(alpha: 0.25),
+          onTap: onTap,
+          child: SizedBox(height: 24, child: Center(widthFactor: 1, child: child)),
+        ),
+      ),
     );
   }
 }
@@ -254,7 +285,7 @@ class _Page extends ConsumerWidget {
           SizedBox(width: 184 + 24 + 22, child: _About(detail: d)),
           const SizedBox(width: 22),
           Expanded(
-            child: files ? _Files(detail: d) : _IssueShelves(detail: d),
+            child: _Issues(key: ValueKey(d.id), detail: d, files: files),
           ),
         ]),
       ),
@@ -349,10 +380,84 @@ class _About extends ConsumerWidget {
   }
 }
 
+/// The issues, as covers or files. Annuals have a tab of their own, so they
+/// aren't at the bottom of a long run.
+class _Issues extends ConsumerStatefulWidget {
+  final SeriesDetail detail;
+  final bool files;
+  const _Issues({super.key, required this.detail, required this.files});
+
+  @override
+  ConsumerState<_Issues> createState() => _IssuesState();
+}
+
+class _IssuesState extends ConsumerState<_Issues> {
+  bool _annualsTab = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final d = widget.detail;
+    final annuals = d.annuals, regular = d.regular;
+    final onAnnuals = annuals.isNotEmpty && (_annualsTab || regular.isEmpty);
+    final issues = onAnnuals ? annuals : regular;
+    // Its own scroll position and selection for each tab.
+    final key = ValueKey(onAnnuals);
+    final list = widget.files
+        ? _Files(key: key, detail: d, issues: issues)
+        : _IssueShelves(key: key, detail: d, issues: issues);
+    if (annuals.isEmpty) return list;
+    final c = ShopColors.watch(ref, context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(0, 0, 24, 12),
+          child: Row(children: [
+            _Pill(children: [
+              for (final (label, value) in const [
+                ('Issues', false),
+                ('Annuals', true),
+              ])
+                if (value || regular.isNotEmpty)
+                  _PillSide(
+                    label: label,
+                    on: onAnnuals == value,
+                    onTap: () => setState(() => _annualsTab = value),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Text(label,
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: onAnnuals == value ? c.tx : c.t2)),
+                    ),
+                  ),
+            ]),
+            if (onAnnuals && !d.countAnnuals) ...[
+              const SizedBox(width: 12),
+              Flexible(
+                child: Text('Not counted',
+                    style: TextStyle(fontSize: 13, color: c.t2)),
+              ),
+            ],
+            if (onAnnuals && d.annualSeries.isNotEmpty) ...[
+              const SizedBox(width: 12),
+              ShopButton('Change…',
+                  onPressed: () => showAnnualSeries(context, d)),
+            ],
+          ]),
+        ),
+        Expanded(child: list),
+      ],
+    );
+  }
+}
+
 /// The issues standing on shelves, in the order the server lists them.
 class _IssueShelves extends ConsumerWidget {
   final SeriesDetail detail;
-  const _IssueShelves({required this.detail});
+  final List<SeriesIssue> issues;
+  const _IssueShelves({super.key, required this.detail, required this.issues});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => LayoutBuilder(
@@ -360,58 +465,26 @@ class _IssueShelves extends ConsumerWidget {
           const gap = 20.0;
           final fit =
               shelfFit(box.maxWidth - 24 - 2 * shelfInset, target: 98, gap: gap);
-          // The regular issues, then the annuals on shelves of their own; null
-          // is the heading between them.
-          final annuals = detail.annuals;
-          List<List<SeriesIssue>> shelves(List<SeriesIssue> issues) => [
-                for (var k = 0; k < issues.length; k += fit.count)
-                  issues.skip(k).take(fit.count).toList(),
-              ];
           final rows = [
-            ...shelves(detail.regular),
-            if (annuals.isNotEmpty) null,
-            ...shelves(annuals),
+            for (var k = 0; k < issues.length; k += fit.count)
+              issues.skip(k).take(fit.count).toList(),
           ];
           return ListView.builder(
             padding: const EdgeInsets.fromLTRB(0, 4, 24, 28),
             itemCount: rows.length,
-            itemBuilder: (_, row) => switch (rows[row]) {
-              null => _AnnualsHeading(detail),
-              final issues => Padding(
-                  padding: const EdgeInsets.only(bottom: 18),
-                  child: Shelf(cover: fit.cover, gap: gap, items: [
-                    for (final i in issues)
-                      _IssueOnShelf(
-                          key: ValueKey('issue-${i.id}'),
-                          detail: detail,
-                          issue: i,
-                          width: fit.cover),
-                  ]),
-                ),
-            },
+            itemBuilder: (_, row) => Padding(
+              padding: const EdgeInsets.only(bottom: 18),
+              child: Shelf(cover: fit.cover, gap: gap, items: [
+                for (final i in rows[row])
+                  _IssueOnShelf(
+                      key: ValueKey('issue-${i.id}'),
+                      detail: detail,
+                      issue: i,
+                      width: fit.cover),
+              ]),
+            ),
           );
         },
-      );
-}
-
-/// Over the annuals, with the way to take out one that isn't.
-class _AnnualsHeading extends ConsumerWidget {
-  final SeriesDetail detail;
-  const _AnnualsHeading(this.detail);
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => Padding(
-        padding: const EdgeInsets.fromLTRB(shelfInset, 6, 0, 12),
-        child: Row(children: [
-          Flexible(
-              child: ShopHeading(
-                  detail.countAnnuals ? 'Annuals' : 'Annuals, not counted')),
-          if (detail.annualSeries.isNotEmpty) ...[
-            const SizedBox(width: 12),
-            ShopButton('Change…',
-                onPressed: () => showAnnualSeries(context, detail)),
-          ],
-        ]),
       );
 }
 
@@ -454,7 +527,8 @@ class _IssueOnShelf extends ConsumerWidget {
 /// Where the series lives on disk, and each issue's file.
 class _Files extends ConsumerWidget {
   final SeriesDetail detail;
-  const _Files({required this.detail});
+  final List<SeriesIssue> issues;
+  const _Files({super.key, required this.detail, required this.issues});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -485,7 +559,7 @@ class _Files extends ConsumerWidget {
           Expanded(
             child: IssuesTable(
               seriesId: detail.id,
-              issues: detail.issues,
+              issues: issues,
               folderPath: path,
               detail: detail,
               onOpen: (i) => openSeriesIssue(context, detail, i),
