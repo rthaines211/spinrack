@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,7 +58,7 @@ void main() {
         .descendant(of: find.byType(SpreadReader), matching: find.byType(Image))
         .evaluate()) {
       final img = e.widget as Image;
-      final url = (img.image as CachedNetworkImageProvider).url;
+      final url = imageUrlOf(img.image)!;
       final r = tester.getRect(find.byWidget(img));
       if (r.overlaps(view)) {
         out[int.parse(RegExp(r'pages/(\d+)').firstMatch(url)!.group(1)!)] = r;
@@ -208,11 +207,11 @@ void main() {
     expect(find.byType(SpreadReader), findsNothing);
     expect(h.stateOf(tester).currentPage, 4);
     final shown = tester
-        .widgetList<CachedNetworkImage>(find.byType(CachedNetworkImage))
+        .widgetList(pageImages)
         .where((w) {
       final r = tester.getRect(find.byWidget(w));
       return r.left >= 0 && r.right <= 1200 && r.width > 0;
-    }).map((w) => w.imageUrl);
+    }).map(pageUrlOf);
     expect(shown.any((u) => u.endsWith('/pages/4')), isTrue,
         reason: 'page 4 on screen in single');
 

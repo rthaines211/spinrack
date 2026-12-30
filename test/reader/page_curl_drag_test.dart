@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/services/curl_geometry.dart';
 import 'package:comic_reader_app/widgets/page_curl_painter.dart';
@@ -31,10 +30,10 @@ void main() {
   int pageOnScreen(WidgetTester tester) {
     for (final e in find
         .descendant(
-            of: find.byType(PageView), matching: find.byType(CachedNetworkImage))
+            of: find.byType(PageView), matching: pageImages)
         .evaluate()) {
       if (tester.getRect(find.byWidget(e.widget)).contains(const Offset(400, 300))) {
-        final url = (e.widget as CachedNetworkImage).imageUrl;
+        final url = pageUrlOf(e.widget);
         return int.parse(RegExp(r'pages/(\d+)').firstMatch(url)!.group(1)!);
       }
     }

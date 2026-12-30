@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/widgets/page_curl_painter.dart';
@@ -31,10 +30,10 @@ void main() {
   int pageOnScreen(WidgetTester tester) {
     for (final e in find
         .descendant(
-            of: find.byType(PageView), matching: find.byType(CachedNetworkImage))
+            of: find.byType(PageView), matching: pageImages)
         .evaluate()) {
       if (tester.getRect(find.byWidget(e.widget)).contains(const Offset(400, 300))) {
-        final url = (e.widget as CachedNetworkImage).imageUrl;
+        final url = pageUrlOf(e.widget);
         return int.parse(RegExp(r'pages/(\d+)').firstMatch(url)!.group(1)!);
       }
     }
@@ -197,11 +196,11 @@ void main() {
     final h = await open(tester, extra: {'page_fit': 'fitScreen'});
     Rect pageRect(int page) {
       final e = find
-          .descendant(of: find.byType(PageView), matching: find.byType(CachedNetworkImage))
+          .descendant(of: find.byType(PageView), matching: pageImages)
           .evaluate()
-          .firstWhere((e) => (e.widget as CachedNetworkImage).imageUrl.contains('pages/$page'));
+          .firstWhere((e) => pageUrlOf(e.widget).contains('pages/$page'));
       return tester.getRect(find.descendant(
-          of: find.byWidget(e.widget), matching: find.byType(Image)).first);
+          of: find.byWidget(e.widget), matching: find.byType(Image), matchRoot: true).first);
     }
     Future<void> tapUntil(double x, int page) async {
       for (var i = 0; i < 12 && h.stateOf(tester).currentPage != page; i++) {

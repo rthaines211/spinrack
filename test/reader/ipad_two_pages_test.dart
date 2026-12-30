@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/models/series.dart';
@@ -74,11 +73,11 @@ void main() {
         matching: find.byType(Image));
     final out = <int, Rect>{};
     for (final e in inPages.evaluate()) {
-      final image = (e.widget as Image).image;
-      if (image is! CachedNetworkImageProvider) continue;
+      final url = imageUrlOf((e.widget as Image).image);
+      if (url == null) continue;
       final r = tester.getRect(find.byWidget(e.widget)).intersect(view);
       if (r.width > 1 && r.height > 1) {
-        out[int.parse(RegExp(r'pages/(\d+)').firstMatch(image.url)!.group(1)!)] = r;
+        out[int.parse(RegExp(r'pages/(\d+)').firstMatch(url)!.group(1)!)] = r;
       }
     }
     return out;

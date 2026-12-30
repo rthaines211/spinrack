@@ -75,7 +75,7 @@ void main() {
       totalPages: 3,
       pageUrlBuilder: (_) => url,
       headersFor: (_) => h,
-    ).providerFor(0);
+    ).pageImage(0);
     expect(fetched, display);
     expect(fetched.cacheKey, display.cacheKey);
     expect(fetched.headers, h);

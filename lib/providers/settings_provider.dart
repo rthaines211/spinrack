@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/flavor.dart';
 import '../models/reader_settings.dart';
 import '../services/api_client.dart';
+import '../services/page_cleanup.dart' show pageCleanupDefault;
 import 'connectivity_provider.dart';
 import 'providers.dart';
 
@@ -29,6 +30,9 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
   static const _pageLayoutKey = 'reader_page_layout';
   // Page-curl sound: kept on the device for the same reason.
   static const _pageSoundKey = 'reader_page_sound';
+  // Page cleanup: kept on the device for the same reason.
+  static const _cropKey = 'reader_crop_borders';
+  static const _sharpenKey = 'reader_sharpen_pages';
 
   @override
   Future<ReaderSettings> build() async {
@@ -38,6 +42,8 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
       thumbHand: prefs.getString(_thumbHandKey) ?? s.thumbHand,
       pageLayout: prefs.getString(_pageLayoutKey) ?? s.pageLayout,
       pageSound: prefs.getBool(_pageSoundKey) ?? s.pageSound,
+      cropBorders: prefs.getBool(_cropKey) ?? pageCleanupDefault,
+      sharpenPages: prefs.getBool(_sharpenKey) ?? pageCleanupDefault,
     );
     if (!isStore) return s;
     return s.copyWith(volumeKeys: prefs.getBool(_volumeOptInKey) ?? false);
@@ -76,6 +82,8 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
     await prefs.setString(_thumbHandKey, settings.thumbHand);
     await prefs.setString(_pageLayoutKey, settings.pageLayout);
     await prefs.setBool(_pageSoundKey, settings.pageSound);
+    await prefs.setBool(_cropKey, settings.cropBorders);
+    await prefs.setBool(_sharpenKey, settings.sharpenPages);
     try {
       await _client.updateSettings(settings);
       await prefs.setBool(_dirtyKey, false);
