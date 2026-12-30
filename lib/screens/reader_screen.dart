@@ -2473,18 +2473,38 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
-  /// The reading direction in force: this series' own on the Mac, else the
-  /// global setting.
+  /// The reading direction in force: this series' own, else what the book
+  /// says, else the global setting.
   String _dir(ReaderSettings s) => _effective(s).readingDirection;
 
   /// [s] with this series' direction: what Aa shows, and the base for any
   /// edit passed to [_saveSettings] (only a direction pick changes it).
   ReaderSettings _effective(ReaderSettings s) =>
-      effectiveReaderSettings(s, _seriesId, ref.read(seriesDirectionProvider));
+      effectiveReaderSettings(s, _seriesId, ref.read(seriesDirectionProvider),
+          bookIsRtl: _bookIsRtl);
+
+  bool get _bookIsRtl =>
+      ref.read(readerProvider(_readerKey)).value?.info?.rightToLeft ?? false;
+
+  /// A right-to-left book makes its series one, so a downloaded issue opens
+  /// that way offline too. A direction picked in Aa stays.
+  void _rememberBookDirection() {
+    final sid = _seriesId;
+    if (!_bookIsRtl || sid == null || sid.isEmpty) return;
+    if (ref.read(seriesDirectionProvider).containsKey(sid)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ref.read(seriesDirectionProvider).containsKey(sid)) return;
+      ref.read(seriesDirectionProvider.notifier).set(sid, 'rtl');
+    });
+  }
 
   void _saveSettings(ReaderSettings next, ReaderSettings prev) {
     final sid = _seriesId;
-    if (isMac && sid != null && sid.isNotEmpty) {
+    if (sid != null &&
+        sid.isNotEmpty &&
+        (isMac ||
+            _bookIsRtl ||
+            ref.read(seriesDirectionProvider).containsKey(sid))) {
       // Aa shows the effective settings; its direction is this series' only,
       // so the global value is saved as it was.
       // One baseline for both hosts: the current global settings.
@@ -3111,6 +3131,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     _lastReaderStateCapture = readerState;
+    _rememberBookDirection();
 
     final isRtl = _dir(settings) == 'rtl';
 
@@ -3673,8 +3694,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             width: math.min(360, MediaQuery.sizeOf(context).width - 24),
             child: ReaderAaPanel(
               comicId: _comicId,
-              settings: effectiveReaderSettings(
-                  settings, _seriesId, ref.read(seriesDirectionProvider)),
+              settings: _effective(settings),
               onChanged: (next) => _saveSettings(next, settings),
             ),
           ),

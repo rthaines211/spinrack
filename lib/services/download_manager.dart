@@ -6,7 +6,13 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import '../models/download_item.dart';
 import 'local_import.dart'
-    show LocalImportError, LocalImportException, drawPdf, isPdf, unpackCbzSync;
+    show
+        LocalImportError,
+        LocalImportException,
+        UnpackedComic,
+        drawPdf,
+        isPdf,
+        unpackCbzSync;
 import 'local_pages.dart';
 import 'page_fetcher.dart';
 import 'pdf_pages.dart';
@@ -23,6 +29,18 @@ const wholeFileMarker = '#file';
 bool isDownloadComplete(String comicDir) =>
     File(p.join(comicDir, 'metadata.json')).existsSync();
 
+/// Whether the comic in [comicDir] came from a file that says its pages turn
+/// right to left (an ePUB can).
+bool readsRightToLeft(String comicDir) {
+  try {
+    final meta = jsonDecode(
+        File(p.join(comicDir, 'metadata.json')).readAsStringSync()) as Map;
+    return meta['reading_direction'] == 'rtl';
+  } catch (_) {
+    return false;
+  }
+}
+
 /// Why a comic can't be downloaded, in words for the person.
 class DownloadProblem implements Exception {
   final String message;
@@ -38,7 +56,7 @@ typedef CloudFileResolver = Future<({Uri url, Map<String, String> headers})>
 
 /// Unpacks [file] by what it is, not by its name: every whole file is saved
 /// as [wholeFileName].
-Future<void> _unpack(String file, String pagesDir, PdfPages pdf) async {
+Future<UnpackedComic> _unpack(String file, String pagesDir, PdfPages pdf) async {
   // A relaunch may have unpacked part of it already.
   final dir = Directory(pagesDir);
   if (dir.existsSync()) await dir.delete(recursive: true);
@@ -50,19 +68,18 @@ Future<void> _unpack(String file, String pagesDir, PdfPages pdf) async {
     await f.close();
   }
   if (isPdf(head)) {
-    await drawPdf(file, pagesDir, pdf);
+    return drawPdf(file, pagesDir, pdf);
   } else {
-    await _unpackInIsolate(file, pagesDir, isRar(head));
+    return _unpackInIsolate(file, pagesDir, isRar(head));
   }
 }
 
 /// Top level, so the isolate's closure captures only what it is given.
-Future<void> _unpackInIsolate(String file, String pagesDir, bool rar) =>
-    Isolate.run(() async {
-      rar
-          ? await unpackRar(file, pagesDir, fileName: wholeFileName)
-          : unpackCbzSync(file, pagesDir, fileName: wholeFileName);
-    });
+Future<UnpackedComic> _unpackInIsolate(
+        String file, String pagesDir, bool rar) =>
+    Isolate.run(() async => rar
+        ? await unpackRar(file, pagesDir, fileName: wholeFileName)
+        : unpackCbzSync(file, pagesDir, fileName: wholeFileName));
 
 class DownloadManager {
   final PageFetcher _fetcher;
@@ -685,6 +702,11 @@ class DownloadManager {
                     LocalImportError.unsupported =>
                       'This kind of CBR can\'t be opened',
                     LocalImportError.damagedPdf => 'This PDF is damaged',
+                    LocalImportError.locked =>
+                      'This ePUB is copy-locked by its store',
+                    LocalImportError.textBook =>
+                      'This ePUB is a text book, not a comic',
+                    LocalImportError.damagedEpub => 'This ePUB is damaged',
                     _ => 'This file isn\'t a comic',
                   }
                 : e.toString();
@@ -742,10 +764,12 @@ class DownloadManager {
       await _fetcher.wait(meta.taskId, onProgress);
     }
 
+    var rightToLeft = false;
     if (meta.url.endsWith(wholeFileMarker)) {
       final file = p.join(downloadDir, wholeFileName);
       final pagesDir = p.join(downloadDir, 'pages');
-      await _unpack(file, pagesDir, pdf);
+      final unpacked = await _unpack(file, pagesDir, pdf);
+      rightToLeft = unpacked.epub?.rightToLeft ?? false;
       await File(file).delete();
     }
 
@@ -772,6 +796,7 @@ class DownloadManager {
       'page_count': pages.length,
       'downloaded_at': DateTime.now().toIso8601String(),
       'size_bytes': size,
+      if (rightToLeft) 'reading_direction': 'rtl',
       if (temporary) 'temporary': true,
     }), flush: true);
     await metadataTmp.rename(p.join(downloadDir, 'metadata.json'));

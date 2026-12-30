@@ -172,6 +172,7 @@ class LocalClient extends ApiClient with LocalReaderData {
       number: c['number'] as String?,
       publisher: c['publisher'] as String?,
       pageCount: c['page_count'] as int? ?? 0,
+      rightToLeft: c['reading_direction'] == 'rtl',
     );
   }
 

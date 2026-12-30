@@ -6,7 +6,7 @@ import 'local_import.dart' show parseComicFileName;
 
 /// What the import opens: the files the picker offers, and the ones looked for
 /// in a folder.
-const comicFileExtensions = ['cbz', 'cbr', 'pdf', 'zip'];
+const comicFileExtensions = ['cbz', 'cbr', 'pdf', 'epub', 'zip'];
 
 /// A comic picked in Files. It can be in Dropbox, Google Drive, OneDrive or
 /// iCloud Drive and not on the device yet: [ComicFiles.fetch] gets it.

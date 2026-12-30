@@ -338,7 +338,7 @@ final class ServerSupervisor {
 
     /// True at the first comic file at any depth; hidden files and packages are skipped.
     nonisolated static func folderHasComics(_ url: URL) -> Bool {
-        let exts: Set<String> = ["cbz", "cbr", "cb7", "pdf"]
+        let exts: Set<String> = ["cbz", "cbr", "cb7", "pdf", "epub"]
         guard let e = FileManager.default.enumerator(
             at: url, includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return false }
