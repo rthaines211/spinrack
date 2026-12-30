@@ -255,6 +255,18 @@ void main() {
       expect(find.text('secret-pw'), findsOneWidget);
     });
 
+    testWidgets('ipad step offers SpinRack to someone who lacks it', (t) async {
+      final fake = await pump(t, [_comics]);
+      await toIpad(t, fake);
+      await t.ensureVisible(find.text('Get SpinRack'));
+      await t.tap(find.text('Get SpinRack'));
+      await t.pump();
+      await t.pump();
+      expect(find.text('Get SpinRack on your iPad or iPhone'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('Continue'), findsOneWidget);
+    });
+
     testWidgets('ipad step without LAN', (t) async {
       urls = ['http://127.0.0.1:18081'];
       final fake = await pump(t, [_comics]);

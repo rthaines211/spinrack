@@ -326,7 +326,9 @@ class _IpadStep extends ConsumerWidget {
         const FirstRunHeading('Read on your iPad', scanCodeSteps),
         Expanded(
           child: SingleChildScrollView(
-            child: s == null ? const SizedBox.shrink() : ConnectDevice(status: s),
+            child: s == null
+                ? const SizedBox.shrink()
+                : ConnectDevice(status: s, steps: false),
           ),
         ),
         const SizedBox(height: 12),
