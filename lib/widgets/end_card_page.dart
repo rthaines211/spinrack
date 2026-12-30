@@ -18,7 +18,7 @@ WidgetBuilder buildEndCardPageBuilder({
   required VoidCallback onClose,
   String? offlineNote,
   String comicId = '',
-  String? currentNumber,
+  String? currentIssueName,
   ValueChanged<ReadingProgress>? onPick,
 }) {
   return (context) => EndCard(
@@ -33,7 +33,7 @@ WidgetBuilder buildEndCardPageBuilder({
         onClose: onClose,
         offlineNote: offlineNote,
         comicId: comicId,
-        currentNumber: currentNumber,
+        currentIssueName: currentIssueName,
         onPick: onPick,
       );
 }

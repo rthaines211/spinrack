@@ -827,6 +827,25 @@ class ApiClient {
     }
   }
 
+  /// Shows the annual series [annualId] inside [seriesId], or by itself when
+  /// null. LCS only.
+  Future<void> setAnnualOf(String annualId, String? seriesId) =>
+      _putNoContent('/library/${Uri.encodeComponent(annualId)}/annual-of',
+          {'series_id': seriesId});
+
+  /// Puts an annual after another issue in the reading order: that issue's
+  /// id, [SeriesIssue.atEnd], or '' to go by when it came out. LCS only.
+  Future<void> setReadAfter(String comicId, String after) =>
+      _putNoContent('/comics/${Uri.encodeComponent(comicId)}/read-after',
+          {'after': after});
+
+  Future<void> _putNoContent(String path, Map<String, dynamic> body) async {
+    final response = await _request(method: 'PUT', path: path, body: body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, response.body);
+    }
+  }
+
   /// Renames a series folder on disk. Returns the new series id and name.
   /// Throws [ApiException] with statusCode 409 if a folder with that name
   /// already exists (mirrors [renameComic] behaviour).

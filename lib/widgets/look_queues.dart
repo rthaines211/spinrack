@@ -52,9 +52,9 @@ final _seriesByIdProvider = Provider.autoDispose<Map<String, Series>>((ref) => {
 }
 
 String _issueName(SeriesDetail detail, SeriesIssue? issue) =>
-    (issue?.number ?? '').isEmpty || detail.issues.length == 1
+    issue == null || detail.issues.length == 1
         ? detail.name
-        : '${detail.name} #${issue!.number}';
+        : issue.nameIn(detail.name);
 
 Future<void> _newQueue(BuildContext context, WidgetRef ref) async {
   final actions = ref.read(queueActionsProvider);
