@@ -13,6 +13,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/queue_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/table_selection.dart';
+import 'annual_sheets.dart';
 import 'issue_list_view.dart' show WritebackBadge;
 import 'series_action_sheet.dart';
 import 'shop_parts.dart';
@@ -48,6 +49,8 @@ List<SeriesIssue> sortIssues(List<SeriesIssue> issues, IssueSort sort, bool asce
       };
   final out = [...issues];
   out.sort((a, b) {
+    // Annual 1 isn't #1: annuals keep to themselves, after the rest.
+    if (sort == IssueSort.number && a.annual != b.annual) return a.annual ? 1 : -1;
     final ka = key(a), kb = key(b);
     if (ka == null || kb == null) return ka == null ? (kb == null ? 0 : 1) : -1;
     final c = sort == IssueSort.number
@@ -110,10 +113,14 @@ Future<void> showIssuesMenu(
     {required SeriesIssue clicked,
     required String seriesId,
     required String folderPath,
+    SeriesDetail? detail,
     IssueMarker mark = markIssue}) async {
   final queues = ref.read(queuesProvider).value ?? const [];
   final local =
-      ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
+      ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:') &&
+          // Its file is in the annuals' own folder, not this series'.
+          clicked.annualSeriesId == null;
+  final own = detail == null ? null : annualSeriesOf(detail, clicked);
   final choice = await showShopMenu<String>(context, at, [
     const ShopMenuItem('read', 'Mark as Read'),
     const ShopMenuItem('unread', 'Mark as Unread'),
@@ -121,6 +128,10 @@ Future<void> showIssuesMenu(
     if (queues.isNotEmpty) const ShopMenuItem('queue', 'Add Series to Queue ▸'),
     if (local && folderPath.isNotEmpty)
       const ShopMenuItem('finder', 'Show in Finder'),
+    if (detail != null && clicked.movable) ...[
+      const ShopMenuItem('order', 'Choose When to Read It…', divided: true),
+      if (own != null) const ShopMenuItem('out', 'Show as Its Own Series'),
+    ],
   ]);
   if (!context.mounted) return;
   switch (choice) {
@@ -137,6 +148,10 @@ Future<void> showIssuesMenu(
       await ref
           .read(macServerClientProvider)
           .revealInFinder(issuePath(folderPath, clicked));
+    case 'order':
+      await chooseReadAfter(context, detail!, clicked);
+    case 'out':
+      await takeAnnualOut(context, own!, detail!);
   }
 }
 
@@ -149,6 +164,9 @@ class IssuesTable extends ConsumerStatefulWidget {
 
   /// The series' folder on the server, for Show in Finder.
   final String folderPath;
+
+  /// The series, for what only an annual's menu has.
+  final SeriesDetail? detail;
   final void Function(SeriesIssue)? onOpen;
 
   @visibleForTesting
@@ -159,6 +177,7 @@ class IssuesTable extends ConsumerStatefulWidget {
     required this.seriesId,
     required this.issues,
     this.folderPath = '',
+    this.detail,
     this.onOpen,
     this.markIssueOverride = markIssue,
   });
@@ -236,6 +255,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
         clicked: _rows[row],
         seriesId: widget.seriesId,
         folderPath: widget.folderPath,
+        detail: widget.detail,
         mark: widget.markIssueOverride);
   }
 
@@ -299,7 +319,13 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
                     ? s.s1
                     : Colors.transparent,
             child: Row(children: [
-              SizedBox(width: 48, child: Text(i.number ?? '', style: cell())),
+              SizedBox(
+                  width: 48,
+                  child: Text(
+                      i.annual ? 'A${i.number ?? ''}' : i.number ?? '',
+                      semanticsLabel: i.annual ? i.displayName : null,
+                      maxLines: 1,
+                      style: cell())),
               if (titles)
                 Expanded(
                   flex: 2,

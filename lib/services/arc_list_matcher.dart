@@ -52,7 +52,11 @@ List<ArcLineMatch> matchArcList(String text, List<SeriesIssue> issues) {
     final n = _issueNumber(i);
     final s = i.seriesName;
     if (n == null || s == null) continue;
-    byKey.putIfAbsent('${_seriesKey(s)}#${_numberKey(n)}', () => []).add(i);
+    // Lists name annuals as their own series: "Batman Annual #1".
+    final name = i.annual && !s.toLowerCase().contains('annual')
+        ? '$s Annual'
+        : s;
+    byKey.putIfAbsent('${_seriesKey(name)}#${_numberKey(n)}', () => []).add(i);
   }
 
   final out = <ArcLineMatch>[];

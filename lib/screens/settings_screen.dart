@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../providers/annuals_provider.dart';
 import '../providers/pro_provider.dart';
 import '../widgets/pro_sheet.dart';
 import 'package:flutter/services.dart';
@@ -206,6 +207,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       label: 'Grid Density',
                       value: '$density columns',
                       onTap: () => _cycleGridDensity(density),
+                    ),
+                    _ToggleRow(
+                      label: 'Count Annuals',
+                      sub: 'A series is finished once its annuals are read too',
+                      value: ref.watch(countAnnualsProvider),
+                      onChanged: ref.read(countAnnualsProvider.notifier).set,
                     ),
                     if (ref.watch(isCustomSourceProvider)) _NavRow(
                       label: 'Rename Templates',

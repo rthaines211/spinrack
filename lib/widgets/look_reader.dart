@@ -198,10 +198,9 @@ class LookEndPage extends ConsumerWidget {
 
   /// "Moth Season #5", or the issue's own name when it has no number.
   static String nameOf(SeriesIssue issue, String series) {
-    final n = issue.number;
-    return n == null || n.isEmpty || series.isEmpty
+    return !issue.isNumbered || series.isEmpty
         ? stripComicExtension(issue.name)
-        : '$series #$n';
+        : issue.nameIn(series);
   }
 
   @override
@@ -230,8 +229,7 @@ class _NextPage extends ConsumerWidget {
     final pages = next.totalPages ?? 0;
     final pace = ref.watch(readingPaceProvider);
     final name = LookEndPage.nameOf(next, card.currentSeriesName);
-    final n = card.currentNumber;
-    final done = '${n == null || n.isEmpty ? 'Issue' : 'Issue #$n'} complete.';
+    final done = '${card.currentIssueName ?? 'Issue'} complete.';
     final note = card.offlineNote;
     final left = card.totalCount - card.readCount;
 
