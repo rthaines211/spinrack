@@ -142,7 +142,9 @@ class ReaderHarness {
   ReaderHarness(this.server, this.mirrorDb, this.syncQueue, this.readerKey);
 
   ProviderContainer containerOf(WidgetTester tester) =>
-      ProviderScope.containerOf(tester.element(find.byType(ReaderScreen)));
+      // Under look D's Pro page, which covers it, the reader is offstage.
+      ProviderScope.containerOf(
+          tester.element(find.byType(ReaderScreen, skipOffstage: false)));
 
   ReaderState stateOf(WidgetTester tester) =>
       containerOf(tester).read(readerProvider(readerKey)).value!;

@@ -40,6 +40,12 @@ void main() async {
     final ofl = await rootBundle.loadString('assets/fonts/Sora-OFL.txt');
     yield LicenseEntryWithLineBreaks(['Sora (font)'], ofl);
   });
+  // What Flutter's own list can't know: the lettering font, the notices CBR
+  // reading must carry, and the panel finder.
+  LicenseRegistry.addLicense(() async* {
+    yield* Stream.fromIterable(parseBundledLicenses(
+        await rootBundle.loadString('assets/licenses.txt')));
+  });
   if (isMac) {
     LicenseRegistry.addLicense(() => bundledLicenses(bundledLicensesFile()));
   }

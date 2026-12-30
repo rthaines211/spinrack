@@ -47,23 +47,23 @@
   "library": {
     "en-US": {
       "title": "Your whole library",
-      "sub": "Komga, Kavita, OPDS or your own CBZ files"
+      "sub": "Komga, Kavita, OPDS or your own files"
     },
     "fr-FR": {
       "title": "Toute votre bibliothèque",
-      "sub": "Komga, Kavita, OPDS ou vos propres fichiers CBZ"
+      "sub": "Komga, Kavita, OPDS ou vos propres fichiers"
     },
     "es-MX": {
       "title": "Toda tu biblioteca",
-      "sub": "Komga, Kavita, OPDS o tus propios archivos CBZ"
+      "sub": "Komga, Kavita, OPDS o tus propios archivos"
     },
     "pt-BR": {
       "title": "Toda a sua biblioteca",
-      "sub": "Komga, Kavita, OPDS ou seus próprios arquivos CBZ"
+      "sub": "Komga, Kavita, OPDS ou seus próprios arquivos"
     },
     "de-DE": {
       "title": "Deine ganze Bibliothek",
-      "sub": "Komga, Kavita, OPDS oder eigene CBZ-Dateien"
+      "sub": "Komga, Kavita, OPDS oder eigene Dateien"
     }
   },
   "series_panel": {
@@ -178,24 +178,24 @@
   },
   "stats": {
     "en-US": {
-      "title": "Your reading, in numbers",
-      "sub": "Streaks and pages per day, with a card to share"
+      "title": "Your week, as a comic page",
+      "sub": "A panel for every day you read, with SpinRack Pro"
     },
     "fr-FR": {
-      "title": "Vos lectures en chiffres",
-      "sub": "Séries de jours et pages par jour, à partager"
+      "title": "Votre semaine en planche",
+      "sub": "Une case par jour de lecture, avec SpinRack Pro"
     },
     "es-MX": {
-      "title": "Tu lectura en números",
-      "sub": "Rachas y páginas por día, con tarjeta para compartir"
+      "title": "Tu semana, hecha cómic",
+      "sub": "Una viñeta por cada día que lees, con SpinRack Pro"
     },
     "pt-BR": {
-      "title": "Sua leitura em números",
-      "sub": "Sequências e páginas por dia, com cartão para compartilhar"
+      "title": "Sua semana em quadrinhos",
+      "sub": "Um quadro para cada dia de leitura, com o SpinRack Pro"
     },
     "de-DE": {
-      "title": "Dein Lesen in Zahlen",
-      "sub": "Streaks und Seiten pro Tag, mit Karte zum Teilen"
+      "title": "Deine Woche als Comicseite",
+      "sub": "Ein Panel für jeden Lesetag, mit SpinRack Pro"
     }
   },
   "pro": {
@@ -240,6 +240,72 @@
     "de-DE": {
       "title": "Große, scharfe Seiten",
       "sub": "An Bildschirm, Breite oder Höhe angepasst"
+    }
+  },
+  "import": {
+    "en-US": {
+      "title": "PDF, CBR and CBZ",
+      "sub": "Import your own files. No server needed"
+    },
+    "fr-FR": {
+      "title": "PDF, CBR et CBZ",
+      "sub": "Importez vos fichiers, sans serveur"
+    },
+    "es-MX": {
+      "title": "PDF, CBR y CBZ",
+      "sub": "Importa tus archivos, sin servidor"
+    },
+    "pt-BR": {
+      "title": "PDF, CBR e CBZ",
+      "sub": "Importe seus arquivos, sem servidor"
+    },
+    "de-DE": {
+      "title": "PDF, CBR und CBZ",
+      "sub": "Eigene Dateien importieren, ganz ohne Server"
+    }
+  },
+  "two_pages": {
+    "en-US": {
+      "title": "Two pages at once",
+      "sub": "Hold your iPad sideways, like an open comic"
+    },
+    "fr-FR": {
+      "title": "Deux pages à la fois",
+      "sub": "Tenez l'iPad à l'horizontale, comme un album ouvert"
+    },
+    "es-MX": {
+      "title": "Dos páginas a la vez",
+      "sub": "Pon tu iPad en horizontal, como un cómic abierto"
+    },
+    "pt-BR": {
+      "title": "Duas páginas de uma vez",
+      "sub": "Vire o iPad na horizontal, como um gibi aberto"
+    },
+    "de-DE": {
+      "title": "Zwei Seiten auf einmal",
+      "sub": "iPad quer halten, wie ein offenes Heft"
+    }
+  },
+  "series": {
+    "en-US": {
+      "title": "Every issue, in order",
+      "sub": "See what's read and where you stopped"
+    },
+    "fr-FR": {
+      "title": "Tous les numéros, dans l'ordre",
+      "sub": "Voyez ce qui est lu et où vous en êtes"
+    },
+    "es-MX": {
+      "title": "Cada número, en orden",
+      "sub": "Mira qué leíste y dónde te quedaste"
+    },
+    "pt-BR": {
+      "title": "Cada edição, em ordem",
+      "sub": "Veja o que já leu e onde parou"
+    },
+    "de-DE": {
+      "title": "Alle Ausgaben, der Reihe nach",
+      "sub": "Sieh, was gelesen ist und wo du warst"
     }
   }
 }
