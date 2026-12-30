@@ -11,6 +11,7 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   FlutterSecureStorage.setMockInitialValues({});
   isStore = false;
   isMac = false;
+  macOSMajor = 99; // the host's own, on Linux or an old Mac
   newLook = false;
   await testMain();
 }

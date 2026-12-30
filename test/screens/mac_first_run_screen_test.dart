@@ -216,6 +216,28 @@ void main() {
       expect(find.byType(SeriesGridTile), findsNWidgets(3));
     });
 
+    testWidgets('a scan that finds nothing says why, after a moment', (t) async {
+      final fake = await pump(t, [_comics]);
+      await t.tap(find.text('Continue'));
+      await t.pump();
+      fake.push(macStatus(state: 'running', folders: [_comics]));
+      await t.pump();
+      expect(find.text(looseComicsLine), findsNothing); // may not have begun
+      fake.push(macStatus(
+          state: 'scanning', folders: [_comics], scanned: 0, total: 40));
+      await t.pump(const Duration(seconds: 9));
+      expect(find.text(looseComicsLine), findsNothing);
+      fake.push(macStatus(state: 'running', folders: [_comics]));
+      await t.pump();
+      await t.pump(const Duration(seconds: 9));
+      expect(find.text(looseComicsLine), findsOneWidget);
+      fake.push(macStatus(
+          state: 'running', folders: [_comics], scanned: 3, total: 3));
+      await t.pump();
+      await t.pump();
+      expect(find.text(looseComicsLine), findsNothing);
+    });
+
     testWidgets('scan step syncs at most every 5 seconds', (t) async {
       final fake = await pump(t, [_comics]);
       await t.tap(find.text('Continue'));
@@ -253,6 +275,18 @@ void main() {
       await t.tap(find.text('Show'));
       await t.pump();
       expect(find.text('secret-pw'), findsOneWidget);
+    });
+
+    testWidgets('ipad step offers SpinRack to someone who lacks it', (t) async {
+      final fake = await pump(t, [_comics]);
+      await toIpad(t, fake);
+      await t.ensureVisible(find.text('Get SpinRack'));
+      await t.tap(find.text('Get SpinRack'));
+      await t.pump();
+      await t.pump();
+      expect(find.text('Get SpinRack on your iPad or iPhone'), findsOneWidget);
+      expect(find.byType(Image), findsOneWidget);
+      expect(find.text('Continue'), findsOneWidget);
     });
 
     testWidgets('ipad step without LAN', (t) async {

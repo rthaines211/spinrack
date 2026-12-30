@@ -13,9 +13,13 @@ import '../services/mac_server.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
-/// How to use the code, for the line above a [ConnectDevice].
-const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, go to Add server, '
-    'pick LCS and tap Scan the code in LCS.';
+/// How to use the code, for the line above it.
+const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, pick LCS and tap '
+    'Scan the code in LCS. If SpinRack already has a server, tap Add server '
+    'first.';
+
+/// SpinRack's App Store page, in the reader's own country's store.
+const spinRackStoreUrl = 'https://apps.apple.com/app/id6831270255';
 
 const _passwordInCodePref = 'mac_code_has_password';
 
@@ -40,12 +44,19 @@ final passwordInCodeProvider =
 /// no server to reach it says where the code will be and offers the button
 /// that gets there. It never claims that a device is connected: the server
 /// doesn't track devices.
+///
+/// "Get SpinRack" swaps all of that for the App Store's code, for someone who
+/// has LCS but not the app. Only one code is ever on screen, so nobody scans
+/// the wrong one.
 class ConnectDevice extends ConsumerStatefulWidget {
   /// How long a code with the password stays up after Show Code.
   static const showFor = Duration(minutes: 2);
 
   final MacServerStatus status;
-  const ConnectDevice({super.key, required this.status});
+
+  /// Whether [scanCodeSteps] go above the code. Off where the page says them.
+  final bool steps;
+  const ConnectDevice({super.key, required this.status, this.steps = true});
 
   @override
   ConsumerState<ConnectDevice> createState() => _ConnectDeviceState();
@@ -53,6 +64,9 @@ class ConnectDevice extends ConsumerStatefulWidget {
 
 class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   bool _showPassword = false;
+
+  /// Whether the App Store's code is up instead of the server's.
+  bool _getApp = false;
 
   /// Running while a code that holds the password is on screen.
   Timer? _shown;
@@ -70,6 +84,11 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
         _shown = Timer(ConnectDevice.showFor, _hideCode);
       });
 
+  void _setGetApp(bool on) {
+    _hideCode();
+    setState(() => _getApp = on);
+  }
+
   void _hideCode() {
     if (_shown == null) return;
     _shown?.cancel();
@@ -81,12 +100,36 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.status;
-    final c = ShopColors.watch(ref, context);
-    final mac = ref.read(macServerClientProvider);
     // The page stays mounted behind the others: don't come back to a code
     // left open.
     ref.listen(navigationProvider, (_, _) => _hideCode());
+    if (_getApp) return _GetSpinRack(onBack: () => _setGetApp(false));
+    final c = ShopColors.watch(ref, context);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.steps && widget.status.isUp) ...[
+        Text(scanCodeSteps,
+            style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+        const SizedBox(height: 12),
+      ],
+      _connect(context),
+      const SizedBox(height: 14),
+      Divider(height: 1, color: c.hair),
+      const SizedBox(height: 10),
+      Row(children: [
+        Expanded(
+          child: Text("Don't have SpinRack yet? It's a free app.",
+              style: TextStyle(fontSize: 13, color: c.t2)),
+        ),
+        const SizedBox(width: 12),
+        ShopButton('Get SpinRack', onPressed: () => _setGetApp(true)),
+      ]),
+    ]);
+  }
+
+  Widget _connect(BuildContext context) {
+    final s = widget.status;
+    final c = ShopColors.watch(ref, context);
+    final mac = ref.read(macServerClientProvider);
 
     if (!s.isUp) {
       _shown?.cancel();
@@ -200,6 +243,50 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   }
 }
 
+/// The App Store's code for SpinRack. Not a secret, so it is just there.
+class _GetSpinRack extends ConsumerStatefulWidget {
+  final VoidCallback onBack;
+  const _GetSpinRack({required this.onBack});
+
+  @override
+  ConsumerState<_GetSpinRack> createState() => _GetSpinRackState();
+}
+
+class _GetSpinRackState extends ConsumerState<_GetSpinRack> {
+  late final _qr = ref.read(macServerClientProvider).qrCode(spinRackStoreUrl);
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ShopColors.watch(ref, context);
+    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      _CodeBox(
+          qr: _qr,
+          onShow: () {},
+          label: 'QR code for SpinRack in the App Store'),
+      const SizedBox(width: 18),
+      Expanded(
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('Get SpinRack on your iPad or iPhone',
+              style: TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
+          const SizedBox(height: 4),
+          Text(
+              'Point its camera at this code to open the App Store. Then come '
+              'back here to connect.',
+              style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+          const SizedBox(height: 10),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            ShopButton('Back to My Code', onPressed: widget.onBack, primary: true),
+            ShopButton('Copy Link',
+                onPressed: () => Clipboard.setData(
+                    const ClipboardData(text: spinRackStoreUrl))),
+          ]),
+        ]),
+      ),
+    ]);
+  }
+}
+
 /// Where the code will be, and the button that gets there.
 class _Waiting extends ConsumerWidget {
   final String line;
@@ -285,7 +372,11 @@ class _CodeBox extends ConsumerWidget {
   static const _size = 156.0;
   final Future<Uint8List>? qr;
   final VoidCallback onShow;
-  const _CodeBox({required this.qr, required this.onShow});
+  final String label;
+  const _CodeBox(
+      {required this.qr,
+      required this.onShow,
+      this.label = 'QR code to connect a device'});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -319,7 +410,7 @@ class _CodeBox extends ConsumerWidget {
             ? Image.memory(snap.data!,
                 filterQuality: FilterQuality.none,
                 gaplessPlayback: true,
-                semanticLabel: 'QR code to connect a device')
+                semanticLabel: label)
             : const SizedBox.shrink(),
       ),
     );
@@ -357,13 +448,8 @@ class _ScanCodePanel extends ConsumerWidget {
           if (s == null)
             Text('Checking the server…',
                 style: TextStyle(fontSize: 13, color: c.t2))
-          else ...[
-            if (s.isUp)
-              Text(scanCodeSteps,
-                  style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
-            const SizedBox(height: 14),
+          else
             ConnectDevice(status: s),
-          ],
           const SizedBox(height: 18),
           Align(
             alignment: Alignment.centerRight,

@@ -13,6 +13,26 @@ void main() {
     isStore = false;
     isMac = false;
     isAndroid = false;
+    macOSMajor = 99;
+  });
+
+  test('macOS 13 finds no panels, so it offers no zoom', () {
+    expect(macOSMajorOf('Version 13.7.8 (Build 22H730)'), 13);
+    expect(macOSMajorOf('Version 26.6 (Build 25G80)'), 26);
+    expect(macOSMajorOf('?'), 99);
+    isMac = true;
+    macOSMajor = 13;
+    expect(onDevicePanels, isFalse);
+    expect(offersZoom(gutter: true), isFalse);
+    macOSMajor = 14;
+    expect(onDevicePanels, isTrue);
+    expect(offersZoom(gutter: true), isTrue);
+    isMac = false;
+    macOSMajor = 13;
+    expect(offersZoom(gutter: false), isTrue, reason: 'only the Mac looks at it');
+    isAndroid = true;
+    expect(offersZoom(gutter: true), isTrue);
+    expect(offersZoom(gutter: false), isFalse);
   });
 
   test('mac has on device panels', () {
