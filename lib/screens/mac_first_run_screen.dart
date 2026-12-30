@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -235,7 +237,16 @@ Widget _continue(Color accent, VoidCallback? onPressed, [String label = 'Continu
       ),
     );
 
+/// Why a folder that holds comics can give no series.
+const looseComicsLine = 'LCS lists comics that are in a folder inside the one '
+    'you picked. Put yours in a folder there, or pick the folder above it.';
+
 class _ScanStep extends ConsumerStatefulWidget {
+  /// How long a server that is up must have found nothing before
+  /// [looseComicsLine] shows: a new scan takes a moment to be reported.
+  static const emptyAfter = Duration(seconds: 8);
+
+
   final Color accent;
   final VoidCallback onContinue;
   const _ScanStep({required this.accent, required this.onContinue});
@@ -247,12 +258,36 @@ class _ScanStep extends ConsumerStatefulWidget {
 class _ScanStepState extends ConsumerState<_ScanStep> {
   DateTime? _lastSync;
 
+  /// Running while the server is up and has found nothing.
+  Timer? _emptyTimer;
+  bool _empty = false;
+
+  void _watchEmpty(MacServerStatus? s) {
+    if (s?.state != 'running' || s!.scanned > 0 || s.total > 0) {
+      _emptyTimer?.cancel();
+      _emptyTimer = null;
+      if (_empty) setState(() => _empty = false);
+    } else {
+      _emptyTimer ??= Timer(_ScanStep.emptyAfter, () {
+        if (mounted) setState(() => _empty = true);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _emptyTimer?.cancel();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
+    _watchEmpty(ref.read(macServerProvider));
     // Pull what the scan has found so far, at most every 5 s, so covers
     // fill in as they're found.
-    ref.listenManual(macServerProvider, (_, _) {
+    ref.listenManual(macServerProvider, (_, s) {
+      _watchEmpty(s);
       final now = DateTime.now();
       if (_lastSync != null && now.difference(_lastSync!) < const Duration(seconds: 5)) {
         return;
@@ -279,6 +314,10 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         FirstRunHeading('Scanning your library', line),
+        if (_empty && series.isEmpty)
+          Text(looseComicsLine,
+              style: TextStyle(
+                  fontSize: 14, height: 1.4, color: context.scheme.tx)),
         Expanded(
           child: GridView.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(

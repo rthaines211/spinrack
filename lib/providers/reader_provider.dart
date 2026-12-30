@@ -9,6 +9,7 @@ import '../models/bookmark.dart';
 import '../models/chapter.dart';
 import '../models/series.dart';
 import '../config/source_urls.dart';
+import '../config/string_utils.dart';
 import '../models/server_source.dart';
 import '../services/download_manager.dart';
 import '../services/cloud/cloud_client.dart';
@@ -30,21 +31,13 @@ import '../services/sync_queue.dart';
 import 'app_breadcrumbs.dart';
 import 'private_reading_provider.dart';
 
-String _slugify(String name) {
-  var s = name.trim().toLowerCase();
-  s = s.replaceAll(RegExp(r'[^a-z0-9]+'), '-');
-  s = s.replaceAll(RegExp(r'-{2,}'), '-');
-  s = s.replaceAll(RegExp(r'^-|-$'), '');
-  return s;
-}
-
 String? _seriesIdFromComicId(String comicId) {
   try {
     final padded = comicId.padRight((comicId.length + 3) ~/ 4 * 4, '=');
     final path = utf8.decode(base64Url.decode(padded));
     final dir = path.contains('/') ? path.substring(0, path.lastIndexOf('/')) : null;
     if (dir == null || dir.isEmpty) return null;
-    return _slugify(dir);
+    return serverSeriesSlug(dir);
   } catch (_) {
     return null;
   }

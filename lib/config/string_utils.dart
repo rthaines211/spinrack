@@ -26,3 +26,27 @@ String comicIdToPath(String comicId) {
 }
 
 final _comicFile = RegExp(r'\.(cbz|cbr|cb7|pdf|epub)$', caseSensitive: false);
+
+final _notSlug = RegExp('[^a-z0-9]+');
+final _letter = RegExp(r'\p{L}', unicode: true);
+final _latinLetter = RegExp(r'\p{Script=Latin}', unicode: true);
+
+/// A series folder's id on LCS, or null when only the server can tell: a name
+/// with letters its slug loses ("ナルト (2002)") also has a hash in its id, or
+/// an older id without one (`SlugifyName` in gutter-server's store/slug.go).
+String? serverSeriesSlug(String folder) {
+  final slug = folder
+      .trim()
+      .toLowerCase()
+      .replaceAll(_notSlug, '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  if (slug.isEmpty) return null;
+  final latin = slug.contains(RegExp('[a-z]'));
+  for (final m in _letter.allMatches(folder)) {
+    final letter = m[0]!;
+    if (letter.runes.first > 0x7f && !(latin && _latinLetter.hasMatch(letter))) {
+      return null;
+    }
+  }
+  return slug;
+}

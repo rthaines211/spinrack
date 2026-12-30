@@ -20,7 +20,6 @@ date and the PR.
 | # | Where | Item | Notes |
 |---|---|---|---|
 | 20 | LCS app | ⌘, does nothing while the Add Folder window is open | Seen on Dec 22. Settings opened from the menu once that window was cancelled. The cause isn't confirmed, and it needs a Mac to try |
-| 26 | Server | Series folders named only in other scripts (Japanese, Chinese, Korean, Cyrillic) end up as one series | Found on Dec 29. A series id keeps only a–z and 0–9 of the folder name (`SlugifyName`), so "ナルト" and "ワンピース" both get an empty id and are listed together. The fix must not change existing ids |
 
 ## To check
 
@@ -57,6 +56,7 @@ These SpinRack issues are tracked there. The link has the details.
 
 | Item | Finished |
 |---|---|
+| Folders named in Japanese, Chinese, Korean, Cyrillic and other scripts are series of their own (26) | Dec 30, 2026, [local-comic-server#27](https://github.com/rthaines211/local-comic-server/pull/27) |
 | LCS joins Kavita's volume and Specials folders into one series (25). [The rules](lcs/shipping.md#libraries-laid-out-for-komga-or-kavita) | Dec 29, 2026, on the `roadmap` branch |
 | Removing the only comics folder takes its series off the shelves | Dec 29, 2026, on the `roadmap` branch |
 | First run and the narrow rail show the LCS mark (4). The sidebar got it with the comic shop look | Dec 29, 2026, on the `roadmap` branch |

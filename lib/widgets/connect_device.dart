@@ -14,8 +14,9 @@ import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
 /// How to use the code, for the line above it.
-const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, go to Add server, '
-    'pick LCS and tap Scan the code in LCS.';
+const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, pick LCS and tap '
+    'Scan the code in LCS. If SpinRack already has a server, tap Add server '
+    'first.';
 
 /// SpinRack's App Store page, in the reader's own country's store.
 const spinRackStoreUrl = 'https://apps.apple.com/app/id6831270255';

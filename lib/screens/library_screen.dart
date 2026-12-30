@@ -10,6 +10,7 @@ import '../config/app_theme.dart';
 import '../config/flavor.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
+import 'mac_first_run_screen.dart' show looseComicsLine;
 import '../widgets/local_import_button.dart';
 import 'cloud_screens.dart';
 import '../widgets/look_controls.dart';
@@ -901,6 +902,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     unfiltered
                         ? (ref.read(isCustomSourceProvider)
                             ? 'No comics found in your library folder yet.'
+                                  '${isMac ? '\n$looseComicsLine' : ''}'
                             : 'No series found.\nAdd comics and refresh.')
                         : 'No series match the current filters.',
                     textAlign: TextAlign.center,
