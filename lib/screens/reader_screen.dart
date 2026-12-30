@@ -2433,11 +2433,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     return number.isEmpty ? '' : '#$number';
   }
 
+  /// The issue's own title, empty when it has none.
+  String _issueTitle(ComicInfo? info) {
+    final own = info?.title.trim() ?? '';
+    return own == (_seriesName ?? info?.series ?? '') ? '' : own;
+  }
+
   /// The issue's own title when it has one, else the current chapter's.
   String? _topBarLead(ReaderState state) {
-    final own = state.info?.title.trim() ?? '';
-    final series = _seriesName ?? state.info?.series ?? '';
-    if (own.isNotEmpty && own != series) return own;
+    final own = _issueTitle(state.info);
+    if (own.isNotEmpty) return own;
     return chapterTitleAt(
       mergeChapters(
         comicInfo: state.info?.chapters ?? const [],
@@ -3068,6 +3073,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       entrance: _overlayAnim,
       title: _topBarTitle(readerState.info),
       issue: _topBarIssue(readerState.info),
+      issueTitle: _issueTitle(readerState.info),
       subtitleLead: _topBarLead(readerState),
       pagesLeft: (pageCount - readerState.currentPage - 1)
           .clamp(0, pageCount),

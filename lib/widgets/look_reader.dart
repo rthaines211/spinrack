@@ -139,6 +139,11 @@ LookTitleFit fitReaderTitle(
   }
 }
 
+/// DRAFT, while Ryan picks: how the reader shows a long name. 1: smaller, then
+/// two lines. 2: the number in a tag of its own. 3: the name slides, the number
+/// stays. 4: the number and the issue's title under the name.
+int readerTitleOption = 1;
+
 /// The comic's name on the bar or above the rail, in the highlight color. A
 /// long one gets smaller, then takes two lines ([fitReaderTitle]); VoiceOver
 /// always reads all of it.
@@ -147,10 +152,25 @@ class LookReaderTitle extends ConsumerWidget {
 
   /// The end of [title] that is never cut: "#80".
   final String issue;
+
+  /// The issue's own title, for option 4.
+  final String lead;
   final double fontSize;
   final VoidCallback? onTap;
   const LookReaderTitle(this.title,
-      {super.key, this.issue = '', this.fontSize = 20, required this.onTap});
+      {super.key,
+      this.issue = '',
+      this.lead = '',
+      this.fontSize = 20,
+      this.framed = false,
+      required this.onTap});
+
+  /// In a frame of its own (iPad): the color fills all of it.
+  final bool framed;
+
+  String get _name => issue.isNotEmpty && title.endsWith(issue)
+      ? title.substring(0, title.length - issue.length).trimRight()
+      : title;
 
   static const _pad = 10.0;
 
@@ -159,7 +179,7 @@ class LookReaderTitle extends ConsumerWidget {
   /// Whether the tag fits [room] on one line, at worst a bit smaller.
   static bool fitsLine(
       BuildContext context, String title, double fontSize, double room) {
-    final size = _min(fontSize);
+    final size = readerTitleOption == 1 ? _min(fontSize) : fontSize;
     final p = TextPainter(
         text: TextSpan(
             text: title, style: lookDisplayStyle(title, fontSize: size)),
@@ -177,6 +197,92 @@ class LookReaderTitle extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fill = ref.watch(highlightProvider);
+    final on = Scheme.onAccent(fill);
+    Text words(String text, {double? size, Color? color}) => Text(text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        textScaler: _scaler(context),
+        style: lookDisplayStyle(text,
+            fontSize: size ?? fontSize, color: color ?? on));
+    const pad = EdgeInsets.fromLTRB(_pad, 6, _pad, 4);
+    final option = issue.isEmpty && readerTitleOption < 4
+        ? 1
+        : readerTitleOption;
+    final Widget? other = switch (option) {
+      2 => IntrinsicHeight(
+          child: Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+              Flexible(
+                  child: Container(
+                      constraints: BoxConstraints(minHeight: framed ? 44 : 0),
+                      color: fill,
+                      padding: pad,
+                      child: Align(widthFactor: 1, child: words(_name)))),
+              Container(
+                  color: Colors.black,
+                  padding: pad,
+                  child: Align(widthFactor: 1, child: words(issue, color: fill))),
+            ]),
+        ),
+      3 => Container(
+          color: fill,
+          padding: pad,
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(
+                child: LookSlidingName(
+                    still: words(_name),
+                    text: Text(_name,
+                        maxLines: 1,
+                        softWrap: false,
+                        textScaler: _scaler(context),
+                        style: lookDisplayStyle(_name,
+                            fontSize: fontSize, color: on)))),
+            SizedBox(width: fontSize * .3),
+            words(issue),
+          ])),
+      4 => Container(
+          color: fill,
+          padding: pad,
+          child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                words(_name),
+                if (issue.isNotEmpty || lead.isNotEmpty)
+                  Text(
+                      [issue, lead].where((s) => s.isNotEmpty).join('  '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textScaler: _scaler(context),
+                      style: TextStyle(
+                          fontSize: fontSize * .66,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                          color: on)),
+              ])),
+      _ => null,
+    };
+    if (other != null) {
+      return Semantics(
+        container: true,
+        button: onTap != null,
+        label: title,
+        hint: onTap == null ? null : 'Issue details',
+        excludeSemantics: true,
+        onTap: onTap,
+        child: LookPress(
+            onTap: onTap,
+            child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 44),
+                child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    widthFactor: 1,
+                    heightFactor: 1,
+                    child: other))),
+      );
+    }
     return Semantics(
       container: true,
       button: onTap != null,
@@ -221,6 +327,76 @@ class LookReaderTitle extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Option 3: [text] on one line that slides to its end and back when it is
+/// wider than its room. With Reduce Motion it's [still], with an ellipsis.
+class LookSlidingName extends StatefulWidget {
+  final Widget text, still;
+  const LookSlidingName({super.key, required this.text, required this.still});
+
+  @override
+  State<LookSlidingName> createState() => _LookSlidingNameState();
+}
+
+class _LookSlidingNameState extends State<LookSlidingName> {
+  final _scroll = ScrollController();
+  bool _gone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _slide());
+  }
+
+  Future<void> _slide() async {
+    while (!_gone && mounted && _scroll.hasClients) {
+      final far = _scroll.position.maxScrollExtent;
+      if (far <= 0 || lookStill(context)) return;
+      final time = Duration(milliseconds: (far / 45 * 1000).round());
+      for (final to in [far, 0.0]) {
+        await Future<void>.delayed(const Duration(milliseconds: 1500));
+        if (_gone || !_scroll.hasClients) return;
+        await _scroll.animateTo(to, duration: time, curve: Curves.linear);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _gone = true;
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => lookStill(context)
+      ? widget.still
+      : AnimatedBuilder(
+          animation: _scroll,
+          child: SingleChildScrollView(
+              controller: _scroll,
+              scrollDirection: Axis.horizontal,
+              physics: const NeverScrollableScrollPhysics(),
+              child: widget.text),
+          builder: (context, child) {
+            // Fades out on the side that has more.
+            final at = _scroll.hasClients && _scroll.position.hasContentDimensions
+                ? (_scroll.offset, _scroll.position.maxScrollExtent)
+                : (0.0, 0.0);
+            return ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (r) {
+                  final f = (22 / math.max(1, r.width)).clamp(0.0, .4);
+                  return LinearGradient(colors: [
+                    at.$1 > 0 ? Colors.transparent : Colors.black,
+                    Colors.black,
+                    Colors.black,
+                    at.$1 < at.$2 ? Colors.transparent : Colors.black,
+                  ], stops: [0, f, 1 - f, 1]).createShader(r);
+                },
+                child: child);
+          });
 }
 
 /// The words on [colors]' fill: a theme for a panel that is all one color.

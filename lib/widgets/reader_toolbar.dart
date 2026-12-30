@@ -30,6 +30,9 @@ class ReaderTopBar extends ConsumerWidget {
   /// The end of [title] that look D never cuts: "#80".
   final String issue;
 
+  /// The issue's own title.
+  final String issueTitle;
+
   /// Issue title or current chapter; shown uppercased before the time left.
   final String? subtitleLead;
 
@@ -74,6 +77,7 @@ class ReaderTopBar extends ConsumerWidget {
     super.key,
     required this.title,
     this.issue = '',
+    this.issueTitle = '',
     this.subtitleLead,
     required this.pagesLeft,
     required this.isBookmarked,
@@ -370,14 +374,16 @@ class ReaderTopBar extends ConsumerWidget {
                           // Clear of Close in the other corner.
                           constraints: BoxConstraints(
                               maxWidth: MediaQuery.sizeOf(context).width * .6),
-                          child: DecoratedBox(
-                            position: DecorationPosition.foreground,
-                            decoration: BoxDecoration(
+                          child: Container(
+                            color: accent,
+                            foregroundDecoration: BoxDecoration(
                                 border:
                                     Border.all(color: Colors.black, width: 3)),
                             child: LookReaderTitle(title,
                                 issue: issue,
+                                lead: issueTitle,
                                 fontSize: 24,
+                                framed: true,
                                 onTap: onTitleTap),
                           ),
                         ))
@@ -409,9 +415,10 @@ class ReaderTopBar extends ConsumerWidget {
               final room = box.maxWidth - 44 * (actions.length + 1) -
                   18 -
                   (sleepRemaining?.call() == null ? 0 : 34);
-              final fits = LookReaderTitle.fitsLine(context, title, size, room);
+              final fits = readerTitleOption != 4 &&
+                  LookReaderTitle.fitsLine(context, title, size, room);
               final tag = LookReaderTitle(title,
-                  issue: issue, fontSize: size, onTap: onTitleTap);
+                  issue: issue, lead: issueTitle, fontSize: size, onTap: onTitleTap);
               final row = Row(children: [
                 back,
                 const SizedBox(width: 6),
