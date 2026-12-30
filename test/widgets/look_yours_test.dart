@@ -66,8 +66,11 @@ class _Api extends ApiClient {
   Object? down;
 
   @override
-  Future<({int count, List<ReviewItem> items})> fetchReviewQueue() async =>
-      down != null ? throw down! : (count: queue.length, items: queue);
+  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
+      fetchReviewQueue() async =>
+      down != null
+          ? throw down!
+          : (count: queue.length, items: queue, waiting: 0, problem: null);
 
   Future<void> _act(String what, String id) async {
     did.add('$what $id');
@@ -79,10 +82,10 @@ class _Api extends ApiClient {
   @override
   Future<void> dontMatchReview(String id) => _act('dont', id);
   @override
-  Future<void> pinReviewVolume(String id, VolumeHit hit) =>
+  Future<void> pinReviewVolume(String id, VolumeHit hit, {bool replace = false}) =>
       _act('pin ${hit.volumeId}', id);
   @override
-  Future<List<VolumeHit>> searchReviewVolumes(String q) async => [
+  Future<List<VolumeHit>> searchReviewVolumes(String q, {String? seriesId}) async => [
         for (final (id, source) in const [('1', 'comicvine'), ('2', 'gcd')])
           VolumeHit(
               source: source,
