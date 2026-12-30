@@ -166,4 +166,3 @@ Still to do:
 
 - **Loose files** in the chosen folder itself are skipped. Both layouts can have them.
 - **Reading progress** from Komga or Kavita is a separate import through their APIs, matched by file name.
-- **EPUB**, which both serve, isn't read by LCS yet.
