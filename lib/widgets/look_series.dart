@@ -91,6 +91,9 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
   late bool _list = ref.read(sharedPrefsProvider).getBool(_listPref) ?? false;
   bool _unreadFirst = false;
 
+  /// The Annuals tab is picked.
+  bool _annualsTab = false;
+
   /// The header has scrolled away: the title moves to a bar at the top.
   bool _past = false;
   double _headerHeight = 0;
@@ -199,7 +202,6 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
         (widget.loading ? _detail.issueCount : _detail.issues.length) == 1;
     final splash = one && width < 600;
     final margin = width >= 600 ? 28.0 : 20.0;
-    final groups = _groups;
     // Lines and buttons stop short of an iPad's full width.
     Widget column(List<Widget> children) => Padding(
           padding: EdgeInsets.symmetric(horizontal: margin),
@@ -240,19 +242,15 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
       ),
       if (!one && !widget.loading) ...[
         SliverToBoxAdapter(child: _issuesHeader(context, margin)),
-        for (final (k, group) in groups.indexed) ...[
-          if (k > 0)
-            SliverToBoxAdapter(child: _annualsHeader(context, margin)),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(margin, _list ? 0 : 12, margin,
-                k == groups.length - 1
-                    ? MediaQuery.paddingOf(context).bottom + 28
-                    : 0),
-            sliver: _list
-                ? _rows(context, group)
-                : _covers(context, width, group),
-          ),
-        ],
+        SliverPadding(
+          // Each tab's tiles are its own, so they riffle and pop by themselves.
+          key: ValueKey(_onAnnuals),
+          padding: EdgeInsets.fromLTRB(margin, _list ? 0 : 12, margin,
+              MediaQuery.paddingOf(context).bottom + 28),
+          sliver: _list
+              ? _rows(context, _shown)
+              : _covers(context, width, _shown),
+        ),
       ],
     ];
   }
@@ -548,24 +546,39 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
 
   // -- Issues ---------------------------------------------------------------
 
+  /// Issues and Annuals, one at a time: annuals under a long run of issues
+  /// were a long way down.
+  bool get _tabbed => _detail.annuals.isNotEmpty && _detail.regular.isNotEmpty;
+
+  bool get _onAnnuals =>
+      _detail.annuals.isNotEmpty && (_annualsTab || _detail.regular.isEmpty);
+
   Widget _issuesHeader(BuildContext context, double margin) {
     final onDevice = ref.watch(onDeviceProvider).comicIds;
-    final issues = _groups.first;
+    final annuals = _onAnnuals;
+    final issues = _shown;
+    final read = issues.where((i) => i.status == 'completed').length;
     final here = issues.where((i) => onDevice.contains(i.id)).length;
     final n = issues.length;
     final local = ref.watch(isLocalSourceProvider);
-    return Padding(
-      padding: EdgeInsets.fromLTRB(margin, 18, margin - 10, 0),
+    final header = Padding(
+      padding: EdgeInsets.fromLTRB(margin, _tabbed ? 0 : 18, margin - 10, 0),
       child: Row(
         children: [
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const LookHeading('Issues', fontSize: 24),
+                if (!_tabbed)
+                  LookHeading(annuals ? 'Annuals' : 'Issues', fontSize: 24),
                 Text(
                     [
-                      n == 1 ? '1 issue' : '$n issues',
+                      if (annuals) ...[
+                        n == 1 ? '1 annual' : '$n annuals',
+                        if (read > 0) read == n ? 'read' : '$read read',
+                        if (!_detail.countAnnuals) 'not counted',
+                      ] else
+                        n == 1 ? '1 issue' : '$n issues',
                       if (here > 0 && !local)
                         '$here on this ${LayoutBreakpoint.deviceNoun}',
                       if (_unreadFirst) 'unread first',
@@ -575,6 +588,13 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
               ],
             ),
           ),
+          if (annuals &&
+              _detail.annualSeries.isNotEmpty &&
+              ref.watch(isCustomSourceProvider) &&
+              ref.watch(connectivityProvider))
+            LookIconButton(Icons.more_horiz_rounded,
+                label: 'Change annuals',
+                onTap: () => showAnnualSeries(this.context, _detail)),
           LookIconButton(Icons.sort_rounded,
               label: _unreadFirst ? 'Sort by number' : 'Show unread first',
               onTap: () => setState(() => _unreadFirst = !_unreadFirst)),
@@ -591,55 +611,39 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
         ],
       ),
     );
-  }
-
-  /// Over the annuals: how many, and the way to take one that isn't.
-  Widget _annualsHeader(BuildContext context, double margin) {
-    final annuals = _detail.annuals;
-    final n = annuals.length;
-    final read = annuals.where((i) => i.status == 'completed').length;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(margin, 26, margin - 10, 0),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const LookHeading('Annuals', fontSize: 24),
-                Text(
-                    [
-                      n == 1 ? '1 annual' : '$n annuals',
-                      if (read > 0) read == n ? 'read' : '$read read',
-                      if (!_detail.countAnnuals) 'not counted',
-                    ].join(', '),
-                    style: TextStyle(
-                        fontSize: 15, height: 1.35, color: context.scheme.t2)),
-              ],
+    if (!_tabbed) return header;
+    // The tabs have a row to themselves, so they stay put when a tab brings
+    // a button of its own.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: EdgeInsets.fromLTRB(margin, 18, margin, 0),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 360),
+            child: LookSegments<bool>(
+              options: const [(false, 'Issues'), (true, 'Annuals')],
+              value: annuals,
+              onChanged: (v) => setState(() {
+                if (v != _annualsTab) _riffleFrom = null;
+                _annualsTab = v;
+              }),
             ),
           ),
-          if (_detail.annualSeries.isNotEmpty &&
-              ref.watch(isCustomSourceProvider) &&
-              ref.watch(connectivityProvider))
-            LookIconButton(Icons.more_horiz_rounded,
-                label: 'Change annuals',
-                onTap: () => showAnnualSeries(this.context, _detail)),
-        ],
-      ),
+        ),
+        header,
+      ],
     );
   }
 
-  /// The regular issues, then the annuals; one group when sorted by state.
-  List<List<SeriesIssue>> get _groups => _unreadFirst || _detail.annuals.isEmpty
-      ? [_sorted]
-      : [_detail.regular, _detail.annuals];
-
-  List<SeriesIssue> get _sorted {
-    if (!_unreadFirst) return _detail.issues;
+  /// What the open tab lists.
+  List<SeriesIssue> get _shown {
+    final issues = _onAnnuals ? _detail.annuals : _detail.regular;
+    if (!_unreadFirst) return issues;
     const order = {'in_progress': 0, 'unread': 1, 'completed': 2};
     return [
       for (final status in [0, 1, 2])
-        for (final i in _detail.issues)
+        for (final i in issues)
           if ((order[i.status] ?? 1) == status) i,
     ];
   }
