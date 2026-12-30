@@ -20,7 +20,7 @@ Notes:
   English, plus "lector comic(s)" for Spanish speakers.
 - French carries the manga and vertical-scroll words. "webtoon" stands on
   vertical scroll mode; remove it if that mode goes.
-- Not used: `epub`, `pdf`,
+- Not used: `epub`,
   competitor names and publisher names.
 - English (UK/Australia/Canada) fields replace the U.S. field in those
   stores, so they would need the full U.S. set; not added.
@@ -38,8 +38,8 @@ locale before it goes into App Store Connect.** Nothing here is uploaded yet.
 |---|---|---|---|
 | French | `fr-FR` | `manhwa,manhua,vertical,scroll,bd,bande,dessinee,lecteur,volume,chapter,series,rtl,zoom,spread` | 93 |
 | Spanish (Mexico) | `es-MX` | `selfhosted,nas,homelab,collection,stats,streak,queue,bookmark,lector,tracker,unread,sync,vinetas` | 96 |
-| Portuguese (Brazil) | `pt-BR` | `manga,quadrinhos,gibi,comics,ler,cbz,cbr,quadro,zoom,offline,baixar,sincronizar,servidor,nas,opds` | 97 |
-| German | `de-DE` | `manga,lesen,leser,cbz,cbr,graphic,novel,panel,zoom,offline,download,sync,server,nas,webtoon,opds` | 96 |
+| Portuguese (Brazil) | `pt-BR` | `manga,quadrinhos,gibi,comics,ler,cbz,cbr,quadro,zoom,offline,baixar,sincronizar,servidor,pdf,opds` | 97 |
+| German | `de-DE` | `manga,lesen,leser,cbz,cbr,graphic,novel,panel,zoom,offline,download,sync,server,nas,webtoon,opds,pdf` | 100 |
 
 Notes:
 - French and Spanish (Mexico) keep the keyword strings from the table above
@@ -52,7 +52,7 @@ Notes:
   Kavita", so `leitor`, `hq`, `comic` and `reader` are not in the fields.
 - Screen labels that the app shows in English (Panels, Aa, Up Next, Read)
   stay in English in the release notes: the app has no translations.
-- The same limits apply as for English: no `epub`, `pdf`, competitor
+- The same limits apply as for English: no `epub`, competitor
   names or publisher names. "webtoon" stands on vertical scroll mode.
 - `opds` is in every translated keyword field (1.0.3 adds OPDS servers).
   English has it in the subtitle ("CBZ, Komga, Kavita & OPDS"), so it is
@@ -61,3 +61,8 @@ Notes:
 2026-11-26: French and Spanish (Mexico) fields no longer repeat words from the
 English Option A field or subtitle (`webtoon`, `library`, `opds`, `comics`). See
 `listing-refresh-2026-11.md`.
+
+2026-12-29 (1.2): the app opens PDF now, so `pdf` is in the English field (in
+place of `guided`, which `panel` covers), German (added) and Portuguese (in
+place of `nas`). French and Spanish (Mexico) stay: the US store reads them
+beside English, so a repeated word is wasted.

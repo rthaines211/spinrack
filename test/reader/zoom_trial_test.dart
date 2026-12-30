@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/settings_provider.dart';
+import 'package:comic_reader_app/widgets/look_wall.dart';
+import 'package:comic_reader_app/widgets/pro_sheet.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
 import 'fake_comic_server.dart';
@@ -11,7 +13,24 @@ import 'harness.dart';
 
 /// A free user gets guided zoom in three issues: the first one opened, with
 /// zoom turned on for them, then the next ones it is on in.
+/// In both looks: the App Store app has look D since 1.2.
 void main() {
+  for (final look in [false, true]) {
+    group(look ? 'look D:' : 'old look:', () {
+      setUp(() => newLook = look);
+      tearDown(() => newLook = false);
+      _tests();
+    });
+  }
+}
+
+/// No covers to read from the device for the Pro page's wall.
+List<dynamic> get _overrides => [
+  proStoreProvider.overrideWithValue(FakeProStore()),
+  wallCoversProvider.overrideWith((_) async => const []),
+];
+
+void _tests() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory env;
   late FakeComicServer server;
@@ -37,7 +56,7 @@ void main() {
         server: server,
         tempDir: env,
         extraPrefs: {'zoom_trial_comic': 'c1'},
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(zoomOf(tester, h), 'panels');
     await disposeReader(tester);
@@ -48,7 +67,7 @@ void main() {
     final h = await pumpReader(tester,
         server: server,
         tempDir: env,
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(zoomOf(tester, h), 'panels');
     expect((await SharedPreferences.getInstance()).getStringList(zoomTrialKey), ['c1']);
@@ -61,13 +80,13 @@ void main() {
         server: server,
         tempDir: env,
         extraPrefs: {'zoom_trial_comic': 'another'},
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(zoomOf(tester, h), 'panels');
     expect((await SharedPreferences.getInstance()).getStringList(zoomTrialKey),
         ['another', 'c1']);
     expect(find.textContaining('free for this issue (2 of 3)'), findsOneWidget);
-    expect(find.text('SpinRack Pro'), findsNothing);
+    expect(find.byType(ProSheet), findsNothing);
     await disposeReader(tester);
   });
 
@@ -77,10 +96,10 @@ void main() {
         server: server,
         tempDir: env,
         extraPrefs: {'zoom_trial_comics': ['a']},
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(zoomOf(tester, h), 'off');
-    expect(find.text('SpinRack Pro'), findsNothing);
+    expect(find.byType(ProSheet), findsNothing);
     await disposeReader(tester);
   });
 
@@ -90,10 +109,10 @@ void main() {
         server: server,
         tempDir: env,
         extraPrefs: {'zoom_trial_comics': used},
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(zoomOf(tester, h), 'off');
-    expect(find.text('SpinRack Pro'), findsNothing);
+    expect(find.byType(ProSheet), findsNothing);
     await disposeReader(tester);
   });
 
@@ -102,10 +121,10 @@ void main() {
         server: server,
         tempDir: env,
         extraPrefs: {'zoom_trial_comics': used},
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(zoomOf(tester, h), 'off');
-    expect(find.text('SpinRack Pro'), findsOneWidget);
+    expect(find.byType(ProSheet), findsOneWidget);
     expect(find.textContaining('free for 3 issues'), findsOneWidget);
     await disposeReader(tester);
   });
@@ -115,10 +134,10 @@ void main() {
         server: server,
         tempDir: env,
         extraPrefs: {'zoom_trial_comics': used, 'zoom_trial_offer_shown': true},
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(zoomOf(tester, h), 'off');
-    expect(find.text('SpinRack Pro'), findsNothing);
+    expect(find.byType(ProSheet), findsNothing);
     expect(find.textContaining('free for 3 issues'), findsOneWidget);
     await disposeReader(tester);
   });
@@ -128,7 +147,7 @@ void main() {
         server: server,
         tempDir: env,
         extraPrefs: {'zoom_trial_comics': used, 'pro_unlocked': true},
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(zoomOf(tester, h), 'panels');
     await disposeReader(tester);

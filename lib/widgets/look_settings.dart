@@ -264,10 +264,11 @@ class LookSettingsPage extends ConsumerWidget {
               value: ref.watch(gridDensityProvider),
               onChanged: ref.read(gridDensityProvider.notifier).select,
             )),
-        LookSwitchRow('Old look',
-            subtitle: 'SpinRack as it was before',
-            value: false,
-            onChanged: ref.read(newLookProvider.notifier).useOldLook),
+        if (NewLookNotifier.offersOldLook)
+          LookSwitchRow('Old look',
+              subtitle: 'SpinRack as it was before',
+              value: false,
+              onChanged: ref.read(newLookProvider.notifier).useOldLook),
       ]),
       // Hidden until the reader's settings load, so that a save can't write
       // defaults over the rest of them.

@@ -2,7 +2,7 @@
 
 Ryan's pick of Dec 29 2026 for the iPhone and iPad app: white paper, black ink, the cover as big as it goes, and the cover's color only on a stripe and the main button. Android shares the code and gets it too. The Mac (LCS) keeps its comic shop look.
 
-It is built in eight steps, one pull request each, behind a switch. App Store users see nothing of it until step 8.
+It was built in eight steps behind a switch. App Store users have it since 1.2 (step 8).
 
 1. Shared parts: the switch, themes, cover color, and `look_parts.dart`
 2. Read
@@ -11,11 +11,11 @@ It is built in eight steps, one pull request each, behind a switch. App Store us
 5. Stats and reading history
 6. Queues, Downloads, Servers
 7. Everything else
-8. Release: on for everyone, old look and switch deleted
+8. Release (1.2): on for everyone. The App Store app has no "Old look"; the personal build keeps it. The old screens' code stays for now, because the Mac app uses much of it: deleting the rest is its own change, after 1.2
 
 ## The switch
 
-`newLook` (`lib/config/flavor.dart`) is on in the personal build and off in the store build. Screens read `newLookProvider`, which is also off on the Mac and after "Old look" in Settings (pref `old_look`). `flutter_test_config.dart` sets `newLook = false`, so the suite keeps testing what App Store users see; look D tests set it true and reset it.
+`newLook` (`lib/config/flavor.dart`) is on in every build since 1.2. Screens read `newLookProvider`, which is off on the Mac and after "Old look" in the personal build's Settings (pref `old_look`). `flutter_test_config.dart` sets `newLook = false`, so the suite keeps testing the old screens; look D tests set it true and reset it, and `test/store_look_test.dart` tests the App Store app as it ships.
 
 ## Colors
 

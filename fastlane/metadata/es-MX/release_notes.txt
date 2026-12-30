@@ -1,10 +1,14 @@
-Manga: el zoom guiado ahora recorre las viñetas de derecha a izquierda cuando lees en ese sentido. En una página doble empieza por la página derecha.
+SpinRack estrena diseño.
 
-Los tiempos de lectura aprenden tu ritmo. Después de unas cuantas sesiones, cada estimación de la app se basa en lo rápido que lees.
+Las portadas van primero. Read se abre con el cómic que estás leyendo, lo más grande posible, y cada página toma una franja de color de su portada. La biblioteca, las páginas de las series, el lector, las colas, las descargas y los ajustes se rediseñaron con el mismo estilo. Elige blanco, oscuro o sepia, o deja que siga a tu dispositivo.
 
-Los ajustes del lector ahora se despliegan desde el botón Aa y siguen abiertos cuando cambias entre Pages y Scroll.
+Más formas de traer tus cómics, sin servidor:
+• Importa archivos PDF y CBR, no solo CBZ
+• Importa desde Dropbox, Google Drive, OneDrive o iCloud Drive con la app Archivos
+• Importa una carpeta completa de una vez, si tu nube lo permite
 
-Correcciones y detalles:
-• En iPhone, el título del cómic ahora aparece en la parte superior del lector. All pages, Issue details y Credits están en •••
-• Al pasar de Scroll a Pages te quedas en la página que estabas leyendo
-• Con Reducir movimiento activado en los ajustes de tu dispositivo, las portadas, la pantalla de inicio y las animaciones de carga se mantienen tranquilas
+En iPad: lee dos páginas lado a lado. Ponlo en horizontal, toca Aa y elige Two Pages.
+
+También hay de nuevo:
+• La biblioteca y las páginas de las series muestran quién hizo un cómic, cuándo salió y sus géneros
+• Con Pro, Stats dibuja tu semana como una página de cómic, con una viñeta por cada día que leíste
