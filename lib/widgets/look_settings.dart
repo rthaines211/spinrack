@@ -16,7 +16,9 @@ import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/free_shelf_provider.dart';
 import '../providers/grid_density_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/new_look_provider.dart';
+import '../providers/private_reading_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
@@ -28,6 +30,7 @@ import '../screens/arcs_screen.dart';
 import '../screens/downloads_screen.dart';
 import '../screens/free_shelf_screen.dart';
 import '../screens/label_screen.dart';
+import '../screens/locked_series_screen.dart';
 import '../screens/log_viewer_screen.dart';
 import '../screens/queues_screen.dart';
 import '../screens/remote_screen.dart';
@@ -35,6 +38,7 @@ import '../screens/rename_templates_screen.dart';
 import '../screens/servers_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/stats_screen.dart';
+import '../services/device_lock.dart';
 import 'focus_tap.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
@@ -45,6 +49,7 @@ import 'look_theme.dart';
 import 'privacy_sheet.dart';
 import 'pro_sheet.dart';
 import 'reader_settings_form.dart' show sleepSettingsRows;
+import 'series_lock.dart';
 import 'spinrack_mark.dart';
 import 'this_week_card.dart';
 
@@ -92,12 +97,11 @@ class LookMorePage extends ConsumerWidget {
     final online = ref.watch(connectivityProvider);
     final gutter = ref.watch(gutterFeaturesProvider);
     final week = ref.watch(readTabProvider.select((d) => d.value?.stats));
-    final downloads = ref.watch(downloadStateProvider).value;
-    final waiting = downloads?.queue.length ?? 0;
-    final here = downloads?.completed
-            .where((i) => i.status == DownloadStatus.completed)
-            .length ??
-        0;
+    final downloads = ref.watch(shownDownloadsProvider).state;
+    final waiting = downloads.queue.length;
+    final here = downloads.completed
+        .where((i) => i.status == DownloadStatus.completed)
+        .length;
     final queues = ref.watch(queuesProvider).value?.length ?? 0;
     final server = ref.watch(activeSourceProvider);
     final s = context.scheme;
@@ -343,12 +347,14 @@ class LookSettingsPage extends ConsumerWidget {
               onTap: () =>
                   _push(context, const LogViewerScreen(), '/log-viewer')),
         ]),
+      if (canReadPrivately)
+        const LookGroup('Privacy', children: [PrivacyRows()]),
       LookGroup('About', children: [
         if (isStore)
           LookRow('SpinRack Pro',
               trailing: _Next(ref.watch(proProvider) ? 'Unlocked' : null),
               onTap: () => showProSheet(context)),
-        LookRow('Privacy',
+        LookRow('Privacy policy',
             trailing: const _Next(),
             onTap: () => showLookSheet<void>(
                 context, (_) => const LookPrivacySheet())),
@@ -386,6 +392,54 @@ class LookSettingsPage extends ConsumerWidget {
           ],
         );
       }),
+    );
+  }
+}
+
+/// Locked series and private reading, in Settings of either look.
+class PrivacyRows extends ConsumerWidget {
+  const PrivacyRows({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final locked = ref.watch(lockedCountProvider);
+    final reading = ref.watch(privateReadingProvider);
+    final name = ref.watch(unlockNameProvider).value ?? 'Face ID';
+    final kept = reading.places.length;
+    final opds = ref.watch(activeSourceProvider).type == SourceType.opds;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (canLockSeries)
+          LookRow('Locked series',
+              subtitle: 'Hidden until you unlock them with $name',
+              trailing: _Next(locked == 0 ? null : '$locked'),
+              onTap: () => _push(
+                  context, const LockedSeriesScreen(), '/locked-series')),
+        LookSwitchRow('Read everything privately',
+            subtitle: 'No history, no stats, not on Read, and your server '
+                "isn't told. Your place stays on this "
+                '${LayoutBreakpoint.deviceNoun}.'
+                '${opds ? ' A Kavita catalog still counts the pages it '
+                    'sends.' : ''}',
+            value: reading.always, onChanged: (on) {
+          if (on && !requirePro(context, ref, reason: privateReadingIsPro)) {
+            return;
+          }
+          ref.read(privateReadingProvider.notifier).setAlways(on);
+        }),
+        if (kept > 0)
+          LookRow('Forget private places',
+              subtitle: '$kept ${kept == 1 ? 'comic' : 'comics'} left part '
+                  'way', onTap: () async {
+            final ok = await confirmLook(context,
+                title: 'Forget them?',
+                body: 'The comics you left part way in private reading open '
+                    'at the start again.',
+                action: 'Forget private places');
+            if (ok) ref.read(privateReadingProvider.notifier).forgetAll();
+          }),
+      ],
     );
   }
 }

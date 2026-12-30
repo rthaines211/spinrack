@@ -10,6 +10,7 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
+import '../services/device_lock.dart';
 import '../services/review_prompt.dart';
 import '../providers/new_look_provider.dart';
 import 'guided_zoom_preview.dart';
@@ -29,6 +30,8 @@ List<(IconData, String)> get _features => [
   (Icons.menu_book_outlined, 'Page curl'),
   (Icons.dns_outlined, 'More than one server'),
   (Icons.insights_outlined, 'Reading stats'),
+  if (canLockSeries)
+    (Icons.lock_outline, 'Locked series and private reading'),
 ];
 
 /// True when Pro is unlocked; otherwise opens the paywall and returns false.

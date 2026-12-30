@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/models/creator.dart';
 import 'package:comic_reader_app/models/creator_profile.dart';
 import 'package:comic_reader_app/models/series.dart';
@@ -61,6 +62,7 @@ void main() {
   }) {
     requests = [];
     final container = ProviderContainer(overrides: [
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
         gutterFeaturesProvider.overrideWithValue(true),
       apiClientProvider.overrideWithValue(ApiClient(
         baseUrl: 'http://test',
@@ -195,6 +197,7 @@ void main() {
     final fake = _FakeConnectivity(false);
     var calls = 0;
     final container = ProviderContainer(overrides: [
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
         gutterFeaturesProvider.overrideWithValue(true),
       connectivityProvider.overrideWith(() => fake),
       apiClientProvider.overrideWithValue(ApiClient(

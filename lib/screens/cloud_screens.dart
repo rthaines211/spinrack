@@ -11,6 +11,8 @@ import '../providers/source_provider.dart';
 import '../services/reading_order.dart';
 import '../services/cloud/cloud_drive.dart';
 import '../services/local_import.dart' show compareNatural;
+import '../widgets/series_lock.dart' show privateReadingIsPro;
+import '../widgets/pro_sheet.dart';
 import '../widgets/cover_flight_route.dart';
 import '../widgets/look_controls.dart';
 import '../widgets/look_library.dart';
@@ -245,7 +247,10 @@ class CloudBrowsePage extends ConsumerWidget {
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverToBoxAdapter(
-                child: LookPageHead(path.isNotEmpty
+                // A folder of only a locked series, open when it was locked,
+                // doesn't keep its name either.
+                child: LookPageHead(path.isNotEmpty &&
+                        (all == null || names.isNotEmpty || here.isNotEmpty)
                     ? p.posix.basename(path)
                     : (top?.isWhole ?? true)
                         ? cloud
@@ -316,20 +321,23 @@ class _CloudTile extends ConsumerWidget {
       currentPage: at?.currentPage,
       totalPages: at?.totalPages,
     );
+    void open({bool private = false}) =>
+        Navigator.of(context).push(readerRoute<void>(
+          context,
+          comicId: comic.comicId,
+          builder: (_) => ReaderScreen(
+            comicId: comic.comicId,
+            comicPath: comic.file.name,
+            seriesId: comic.seriesId,
+            seriesName: comic.seriesName,
+            initialPage: done ? 0 : at?.currentPage ?? 0,
+            private: private,
+          ),
+        ));
     return LookIssueTile(
       issue: issue,
       titled: mixed,
-      onTap: () => Navigator.of(context).push(readerRoute<void>(
-        context,
-        comicId: comic.comicId,
-        builder: (_) => ReaderScreen(
-          comicId: comic.comicId,
-          comicPath: comic.file.name,
-          seriesId: comic.seriesId,
-          seriesName: comic.seriesName,
-          initialPage: done ? 0 : at?.currentPage ?? 0,
-        ),
-      )),
+      onTap: open,
       onLongPress: () {
         HapticFeedback.mediumImpact();
         showLookSheet<void>(
@@ -338,6 +346,11 @@ class _CloudTile extends ConsumerWidget {
               issue: issue,
               seriesId: comic.seriesId,
               seriesName: comic.seriesName,
+              onPrivate: () {
+                if (requirePro(context, ref, reason: privateReadingIsPro)) {
+                  open(private: true);
+                }
+              },
               page: context),
         );
       },

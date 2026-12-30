@@ -9,6 +9,7 @@ import UserNotifications
   private var pdfBridge: PdfBridge?
   private var purchaseIntentBridge: PurchaseIntentBridge?
   private var serverCodeScanner: ServerCodeScanner?
+  private var deviceLock: DeviceLock?
 
   override func application(
     _ application: UIApplication,
@@ -58,6 +59,7 @@ import UserNotifications
     pdfBridge = PdfBridge(messenger: engineBridge.applicationRegistrar.messenger())
     purchaseIntentBridge = PurchaseIntentBridge(messenger: engineBridge.applicationRegistrar.messenger())
     serverCodeScanner = ServerCodeScanner(messenger: engineBridge.applicationRegistrar.messenger())
+    deviceLock = DeviceLock(messenger: engineBridge.applicationRegistrar.messenger())
     PushBridge.shared.attach(messenger: engineBridge.applicationRegistrar.messenger())
     // Sleep timer -> Shortcuts app (shortcuts:// run-shortcut URL).
     FlutterMethodChannel(

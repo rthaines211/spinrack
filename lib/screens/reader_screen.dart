@@ -88,7 +88,11 @@ import '../config/layout_breakpoint.dart';
 import '../services/sleep_timer.dart';
 import '../services/sleep_shortcut.dart';
 import '../services/bedtime_reminder.dart';
+import '../services/device_lock.dart';
 import '../services/reading_session_tracker.dart';
+import '../providers/lock_provider.dart';
+import '../providers/private_reading_provider.dart';
+import '../widgets/series_lock.dart' show privateReadingIsPro;
 import '../services/reader_screen_controller.dart';
 import '../services/chapter_merge.dart';
 import '../widgets/chapter_list_sheet.dart';
@@ -146,6 +150,10 @@ class ReaderScreen extends ConsumerStatefulWidget {
   final String? seriesId;
   final String? seriesName;
 
+  /// Keeps no history and tells no server ([PrivateReadingNotifier]). A comic
+  /// left part way privately, or with every comic private, needs no asking.
+  final bool private;
+
   const ReaderScreen({
     super.key,
     required this.comicId,
@@ -155,6 +163,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
     this.currentIssueIndex,
     this.seriesId,
     this.seriesName,
+    this.private = false,
   });
 
   @override
@@ -166,6 +175,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   Color get accent => lookOn(context)
       ? ref.watch(highlightProvider)
       : ref.watch(accentProvider).value ?? AppTheme.accent;
+
+  /// The page this reader opens at.
+  late final int _startPage;
+  late bool _private;
+  late final PrivateComics _privateComics;
+  late final LockedPlaces _places;
 
   bool _showToolbar = false;
   // Mac: the page-jump field is open (⌘G opens it, Esc closes it).
@@ -396,6 +411,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _comicPath = widget.comicPath;
     _seriesIssues = widget.seriesIssues;
     _currentIssueIndex = widget.currentIssueIndex;
+    final privacy = ref.read(privateReadingProvider.notifier);
+    _private = widget.private || privacy.opensPrivately(_comicId);
+    privacy.set(_comicId, _private);
+    _startPage = (_private ? privacy.placeOf(_comicId) : null) ??
+        widget.initialPage;
+    _privateComics = ref.read(privateComicsProvider);
+    if (_private) _privateComics.onScreen.value++;
+    _places = ref.read(lockedPlacesProvider)..enter(this, () => _seriesId);
     // Openers that only know the file (Read home, Files) leave these out:
     // the comic's folder is its series.
     final folder = seriesFromComicPath(_comicPath);
@@ -407,7 +430,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         if (mounted) setState(() => _seriesId ??= id);
       }).ignore();
     }
-    _pageController = PageController(initialPage: widget.initialPage);
+    _pageController = PageController(initialPage: _startPage);
     if (isMac) {
       _readerChannel.setMethodCallHandler(_onReaderChannel);
       _progressWatch = ref
@@ -449,8 +472,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _sessionTracker = ReadingSessionTracker(
       comicId: _comicId,
       deriveSeriesId: _deriveSeriesId,
-      initialPage: widget.initialPage,
-    );
+      initialPage: _startPage,
+    )..private = _private;
     _screenController = ReaderScreenController();
     SleepTimer.instance.attach(
       this,
@@ -597,6 +620,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       ref.read(readerProvider(_readerKey).notifier).releaseHold();
       _showWarningIfInLead(); // carried over from the previous reader
       _maybeBedtimeReminder();
+      // With every comic private, a note on each would only be in the way.
+      if (_private && !ref.read(privateReadingProvider).always) {
+        _clipHint('Reading privately');
+      }
       final settings = ref.read(settingsProvider).value;
       if (settings == null) return;
       if (settings.keepScreenOn) {
@@ -626,9 +653,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     WidgetsBinding.instance.removeObserver(this);
     SleepTimer.instance.detach(this);
     _bedtimeSnooze?.cancel();
+    _places.leave(this);
+    if (_private) _privateComics.onScreen.value--;
 
     // Use captured values — ref is invalid after unmount
     if (_localPagesPath != null &&
+        !_private &&
         autoCleanupDeletes(
           enabled: _autoCleanupCapture,
           isLocal: _isLocalCapture,
@@ -641,7 +671,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // whole files, a CBR or PDF in a cloud).
     _downloadManagerCapture?.discardTemporary(_comicId, _sourceIdCapture);
 
-    final currentPage = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+    final currentPage = _lastReaderStateCapture?.currentPage ?? _startPage;
     _sessionTracker.endSessionWithPage(currentPage);
     _pageController.dispose();
     _spreadController?.dispose();
@@ -682,7 +712,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final currentPage = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+    final currentPage = _lastReaderStateCapture?.currentPage ?? _startPage;
     // Not on inactive: in iPhone Duo / iPad Split View the reader stays on
     // screen while inactive, and Control Center or a notification only
     // makes it inactive. Only a real pause ends the session.
@@ -1379,8 +1409,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// The page on screen. Reader state lags the PageView until the first
   /// post-frame goToPage, so prefer the controller, then initialPage.
   int get _shownPage => _pageController.hasClients
-      ? (_pageController.page?.round() ?? widget.initialPage)
-      : widget.initialPage;
+      ? (_pageController.page?.round() ?? _startPage)
+      : _startPage;
 
   /// Set when a settings change arrives while the page is zoomed; applied on unzoom.
   bool _bubbleStepsStale = false;
@@ -1886,7 +1916,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // Before the first report the provider's page is still its starting 0.
     final page = _initialPageApplied || _scrollReported
         ? readerState.currentPage
-        : widget.initialPage;
+        : _startPage;
     if (_spreadController == null) {
       _units = units;
       _spreadController = PageController(initialPage: _spreadIndex(units, page));
@@ -2231,13 +2261,21 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   Future<void> _markCurrentCompletedAndFlushSession() async {
-    if (_completionFlushed) return;
-    _completionFlushed = true;
+    // A private comic does this each time: going back from the end page keeps
+    // its place again, and there is nothing here to count twice.
+    if (_completionFlushed && !_private) return;
+    _completionFlushed = !_private;
     // Reached the end: drop the chip, the hold and any queued mid-issue save,
     // so nothing written after this can undo the completion.
     if (_jumpOrigin != null && mounted) setState(() => _jumpOrigin = null);
     ref.read(readerProvider(_readerKey).notifier)
         .releaseHold(cancelPendingSave: true);
+    // Finished privately is not finished: no mark, no queue moves on, nothing
+    // is counted. Only the place goes, so it opens at the start again.
+    if (_private) {
+      ref.read(privateReadingProvider.notifier).forgetPlace(_comicId);
+      return;
+    }
     final state = ref.read(readerProvider(_readerKey)).value;
     final pageCount = state?.info?.pageCount ?? 0;
     if (pageCount > 0) {
@@ -2281,7 +2319,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     final currentPage =
-        _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+        _lastReaderStateCapture?.currentPage ?? _startPage;
     _sessionTracker.endSessionWithPage(currentPage);
   }
 
@@ -2316,6 +2354,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           currentIssueIndex: newIndex,
           seriesId: _seriesId,
           seriesName: _seriesName,
+          private: _private,
         ),
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
           opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOut),
@@ -2582,6 +2621,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onFixBalloons:
           fixPage == null ? null : () => _fixPage(fixPage, LabelMode.balloons),
       onCredits: _showCredits,
+      onPrivate: canReadPrivately ? _turnPrivate : null,
+      private: _private,
       sheetTitle: sheetTitle,
       // The bar shows the moon only while the timer runs.
       onSleepTimer:
@@ -2589,6 +2630,25 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               ? _onMoonTap
               : null,
     );
+  }
+
+  /// Private reading on or off, from here on in this comic.
+  Future<void> _turnPrivate() async {
+    if (!_private && !requirePro(context, ref, reason: privateReadingIsPro)) {
+      return;
+    }
+    final on = !_private;
+    final page = _lastReaderStateCapture?.currentPage ?? _startPage;
+    setState(() => _private = on);
+    _privateComics.onScreen.value += on ? 1 : -1;
+    // This sitting so far goes unrecorded too; going back starts a new one.
+    _sessionTracker.private = on;
+    if (!on) _sessionTracker.resume(page);
+    _clipHint(on
+        ? 'Reading privately. Only your place is kept, on this '
+            '${LayoutBreakpoint.deviceNoun}.'
+        : 'Saving your progress again');
+    await ref.read(readerProvider(_readerKey).notifier).setPrivate(on);
   }
 
   void _showMoreMenu() {
@@ -2752,7 +2812,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // The series page covers the reader: show the status bar, stop counting
     // reading time and release the wakelock until it pops. The sleep
     // deadline keeps running.
-    final page = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+    final page = _lastReaderStateCapture?.currentPage ?? _startPage;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _sessionTracker.pause(page);
     _screenController.setKeepScreenOn(false);
@@ -2774,7 +2834,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (!mounted || result == SeriesDetailScreen.replacedResult) return;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
     _sessionTracker.resume(
-        _lastReaderStateCapture?.currentPage ?? widget.initialPage);
+        _lastReaderStateCapture?.currentPage ?? _startPage);
     // Back to reading: restore per the setting whether or not the timer
     // fired meanwhile, and show a warning that came due on the series page.
     _restoreWakelock();
@@ -2836,7 +2896,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     hideChrome();
     await ref.read(readerProvider(_readerKey).notifier).saveProgressNow();
     if (!mounted) return;
-    final page = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+    final page = _lastReaderStateCapture?.currentPage ?? _startPage;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _sessionTracker.pause(page);
     _screenController.setKeepScreenOn(false);
@@ -2846,7 +2906,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (!mounted) return;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
     _sessionTracker.resume(
-        _lastReaderStateCapture?.currentPage ?? widget.initialPage);
+        _lastReaderStateCapture?.currentPage ?? _startPage);
     _restoreWakelock();
     _showWarningIfInLead();
   }
@@ -3096,10 +3156,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         // jumping controller to provider's default (0)
         if (!_initialPageApplied) {
           _initialPageApplied = true;
-          if (widget.initialPage > 0 &&
-              current == widget.initialPage &&
+          if (_startPage > 0 &&
+              current == _startPage &&
               !_scrollReported) {
-            ref.read(readerProvider(_readerKey).notifier).goToPage(widget.initialPage);
+            ref.read(readerProvider(_readerKey).notifier).goToPage(_startPage);
             return;
           }
         }
@@ -3168,6 +3228,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       entrance: _overlayAnim,
       title: _topBarTitle(readerState),
       subtitleLead: _topBarLead(readerState),
+      private: _private,
       pagesLeft: (pageCount - readerState.currentPage - 1)
           .clamp(0, pageCount),
       accent: accent,
@@ -3230,7 +3291,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               // still at 0, so use the page the reader was opened at.
               initialPage: _initialPageApplied || _scrollReported
                   ? readerState.currentPage
-                  : widget.initialPage,
+                  : _startPage,
               pageAspect: _knownPageAspect(readerState.currentPage),
               cleanup: cleanup,
               onPageChanged: (page) {
@@ -3700,7 +3761,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       hasNextIssue: _nextReadable(readerState).issue != null,
       readingMode: settings.readingMode,
     );
-    ref.read(remoteSessionProvider).publishState(snapshot);
+    // The server passes it on to the remote: a private comic stays here.
+    if (!_private) ref.read(remoteSessionProvider).publishState(snapshot);
 
     return isMac ? _macKeys(wrapped) : wrapped;
   }

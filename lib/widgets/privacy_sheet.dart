@@ -14,6 +14,10 @@ const privacyPolicyText =
     'The camera is used only when you tap Scan the code in LCS, to read your '
     "server's address, and its password if you put it there, from its QR code. "
     'No picture is saved or sent.\n\n'
+    'Face ID, Touch ID and your passcode are checked by your device when you '
+    'lock a series or open a locked one. SpinRack only learns whether it was '
+    'you. Your locks, and the page you left a comic you read privately, stay '
+    'on your device.\n\n'
     'Questions or problems: open an issue at '
     'https://github.com/rthaines211/spinrack/issues';
 

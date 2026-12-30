@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:comic_reader_app/providers/lock_provider.dart';
+import 'package:comic_reader_app/services/series_locks.dart';
 import 'package:comic_reader_app/config/app_theme.dart';
 import 'package:comic_reader_app/config/cloud_keys.dart';
 import 'package:comic_reader_app/config/flavor.dart';
@@ -413,6 +415,62 @@ void main() {
           await _settle(t, 30);
           expect(find.byType(LookIssueTile), findsNWidgets(3));
           await _finish(t);
+        });
+
+        testWidgets('leave out a locked series, and the folder of only that',
+            (t) async {
+          final e = await _env(t);
+          await _sync(t, e);
+          final saga = e.container.listen(cloudFilesProvider, (_, _) {});
+          final all = (await t.runAsync(() => e.container.read(cloudFilesProvider.future)))!;
+          saga.close();
+          final ids = {
+            for (final f in all)
+              if (f.seriesName == 'Saga' || f.seriesName == 'Owl') f.seriesId,
+          };
+          expect(ids, hasLength(2));
+          e.container
+              .read(sharedPrefsProvider)
+              .setString(seriesLocksKey(e.source.id), SeriesLocks(ids: ids).encode());
+          e.container.invalidate(seriesLocksProvider);
+          await _pump(t, e, const CloudBrowsePage());
+          expect(find.text('Saga'), findsNothing);
+          expect(find.text('Mixed'), findsOneWidget);
+          expect(find.text('1 comic'), findsOneWidget);
+          await _finish(t);
+        });
+
+        testWidgets("a folder open when its series is locked loses its name",
+            (t) async {
+          final e = await _env(t);
+          await _sync(t, e);
+          await _pump(t, e, const CloudBrowsePage(path: 'Saga'));
+          expect(find.text('Saga'), findsOneWidget);
+          final id = e.container.read(cloudFilesProvider).value!
+              .firstWhere((f) => f.seriesName == 'Saga')
+              .seriesId;
+          e.container
+              .read(sharedPrefsProvider)
+              .setString(seriesLocksKey(e.source.id), SeriesLocks(ids: {id}).encode());
+          e.container.invalidate(seriesLocksProvider);
+          await _settle(t);
+          expect(find.text('Saga'), findsNothing);
+          expect(find.byType(LookIssueTile), findsNothing);
+          await _finish(t);
+        });
+
+        testWidgets('read a comic privately', (t) async {
+          final e = await _env(t);
+          await _sync(t, e);
+          await _pump(t, e, const CloudBrowsePage(path: 'Saga'));
+          await t.longPress(find.text('#1'));
+          await _settle(t);
+          await t.tap(find.text('Read privately'));
+          await t.pump();
+          await t.pump(const Duration(milliseconds: 100));
+          expect(t.widget<ReaderScreen>(find.byType(ReaderScreen)).private, isTrue);
+          await disposeReader(t);
+          await t.pump(const Duration(minutes: 1)); // the opening's time limit
         });
 
         testWidgets('are there offline', (t) async {

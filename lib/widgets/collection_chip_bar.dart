@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/collection_provider.dart';
+import '../providers/lock_provider.dart';
 
 class CollectionChipBar extends ConsumerWidget {
   final Color accent;
@@ -12,7 +13,7 @@ class CollectionChipBar extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final collectionsAsync = ref.watch(collectionsProvider);
+    final collectionsAsync = ref.watch(shownCollectionsProvider);
     final activeId = ref.watch(activeCollectionProvider);
 
     return collectionsAsync.when(

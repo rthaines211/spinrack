@@ -67,9 +67,9 @@ class _MoreScreenState extends ConsumerState<MoreScreen> {
     // Remote and Stats need the server: hidden offline.
     final online = ref.watch(connectivityProvider);
     final gutter = ref.watch(gutterFeaturesProvider);
-    final downloadState = ref.watch(downloadStateProvider);
-    final queueCount = downloadState.value?.queue.length ?? 0;
-    final completedCount = downloadState.value?.completed.length ?? 0;
+    final downloadState = ref.watch(shownDownloadsProvider).state;
+    final queueCount = downloadState.queue.length;
+    final completedCount = downloadState.completed.length;
     final totalDownloads = queueCount + completedCount;
     // A 401 means the server answered but rejected our credentials: say so,
     // rather than calling a reachable server offline.

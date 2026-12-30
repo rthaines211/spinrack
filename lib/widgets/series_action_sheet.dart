@@ -25,6 +25,7 @@ void showIssueActionSheet({
   required String seriesId,
   SeriesDetail? detail,
   required Color accent,
+  VoidCallback? onPrivate,
 }) {
   HapticFeedback.mediumImpact();
   final own = detail == null ? null : annualSeriesOf(detail, issue);
@@ -53,6 +54,17 @@ void showIssueActionSheet({
                   fontSize: 16,
                   fontWeight: FontWeight.w600)),
           const SizedBox(height: 16),
+          if (onPrivate != null)
+            ListTile(
+              leading:
+                  Icon(Icons.visibility_off_outlined, color: ctx.scheme.t2),
+              title: Text('Read Privately',
+                  style: TextStyle(color: ctx.scheme.tx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                onPrivate();
+              },
+            ),
           if (issue.status != 'completed')
             ListTile(
               leading: const Icon(Icons.check_circle, color: AppTheme.green),

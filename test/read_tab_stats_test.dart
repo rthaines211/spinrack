@@ -1,3 +1,4 @@
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/models/stats_summary.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
@@ -69,6 +70,7 @@ void main() {
     await db.setSyncState('last_server_time', '1');
     final api = _FakeApi();
     final c = ProviderContainer(overrides: [
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
       sharedPrefsProvider.overrideWithValue(prefs),
       mirrorDbProvider.overrideWithValue(db),
       apiClientProvider.overrideWithValue(api),

@@ -1,0 +1,323 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../config/layout_breakpoint.dart';
+import '../config/scheme.dart';
+import '../models/series.dart';
+import '../providers/library_provider.dart';
+import '../providers/lock_provider.dart';
+import '../providers/private_reading_provider.dart';
+import '../services/device_lock.dart';
+import '../services/series_locks.dart';
+import 'look_controls.dart';
+import 'look_library.dart' show lookMargin;
+import 'look_parts.dart';
+import 'pro_sheet.dart';
+
+const locksArePro = 'Locking series is part of Pro.';
+const privateReadingIsPro = 'Private reading is part of Pro.';
+
+String get _device => LayoutBreakpoint.deviceNoun;
+
+void _say(ScaffoldMessengerState? messenger, String text) => messenger
+  ?..hideCurrentSnackBar()
+  ..showSnackBar(SnackBar(content: Text(text)));
+
+/// Shows the locked series, once Face ID (or the passcode) says yes. True when
+/// they are showing.
+Future<bool> openLocks(BuildContext context, WidgetRef ref) async {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final result = await ref
+      .read(locksOpenProvider.notifier)
+      .open('Show your locked series');
+  if (result == UnlockResult.noPasscode) {
+    _say(messenger,
+        'This $_device has no passcode, so your locked series are open.');
+  }
+  return result != UnlockResult.no;
+}
+
+/// Whether a first lock can be made: Pro, and a device that can ask who is
+/// there. Asks once, so nobody locks series away behind a Face ID that
+/// doesn't work.
+Future<bool> readyToLock(BuildContext context, WidgetRef ref) async {
+  if (!requirePro(context, ref, reason: locksArePro)) return false;
+  if (!ref.read(seriesLocksProvider).isEmpty) return true;
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  final result = await ref
+      .read(locksOpenProvider.notifier)
+      .ask('Lock series in SpinRack');
+  if (result == UnlockResult.noPasscode) {
+    _say(messenger,
+        'Set a passcode on this $_device first, in its Settings app.');
+  }
+  return result == UnlockResult.ok;
+}
+
+/// Locks [series], or takes its lock off, from its menu.
+Future<void> setSeriesLock(BuildContext context, WidgetRef ref, Series series,
+    {required bool locked}) async {
+  final navigator = Navigator.of(context);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  // The menu, and the tile it came from, can be gone once this is done.
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (locked && !await readyToLock(context, ref)) return;
+  HapticFeedback.mediumImpact();
+  container.read(seriesLocksProvider.notifier).setLocked(series, locked);
+  if (!locked) {
+    _say(messenger, '${series.name} is no longer locked.');
+    return;
+  }
+  // Its own page can't stay up once it is hidden.
+  if (container.read(hiddenSeriesProvider).ids.contains(series.id) &&
+      container.read(lockedPlacesProvider).showsAny({series.id})) {
+    navigator.popUntil((r) => r.isFirst);
+  }
+  _say(messenger,
+      '${series.name} is locked. Find it under Locked, at the end of the Library.');
+}
+
+/// "Lock with Face ID" or "Take the lock off", for a series' menu. Nothing
+/// where series can't be locked.
+class SeriesLockRow extends ConsumerWidget {
+  final String seriesId;
+
+  /// Closes the menu, then runs what it is given.
+  final void Function(VoidCallback act) then;
+
+  /// The page under the menu.
+  final BuildContext page;
+  final WidgetRef pageRef;
+  const SeriesLockRow(
+      {super.key,
+      required this.seriesId,
+      required this.then,
+      required this.page,
+      required this.pageRef});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!canLockSeries) return const SizedBox.shrink();
+    final series = ref
+        .watch(wholeLibraryProvider)
+        .value
+        ?.where((m) => m.series.id == seriesId)
+        .firstOrNull
+        ?.series;
+    if (series == null) return const SizedBox.shrink();
+    final locks = ref.watch(seriesLocksProvider);
+    final locked = locks.covers(series);
+    final name = ref.watch(unlockNameProvider).value ?? 'Face ID';
+    return LookRow(
+      locked ? 'Take the lock off' : 'Lock with $name',
+      icon: locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+      subtitle: switch (locks.ruleFor(series)) {
+        final rule? => 'Locked by your rule for ${rule.name}',
+        null => null,
+      },
+      onTap: () =>
+          then(() => setSeriesLock(page, pageRef, series, locked: !locked)),
+    );
+  }
+}
+
+/// The end of the Library: how many series are locked, and the way to them.
+class LockedRow extends ConsumerWidget {
+  const LockedRow({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = ref.watch(lockedCountProvider);
+    if (n == 0) return const SizedBox.shrink();
+    final open = ref.watch(locksOpenProvider);
+    final minutes = ref.watch(lockDelayProvider);
+    final margin = lookMargin(context);
+    return Padding(
+      padding: EdgeInsets.fromLTRB(margin, 0, margin, 28),
+      child: Column(children: [
+        const LookRule(),
+        open
+            ? LookRow(
+                'Your locked series are showing',
+                icon: Icons.lock_open_rounded,
+                subtitle: minutes == 0
+                    ? 'They hide when you leave SpinRack'
+                    : 'They hide after $minutes minutes away',
+                trailing: LookWord('Hide now',
+                    onTap: ref.read(locksOpenProvider.notifier).close),
+                onTap: null,
+              )
+            : LookRow(
+                'Locked',
+                icon: Icons.lock_rounded,
+                subtitle: '$n series',
+                onTap: () => openLocks(context, ref),
+              ),
+      ]),
+    );
+  }
+}
+
+/// Around the whole app: closes the locks when the app is left, and covers a
+/// locked comic or series that is open when that happens.
+class LockKeeper extends ConsumerStatefulWidget {
+  final GlobalKey<NavigatorState> navigator;
+  final Widget child;
+  const LockKeeper({super.key, required this.navigator, required this.child});
+
+  @override
+  ConsumerState<LockKeeper> createState() => _LockKeeperState();
+}
+
+class _LockKeeperState extends ConsumerState<LockKeeper> {
+  AppLifecycleListener? _life;
+  bool _covered = false;
+
+  /// The app went to the background since it last came back.
+  bool _left = false;
+  late final ValueNotifier<int> _private;
+
+  /// For [_tellCover], which a reader calls as it closes, with the app too.
+  late final ProviderContainer _container;
+
+  @override
+  void initState() {
+    super.initState();
+    _container = ProviderScope.containerOf(context, listen: false);
+    _private = ref.read(privateComicsProvider).onScreen
+      ..addListener(_tellCover);
+    if (!canLockSeries) return;
+    _life = AppLifecycleListener(
+      // Not onInactive: Face ID's own prompt, Control Center and Split View
+      // make the app inactive while it stays on screen.
+      onHide: () {
+        _left = true;
+        ref.read(locksOpenProvider.notifier).left();
+      },
+      onResume: _back,
+    );
+  }
+
+  @override
+  void dispose() {
+    _life?.dispose();
+    _private.removeListener(_tellCover);
+    super.dispose();
+  }
+
+  /// The picture in the app switcher shows neither a locked series nor a comic
+  /// being read privately.
+  void _tellCover() {
+    if (!canLockSeries) return;
+    _container.read(deviceLockProvider).coverWhenLeft(
+        _container.read(locksOpenProvider) || _covered || _private.value > 0);
+  }
+
+  Future<void> _back() async {
+    // Face ID's prompt going away comes here too, and must not ask again.
+    if (!_left) return;
+    _left = false;
+    ref.read(locksOpenProvider.notifier).returned();
+    // Let what was hidden leave the screen before the cover comes off.
+    await WidgetsBinding.instance.endOfFrame;
+    await Future<void>.delayed(const Duration(milliseconds: 150));
+    if (!mounted) return;
+    await ref.read(deviceLockProvider).uncover();
+    if (_covered && mounted) await _open();
+  }
+
+  void _onOpen(bool? was, bool open) {
+    _tellCover();
+    if (open) {
+      if (_covered) setState(() => _covered = false);
+      return;
+    }
+    if (was != true) return;
+    final hidden = ref.read(hiddenSeriesProvider);
+    if (hidden.isEmpty) return;
+    if (ref.read(lockedPlacesProvider).showsAny(hidden.ids)) {
+      setState(() => _covered = true);
+    } else {
+      // A menu or a sheet can be about a locked series.
+      widget.navigator.currentState?.popUntil((r) => r is! PopupRoute);
+    }
+    final filter = ref.read(libraryFilterProvider);
+    final names = ref.read(libraryFilterProvider.notifier);
+    if (hidden.locksName(LockBy.publisher, filter.publisher)) {
+      names.setPublisher(null);
+    }
+    if (hidden.locksName(LockBy.genre, filter.genre)) names.setGenre(null);
+  }
+
+  Future<void> _open() =>
+      ref.read(locksOpenProvider.notifier).open('Go on with this comic');
+
+  void _leave() {
+    widget.navigator.currentState?.popUntil((r) => r.isFirst);
+    setState(() => _covered = false);
+    _tellCover();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!canLockSeries) return widget.child;
+    ref.listen(locksOpenProvider, _onOpen);
+    // Kept up to date while the locks are open too, when nothing else asks:
+    // what a rule covers must be known the moment they close.
+    ref.listen(lockedSeriesIdsProvider, (_, _) {});
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        ExcludeFocus(
+          excluding: _covered,
+          child: ExcludeSemantics(excluding: _covered, child: widget.child),
+        ),
+        if (_covered)
+          Positioned.fill(
+              child: LockCover(onOpen: _open, onLeave: _leave)),
+      ],
+    );
+  }
+}
+
+/// Over a locked comic or series, until Face ID says yes.
+class LockCover extends ConsumerWidget {
+  final VoidCallback onOpen, onLeave;
+  const LockCover({super.key, required this.onOpen, required this.onLeave});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final name = ref.watch(unlockNameProvider).value ?? 'Face ID';
+    return Material(
+      color: context.scheme.bg,
+      child: SafeArea(
+        child: Center(
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.lock_rounded, size: 64, color: context.scheme.tx),
+                  LookMessage(
+                    title: 'Locked',
+                    line: 'You left SpinRack with a locked series open.',
+                    actions: [
+                      LookButton(
+                          label: 'Open with $name',
+                          icon: Icons.lock_open_rounded,
+                          colors: highlightStripe(ref),
+                          onTap: onOpen),
+                      LookPlainButton('Go to the Library', onTap: onLeave),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

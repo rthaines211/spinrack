@@ -28,6 +28,7 @@ import 'source_provider.dart';
 import '../services/mirror/mirror_database.dart';
 import '../services/sync_queue.dart';
 import 'app_breadcrumbs.dart';
+import 'private_reading_provider.dart';
 
 String _slugify(String name) {
   var s = name.trim().toLowerCase();
@@ -139,8 +140,12 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
   // dispose-flush actually save instead of silently throwing.
   late MirrorDatabase _mirrorDb;
   late AppBreadcrumbsNotifier _breadcrumbs;
+  late PrivateReadingNotifier _privacy;
   Timer? _saveTimer;
   ({String comicId, int currentPage, int totalPages})? _pendingSave;
+
+  /// Where this comic stood before it was opened: what going private puts back.
+  ({int currentPage, int totalPages})? _before;
 
   /// While set, progress saves write this page instead of the current one:
   /// an undoable jump isn't "where I'm reading" until the reader reads on.
@@ -165,6 +170,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     _syncQueue = ref.read(syncQueueProvider);
     _mirrorDb = ref.read(mirrorDbProvider);
     _breadcrumbs = ref.read(appBreadcrumbsProvider.notifier);
+    _privacy = ref.read(privateReadingProvider.notifier);
     // read, not watch: only the initial info fetch needs it, and a flip
     // mid-read rebuilt the notifier at page 0, then saved page 0 as progress.
     final isOnline = ref.read(connectivityProvider);
@@ -185,6 +191,10 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         // Whole-container teardown — breadcrumbs already disposed.
       }
     });
+
+    if (await _mirrorDb.progressForComic(comicId) case final row?) {
+      _before = (currentPage: row.currentPage, totalPages: row.totalPages);
+    }
 
     late final source = ref.read(activeSourceProvider);
 
@@ -321,8 +331,9 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       },
     );
 
+    // The breadcrumbs land in the crash log: a private comic has no id there.
     ref.read(appBreadcrumbsProvider.notifier).readerOpened(
-      comicId: comicId,
+      comicId: _privacy.covers(comicId) ? 'private' : comicId,
       totalPages: pageCount,
       initialPage: 0,
     );
@@ -365,7 +376,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     state = AsyncData(
         current.copyWith(currentPage: clamped, isOnLastPage: onLastPage));
     ref.read(appBreadcrumbsProvider.notifier).readerPageTurn(
-      comicId: current.comicId,
+      comicId: _privacy.covers(comicId) ? 'private' : comicId,
       page: clamped,
     );
     _scheduleSave();
@@ -504,6 +515,11 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       totalPages = pending.totalPages;
     }
     _pendingSave = null;
+    // Read privately: the page is kept on the device, and nowhere else.
+    if (_privacy.covers(comicId)) {
+      _privacy.savePlace(comicId, currentPage, totalPages);
+      return;
+    }
     lastWrittenPage = currentPage;
     // Progress only — chapters are NOT carried here. They persist separately via
     // _persistChapters() so a routine progress save can never wipe the chapter
@@ -551,8 +567,16 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     }
     if (current.info == null) return;
     final comicId = current.comicId;
-    final currentPage = _progressPage(current);
-    final totalPages = current.info!.pageCount;
+    var currentPage = _progressPage(current);
+    var totalPages = current.info!.pageCount;
+    if (_privacy.covers(comicId)) {
+      // Chapters are saved with a place. Privately that is the normal one,
+      // left as it was; with none, the chapters last until the comic closes.
+      final normal = await _mirrorDb.progressForComic(comicId);
+      if (normal == null || !ref.mounted) return;
+      currentPage = normal.currentPage;
+      totalPages = normal.totalPages;
+    }
     final chapters = current.chapters;
     lastWrittenPage = currentPage;
     final chaptersJson = chapters.map((c) => c.toJson()).toList();
@@ -583,6 +607,59 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
   }
 
   Future<void> saveProgressNow() => _saveProgress();
+
+  /// Goes private part way through a comic, or back. Going private takes back
+  /// what this sitting saved: the comic leaves Read, or returns to the page it
+  /// had. Going back saves the page on screen like any other.
+  Future<void> setPrivate(bool on) async {
+    if (_privacy.covers(comicId) == on) return;
+    _saveTimer?.cancel();
+    _privacy.set(comicId, on);
+    if (!on) _privacy.forgetPlace(comicId);
+    await _saveProgress();
+    if (on) await _takeBack();
+  }
+
+  Future<void> _takeBack() async {
+    final now = await _mirrorDb.progressForComic(comicId);
+    final before = _before;
+    if (now == null ||
+        (now.currentPage == before?.currentPage &&
+            now.totalPages == before?.totalPages)) {
+      return;
+    }
+    if (before == null) {
+      await _mirrorDb.deleteProgressLocal(comicId);
+      try {
+        await _client.batchDeleteProgress([comicId]);
+      } catch (_) {
+        await _syncQueue?.enqueue({
+          'type': 'progress_delete',
+          'payload': {'comic_id': comicId},
+        });
+      }
+      return;
+    }
+    await _mirrorDb.saveProgressLocal(
+        comicId: comicId,
+        currentPage: before.currentPage,
+        totalPages: before.totalPages);
+    try {
+      await _client.updateProgress(
+          comicId: comicId,
+          currentPage: before.currentPage,
+          totalPages: before.totalPages);
+    } catch (_) {
+      await _syncQueue?.enqueue({
+        'type': 'progress',
+        'payload': {
+          'comic_id': comicId,
+          'current_page': before.currentPage,
+          'total_pages': before.totalPages,
+        },
+      });
+    }
+  }
 }
 
 /// Why a comic couldn't be opened, in words for the reader's dead end.

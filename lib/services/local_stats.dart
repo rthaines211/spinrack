@@ -2,6 +2,7 @@ import '../models/reading_session.dart';
 import '../models/series.dart';
 import '../models/stats_summary.dart';
 import 'local_session_store.dart';
+import 'mirror/library_view.dart' show splitCreators;
 
 String _day(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -131,6 +132,50 @@ StatsSummary computeLocalStats(
     ],
   );
 }
+
+/// [summary] with no trace of the [hidden] series: their rows go, and so does
+/// a genre, publisher or writer that only they have. The pages and hours still
+/// count. [library] is all of it.
+StatsSummary hideFromStats(
+    StatsSummary summary, Set<String> hidden, Iterable<Series> library) {
+  String key(String s) => s.trim().toLowerCase();
+  final shown = <String>{}, only = <String>{};
+  for (final s in library) {
+    (hidden.contains(s.id) ? only : shown).addAll([
+      for (final g in s.genres) 'g:${key(g)}',
+      'p:${key(s.publisher ?? '')}',
+      for (final w in splitCreators(s.writer)) 'w:${key(w)}',
+      'w:${key(s.writer ?? '')}',
+    ]);
+  }
+  only.removeAll(shown);
+  List<NameCount> keep(String kind, List<NameCount> all) => [
+        for (final n in all)
+          if (!only.contains('$kind:${key(n.name)}')) n,
+      ];
+  return summary.copyWith(
+    topSeries: [
+      for (final s in summary.topSeries)
+        if (!hidden.contains(s.seriesId)) s,
+    ],
+    topGenres: keep('g', summary.topGenres),
+    topPublishers: keep('p', summary.topPublishers),
+    topWriters: keep('w', summary.topWriters),
+  );
+}
+
+/// [s] as pages and minutes only, for a locked series' part of a day.
+ReadingSession withoutName(ReadingSession s) => ReadingSession(
+      id: s.id,
+      comicId: '',
+      seriesId: '',
+      seriesName: '',
+      comicName: 'A locked series',
+      coverUrl: '',
+      startedAt: s.startedAt,
+      pagesRead: s.pagesRead,
+      durationS: s.durationS,
+    );
 
 /// One page of on-device sessions, newest first, named from [library].
 ({List<ReadingSession> sessions, int total}) localHistory(

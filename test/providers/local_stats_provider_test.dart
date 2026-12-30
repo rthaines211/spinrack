@@ -2,9 +2,9 @@ import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
-import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/stats_provider.dart';
 import 'package:comic_reader_app/services/local_session_store.dart';
@@ -19,10 +19,11 @@ void main() {
         comicId: 'b1', seriesId: 's1', startedAt: DateTime.now(),
         pagesRead: 12, durationS: 300));
     final c = ProviderContainer(overrides: [
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
       isCustomSourceProvider.overrideWithValue(false),
       localSessionStoreProvider.overrideWithValue(store),
       apiClientProvider.overrideWith((_) => throw StateError('no network')),
-      mirrorLibraryProvider.overrideWith((_) => Stream.value([
+      wholeLibraryProvider.overrideWith((_) => Stream.value([
             MirrorSeries(
                 series: Series(
                     id: 's1', name: 'Saga', folderPath: '', issueCount: 3,

@@ -13,10 +13,13 @@ import '../services/cloud/cloud_client.dart' show cloudFileId;
 import '../services/cloud/cloud_drive.dart';
 import '../services/cloud/clouds.dart';
 import '../services/page_fetcher.dart';
+import '../services/device_lock.dart';
 import '../services/download_manager.dart';
+import '../services/series_locks.dart';
 import '../services/mirror/cover_syncer.dart' show evictCover;
 import 'local_import_provider.dart' show pdfPagesProvider;
 import 'mirror_provider.dart';
+import 'lock_provider.dart';
 import 'providers.dart';
 import 'source_provider.dart';
 import 'cache_providers.dart';
@@ -172,6 +175,41 @@ final downloadStateProvider = StreamProvider<DownloadManagerState>((ref) {
   final manager = ref.watch(downloadManagerProvider);
   if (manager == null) return const Stream.empty();
   return manager.stateStream;
+});
+
+/// [downloadStateProvider] without the locked series, and the room those take:
+/// what the pages about downloads list.
+final shownDownloadsProvider =
+    Provider<({DownloadManagerState state, int lockedBytes})>((ref) {
+  final state =
+      ref.watch(downloadStateProvider).value ?? const DownloadManagerState();
+  if (ref.watch(locksOpenProvider)) return (state: state, lockedBytes: 0);
+  final here = ref.watch(activeSourceIdProvider);
+  final hidden = ref.watch(hiddenSeriesProvider).ids;
+  final comics = ref.watch(hiddenComicsProvider).value ?? const {};
+  final prefs = ref.watch(sharedPrefsProvider);
+  // What is coming in can be from another server, with its own locks.
+  final others = <String, Set<String>>{};
+  bool locked(DownloadItem i) =>
+      i.sourceId == here && comics.contains(i.comicId) ||
+      (i.sourceId == here
+          ? hidden
+          : others[i.sourceId] ??= canLockSeries
+              ? SeriesLocks.decode(prefs.getString(seriesLocksKey(i.sourceId)))
+                  .lockedIn(null)
+              : const {})
+      .contains(i.seriesId);
+  return (
+    state: DownloadManagerState(
+        queue: state.queue.where((i) => !locked(i)).toList(),
+        completed: state.completed.where((i) => !locked(i)).toList()),
+    lockedBytes: state.completed
+        .where((i) =>
+            i.sourceId == here &&
+            i.status == DownloadStatus.completed &&
+            locked(i))
+        .fold(0, (n, i) => n + i.totalBytes),
+  );
 });
 
 /// Get the local pages directory path for a completely downloaded comic.

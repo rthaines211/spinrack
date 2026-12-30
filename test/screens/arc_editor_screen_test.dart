@@ -1,3 +1,4 @@
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/user_arc_provider.dart';
@@ -42,6 +43,7 @@ void main() {
     final actions = _FakeActions();
     await t.pumpWidget(ProviderScope(
       overrides: [
+        hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
         mirrorDbProvider.overrideWithValue(db),
         userArcActionsProvider.overrideWithValue(actions),
       ],

@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/models/download_item.dart';
 import 'package:comic_reader_app/providers/accent_provider.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
@@ -45,8 +47,12 @@ DownloadItem _item(String source, String comic, String name) => DownloadItem(
     );
 
 Future<void> _pump(WidgetTester tester, {required bool local}) async {
+  SharedPreferences.setMockInitialValues({});
+  final prefs = await SharedPreferences.getInstance();
   await tester.pumpWidget(ProviderScope(
     overrides: [
+      sharedPrefsProvider.overrideWithValue(prefs),
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
       activeSourceIdProvider.overrideWith(_Active.new),
       isLocalSourceProvider.overrideWithValue(local),
       accentProvider.overrideWith(_Accent.new),

@@ -739,7 +739,13 @@ class PanelPage extends ConsumerWidget {
             width: 900,
             // Past the logo's top edge, where the picture starts.
             alignment: const Alignment(0, -.55),
-            urls: [source.page(id, 0), ref.watch(issueCoverUrlProvider(id))],
+            // A locked series' day has no picture.
+            urls: [
+              if (id.isNotEmpty) ...[
+                source.page(id, 0),
+                ref.watch(issueCoverUrlProvider(id)),
+              ],
+            ],
           ),
         ));
       },
@@ -1245,7 +1251,8 @@ class _RecentHistory extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _Heading('Reading history'),
-        _Days(newest, more: state.total > newest.length),
+        _Days(newest,
+            more: state.hasMore || state.sessions.length > newest.length),
         const SizedBox(height: 14),
         LookPlainButton('See all of it', onTap: onAll),
       ],

@@ -6,6 +6,7 @@ import '../services/mirror/library_view.dart';
 import 'annuals_provider.dart';
 import 'mac_server_provider.dart';
 import 'download_provider.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
 
@@ -78,6 +79,7 @@ final libraryFilterProvider =
 final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
   if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
   final db = ref.watch(mirrorDbProvider);
+  final hidden = ref.watch(hiddenSeriesProvider);
   final filter = ref.watch(libraryFilterProvider);
   // Watched only for the "On iPad" view, so download progress doesn't
   // re-run the library query otherwise.
@@ -94,7 +96,8 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
             await db.getSyncState('last_server_time') == null) {
           return null;
         }
-        return applyLibraryFilter(all, filter, onDevice: onDevice);
+        return applyLibraryFilter(hidden.leaveOut(all), filter,
+            onDevice: onDevice);
       })
       .where((result) => result != null)
       .cast<List<Series>>();

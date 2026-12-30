@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/models/server_source.dart';
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
@@ -232,6 +233,7 @@ void main() {
     File('${dir.path}/new.jpg').writeAsBytesSync([1, 2, 3]);
 
     final c = ProviderContainer(overrides: [
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
       docsDirProvider.overrideWith((ref) async => docs.path),
       activeSourceProvider.overrideWithValue(source),
       mirrorDbProvider.overrideWithValue(db),
@@ -247,6 +249,7 @@ void main() {
 
   test('the provider has nothing to show without a server', () async {
     final c = ProviderContainer(overrides: [
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
       docsDirProvider.overrideWith((ref) async => '/nowhere'),
       activeSourceProvider.overrideWithValue(const ServerSource(
           id: 'blank', name: '', type: SourceType.custom,

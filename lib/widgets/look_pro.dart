@@ -7,6 +7,7 @@ import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
+import '../services/device_lock.dart';
 import 'guided_zoom_preview.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
@@ -144,6 +145,12 @@ class LookProPage extends ConsumerWidget {
           'And your reading history',
         ),
         (Icons.dns_rounded, 'More than one server', "Home, work, a friend's"),
+        if (canLockSeries)
+          (
+            Icons.lock_rounded,
+            'Locked series and private reading',
+            'Hide series behind Face ID, or read and leave no history',
+          ),
       ];
 
   @override

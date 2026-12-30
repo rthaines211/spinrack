@@ -16,7 +16,6 @@ import '../providers/library_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
-import '../services/download_manager.dart';
 import '../widgets/cover_flight_route.dart';
 import '../widgets/look_downloads.dart';
 import 'reader_screen.dart';
@@ -53,8 +52,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   @override
   Widget build(BuildContext context) {
     if (ref.watch(newLookProvider)) return const LookDownloadsPage();
-    final state =
-        ref.watch(downloadStateProvider).value ?? const DownloadManagerState();
+    final (:state, :lockedBytes) = ref.watch(shownDownloadsProvider);
     // Only the active source's comics: rows open, name and order through it
     // (comic and series ids can collide across servers).
     final sourceId = ref.watch(activeSourceIdProvider);
@@ -109,7 +107,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                   onRemove: _remove,
                 ),
               ),
-            if (state.queue.isEmpty && done.isEmpty && failed.isEmpty)
+            if (lockedBytes > 0)
+              _label(context, 'Locked series · ${formatBytes(lockedBytes)}')
+            else if (state.queue.isEmpty && done.isEmpty && failed.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(

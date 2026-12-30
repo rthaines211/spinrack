@@ -15,7 +15,9 @@ import '../services/sync_queue.dart';
 import '../services/sync_queue_drainer.dart';
 import 'cache_providers.dart';
 import 'download_provider.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
+import 'private_reading_provider.dart';
 import 'providers.dart';
 import 'source_provider.dart';
 
@@ -93,11 +95,22 @@ class ServerActions {
         name: found.name,
         isDefault: old?.isDefault ?? false);
     final wasActive = old != null && _ref.read(activeSourceProvider).id == old.id;
+    if (old != null) _keepLocks(old, fresh);
     list.add(fresh);
     if (old == null || wasActive) {
       _ref.read(activeSourceIdProvider.notifier).select(fresh.id);
     }
     if (old != null) await _forget(old.id);
+  }
+
+  /// A server that moved keeps its locks: they must not come off by
+  /// themselves. A series locked by hand keeps its lock where the server
+  /// still gives it the same id.
+  void _keepLocks(ServerSource from, ServerSource to) {
+    if (from.type != to.type) return;
+    final prefs = _ref.read(sharedPrefsProvider);
+    final locks = prefs.getString(seriesLocksKey(from.id));
+    if (locks != null) prefs.setString(seriesLocksKey(to.id), locks);
   }
 
   /// Adds the "On this device" source next to any servers and switches to
@@ -233,6 +246,9 @@ class ServerActions {
       Clouds.forget(id);
     }
     _ref.read(sourceListProvider.notifier).remove(id);
+    final prefs = _ref.read(sharedPrefsProvider);
+    await prefs.remove(seriesLocksKey(id));
+    await prefs.remove(privatePlacesKey(id));
     try {
       await _ref.read(downloadManagerProvider)?.deleteSource(id);
     } catch (e) {

@@ -1,6 +1,7 @@
 // lib/widgets/series_detail_panel.dart
 import 'dart:async';
 import 'pro_sheet.dart';
+import 'series_lock.dart' show privateReadingIsPro;
 import '../config/source_urls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,7 @@ import '../providers/mirror_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../screens/reader_screen.dart';
 import '../screens/series_detail_screen.dart';
+import '../services/device_lock.dart';
 import '../services/issue_gaps.dart';
 import '../services/reading_order.dart';
 import 'look_controls.dart';
@@ -289,6 +291,9 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
         resume: resumeIssue,
         onClose: widget.onClose,
         onOpen: (issue, {page}) => _openIssue(detail, issue, page: page),
+        onOpenPrivately: !canReadPrivately
+            ? null
+            : (issue) => _openPrivately(detail, issue)?.call(),
         onDownload: () => _downloadSeries(detail),
       );
     }
@@ -634,6 +639,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
               onLongPress: () => showIssueActionSheet(
                 context: context, ref: ref, issue: issue,
                 seriesId: widget.seriesId, detail: detail, accent: widget.accent,
+                onPrivate: _openPrivately(detail, issue),
               ),
             );
             return RiffleEntry(
@@ -696,6 +702,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
           onLongPress: () => showIssueActionSheet(
             context: context, ref: ref, issue: issue,
             seriesId: widget.seriesId, detail: detail, accent: widget.accent,
+            onPrivate: _openPrivately(detail, issue),
           ),
         );
         if (!isDownloaded) {
@@ -707,7 +714,18 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
     );
   }
 
-  void _openIssue(SeriesDetail detail, SeriesIssue issue, {int? page}) {
+  /// Opens [issue] in private reading. Null where there is none.
+  VoidCallback? _openPrivately(SeriesDetail detail, SeriesIssue issue) =>
+      !canReadPrivately
+          ? null
+          : () {
+              if (requirePro(context, ref, reason: privateReadingIsPro)) {
+                _openIssue(detail, issue, private: true);
+              }
+            };
+
+  void _openIssue(SeriesDetail detail, SeriesIssue issue,
+      {int? page, bool private = false}) {
     final run = detail.inReadingOrder;
     final issueIndex = run.indexWhere((i) => i.id == issue.id);
     final route = readerRoute<void>(
@@ -721,6 +739,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
         currentIssueIndex: issueIndex >= 0 ? issueIndex : 0,
         seriesId: widget.seriesId,
         seriesName: detail.name,
+        private: private,
       ),
     );
     final nav = Navigator.of(context);

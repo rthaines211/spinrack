@@ -23,6 +23,7 @@ import '../models/library_filter.dart';
 import '../models/series.dart';
 import '../providers/free_shelf_provider.dart';
 import '../providers/library_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/grid_density_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -59,6 +60,7 @@ import '../widgets/sync_progress_view.dart';
 import '../widgets/creator_search_rows.dart';
 import '../widgets/desktop_series_detail.dart';
 import '../widgets/look_motion.dart';
+import '../widgets/series_lock.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/shop_parts.dart';
 
@@ -350,7 +352,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final filter = ref.watch(libraryFilterProvider);
     final viewMode = ref.watch(libraryViewModeProvider);
     final activeCollection = ref.watch(activeCollectionProvider);
-    final collectionsAsync = ref.watch(collectionsProvider);
+    final collectionsAsync = ref.watch(shownCollectionsProvider);
     final tablet = LayoutBreakpoint.isTablet(context);
     final desktop = LayoutBreakpoint.isDesktop(context);
     // The sidebar and the Server page open and close series too.
@@ -363,6 +365,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       density: density,
       tablet: tablet,
     );
+    // Locked while its panel was open: the panel goes with it.
+    ref.listen(hiddenSeriesProvider, (_, hidden) {
+      if (hidden.ids.contains(_selectedSeriesId)) {
+        setState(() => _selectedSeriesId = null);
+      }
+    });
     // Handoff: detail panel is 40% wide in landscape, 46% in portrait.
     final panelFraction = LayoutBreakpoint.splitPanelFraction(context);
 
@@ -804,6 +812,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
           if (filteredList.isEmpty) {
             final unfiltered = filter.isDefault && activeCollection == null;
+            // Everything here is locked: the row under this says so.
+            if (unfiltered && ref.watch(lockedCountProvider) > 0) {
+              return const SliverToBoxAdapter(child: SizedBox(height: 12));
+            }
             if (unfiltered && ref.read(isCustomSourceProvider)) {
               if (!_scanWatched) {
                 _scanWatched = true;
@@ -913,6 +925,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           return _buildSeriesGrid(filteredList, tablet, columns, serverUrl);
         },
       ),
+      // Not among the answers to a search or a filter.
+      if (filter.isDefault && activeCollection == null)
+        const SliverToBoxAdapter(child: LockedRow()),
     ];
   }
 
@@ -1207,11 +1222,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           read: series.isCompleted,
           unread: series.isUnread,
           onRead: (read) => _setSeriesRead(ref, series, read: read),
+          page: context,
+          pageRef: ref,
         ),
       );
       return;
     }
-    final collectionsAsync = ref.read(collectionsProvider);
+    final collectionsAsync = ref.read(shownCollectionsProvider);
     showModalBottomSheet(
       context: context,
       backgroundColor: context.scheme.s2,
@@ -1258,6 +1275,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   _markSeriesAsUnread(ref, series);
                 },
               ),
+            Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SeriesLockRow(
+                    seriesId: series.id,
+                    then: (act) {
+                      Navigator.pop(ctx);
+                      act();
+                    },
+                    page: context,
+                    pageRef: ref)),
             Divider(color: ctx.scheme.s1),
             if (collectionsAsync.value != null)
               ...collectionsAsync.value!.map((col) {

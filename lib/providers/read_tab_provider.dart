@@ -8,6 +8,7 @@ import '../services/cloud/cloud_client.dart' show CloudClient;
 import '../services/mirror/library_view.dart';
 import '../services/mirror/mirror_database.dart';
 import 'annuals_provider.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
 import 'stats_provider.dart';
@@ -51,6 +52,7 @@ class ReadTabData {
 final readTabProvider = StreamProvider.autoDispose<ReadTabData>((ref) {
   final db = ref.watch(mirrorDbProvider);
   final client = ref.watch(apiClientProvider);
+  final hidden = ref.watch(hiddenSeriesProvider);
 
   // Stats stay network-only (out of mirror scope): emit null immediately so
   // the shelves render from the mirror, then patch stats in when they load.
@@ -69,8 +71,13 @@ final readTabProvider = StreamProvider.autoDispose<ReadTabData>((ref) {
       .startWith(null);
 
   return Rx.combineLatest3(
-    db.watchReadingList(listedOnly: client is CloudClient),
-    db.watchLibrary(countAnnuals: ref.watch(countAnnualsProvider)),
+    db.watchReadingList(listedOnly: client is CloudClient).map((all) =>
+        hidden.isEmpty
+            ? all
+            : all.where((p) => !hidden.ids.contains(p.seriesId)).toList()),
+    db
+        .watchLibrary(countAnnuals: ref.watch(countAnnualsProvider))
+        .map(hidden.leaveOut),
     stats$,
     (List<ReadingProgress> reading, List<MirrorSeries> lib,
             StatsSummary? stats) =>

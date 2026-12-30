@@ -8,6 +8,7 @@ import '../models/server_source.dart';
 import '../services/cloud/cloud_client.dart';
 import '../services/cloud/cloud_drive.dart';
 import '../services/cloud/clouds.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
 import 'source_provider.dart';
@@ -79,16 +80,19 @@ typedef CloudShelfFile = ({
 });
 
 /// The active cloud's comics, as of its last sync: there at once, and
-/// offline. Read again when a sync changes the library.
+/// offline. Read again when a sync changes the library. Not the locked series,
+/// nor a folder with nothing else in it.
 final cloudFilesProvider = FutureProvider<List<CloudShelfFile>>((ref) async {
   final client = ref.watch(apiClientProvider);
   if (client is! CloudClient) return const [];
   ref.watch(mirrorLibraryProvider);
+  final hidden = ref.watch(hiddenSeriesProvider).ids;
   final files = await client.files();
   final byId = {for (final f in files) cloudComicId(f): f};
   return [
     for (final s in cloudSeries(files, client.folder))
-      for (final i in (s['issues'] as List).cast<Map<String, dynamic>>())
+      if (!hidden.contains(s['id']))
+        for (final i in (s['issues'] as List).cast<Map<String, dynamic>>())
         (
           file: byId[i['id']]!,
           comicId: i['id'] as String,

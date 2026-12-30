@@ -14,12 +14,14 @@ import '../config/scheme.dart';
 import '../config/source_urls.dart';
 import '../config/string_utils.dart';
 import '../models/download_item.dart';
+import '../models/collection.dart';
 import '../models/reading_queue.dart';
 import '../models/series.dart';
 import '../providers/accent_provider.dart';
 import '../providers/collection_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
@@ -45,6 +47,7 @@ import 'missing_issue_slot.dart';
 import 'rename_preview_sheet.dart';
 import 'riffle_entry.dart';
 import 'series_action_sheet.dart';
+import 'series_lock.dart';
 import 'splash_cover.dart';
 
 /// Look D's series page, full screen or beside the Library: the cover of the
@@ -62,6 +65,9 @@ class LookSeriesPage extends ConsumerStatefulWidget {
   /// Set when the page is a panel: shows Close in place of Back.
   final VoidCallback? onClose;
   final void Function(SeriesIssue issue, {int? page}) onOpen;
+
+  /// Opens an issue in private reading. Null where there is none.
+  final void Function(SeriesIssue issue)? onOpenPrivately;
   final VoidCallback onDownload;
 
   const LookSeriesPage({
@@ -71,6 +77,7 @@ class LookSeriesPage extends ConsumerStatefulWidget {
     required this.resume,
     this.onClose,
     required this.onOpen,
+    this.onOpenPrivately,
     required this.onDownload,
   });
 
@@ -502,6 +509,8 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
           read: _again,
           unread: _detail.issues.every((i) => i.status == 'unread'),
           onRead: (read) => markSeriesWithUndo(this.context, _detail, read: read),
+          page: this.context,
+          pageRef: ref,
           onMove: !_detail.isAnnual || !ref.read(connectivityProvider)
               ? null
               : () => chooseAnnualParent(this.context, _detail,
@@ -529,6 +538,9 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
           issue: issue,
           seriesId: _detail.id,
           seriesName: _detail.name,
+          onPrivate: widget.onOpenPrivately == null
+              ? null
+              : () => widget.onOpenPrivately!(issue),
           detail: _detail,
           page: context),
     );
@@ -1448,6 +1460,10 @@ class LookSeriesMenu extends ConsumerWidget {
   final VoidCallback? onMove;
   final LookSeriesEdit? edit;
 
+  /// The page under the menu.
+  final BuildContext page;
+  final WidgetRef pageRef;
+
   const LookSeriesMenu({
     super.key,
     required this.id,
@@ -1458,6 +1474,8 @@ class LookSeriesMenu extends ConsumerWidget {
     required this.onRead,
     this.onMove,
     this.edit,
+    required this.page,
+    required this.pageRef,
   });
 
   @override
@@ -1492,6 +1510,8 @@ class LookSeriesMenu extends ConsumerWidget {
                 icon: Icons.bookmark_add_outlined,
                 onTap: () =>
                     _next(context, (_) => LookCollectionSheet(seriesId: id))),
+          SeriesLockRow(
+              seriesId: id, then: then, page: page, pageRef: pageRef),
           if (onMove case final move?)
             LookRow('Put in another series',
                 subtitle: 'Shows them as that series’ annuals',
@@ -1543,6 +1563,8 @@ class LookIssueMenu extends ConsumerWidget {
   final SeriesIssue issue;
   final String seriesId, seriesName;
 
+  /// Opens it in private reading. Null hides the row.
+  final VoidCallback? onPrivate;
   /// The series this opened from, for what only an annual can do.
   final SeriesDetail? detail;
 
@@ -1554,6 +1576,7 @@ class LookIssueMenu extends ConsumerWidget {
       required this.issue,
       required this.seriesId,
       required this.seriesName,
+      this.onPrivate,
       this.detail,
       required this.page});
 
@@ -1599,6 +1622,11 @@ class LookIssueMenu extends ConsumerWidget {
             LookFact('Characters', issue.characters.join(', ')),
           const SizedBox(height: 8),
           const LookRule(),
+          if (onPrivate case final open?)
+            LookRow('Read privately',
+                icon: Icons.visibility_off_outlined,
+                subtitle: 'No history, no stats, not on Read',
+                onTap: () => then(open)),
           if (!read)
             LookRow('Mark as read',
                 icon: Icons.check_rounded, onTap: () => then(() => mark(true))),
@@ -1706,7 +1734,8 @@ class LookCollectionSheet extends ConsumerWidget {
       title: 'Add to a collection',
       newLabel: 'New collection',
       options: [
-        for (final c in ref.watch(collectionsProvider).value ?? const [])
+        for (final c
+            in ref.watch(shownCollectionsProvider).value ?? const <Collection>[])
           (
             name: c.name,
             line: c.seriesIds.length == 1

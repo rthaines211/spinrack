@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../models/review_item.dart';
 import '../services/api_client.dart';
+import 'lock_provider.dart';
 import 'navigation_provider.dart';
 import 'providers.dart';
 
@@ -32,8 +33,17 @@ class ReviewQueueState {
 class ReviewQueueNotifier extends AsyncNotifier<ReviewQueueState> {
   @override
   Future<ReviewQueueState> build() async {
+    ref.watch(hiddenSeriesProvider);
     final r = await ref.watch(apiClientProvider).fetchReviewQueue();
-    return ReviewQueueState(items: r.items);
+    return ReviewQueueState(items: _shown(r.items));
+  }
+
+  /// Not the locked series.
+  List<ReviewItem> _shown(List<ReviewItem> items) {
+    final hidden = ref.read(hiddenSeriesProvider).ids;
+    return hidden.isEmpty
+        ? items
+        : items.where((i) => !hidden.contains(i.seriesId)).toList();
   }
 
   /// Refetch the queue. No-op while an action is in flight (it would reset
@@ -46,11 +56,12 @@ class ReviewQueueNotifier extends AsyncNotifier<ReviewQueueState> {
   Future<void> _load() async {
     final r = await ref.read(apiClientProvider).fetchReviewQueue();
     if (!ref.mounted) return;
+    final items = _shown(r.items);
     final cursor = state.value?.cursor ?? 0;
     state = AsyncData(
       ReviewQueueState(
-        items: r.items,
-        cursor: r.items.isEmpty ? 0 : cursor.clamp(0, r.items.length - 1),
+        items: items,
+        cursor: items.isEmpty ? 0 : cursor.clamp(0, items.length - 1),
       ),
     );
   }
