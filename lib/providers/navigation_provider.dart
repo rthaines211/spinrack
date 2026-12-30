@@ -32,7 +32,7 @@ const storeHiddenDestinations = {
 };
 
 /// LCS is server-first (docs/adr/0001): the Mac window has only Server, Inbox
-/// and Series. Its Settings opens from the menu bar.
+/// and Series. Its Settings is a panel, opened from the sidebar.
 const macHiddenDestinations = {
   NavDestination.read,
   NavDestination.downloads,

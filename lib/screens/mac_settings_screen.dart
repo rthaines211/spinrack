@@ -82,7 +82,7 @@ Route<void> macSettingsRoute() => RawDialogRoute<void>(
 const macSettingsRouteName = '/mac-settings';
 
 /// Settings on the Mac (⌘,): only what LCS has. Folders and the server's state
-/// are on the Server page; About, Privacy and Licenses are in the LCS menu.
+/// are on the Server page; Privacy and Licenses are in About.
 class MacSettingsScreen extends ConsumerStatefulWidget {
   const MacSettingsScreen({super.key});
 

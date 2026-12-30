@@ -133,7 +133,8 @@ class SeriesFilterChips extends ConsumerWidget {
             : to == null
                 ? 'from $from'
                 : '$from–$to';
-    return Padding(
+    return Container(
+      alignment: Alignment.centerLeft,
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
       child: Wrap(spacing: 8, runSpacing: 8, children: [
         for (final (what, value, drop) in [
