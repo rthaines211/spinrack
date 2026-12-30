@@ -298,6 +298,24 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
         card([
           _MoreRow(open: _more, onTap: () => setState(() => _more = !_more)),
           if (_more) ...[
+            SettingsGroup(
+              title: 'Clean up',
+              accent: accent,
+              children: [
+                SettingsToggleRow(
+                  label: 'Crop borders',
+                  sub: 'Cuts empty edges off scanned pages',
+                  value: _s.cropBorders,
+                  onChanged: (v) => _update(_s.copyWith(cropBorders: v)),
+                ),
+                SettingsToggleRow(
+                  label: 'Sharpen soft scans',
+                  sub: 'Leaves sharp pages as they are',
+                  value: _s.sharpenPages,
+                  onChanged: (v) => _update(_s.copyWith(sharpenPages: v)),
+                ),
+              ],
+            ),
             ControlsGroup(settings: _s, onChanged: _update, accent: accent),
             if (_s.tapZoneLayout != 'disabled')
               SettingsGroup(
@@ -393,7 +411,7 @@ class _MoreRow extends StatelessWidget {
             Expanded(
               flex: 2,
               child: Text(
-                'Tap zones, controls, page turn…',
+                'Clean up, tap zones, page turn…',
                 textAlign: TextAlign.end,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: context.scheme.t3),

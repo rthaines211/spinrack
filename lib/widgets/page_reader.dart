@@ -8,6 +8,8 @@ import 'package:flutter/scheduler.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as p;
 import 'zoom_wrapper.dart';
+import '../services/clean_page_image.dart';
+import '../services/page_cleanup.dart';
 import '../services/page_prefetcher.dart';
 import '../services/zoom_math.dart';
 import '../services/curl_geometry.dart';
@@ -52,6 +54,12 @@ class PageReader extends StatefulWidget {
   /// The image provider used for each page, reported once per page. Bubble zoom
   /// resolves it again (an image-cache hit) to cut balloons out of the page.
   final void Function(int page, ImageProvider provider)? onPageProvider;
+
+  /// Cut borders and sharpen soft scans; null shows every page as it is.
+  /// [onPagePart] then says which part of a page its image is (0 to 1 both
+  /// ways), just before [onImageLoaded] gives the image's size.
+  final PageCleanup? cleanup;
+  final void Function(int page, Rect part)? onPagePart;
   final TransformationController? transformationController;
   final bool isZoomed;
   final ValueChanged<bool>? onZoomChanged;
@@ -111,6 +119,8 @@ class PageReader extends StatefulWidget {
     this.prefetcher,
     this.onImageLoaded,
     this.onPageProvider,
+    this.cleanup,
+    this.onPagePart,
     this.transformationController,
     this.isZoomed = false,
     this.onZoomChanged,
@@ -167,8 +177,10 @@ class PageReaderState extends State<PageReader>
   final _viewKey = GlobalKey(); // RepaintBoundary round the PageView
   final _sheetKey = GlobalKey(); // back turns: the target page, offscreen
 
-  final Map<int, ({ImageStream stream, ImageStreamListener listener})>
-  _imageListeners = {};
+  /// The image asked for each page's size and, until it comes, the listener.
+  /// A page asks again when its image changes (cleanup switched on or off).
+  final Map<int, ImageProvider> _sized = {};
+  final Map<int, (ImageStream, ImageStreamListener)> _imageListeners = {};
   Map<String, List<File>>? _localFileCache;
 
   @override
@@ -201,8 +213,8 @@ class PageReaderState extends State<PageReader>
   void dispose() {
     _dropCurl();
     _disposeFadeController();
-    for (final entry in _imageListeners.values) {
-      entry.stream.removeListener(entry.listener);
+    for (final (stream, listener) in _imageListeners.values) {
+      stream.removeListener(listener);
     }
     _imageListeners.clear();
     super.dispose();
@@ -501,85 +513,97 @@ class PageReaderState extends State<PageReader>
         .firstOrNull;
 
     if (pageFile == null) {
-      return const Center(
-        child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
-      );
+      return const _Broken();
     }
 
-    final imageProvider = FileImage(pageFile);
-
-    // Resolve dimensions — manage listener lifecycle
-    if (widget.onImageLoaded != null && !_imageListeners.containsKey(index)) {
-      widget.onPageProvider?.call(index, imageProvider);
-      final listener = ImageStreamListener((info, _) {
-        SchedulerBinding.instance.addPostFrameCallback((_) {
-          widget.onImageLoaded!(index, info.image.width, info.image.height);
-        });
-      });
-      final stream = imageProvider.resolve(const ImageConfiguration());
-      _imageListeners[index] = (stream: stream, listener: listener);
-      stream.addListener(listener);
-    }
-
-    final ready = widget.readyPages.contains(index);
-    return Opacity(
-      opacity: ready ? 1.0 : 0.0,
-      child: Image(
-        image: imageProvider,
-        fit: BoxFit.contain,
-        width: double.infinity,
-        height: double.infinity,
-      ),
-    );
+    final imageProvider = _cleaned(FileImage(pageFile));
+    _askSize(index, imageProvider);
+    return _shownPage(index, imageProvider);
   }
 
-  /// The page image alone (network or local), filtered, no zoom wrapper.
+  ImageProvider _cleaned(ImageProvider page) => switch (widget.cleanup) {
+        final c? => CleanPageImage(page, c),
+        null => page,
+      };
+
+  /// Reports [index]'s image size, once per image.
+  void _askSize(int index, ImageProvider provider) {
+    if (widget.onImageLoaded == null || _sized[index] == provider) return;
+    _sized[index] = provider;
+    if (_imageListeners.remove(index) case (final stream, final listener)?) {
+      stream.removeListener(listener);
+    }
+    widget.onPageProvider?.call(index, provider);
+    final stream = provider.resolve(const ImageConfiguration());
+    late final ImageStreamListener listener;
+    // One size is enough: a held listener keeps the decoded page alive past
+    // the image cache's limit.
+    void done() {
+      if (identical(_imageListeners[index]?.$2, listener)) {
+        _imageListeners.remove(index);
+      }
+      stream.removeListener(listener);
+    }
+
+    listener = ImageStreamListener((info, _) {
+      done();
+      final w = info.image.width, h = info.image.height;
+      final part = CleanPageInfo.partOf(info);
+      info.dispose(); // the listener's own clone
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _sized[index] != provider) return;
+        widget.onPagePart?.call(index, part);
+        widget.onImageLoaded!(index, w, h);
+      });
+    }, onError: (_, _) {
+      done();
+      if (_sized[index] == provider) _sized.remove(index); // ask again
+    });
+    // Before addListener: a cached hit calls back inside it.
+    _imageListeners[index] = (stream, listener);
+    stream.addListener(listener);
+  }
+
+  /// The page, hidden until its transform is ready to prevent a flash.
+  Widget _shownPage(int index, ImageProvider provider) =>
+      Opacity(
+        opacity: widget.readyPages.contains(index) ? 1.0 : 0.0,
+        child: Image(
+          image: provider,
+          fit: BoxFit.contain,
+          width: double.infinity,
+          height: double.infinity,
+          gaplessPlayback: true,
+        ),
+      );
+
+  /// The page image alone (network or local), no zoom wrapper.
   Widget _buildPageImage(int index) {
-    return widget.localPagesPath != null
-        ? _buildLocalPage(index)
-        : CachedNetworkImage(
-            imageUrl: widget.pageUrlBuilder(index),
-            httpHeaders: imageHeadersOf(context, widget.pageUrlBuilder(index)),
-            fit: BoxFit.contain,
-            width: double.infinity,
-            height: double.infinity,
-            imageBuilder: (context, imageProvider) {
-              if (widget.onImageLoaded != null &&
-                  !_imageListeners.containsKey(index)) {
-                widget.onPageProvider?.call(index, imageProvider);
-                final listener = ImageStreamListener((info, _) {
-                  SchedulerBinding.instance.addPostFrameCallback((_) {
-                    widget.onImageLoaded!(
-                      index,
-                      info.image.width,
-                      info.image.height,
-                    );
-                  });
-                });
-                final stream = imageProvider.resolve(
-                  const ImageConfiguration(),
-                );
-                _imageListeners[index] = (stream: stream, listener: listener);
-                stream.addListener(listener);
-              }
-              // Hide image until transform is ready to prevent flash
-              final ready = widget.readyPages.contains(index);
-              return Opacity(
-                opacity: ready ? 1.0 : 0.0,
-                child: Image(
-                  image: imageProvider,
-                  fit: BoxFit.contain,
-                  width: double.infinity,
-                  height: double.infinity,
-                ),
-              );
-            },
-            placeholder: (context, url) =>
-                const Center(child: CircularProgressIndicator()),
-            errorWidget: (context, url, error) => const Center(
-              child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
-            ),
-          );
+    if (widget.localPagesPath != null) return _buildLocalPage(index);
+    final url = widget.pageUrlBuilder(index);
+    final headers = imageHeadersOf(context, url);
+    if (widget.cleanup != null) {
+      final provider =
+          _cleaned(CachedNetworkImageProvider(url, headers: headers));
+      _askSize(index, provider);
+      return _NetworkPage(
+        provider: provider,
+        ready: widget.readyPages.contains(index),
+      );
+    }
+    return CachedNetworkImage(
+      imageUrl: url,
+      httpHeaders: headers,
+      fit: BoxFit.contain,
+      width: double.infinity,
+      height: double.infinity,
+      imageBuilder: (context, imageProvider) {
+        _askSize(index, imageProvider);
+        return _shownPage(index, imageProvider);
+      },
+      placeholder: (context, url) => const _Loading(),
+      errorWidget: (context, url, error) => const _Broken(),
+    );
   }
 
   Widget _buildPage(int index) {
@@ -797,4 +821,44 @@ class PageReaderState extends State<PageReader>
       child: IgnorePointer(child: body),
     );
   }
+}
+
+class _Loading extends StatelessWidget {
+  const _Loading();
+  @override
+  Widget build(BuildContext context) =>
+      const Center(child: CircularProgressIndicator());
+}
+
+class _Broken extends StatelessWidget {
+  const _Broken();
+  @override
+  Widget build(BuildContext context) => const Center(
+        child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
+      );
+}
+
+/// A cleaned network page: a spinner until its image and transform are ready,
+/// as CachedNetworkImage shows for a page that isn't cleaned.
+class _NetworkPage extends StatelessWidget {
+  const _NetworkPage({required this.provider, required this.ready});
+  final ImageProvider provider;
+  final bool ready;
+
+  @override
+  Widget build(BuildContext context) => Image(
+        image: provider,
+        fit: BoxFit.contain,
+        width: double.infinity,
+        height: double.infinity,
+        gaplessPlayback: true,
+        frameBuilder: (_, child, frame, _) => Stack(
+          fit: StackFit.expand,
+          children: [
+            Opacity(opacity: ready ? 1.0 : 0.0, child: child),
+            if (frame == null) const _Loading(),
+          ],
+        ),
+        errorBuilder: (_, _, _) => const _Broken(),
+      );
 }

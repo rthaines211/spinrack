@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/config/platform.dart';
@@ -60,8 +59,9 @@ void main() {
     await settleImages(tester, rounds: 5);
     await tester.pump(const Duration(milliseconds: 400));
     final view = tester.getRect(find.byType(ScrollReader));
-    final page = find.byWidgetPredicate(
-        (w) => w is CachedNetworkImage && w.imageUrl.endsWith('/pages/18'));
+    final page = find.byWidgetPredicate((w) =>
+        pageImages.evaluate().any((e) => e.widget == w) &&
+        pageUrlOf(w).endsWith('/pages/18'));
     expect(page, findsOneWidget, reason: 'page 19 is built');
     final r = tester.getRect(page);
     expect(r.top, lessThanOrEqualTo(view.top + 1));

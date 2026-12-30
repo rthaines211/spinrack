@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:ui' show PointerDeviceKind;
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -59,11 +58,11 @@ void main() {
   /// The page whose image covers the middle of the view.
   int pageOnScreen(WidgetTester tester) {
     final mid = tester.getRect(find.byType(ReaderScreen)).center;
-    for (final e in find.byType(CachedNetworkImage).evaluate()) {
-      final w = e.widget as CachedNetworkImage;
+    for (final e in pageImages.evaluate()) {
+      final w = e.widget;
       if (tester.getRect(find.byWidget(w)).contains(mid)) {
         return int.parse(
-            RegExp(r'pages/(\d+)').firstMatch(w.imageUrl)!.group(1)!);
+            RegExp(r'pages/(\d+)').firstMatch(pageUrlOf(w))!.group(1)!);
       }
     }
     fail('no page in the middle of the view');
