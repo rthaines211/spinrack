@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/reader_settings.dart';
+import 'package:comic_reader_app/providers/annuals_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/scheme_provider.dart';
@@ -262,6 +263,14 @@ void main() {
     await t.tap(find.text(option).last);
     await t.pumpAndSettle();
   }
+
+  testWidgets('Reader: annuals count until you say no', (t) async {
+    final (_, _, c) = await pump(t, section: SettingsSection.reader);
+    expect(c.read(countAnnualsProvider), isTrue);
+    await t.tap(find.text('Count annuals'));
+    await t.pumpAndSettle();
+    expect(c.read(countAnnualsProvider), isFalse);
+  });
 
   testWidgets('has exactly the six Mac sections, one shown at a time', (t) async {
     await pump(t);

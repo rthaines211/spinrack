@@ -6,6 +6,7 @@ import '../config/app_theme.dart';
 import '../config/creator_roles.dart';
 import '../config/scheme.dart';
 import '../models/comic_info.dart';
+import '../services/reading_order.dart';
 import '../models/creator.dart';
 import '../providers/creator_provider.dart';
 import '../services/mirror/library_view.dart' show creditsFromComicInfo;
@@ -47,7 +48,7 @@ class IssueCreditsSheet extends ConsumerWidget {
         series.isNotEmpty &&
         number != null &&
         number.isNotEmpty) {
-      return '$series #$number';
+      return issueTitle(series, number, fileName: title);
     }
     return title;
   }

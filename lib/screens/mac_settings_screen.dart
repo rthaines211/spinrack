@@ -9,6 +9,7 @@ import '../config/flavor.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../models/reader_settings.dart';
+import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
@@ -518,6 +519,16 @@ class _Section extends ConsumerWidget {
           ),
         ],
       SettingsSection.reader => [
+          _Row(
+              label: 'Annuals',
+              sub: 'A series is finished once its annuals are read too.',
+              trailing: [
+                _Check(
+                  label: 'Count annuals',
+                  value: ref.watch(countAnnualsProvider),
+                  onChanged: ref.read(countAnnualsProvider.notifier).set,
+                ),
+              ]),
           // Until they load, a save would write defaults over the rest.
           if (reader == null)
             const _Value('Loading…')

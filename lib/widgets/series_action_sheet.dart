@@ -7,9 +7,11 @@ import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/cache_providers.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../services/api_client.dart';
+import 'annual_sheets.dart';
 import 'look_controls.dart';
 import 'look_theme.dart';
 import 'metadata_edit_sheet.dart';
@@ -21,9 +23,11 @@ void showIssueActionSheet({
   required WidgetRef ref,
   required SeriesIssue issue,
   required String seriesId,
+  SeriesDetail? detail,
   required Color accent,
 }) {
   HapticFeedback.mediumImpact();
+  final own = detail == null ? null : annualSeriesOf(detail, issue);
   showModalBottomSheet(
     context: context,
     backgroundColor: context.scheme.s2,
@@ -70,6 +74,31 @@ void showIssueActionSheet({
                 markIssue(ref: ref, issue: issue, seriesId: seriesId, read: false);
               },
             ),
+          if (detail != null && issue.movable && ref.read(connectivityProvider)) ...[
+            ListTile(
+              leading: Icon(Icons.low_priority_rounded, color: ctx.scheme.tx),
+              title: Text('Choose When to Read It',
+                  style: TextStyle(color: ctx.scheme.tx)),
+              subtitle: Text(readAfterLabel(detail, issue),
+                  style: TextStyle(color: ctx.scheme.t2)),
+              onTap: () {
+                Navigator.pop(ctx);
+                chooseReadAfter(context, detail, issue);
+              },
+            ),
+            if (own != null)
+              ListTile(
+                leading: Icon(Icons.move_up_rounded, color: ctx.scheme.tx),
+                title: Text('Show as Its Own Series',
+                    style: TextStyle(color: ctx.scheme.tx)),
+                subtitle:
+                    Text(own.name, style: TextStyle(color: ctx.scheme.t2)),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  takeAnnualOut(context, own, detail);
+                },
+              ),
+          ],
           // Files and metadata live on the Gutter server; Komga edits its own.
           if (ref.read(isCustomSourceProvider)) ...[
           ListTile(
@@ -124,7 +153,7 @@ Future<void> toggleIssueRead(
   final read = ProviderScope.containerOf(context, listen: false).read;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final wasRead = issue.status == 'completed';
-  final label = issue.number == null ? issue.displayName : '#${issue.number}';
+  final label = issue.displayName;
   // Unread drops the progress row, bookmarks with it, and Undo can't bring
   // those back: keep that behind the long-press sheet.
   if (wasRead &&
@@ -373,6 +402,7 @@ void showSeriesActionSheet({
   required String seriesId,
   required Color accent,
   VoidCallback? onFolderRenamed,
+  VoidCallback? onMoved,
 }) {
   HapticFeedback.mediumImpact();
   showModalBottomSheet(
@@ -401,6 +431,16 @@ void showSeriesActionSheet({
                   fontSize: 16,
                   fontWeight: FontWeight.w600)),
           const SizedBox(height: 16),
+          if (detail.isAnnual && ref.read(connectivityProvider))
+            ListTile(
+              leading: Icon(Icons.move_down_rounded, color: ctx.scheme.tx),
+              title: Text('Put in Another Series…',
+                  style: TextStyle(color: ctx.scheme.tx)),
+              onTap: () {
+                Navigator.pop(ctx);
+                chooseAnnualParent(context, detail, onMoved: onMoved);
+              },
+            ),
           ListTile(
             leading: Icon(Icons.edit_note, color: ctx.scheme.tx),
             title: Text('Edit Metadata',

@@ -49,7 +49,7 @@ class EndCard extends StatefulWidget {
   /// Look D: the issue just read, its number, and opening another comic from
   /// the end of a series. The old card shows none of them.
   final String comicId;
-  final String? currentNumber;
+  final String? currentIssueName;
   final ValueChanged<ReadingProgress>? onPick;
 
   const EndCard({
@@ -65,7 +65,7 @@ class EndCard extends StatefulWidget {
     required this.onClose,
     this.offlineNote,
     this.comicId = '',
-    this.currentNumber,
+    this.currentIssueName,
     this.onPick,
   });
 

@@ -90,7 +90,8 @@ StatsSummary computeLocalStats(
       .where((s) => s.issueCount > 0 && s.readCount >= s.issueCount)
       .length;
   final allTime = period((_) => true,
-      issuesFinished: library.values.fold(0, (n, s) => n + s.readCount),
+      issuesFinished: library.values.fold(
+          0, (n, s) => n + s.readCount + s.uncountedRead),
       seriesCompleted: completed);
 
   return StatsSummary(
