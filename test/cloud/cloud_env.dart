@@ -26,7 +26,7 @@ import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
-import 'fake_dropbox.dart';
+import 'fake_cloud.dart';
 
 /// A page a widget can really draw: [shade] tells pages apart.
 Uint8List pagePng(int shade, {int width = 65, int height = 100}) {
@@ -36,8 +36,8 @@ Uint8List pagePng(int shade, {int width = 65, int height = 100}) {
 }
 
 Uint8List comic(int pages, {int shade = 0, String? info}) => cbz({
-      for (var i = 0; i < pages; i++) 'p${i + 1}.png': pagePng(shade + i * 9),
-    }, info: info);
+  for (var i = 0; i < pages; i++) 'p${i + 1}.png': pagePng(shade + i * 9),
+}, info: info);
 
 class Online extends ConnectivityNotifier {
   Online([this.online = true]);
@@ -46,10 +46,10 @@ class Online extends ConnectivityNotifier {
   bool build() => online;
 }
 
-/// The app's own providers over a stand-in Dropbox and a scratch directory.
+/// The app's own providers over a stand-in cloud and a scratch directory.
 class CloudEnv {
   CloudEnv(this.box, this.docs, this.tokens, this.db, this.container);
-  final FakeDropbox box;
+  final FakeCloud box;
   final Directory docs;
   final MemoryTokens tokens;
   final MirrorDatabase db;
@@ -78,18 +78,20 @@ Future<Directory> cloudDocs() async {
 
 /// Signed in to [box] with [folder] as the library, or, with none, a first
 /// launch with nothing set up.
-Future<CloudEnv> cloudEnv(FakeDropbox box,
-    {String? folder = '/Comics',
-    Directory? docs,
-    bool online = true,
-    bool pro = true,
-    PdfPages pdf = const PdfPages(),
-    List<ServerSource> others = const [],
-    List<dynamic> overrides = const []}) async {
+Future<CloudEnv> cloudEnv(
+  FakeCloud box, {
+  String? folder = '/Comics',
+  Directory? docs,
+  bool online = true,
+  bool pro = true,
+  PdfPages pdf = const PdfPages(),
+  List<ServerSource> others = const [],
+  List<dynamic> overrides = const [],
+}) async {
   docs ??= await cloudDocs();
   driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
   await AppLogger.init(logDirFactory: () async => null);
-  cloudKeys = {SourceType.dropbox: box.appKey};
+  cloudKeys = {box.type: box.key};
   final tokens = MemoryTokens();
   Clouds.reset();
   Clouds.client = box;
@@ -99,16 +101,15 @@ Future<CloudEnv> cloudEnv(FakeDropbox box,
     box.refresh = 'refresh0';
     tokens.kept['cloud1'] = 'refresh0';
     sources.insert(
-        0,
-        ServerSource.cloud(
-            id: 'cloud1',
-            type: SourceType.dropbox,
-            account: box.email,
-            isDefault: true,
-            folder: CloudFolder(
-                    id: folder.isEmpty ? '' : FakeDropbox.folderId(folder),
-                    path: folder)
-                .encode()));
+      0,
+      ServerSource.cloud(
+        id: 'cloud1',
+        type: box.type,
+        account: box.email,
+        isDefault: true,
+        folder: CloudFolder(id: box.folderId(folder), path: folder).encode(),
+      ),
+    );
   }
   SharedPreferences.setMockInitialValues({
     if (sources.isNotEmpty) ...{
@@ -121,27 +122,30 @@ Future<CloudEnv> cloudEnv(FakeDropbox box,
   FlutterSecureStorage.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   final db = MirrorDatabase(NativeDatabase.memory());
-  final container = ProviderContainer(overrides: [
-    sharedPrefsProvider.overrideWithValue(prefs),
-    sourceCredentialsProvider.overrideWithValue({
-      for (final s in sources)
-        s.id: (password: null, apiKey: null, catalogPath: s.catalogPath),
-    }),
-    docsDirProvider.overrideWith((_) async => docs!.path),
-    mirrorDbProvider.overrideWithValue(db),
-    connectivityProvider.overrideWith(() => Online(online)),
-    if (!pro) proStoreProvider.overrideWithValue(FakeProStore()),
-    downloadManagerProvider.overrideWith((ref) {
-      final m = DownloadManager(
+  final container = ProviderContainer(
+    overrides: [
+      sharedPrefsProvider.overrideWithValue(prefs),
+      sourceCredentialsProvider.overrideWithValue({
+        for (final s in sources)
+          s.id: (password: null, apiKey: null, catalogPath: s.catalogPath),
+      }),
+      docsDirProvider.overrideWith((_) async => docs!.path),
+      mirrorDbProvider.overrideWithValue(db),
+      connectivityProvider.overrideWith(() => Online(online)),
+      if (!pro) proStoreProvider.overrideWithValue(FakeProStore()),
+      downloadManagerProvider.overrideWith((ref) {
+        final m = DownloadManager(
           baseDir: docs!.path,
           httpClient: box,
           pdf: pdf,
-          cloudFile: cloudFileResolver(ref));
-      ref.onDispose(m.dispose);
-      return m;
-    }),
-    ...overrides.cast(),
-  ]);
+          cloudFile: cloudFileResolver(ref),
+        );
+        ref.onDispose(m.dispose);
+        return m;
+      }),
+      ...overrides.cast(),
+    ],
+  );
   addTearDown(() async {
     container.dispose();
     await db.close();

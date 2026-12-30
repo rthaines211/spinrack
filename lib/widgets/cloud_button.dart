@@ -86,7 +86,10 @@ Future<SignedInCloud?> _signIn(BuildContext context, SourceType type, String id,
           messenger.context,
           e is CloudException && e.problem == CloudProblem.network
               ? cloudProblemText(e.problem, type.label)
-              : 'Couldn\'t sign in to ${type.label}. Try again.',
+              : e is CloudException && e.problem == CloudProblem.signIn
+                  ? '${type.label} didn\'t let SpinRack see your files. Sign '
+                      'in again and allow it, with any box ticked.'
+                  : 'Couldn\'t sign in to ${type.label}. Try again.',
           bad: true));
     }
     return null;

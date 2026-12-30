@@ -13,6 +13,8 @@ import '../local_pages.dart';
 import 'cloud_client.dart' show cloudFileId, isCloudWholeFile;
 import 'cloud_drive.dart';
 import 'dropbox_drive.dart';
+import 'google_drive.dart';
+import 'onedrive_drive.dart';
 import 'remote_zip.dart';
 
 /// The open clouds, one per source, shared by everything that talks to it so
@@ -27,6 +29,8 @@ abstract final class Clouds {
     final key = cloudKeys[type] ?? '';
     return switch (type) {
       SourceType.dropbox => DropboxDrive.oauthFor(key),
+      SourceType.oneDrive => OneDriveDrive.oauthFor(key),
+      SourceType.googleDrive => GoogleDrive.oauthFor(key),
       _ => throw ArgumentError(type),
     };
   }
@@ -37,6 +41,18 @@ abstract final class Clouds {
     return switch (type) {
       SourceType.dropbox => DropboxDrive(
           appKey: key,
+          sourceId: sourceId,
+          client: client,
+          tokens: tokens,
+          signedIn: signedIn),
+      SourceType.oneDrive => OneDriveDrive(
+          clientId: key,
+          sourceId: sourceId,
+          client: client,
+          tokens: tokens,
+          signedIn: signedIn),
+      SourceType.googleDrive => GoogleDrive(
+          clientId: key,
           sourceId: sourceId,
           client: client,
           tokens: tokens,
