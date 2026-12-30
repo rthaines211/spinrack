@@ -1,13 +1,13 @@
-SpinRack ist ein Comic-Reader für die Comics, die du schon hast: CBZ-Dateien auf deinem iPhone oder iPad oder die Bibliothek auf deinem eigenen Komga-, Kavita-, OPDS- oder Gutter-Server. Lesen, Dateiimport und die Synchronisierung des Lesefortschritts sind kostenlos. Pro ist ein Einmalkauf, nie ein Abo.
+SpinRack ist ein Comic-Reader für die Comics, die du schon hast: CBZ-, CBR- und PDF-Dateien auf deinem iPhone oder iPad oder die Bibliothek auf deinem eigenen Server: Komga, Kavita, OPDS oder LCS. Lesen, Dateiimport und die Synchronisierung des Lesefortschritts sind kostenlos. Pro ist ein Einmalkauf, nie ein Abo.
 
 IN SEKUNDEN AUSPROBIEREN
-Noch keine Comics? Tippe auf dem ersten Bildschirm auf „Try a sample comic“ und lies los. Du hast CBZ-Dateien? Tippe auf „Import comics from Files“ und wähle sie aus. Kein Konto, keine Einrichtung.
+Noch keine Comics? Tippe auf dem ersten Bildschirm auf „Try a sample comic“ und lies los. Du hast CBZ-, CBR- oder PDF-Dateien? Tippe auf „Import comics from Files“ und wähle sie aus, von deinem Gerät, aus iCloud Drive, Dropbox, Google Drive oder OneDrive. Auch ein ganzer Ordner geht, wenn deine Cloud das erlaubt. Kein SpinRack-Konto, keine Einrichtung.
 
 BRING DEINEN SERVER MIT
-Verbinde dich mit Komga oder Kavita per Benutzername und Passwort oder per API-Schlüssel, mit BookOrbit, Calibre-Web oder jedem OPDS-Katalog mit Seiten-Streaming (OPDS-PSE) oder CBZ-Downloads oder mit einem selbst gehosteten Gutter-Server. Deine Serien, Cover und die Stelle, an der du in jeder Ausgabe aufgehört hast, erscheinen. Mit Komga, Kavita oder einem Gutter-Server wird der Fortschritt in beide Richtungen synchronisiert.
+Verbinde dich mit Komga oder Kavita per Benutzername und Passwort oder per API-Schlüssel, mit BookOrbit, Calibre-Web oder jedem OPDS-Katalog mit Seiten-Streaming (OPDS-PSE) oder CBZ-Downloads oder mit LCS, unserem eigenen kostenlosen Server (früher Gutter Server). Deine Serien, Cover und die Stelle, an der du in jeder Ausgabe aufgehört hast, erscheinen. Mit Komga, Kavita oder LCS wird der Fortschritt in beide Richtungen synchronisiert.
 
 LESEN
-• Seitenmodus oder vertikaler Scrollmodus
+• Seitenmodus oder vertikaler Scrollmodus, und zwei Seiten nebeneinander auf dem quer gehaltenen iPad
 • Von links nach rechts oder von rechts nach links, für Manga
 • Anpassen an Bildschirm, Breite oder Höhe
 • Umblättern mit Schieben, Seitenbiegung, Überblenden oder ohne Animation
@@ -18,10 +18,11 @@ LESEN
 • Auf dem iPad: Tippe beim Lesen auf den Titel des Comics, um seine Serie in einer Seitenleiste zu sehen, ohne die Seite zu verlassen
 
 DEINE BIBLIOTHEK
-• Mach im Tab „Read“ da weiter, wo du aufgehört hast
-• Durchsuchbare Bibliothek mit Filtern und Sortierung
-• Tippe auf den Kreis einer Ausgabe, um sie als gelesen oder ungelesen zu markieren, mit Rückgängig
+• Mach im Tab „Read“ da weiter, wo du aufgehört hast, mit dem Cover deines Comics so groß wie möglich
+• Durchsuchbare Bibliothek mit Filtern und Sortierung, samt Angaben dazu, wer den Comic gemacht hat, sofern Dateien oder Server sie enthalten
+• Tippe in der Liste der Ausgaben auf das Kästchen, um eine als gelesen oder ungelesen zu markieren, mit Rückgängig
 • Lesewarteschlangen, um zu planen, was du als Nächstes liest
+• Weiß, Dunkel oder Sepia, oder passend zu deinem Gerät
 • Du kannst deine Bibliothek weiter durchstöbern, wenn der Server nicht erreichbar ist
 
 SpinRack Pro
@@ -30,11 +31,11 @@ Ein Kauf deckt alle künftigen Versionen ab. Nie ein Abo.
 • Offline-Downloads: Nimm Ausgaben von deinem Server mit. Deine ersten 3 Downloads sind kostenlos
 • Seitenbiegung: Die Seite biegt sich beim Umblättern unter deinem Finger, auf Wunsch mit Blättergeräusch. Kostenlos im ersten Comic, in dem du sie einschaltest
 • Mehr als ein Server
-• Lesestatistiken: Seiten pro Tag, Streaks und mehr, mit einer Karte zum Teilen. Die Karte zeigt deine Zahlen, nie, was du liest
+• Lesestatistiken: deine Woche als Comicseite, Seiten pro Tag, Streaks und mehr, mit einer Karte zum Teilen. Die Karte zeigt deine Zahlen, nie, was du liest
 
 DATENSCHUTZ
 SpinRack erfasst nichts. Keine Konten, keine Analysen, keine Werbung, kein Tracking. Die App spricht nur mit den Servern, die du hinzufügst.
 
-SpinRack verkauft keine Comics. Abgesehen vom kostenlosen Beispiel brauchst du eigene CBZ-Dateien oder einen eigenen Komga-, Kavita-, OPDS- oder Gutter-Server. Der Gutter-Server ist kostenlos und Open Source: github.com/rthaines211/local-comic-server
+SpinRack enthält und verkauft keine Comics. Abgesehen vom kostenlosen Beispiel brauchst du eigene CBZ-, CBR- oder PDF-Dateien oder einen eigenen Komga-, Kavita-, OPDS- oder LCS-Server. LCS ist kostenlos und Open Source: github.com/rthaines211/local-comic-server
 
 SpinRack hieß vor Version 1.0.9 Gutter.

@@ -93,3 +93,32 @@ This covers the store flavor only: `isStore`, bundle `com.ryanhaines.gutter`.
 - **Account check (do this by hand in ASC):** confirm that Gutter is the only
   app on the account with a submitted or live version, and that no earlier
   comic-reader record was rejected under 4.3.
+
+## 1.2 (2026-12-29)
+
+New since 1.1.1 for App Review: look D for everyone, CBR and PDF import, whole
+folders, two pages on iPad, the code scanner.
+
+- **5.1.1 camera:** `NSCameraUsageDescription` names the one use and why. The
+  prompt comes only after a tap on Scan the code in LCS. Denied: a note with
+  Open Settings, and typing still works. The review notes say how to open it
+  with no LCS server.
+- **5.1.2 privacy:** still Data Not Collected. The scanner keeps no picture,
+  and Dropbox, Google Drive and OneDrive are read through Apple's Files, with
+  no account, key or SDK of theirs. `PrivacyInfo.xcprivacy` needs no new
+  reason: importing checks free space, which is declared.
+  `getgutter.app/privacy` must have the camera line before 1.2 goes in
+  (spinrack-site PR 18).
+- **5.2 licenses:** PDF is Apple's own engine, no credit needed. CBR is
+  `koni_archive`/`koni_rar` (MIT), with parts adapted from libarchive and
+  rardecode (BSD), whose notices must ship: `assets/licenses.txt`. The same
+  file credits the Bangers font (OFL) and the panel finder (YOLOX,
+  Apache-2.0), which the app didn't do before. No UnRAR code.
+- **2.3.1 hidden features:** the store build shows none of the personal
+  features and no "Old look" (`test/store_look_test.dart`).
+- **2.3.3 screenshots:** the new set shows the app in use. A Pro feature says
+  so in its caption.
+- **3.1.1:** the Pro page has the price, Restore purchases and Not now, and
+  opens from the same gates as before.
+- **LCS:** the scanner needs LCS for Mac, which isn't out for download yet.
+  So What's New and the description don't mention scanning.

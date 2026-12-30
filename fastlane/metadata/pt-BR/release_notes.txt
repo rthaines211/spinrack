@@ -1,10 +1,14 @@
-Mangá: o zoom guiado agora percorre os quadros da direita para a esquerda quando esse é o seu sentido de leitura. Em uma página dupla, ele começa pela página da direita.
+O SpinRack está de cara nova.
 
-Os tempos de leitura aprendem o seu ritmo. Depois de algumas sessões, cada estimativa do app se baseia na sua velocidade de leitura.
+As capas vêm primeiro. O Read abre no quadrinho que você está lendo, no maior tamanho possível, e cada página ganha uma faixa com a cor da sua capa. A biblioteca, as páginas das séries, o leitor, as filas, os downloads e os ajustes foram redesenhados no mesmo estilo. Escolha branco, escuro ou sépia, ou deixe o app seguir o aparelho.
 
-Os ajustes do leitor agora se abrem a partir do botão Aa e continuam abertos quando você alterna entre Pages e Scroll.
+Mais formas de trazer seus quadrinhos, sem servidor:
+• Importe arquivos PDF e CBR, não só CBZ
+• Importe do Dropbox, Google Drive, OneDrive ou iCloud Drive pelo app Arquivos
+• Importe uma pasta inteira de uma vez, se a sua nuvem permitir
 
-Correções e acabamento:
-• No iPhone, o título do quadrinho agora aparece no topo do leitor. All pages, Issue details e Credits ficam em •••
-• Ao passar de Scroll para Pages, você continua na página que estava lendo
-• Com Reduzir Movimento ativado nos ajustes do aparelho, as capas, a tela de abertura e as animações de carregamento ficam mais calmas
+No iPad: leia duas páginas lado a lado. Vire o aparelho na horizontal, toque em Aa e escolha Two Pages.
+
+Outras novidades:
+• A biblioteca e as páginas das séries mostram quem fez o quadrinho, quando ele saiu e os gêneros
+• Com o Pro, Stats desenha a sua semana como uma página de quadrinho, com um quadro para cada dia em que você leu
