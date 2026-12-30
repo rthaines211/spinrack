@@ -374,6 +374,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       }
     });
     ref.listen(locksOpenProvider, (_, open) => _onLocks(open));
+    // The Mac's arrows and links change the search too.
+    ref.listen(libraryFilterProvider.select((f) => f.query), (_, query) {
+      if (_searchController.text != query) _searchController.text = query;
+    });
     // Handoff: detail panel is 40% wide in landscape, 46% in portrait.
     final panelFraction = LayoutBreakpoint.splitPanelFraction(context);
 
@@ -594,6 +598,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               SeriesToolbar(
                   search: _searchController,
                   count: _shownCount(libraryAsync, activeCollection, collectionsAsync)),
+              const SeriesFilterChips(),
               if (libraryAsync.value?.isNotEmpty ?? false)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(24, 0, 24, 10),

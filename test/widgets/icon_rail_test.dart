@@ -3,14 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/config/flavor.dart';
-import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/widgets/icon_rail.dart';
-import 'package:comic_reader_app/widgets/lcs_mark.dart';
-import 'package:comic_reader_app/widgets/spinrack_mark.dart';
 
 const _accent = Color(0xFF0A84FF);
 
@@ -48,16 +45,6 @@ class _FixedConnectivity extends ConnectivityNotifier {
 }
 
 void main() {
-  testWidgets('the Mac rail has only Server, Inbox and Series', (t) async {
-    isMac = true;
-    addTearDown(() => isMac = false);
-    await t.pumpWidget(_host(initial: NavDestination.server));
-    expect(t.widgetList<Text>(find.byType(Text)).map((w) => w.data),
-        ['Server', 'Inbox', 'Series']);
-    expect(find.byType(LcsMark), findsOneWidget);
-    expect(find.byType(SpinRackMark), findsNothing);
-  });
-
   testWidgets('offline hides the destinations that need the server',
       (t) async {
     await t.pumpWidget(_host(online: false));

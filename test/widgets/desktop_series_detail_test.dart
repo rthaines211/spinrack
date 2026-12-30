@@ -7,9 +7,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/platform.dart';
+import 'package:comic_reader_app/models/collection.dart';
+import 'package:comic_reader_app/models/library_filter.dart';
 import 'package:comic_reader_app/models/review_item.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/providers/collection_provider.dart';
+import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
@@ -41,7 +45,9 @@ SeriesIssue issue(String n,
     );
 
 SeriesDetail series(List<SeriesIssue> issues,
-        {int read = 0, String folder = '/lib/Saga'}) =>
+        {int read = 0,
+        String folder = '/lib/Saga',
+        String writer = 'Tom King'}) =>
     SeriesDetail(
       id: 's1',
       name: 'Saga',
@@ -49,7 +55,8 @@ SeriesDetail series(List<SeriesIssue> issues,
       issueCount: issues.length,
       readCount: read,
       coverUrl: '',
-      writer: 'Tom King',
+      writer: writer,
+      penciller: 'Fiona Staples',
       publisher: 'DC',
       startYear: 2016,
       issues: issues,
@@ -81,6 +88,16 @@ class _Queue extends ReviewQueueNotifier {
             guessCoverUrl: '',
           )
       ]);
+}
+
+class _Online extends ConnectivityNotifier {
+  @override
+  bool build() => true;
+}
+
+class _NoCollections extends CollectionsNotifier {
+  @override
+  Future<List<Collection>> build() async => const [];
 }
 
 class _Reveals extends MacServer {
@@ -121,6 +138,7 @@ Future<List<Object>> detailOverrides(SeriesDetail d,
     issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
     coversDirProvider.overrideWithValue(null),
     queuesProvider.overrideWith((ref) => Stream.value(const [])),
+    collectionsProvider.overrideWith(_NoCollections.new),
     ...extra,
   ];
 }
@@ -135,6 +153,7 @@ Future<ProviderContainer> pumpDetail(WidgetTester t, SeriesDetail d,
   t.view.devicePixelRatio = 1.0;
   addTearDown(t.view.reset);
   final overrides = await detailOverrides(d, review: review, source: source, extra: [
+    connectivityProvider.overrideWith(_Online.new),
     macServerProvider.overrideWith(() => _MacStatus(matchingData)),
     ...extra,
   ]);
@@ -158,9 +177,57 @@ void main() {
   testWidgets('header shows publisher, years, creators, progress', (t) async {
     await pumpDetail(t, series(threeIssues));
     expect(find.text('Saga'), findsOneWidget);
-    expect(find.text('DC, 2016–2020'), findsOneWidget);
+    expect(find.text('DC'), findsOneWidget);
+    expect(find.text('2016–2020'), findsOneWidget);
     expect(find.text('Tom King'), findsOneWidget);
     expect(find.text('0 of 3 read'), findsOneWidget);
+  });
+
+  testWidgets('a name opens every series by them, with nothing else filtered',
+      (t) async {
+    final c = await pumpDetail(t, series(threeIssues));
+    final filters = c.read(libraryFilterProvider.notifier);
+    for (final (name, by) in [
+      ('DC', (LibraryFilter f) => f.publisher),
+      ('Tom King', (LibraryFilter f) => f.writer),
+      ('Fiona Staples', (LibraryFilter f) => f.penciller),
+    ]) {
+      filters
+        ..setStatus('unread')
+        ..setQuery('zzz')
+        ..setGenre('War')
+        ..setSort('year');
+      c.read(desktopSeriesProvider.notifier).open('s1');
+      await t.tap(find.text(name));
+      await t.pump();
+      final f = c.read(libraryFilterProvider);
+      expect(by(f), name);
+      expect((f.activeFilterCount, f.status, f.query, f.sort),
+          (1, 'all', '', 'year'));
+      expect(c.read(navigationProvider), NavDestination.library);
+      expect(c.read(desktopSeriesProvider), isNull);
+    }
+  });
+
+  testWidgets('several writers are several links, and ids are left off',
+      (t) async {
+    final c = await pumpDetail(
+        t, series(threeIssues, writer: 'Mark Waid [40724], Tom King'));
+    await t.tap(find.text('Mark Waid'));
+    expect(c.read(libraryFilterProvider).writer, 'Mark Waid');
+    expect(find.text('Tom King'), findsOneWidget);
+  });
+
+  testWidgets('the … button has the menu a right-click has', (t) async {
+    await pumpDetail(t, series(threeIssues));
+    await t.tap(find.byIcon(Icons.more_horiz_rounded));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Mark as Read'), findsOneWidget);
+    expect(find.text('Mark as Unread'), findsOneWidget); // one is half read
+    expect(find.text('New Collection…'), findsOneWidget);
+    // Clear of the button that says the same.
+    expect(find.text('Show in Finder'), findsNWidgets(2));
   });
 
   testWidgets('Read says which issue; Show in Finder opens the folder',
@@ -319,13 +386,13 @@ void main() {
     });
   });
 
-  test('meta line drops missing parts', () {
-    expect(seriesMetaLine(series([issue('1', date: '2016-01-01')])), 'DC, 2016');
+  test('the years drop missing parts', () {
+    expect(seriesYears(series([issue('1', date: '2016-01-01')])), '2016');
   });
 
   test("a year of 0 means the server doesn't know it", () {
     final d = SeriesDetail.fromJson(
         {'id': 's1', 'name': 'Saga', 'publisher': 'Test Press', 'year': 0, 'start_year': 0});
-    expect(seriesMetaLine(d), 'Test Press');
+    expect(seriesYears(d), '');
   });
 }

@@ -223,6 +223,9 @@ class MacServer {
   /// Closes the window; the server keeps running.
   Future<void> closeWindow() => _channel.invokeMethod('closeWindow');
 
+  /// Quits LCS, which stops the server. While it serves, the Mac asks first.
+  Future<void> quit() => _channel.invokeMethod('quit');
+
   /// Opens an https URL in the browser (others are ignored).
   Future<void> openUrl(String url) =>
       _channel.invokeMethod('openUrl', {'url': url});

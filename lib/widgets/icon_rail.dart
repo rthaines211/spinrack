@@ -2,16 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
-import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
-import 'lcs_mark.dart';
 import 'spinrack_mark.dart';
 
 /// 76pt-wide iPad navigation rail — the tablet shell's navigation (the Mac
-/// window uses `DesktopSidebar` once it is wide enough).
+/// window has `DesktopSidebar` and `DesktopRail`).
 class IconRail extends ConsumerWidget {
   final Color accent;
 
@@ -29,12 +27,6 @@ class IconRail extends ConsumerWidget {
     (dest: NavDestination.stats, icon: Icons.bar_chart_rounded, label: 'Stats'),
   ];
 
-  static const _macDestinations = [
-    (dest: NavDestination.server, icon: Icons.dns_rounded, label: 'Server'),
-    (dest: NavDestination.review, icon: Icons.inbox_rounded, label: 'Inbox'),
-    (dest: NavDestination.library, icon: Icons.auto_stories_rounded, label: 'Series'),
-  ];
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final current = ref.watch(navigationProvider);
@@ -50,20 +42,17 @@ class IconRail extends ConsumerWidget {
           SizedBox(height: MediaQuery.of(context).padding.top + 12),
           // The app's mark, on its Ink tile — the same geometry that
           // generates the app icon, so the two cannot drift.
-          if (isMac)
-            const LcsMark(size: 32, background: Color(0xFF1B1720))
-          else
-            SpinRackMark(
-              size: 32,
-              accent: accent,
-              background: const Color(0xFF1B1720),
-            ),
+          SpinRackMark(
+            size: 32,
+            accent: accent,
+            background: const Color(0xFF1B1720),
+          ),
           const SizedBox(height: 20),
           Expanded(
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 4),
               children: [
-                for (final d in isMac ? _macDestinations : destinations)
+                for (final d in destinations)
                   if ((!offline || !onlineOnlyDestinations.contains(d.dest)) &&
                       !hidden.contains(d.dest))
                   _RailTile(
@@ -77,7 +66,7 @@ class IconRail extends ConsumerWidget {
               ],
             ),
           ),
-          if (!hidden.contains(NavDestination.settings)) Padding(
+          Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: SafeArea(
               top: false,

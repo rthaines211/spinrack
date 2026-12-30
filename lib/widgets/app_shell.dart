@@ -205,8 +205,11 @@ class AppShell extends ConsumerWidget {
       backgroundColor: context.scheme.bg,
       body: Row(
         children: [
-          look ? const LookRail() : IconRail(accent: accent),
-          Container(width: look ? 0 : 0.5, color: context.scheme.hair),
+          if (isMac)
+            const DesktopRail()
+          else
+            look ? const LookRail() : IconRail(accent: accent),
+          Container(width: look || isMac ? 0 : 0.5, color: context.scheme.hair),
           Expanded(child: _screens(context, ref)),
         ],
       ),
@@ -221,7 +224,7 @@ class AppShell extends ConsumerWidget {
       backgroundColor: context.scheme.bg,
       body: Row(
         children: [
-          visible ? const DesktopSidebar() : const SizedBox.shrink(),
+          visible ? const DesktopSidebar() : const DesktopRail(),
           const SizedBox.shrink(),
           Expanded(child: _screens(context, ref)),
         ],

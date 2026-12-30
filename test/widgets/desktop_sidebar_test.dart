@@ -11,6 +11,7 @@ import 'package:comic_reader_app/widgets/app_shell.dart';
 import 'package:comic_reader_app/screens/library_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/collection.dart';
@@ -27,7 +28,10 @@ import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/providers/smart_filter_provider.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/widgets/desktop_sidebar.dart';
-import 'package:comic_reader_app/widgets/icon_rail.dart';
+import 'package:comic_reader_app/providers/mac_history_provider.dart';
+import 'package:comic_reader_app/screens/mac_settings_screen.dart';
+import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/smart_filter_editor.dart';
 
 class _FakeMac extends MacServerNotifier {
   @override
@@ -76,6 +80,7 @@ Widget _host(SharedPreferences prefs,
       issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
       isCustomSourceProvider.overrideWithValue(custom),
       macServerProvider.overrideWith(_FakeMac.new),
+      macServerClientProvider.overrideWith((ref) => _Quits()),
       libraryProvider.overrideWith(
           (ref) => Stream.value([_series('1'), _series('2'), _series('3')])),
       allSeriesProvider.overrideWithValue([
@@ -112,7 +117,43 @@ class _Online extends ConnectivityNotifier {
   bool build() => online;
 }
 
+/// Records calls instead of reaching Swift.
+class _Quits extends MacServer {
+  final calls = <String>[];
+  @override
+  Future<void> quit() async => calls.add('quit');
+  @override
+  Future<void> checkForUpdates() async => calls.add('updates');
+  @override
+  Future<void> copyDiagnostics() async => calls.add('diagnostics');
+  @override
+  Future<void> openUrl(String url) async => calls.add(url);
+  @override
+  Future<bool> hasComicVineKey() async => false;
+  @override
+  Future<MacReadingServer> readingServer() async => const MacReadingServer();
+}
+
 class _Collections extends CollectionsNotifier {
+  final calls = <String>[];
+
+  @override
+  Future<void> create(
+          {required String name,
+          String icon = '',
+          String color = '',
+          String? seriesId}) async =>
+      calls.add('create $name');
+  @override
+  Future<void> edit(
+          {required int id,
+          required String name,
+          required String icon,
+          required String color}) async =>
+      calls.add('edit $id $name');
+  @override
+  Future<void> delete(int id) async => calls.add('delete $id');
+
   @override
   Future<List<Collection>> build() async => [
         Collection(id: 7, name: 'Favourites', createdAt: _now, updatedAt: _now)
@@ -140,6 +181,12 @@ void main() {
       bool online = true,
       NavDestination nav = NavDestination.server}) async {
     SharedPreferences.setMockInitialValues({});
+    PackageInfo.setMockInitialValues(
+        appName: 'LCS',
+        packageName: 'x',
+        version: '9.8.7',
+        buildNumber: '65',
+        buildSignature: '');
     final prefs = await SharedPreferences.getInstance();
     await AppLogger.init(logDirFactory: () async => null);
     final tmp = (await t.runAsync(
@@ -295,9 +342,9 @@ void main() {
     expect(find.byType(DesktopSidebar), findsOneWidget);
     t.view.physicalSize = const Size(800, 800);
     await t.pump();
-    expect(find.byType(IconRail), findsOneWidget);
+    expect(find.byType(DesktopRail), findsOneWidget);
     expect(find.byType(DesktopSidebar), findsNothing);
-    final c = ProviderScope.containerOf(t.element(find.byType(IconRail)));
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopRail)));
     expect(c.read(navigationProvider), NavDestination.library);
     t.view.physicalSize = const Size(1280, 800);
     await t.pump();
@@ -312,7 +359,43 @@ void main() {
     c.read(sidebarVisibleProvider.notifier).toggle();
     await t.pump();
     expect(find.byType(DesktopSidebar), findsNothing);
+    expect(find.byType(DesktopRail), findsOneWidget);
     expect(c.read(navigationProvider), NavDestination.library);
+    // It stays hidden the next time LCS opens.
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('mac_sidebar'), isFalse);
+    await t.tap(find.byTooltip('Show Sidebar (⌃⌘S)'));
+    await t.pump();
+    expect(find.byType(DesktopSidebar), findsOneWidget);
+  });
+
+  shellTest('the rail goes everywhere the sidebar does', (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    await t.tap(find.byTooltip('Hide Sidebar (⌃⌘S)'));
+    await t.pump();
+    for (final (label, dest) in [
+      ('Series', NavDestination.library),
+      ('Inbox', NavDestination.review),
+      ('Server', NavDestination.server),
+    ]) {
+      await t.tap(find.byTooltip(label));
+      await t.pump();
+      expect(c.read(navigationProvider), dest);
+    }
+    for (final label in ['Connect iPad', 'Settings', 'About LCS', 'Quit LCS…']) {
+      expect(find.byTooltip(label), findsOneWidget, reason: label);
+    }
+  });
+
+  shellTest('a narrow window has the rail, with no way to widen it', (t) async {
+    await pump(t);
+    t.view.physicalSize = const Size(800, 640);
+    await t.pump();
+    expect(find.byType(DesktopRail), findsOneWidget);
+    expect(find.byTooltip('Show Sidebar (⌃⌘S)'), findsNothing);
+    expect(find.byTooltip('Hide Sidebar (⌃⌘S)'), findsNothing);
+    expect(find.byTooltip('Settings'), findsOneWidget);
   });
 
   shellTest('screens keep their state across a resize with the sidebar hidden',
@@ -325,7 +408,7 @@ void main() {
     final screenBefore = t.state(find.byType(LibraryScreen, skipOffstage: false));
     t.view.physicalSize = const Size(800, 800);
     await t.pump();
-    expect(find.byType(IconRail), findsOneWidget);
+    expect(find.byType(DesktopRail), findsOneWidget);
     expect(t.element(find.byType(IndexedStack).first), same(before));
     expect(t.state(find.byType(LibraryScreen, skipOffstage: false)),
         same(screenBefore));
@@ -353,10 +436,138 @@ void main() {
     expect(find.text('Series'), findsOneWidget);
   });
 
-  shellTest('no Downloads, Stats or Settings rows', (t) async {
+  shellTest('no Downloads or Stats rows', (t) async {
     await pump(t);
-    for (final s in ['Downloads', 'Stats', 'Settings']) {
+    for (final s in ['Downloads', 'Stats']) {
       expect(find.text(s), findsNothing, reason: s);
     }
+  });
+
+  Future<void> settle(WidgetTester t) async {
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+  }
+
+  shellTest('the foot opens the scan code, Settings and About, and quits',
+      (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    final mac = c.read(macServerClientProvider) as _Quits;
+    await t.tap(row('Connect iPad'));
+    await settle(t);
+    expect(find.descendant(
+        of: find.byType(Dialog), matching: find.byType(ConnectDevice)),
+        findsOneWidget);
+    await t.tap(find.text('Close'));
+    await settle(t);
+    await t.tap(row('Settings'));
+    await settle(t);
+    expect(find.byType(MacSettingsScreen), findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(find.byType(MacSettingsScreen), findsNothing);
+    await t.tap(row('About LCS'));
+    await settle(t);
+    await settle(t);
+    expect(find.text('Version 9.8.7 (65)'), findsOneWidget);
+    await t.tap(find.text('Check for Updates…'));
+    await t.tap(find.text('Report a Problem…'));
+    await settle(t);
+    expect(find.textContaining('on the clipboard'), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await settle(t);
+    await t.tap(row('Quit LCS…'));
+    expect(mac.calls, [
+      'updates',
+      'diagnostics',
+      'https://github.com/rthaines211/spinrack/issues/new',
+      'quit',
+    ]);
+  });
+
+  shellTest('the foot stays in view at the smallest window', (t) async {
+    await pump(t);
+    t.view.physicalSize = const Size(960, 612);
+    await t.pump();
+    expect(t.getRect(row('Quit LCS…')).bottom, lessThan(612));
+    expect(t.takeException(), isNull);
+  });
+
+  shellTest('the arrows go back to an open series and forward again', (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    expect(c.read(macHistoryProvider).back, isEmpty);
+    // As a cover in Just in does it.
+    c.read(navigationProvider.notifier).go(NavDestination.library);
+    c.read(desktopSeriesProvider.notifier).open('1');
+    await t.pump();
+    await t.tap(row('Unread'));
+    await t.pump();
+    await t.tap(find.byTooltip('Back (⌘[)'));
+    await t.pump();
+    expect(c.read(desktopSeriesProvider), '1');
+    expect(c.read(libraryFilterProvider).status, 'all');
+    await t.tap(find.byTooltip('Back (⌘[)'));
+    await t.pump();
+    expect(c.read(navigationProvider), NavDestination.server);
+    await t.tap(find.byTooltip('Back (⌘[)')); // nowhere to go
+    await t.pump();
+    expect(c.read(navigationProvider), NavDestination.server);
+    await t.tap(find.byTooltip('Forward (⌘])'));
+    await t.tap(find.byTooltip('Forward (⌘])'));
+    await t.pump();
+    expect(c.read(desktopSeriesProvider), isNull);
+    expect(c.read(libraryFilterProvider).status, 'unread');
+  });
+
+  shellTest('the + makes a collection or a smart list', (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    await t.tap(find.byTooltip('New Collection…'));
+    await settle(t);
+    await t.enterText(find.byType(TextField).last, 'Horror');
+    await t.tap(find.text('Create'));
+    await settle(t);
+    final made = c.read(collectionsProvider.notifier) as _Collections;
+    expect(made.calls, ['create Horror']);
+    await t.tap(find.byTooltip('New Smart List…'));
+    await settle(t);
+    expect(find.byType(SmartFilterEditor), findsOneWidget);
+  });
+
+  shellTest('a collection can be renamed or deleted, and deleting asks first',
+      (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    final made = c.read(collectionsProvider.notifier) as _Collections;
+    await t.tap(row('Favourites')); // on screen while it goes
+    await t.pump();
+    Future<void> menu(String item) async {
+      await t.tap(row('Favourites'), buttons: kSecondaryButton);
+      await settle(t);
+      await t.tap(find.text(item));
+      await settle(t);
+    }
+
+    await menu('Rename…');
+    await t.enterText(find.byType(TextField).last, 'Best');
+    await t.tap(find.text('Rename'));
+    await settle(t);
+    await menu('Delete…');
+    await t.tap(find.text('Cancel'));
+    await settle(t);
+    expect(made.calls, ['edit 7 Best']);
+    await menu('Delete…');
+    await t.tap(find.text('Delete'));
+    await settle(t);
+    expect(made.calls, ['edit 7 Best', 'delete 7']);
+    expect(c.read(activeCollectionProvider), isNull);
+  });
+
+  shellTest('offline, nothing can be added', (t) async {
+    await pump(t, online: false);
+    await t.tap(find.byTooltip('New Collection…'));
+    await settle(t);
+    expect(find.text('Create'), findsNothing);
   });
 }

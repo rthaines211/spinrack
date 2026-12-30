@@ -39,6 +39,44 @@ class AppDelegate: FlutterAppDelegate {
     if !Self.underTest { ServerSupervisor.shared.stop() }
   }
 
+  /// Whether quitting asks first. Only for ⌘Q, the menus and the sidebar: a quit that
+  /// arrives as an Apple event (logging out, shutting down, an update relaunching LCS, the
+  /// Dock) must not be held up.
+  static func asksBeforeQuit(state: ServerSupervisor.State, byEvent: Bool) -> Bool {
+    if byEvent { return false }
+    switch state {
+    case .running, .scanning, .starting: return true
+    case .stopped, .offline: return false
+    }
+  }
+
+  // Quitting cuts every device off from this Mac; closing the window doesn't.
+  // Not super: it asks Dart, which has nothing to say, and quits a second time, by then
+  // no longer inside the Apple event.
+  override func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+    let event = NSAppleEventManager.shared().currentAppleEvent
+    let byEvent = event?.eventID == AEEventID(kAEQuitApplication)
+    guard !Self.underTest,
+          Self.asksBeforeQuit(state: ServerSupervisor.shared.state, byEvent: byEvent) else { return .terminateNow }
+    let window = mainFlutterWindow?.isVisible == true
+    let alert = NSAlert()
+    alert.messageText = "Quit LCS?"
+    alert.informativeText = window
+      ? "Your iPad and iPhone can't read from this Mac while LCS is closed. Close the window instead, and LCS keeps running in the menu bar."
+      : "Your iPad and iPhone can't read from this Mac until you open LCS again."
+    if window { alert.addButton(withTitle: "Close Window") }
+    alert.addButton(withTitle: "Quit")
+    alert.addButton(withTitle: "Cancel")
+    NSApp.activate(ignoringOtherApps: true) // from the menu bar item the app is in the background
+    let answer = alert.runModal()
+    if window, answer == .alertFirstButtonReturn {
+      // Once the quit is off, or the window would still be closing under it.
+      DispatchQueue.main.async { [weak self] in self?.mainFlutterWindow?.performClose(nil) }
+      return .terminateCancel
+    }
+    return answer == (window ? .alertSecondButtonReturn : .alertFirstButtonReturn) ? .terminateNow : .terminateCancel
+  }
+
   // Closing the window keeps the server running behind the menu bar item.
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     return false

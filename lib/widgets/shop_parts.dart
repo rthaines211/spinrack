@@ -129,6 +129,58 @@ class ShopBareButton extends StatelessWidget {
       );
 }
 
+/// Words that go somewhere, in the accent, underlined under the pointer.
+class ShopLink extends ConsumerStatefulWidget {
+  final String label;
+  final VoidCallback onTap;
+
+  /// What it does, for the pointer and VoiceOver, where [label] doesn't say.
+  final String? tooltip;
+  const ShopLink(this.label, {super.key, required this.onTap, this.tooltip});
+
+  @override
+  ConsumerState<ShopLink> createState() => _ShopLinkState();
+}
+
+class _ShopLinkState extends ConsumerState<ShopLink> {
+  bool _lit = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ShopColors.watch(ref, context);
+    final link = Semantics(
+      link: true,
+      label: widget.label,
+      hint: widget.tooltip,
+      excludeSemantics: true,
+      onTap: widget.onTap,
+      child: InkWell(
+        onTap: widget.onTap,
+        onHover: (on) => setState(() => _lit = on),
+        borderRadius: BorderRadius.circular(4),
+        hoverColor: Colors.transparent,
+        focusColor: c.accent.withValues(alpha: 0.25),
+        child: Text(widget.label,
+            style: TextStyle(
+                fontSize: 13,
+                height: 1.35,
+                fontWeight: FontWeight.w600,
+                color: c.accent,
+                decoration: _lit ? TextDecoration.underline : null,
+                decorationColor: c.accent)),
+      ),
+    );
+    final tooltip = widget.tooltip;
+    return tooltip == null
+        ? link
+        : Tooltip(
+            message: tooltip,
+            waitDuration: const Duration(milliseconds: 700),
+            excludeFromSemantics: true,
+            child: link);
+  }
+}
+
 /// One line of a [ShopPopup] or [showShopMenu].
 class ShopMenuItem<T> {
   final T value;

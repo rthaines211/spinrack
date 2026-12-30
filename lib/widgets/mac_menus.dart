@@ -4,32 +4,35 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app.dart' show navigatorKey;
 import '../config/flavor.dart';
-import '../config/scheme.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/library_provider.dart';
+import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
-import '../screens/mac_settings_screen.dart';
 import '../services/reader_intents.dart';
 import 'connect_device.dart';
 import 'desktop_sidebar.dart';
-import 'privacy_sheet.dart';
+import 'mac_actions.dart';
 
 /// What the Mac menus do; [macMenus] only lays them out.
 class MacMenuActions {
-  final VoidCallback checkForUpdates, settings, privacy, licenses, scanCode;
+  final VoidCallback about, checkForUpdates, settings, privacy, licenses, scanCode;
   final VoidCallback addFolder, closeWindow, toggleSidebar;
   final void Function(NavDestination) go;
 
-  /// Null dims it: smart lists live on the server.
-  final VoidCallback? newSmartList;
+  /// Null dims them: collections and smart lists live on the server.
+  final VoidCallback? newCollection, newSmartList;
+
+  /// Null dims it: nowhere to go.
+  final VoidCallback? back, forward;
 
   /// Go items for these are left out.
   final Set<NavDestination> hidden;
 
   const MacMenuActions({
+    required this.about,
     required this.checkForUpdates,
     required this.settings,
     required this.privacy,
@@ -39,7 +42,10 @@ class MacMenuActions {
     required this.closeWindow,
     required this.toggleSidebar,
     required this.go,
+    this.newCollection,
     this.newSmartList,
+    this.back,
+    this.forward,
     this.hidden = const {},
   });
 }
@@ -63,7 +69,7 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
   return [
     PlatformMenu(label: appName, menus: [
       PlatformMenuItemGroup(members: [
-        ...provided([PlatformProvidedMenuItemType.about]),
+        PlatformMenuItem(label: 'About $appName', onSelected: a.about),
         PlatformMenuItem(
             label: 'Check for Updates…', onSelected: a.checkForUpdates),
         PlatformMenuItem(label: 'Privacy…', onSelected: a.privacy),
@@ -91,6 +97,7 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
         shortcut: const SingleActivator(LogicalKeyboardKey.keyO, meta: true, shift: true),
         onSelected: a.addFolder,
       ),
+      PlatformMenuItem(label: 'New Collection…', onSelected: a.newCollection),
       PlatformMenuItem(label: 'New Smart List…', onSelected: a.newSmartList),
       PlatformMenuItem(
         label: 'Close Window',
@@ -137,6 +144,18 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
       ...group(provided([PlatformProvidedMenuItemType.toggleFullScreen])),
     ]),
     PlatformMenu(label: 'Go', menus: [
+      PlatformMenuItemGroup(members: [
+        PlatformMenuItem(
+          label: 'Back',
+          shortcut: const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true),
+          onSelected: a.back,
+        ),
+        PlatformMenuItem(
+          label: 'Forward',
+          shortcut: const SingleActivator(LogicalKeyboardKey.bracketRight, meta: true),
+          onSelected: a.forward,
+        ),
+      ]),
       for (final g in _goItems)
         if (!a.hidden.contains(g.dest))
           PlatformMenuItem(
@@ -159,19 +178,10 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
 // (the reader, Settings) would steal that route's keyboard focus.
 bool _atRoot() => navigatorKey.currentState?.canPop() != true;
 
-/// Whether Settings is in front.
-bool _inSettings() {
-  String? front;
-  navigatorKey.currentState?.popUntil((r) {
-    front = r.settings.name;
-    return true; // only looks: pops nothing
-  });
-  return front == macSettingsRouteName;
-}
-
-/// Opens Settings, unless it's already in front.
-void _openSettings() {
-  if (!_inSettings()) navigatorKey.currentState?.push(macSettingsRoute());
+/// Runs [open] on whatever is in front.
+void _inFront(void Function(BuildContext) open) {
+  final context = navigatorKey.currentContext;
+  if (context != null) open(context);
 }
 
 /// Opens the editor for a new smart list.
@@ -180,42 +190,29 @@ void _newSmartList() {
   if (context != null && _atRoot()) editSmartList(context);
 }
 
-void _openPrivacy() {
-  final context = navigatorKey.currentContext;
-  if (context == null) return;
-  showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    backgroundColor: context.scheme.s2,
-    builder: (_) => const PrivacySheet(),
-  );
-}
-
-void _openLicenses() {
-  final context = navigatorKey.currentContext;
-  if (context == null) return;
-  showLicensePage(context: context, applicationName: macAppFullName);
-}
-
-void _openScanCode() {
-  final context = navigatorKey.currentContext;
-  if (context != null) showScanCode(context);
-}
-
 /// The menus' real actions.
-MacMenuActions macMenuActions(WidgetRef ref) => MacMenuActions(
+MacMenuActions macMenuActions(WidgetRef ref) {
+  final organizes =
+      ref.watch(libraryFeaturesProvider) && ref.watch(connectivityProvider);
+  return MacMenuActions(
       checkForUpdates: () => ref.read(macServerClientProvider).checkForUpdates(),
-      settings: _openSettings,
-      privacy: _openPrivacy,
-      licenses: _openLicenses,
-      scanCode: _openScanCode,
+      about: () => _inFront(openMacAbout),
+      settings: () => _inFront(openMacSettings),
+      privacy: () => _inFront(openMacPrivacy),
+      licenses: () => _inFront(openMacLicenses),
+      scanCode: () => _inFront(showScanCode),
       addFolder: () => ref.read(macServerClientProvider).addFolder(),
-      newSmartList:
-          ref.watch(libraryFeaturesProvider) && ref.watch(connectivityProvider)
-              ? _newSmartList
-              : null,
+      newCollection: organizes ? () => _atRoot() ? _inFront(newCollection) : null : null,
+      newSmartList: organizes ? _newSmartList : null,
+      back: ref.watch(macHistoryProvider.select((h) => h.back.isNotEmpty))
+          ? () => _atRoot() ? ref.read(macHistoryProvider.notifier).back() : null
+          : null,
+      forward: ref.watch(macHistoryProvider.select((h) => h.forward.isNotEmpty))
+          ? () =>
+              _atRoot() ? ref.read(macHistoryProvider.notifier).forward() : null
+          : null,
       // Settings looks like a window of its own, so ⌘W closes it first.
-      closeWindow: () => _inSettings()
+      closeWindow: () => inMacSettings(navigatorKey.currentState)
           ? navigatorKey.currentState?.pop()
           : ref.read(macServerClientProvider).closeWindow(),
       toggleSidebar: () => ref.read(sidebarVisibleProvider.notifier).toggle(),
@@ -230,6 +227,7 @@ MacMenuActions macMenuActions(WidgetRef ref) => MacMenuActions(
       },
       hidden: ref.watch(hiddenDestinationsProvider),
     );
+}
 
 /// Puts [macMenus] in the menu bar and handles ⌘F (open Series, focus its
 /// search) for whatever is on screen.
