@@ -330,6 +330,14 @@ struct Page<Content: View>: View {
   }
 }
 
+extension Image {
+  /// Covers keep their colors on a clear or tinted Home Screen. iOS 17 has
+  /// neither, nor the modifier.
+  @ViewBuilder func inFullColor() -> some View {
+    if #available(iOS 18.0, *) { widgetAccentedRenderingMode(.fullColor) } else { self }
+  }
+}
+
 struct CoverPicture: View {
   let name: String?
   let example: Bool
@@ -339,10 +347,9 @@ struct CoverPicture: View {
 
   var body: some View {
     if let picture {
-      // Covers keep their colors on a clear or tinted Home Screen.
       Image(uiImage: picture)
         .resizable()
-        .widgetAccentedRenderingMode(.fullColor)
+        .inFullColor()
         .aspectRatio(contentMode: .fill)
     } else {
       empty
