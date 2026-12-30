@@ -134,7 +134,7 @@ Configurable base URL (no built-in default in public builds). Backend: the Go/SQ
 - **Haptics**: `selectionClick()` for nav taps, `mediumImpact()` for bookmarks and pull-to-refresh.
 - **Bottom sheet state**: Don't use StatelessWidget with snapshot values for bottom sheets that show mutable state. Use ConsumerWidget watching the provider so the UI updates on interaction (e.g., SortPickerSheet).
 - Display name helper: `stripComicExtension()` in `lib/config/string_utils.dart` — strips .cbz/.cbr/.cb7/.pdf from display names. Use everywhere a file path becomes a visible name.
-- Look D: acomic's name with its number goes through `fitLookTitle` where it can run long (the reader's tag, More's sheet): smaller, two lines, then shortened, with the number always kept; give its `issue` ("#80") along with the whole name.
+- Look D: a comic's name with its number goes through `fitLookTitle` where it can run long (the reader's tag, More's sheet): smaller, two lines, then shortened, with the number always kept; give its `issue` ("#80") along with the whole name.
 - In a header `Row`, don't put a `Flexible` next to a `Spacer`: they split the free space and push trailing buttons mid-row. Use `Expanded` + `Align`.
 
 ## Key Design Decisions
