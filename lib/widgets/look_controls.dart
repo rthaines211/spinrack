@@ -583,6 +583,9 @@ ModalBottomSheetRoute<T> lookSheetRoute<T>(
 /// unless [scrolls] says it does that itself) and a [footer] that stays put.
 class LookSheet extends StatelessWidget {
   final String title;
+
+  /// The end of a comic's name that is never cut ("#80"), see [fitLookTitle].
+  final String issue;
   final String? subtitle;
   final Widget child;
   final Widget? footer;
@@ -591,10 +594,27 @@ class LookSheet extends StatelessWidget {
   const LookSheet(
       {super.key,
       required this.title,
+      this.issue = '',
       this.subtitle,
       required this.child,
       this.footer,
       this.scrolls = false});
+
+  Widget _comicName() => LayoutBuilder(builder: (context, box) {
+        final fit = fitLookTitle(title,
+            issue: issue,
+            maxWidth: box.maxWidth - 1,
+            size: 31,
+            minSize: 23,
+            textScaler: MediaQuery.textScalerOf(context),
+            textDirection: Directionality.of(context));
+        return Semantics(
+            container: true,
+            header: true,
+            label: title,
+            excludeSemantics: true,
+            child: LookHeading(fit.text, fontSize: fit.size, maxLines: 2));
+      });
 
   @override
   Widget build(BuildContext context) {
@@ -623,7 +643,9 @@ class LookSheet extends StatelessWidget {
                       children: [
                         MediaQuery.withClampedTextScaling(
                           maxScaleFactor: 1.5,
-                          child: LookHeading(title, fontSize: 31, maxLines: 2),
+                          child: issue.isEmpty
+                              ? LookHeading(title, fontSize: 31, maxLines: 2)
+                              : _comicName(),
                         ),
                         if (subtitle != null)
                           Text(subtitle!,

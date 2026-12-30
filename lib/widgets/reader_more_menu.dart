@@ -41,6 +41,9 @@ class ReaderMoreMenu extends StatelessWidget {
   /// a list by its button.
   final String? sheetTitle;
 
+  /// The end of [sheetTitle] that is never cut: "#80".
+  final String sheetIssue;
+
   /// Look D on a phone, while the timer is off. Null hides the item.
   final VoidCallback? onSleepTimer;
 
@@ -58,6 +61,7 @@ class ReaderMoreMenu extends StatelessWidget {
     this.onPrivate,
     this.private = false,
     this.sheetTitle,
+    this.sheetIssue = '',
     this.onSleepTimer,
   });
 
@@ -102,7 +106,7 @@ class ReaderMoreMenu extends StatelessWidget {
         ],
       );
       if (sheetTitle case final title?) {
-        return LookSheet(title: title, child: rows);
+        return LookSheet(title: title, issue: sheetIssue, child: rows);
       }
       return Container(
         width: 260,

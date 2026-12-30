@@ -2547,6 +2547,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         fileName: state?.comicPath ?? '');
   }
 
+  /// The part of [_topBarTitle] after the series' name, which is never cut:
+  /// "#80", "Annual 2".
+  String _topBarIssue(ReaderState? state) {
+    final name =
+        _seriesName ?? state?.info?.series ?? state?.info?.title ?? '';
+    final title = _topBarTitle(state);
+    return title.startsWith(name) ? title.substring(name.length).trim() : '';
+  }
+
   /// The issue's own title when it has one, else the current chapter's.
   String? _topBarLead(ReaderState state) {
     final own = state.info?.title.trim() ?? '';
@@ -2600,7 +2609,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
 
-  ReaderMoreMenu _moreMenu({String? sheetTitle}) {
+  ReaderMoreMenu _moreMenu({String? sheetTitle, String sheetIssue = ''}) {
     final hasSeries = _seriesId != null && _seriesId!.isNotEmpty;
     final scrollMode =
         ref.read(settingsProvider).value?.readingMode == 'scroll';
@@ -2624,6 +2633,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onPrivate: canReadPrivately ? _turnPrivate : null,
       private: _private,
       sheetTitle: sheetTitle,
+      sheetIssue: sheetIssue,
       // The bar shows the moon only while the timer runs.
       onSleepTimer:
           sheetTitle != null && SleepTimer.instance.remaining == null
@@ -2654,10 +2664,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   void _showMoreMenu() {
     setState(() => _moreOpen = true);
     final sheet = lookOn(context) && !_hasRail;
+    final state = ref.read(readerProvider(_readerKey)).value;
     final menu = _moreMenu(
-        sheetTitle: sheet
-            ? _topBarTitle(ref.read(readerProvider(_readerKey)).value)
-            : null);
+        sheetTitle: sheet ? _topBarTitle(state) : null,
+        sheetIssue: _topBarIssue(state));
     // Look D's list grows out of the bar beside it.
     final from = !lookOn(context) || lookStill(context)
         ? Offset.zero
@@ -3227,6 +3237,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       railOnLeft: railOnLeft,
       entrance: _overlayAnim,
       title: _topBarTitle(readerState),
+      issue: _topBarIssue(readerState),
       subtitleLead: _topBarLead(readerState),
       private: _private,
       pagesLeft: (pageCount - readerState.currentPage - 1)

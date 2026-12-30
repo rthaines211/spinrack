@@ -127,6 +127,23 @@ void main() {
     await disposeReader(t);
   });
 
+  testWidgets('the end of the name that is never cut', (t) async {
+    const annual = SeriesIssue(
+        id: 'c1',
+        name: 'Test Series Annual 2.cbz',
+        number: '2',
+        coverUrl: '/comics/c1/cover',
+        status: 'unread',
+        annual: true);
+    final reader = await open(t, issues: const [annual], at: 0);
+    reader.showChrome();
+    await settleImages(t, rounds: 8);
+    final tag = t.widget<LookReaderTitle>(find.byType(LookReaderTitle));
+    expect(tag.issue, 'Annual 2');
+    expect(tag.title, endsWith(' Annual 2'));
+    await disposeReader(t);
+  });
+
   testWidgets('phone: typing a page, and the way back', (t) async {
     final reader = await open(t);
     reader.showChrome();
