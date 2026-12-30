@@ -106,6 +106,30 @@ Future<void> seedLibrary(MirrorDatabase db, {String akiraBy = 'Kodansha'}) =>
       arcIds: const ['both', 'only', 'none'],
     ));
 
+/// [n] more series, "Series 000" on, for a Library that takes scrolling.
+Future<void> addSeries(MirrorDatabase db, int n) {
+  final ids = [for (var i = 0; i < n; i++) 'x$i'];
+  return db.applySync(SyncResponse(
+    serverTime: 6,
+    series: [
+      for (final (i, id) in ids.indexed)
+        {
+          'id': id,
+          'name': 'Series ${'$i'.padLeft(3, '0')}',
+          'folder_path': '/c/$id',
+          'issue_count': 1,
+          'cover_url': '',
+          'created_at': '2026-01-01T00:00:00Z',
+          'updated_at': '2026-01-01T00:00:00Z',
+          'issues': const <Map<String, dynamic>>[],
+        },
+    ],
+    progress: const [],
+    seriesIds: ['saga', 'bone', 'monstress', 'akira', ...ids],
+    progressIds: const ['saga-1', 'bone-1', 'monstress-1', 'akira-1'],
+  ));
+}
+
 class OnlineNet extends ConnectivityNotifier {
   @override
   bool build() => true;
