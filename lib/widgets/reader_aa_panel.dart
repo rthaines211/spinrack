@@ -211,8 +211,8 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
             (v) => _s.copyWith(pageFit: v),
           ),
           // Balloon data comes only from a Gutter server; panels are found on
-          // the device for other sources (not on Android yet: no row there).
-          if (gutter || onDevicePanels) ...[
+          // the device for other sources (not on Android yet or macOS 13: no row there).
+          if (offersZoom(gutter: gutter)) ...[
             gap,
             seg(
               'ZOOM',
