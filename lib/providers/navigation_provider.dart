@@ -50,9 +50,7 @@ const macHiddenDestinations = {
 final hiddenDestinationsProvider = Provider<Set<NavDestination>>((ref) => {
       if (isMac) ...macHiddenDestinations else NavDestination.server,
       if (!ref.watch(libraryFeaturesProvider)) ...storeHiddenDestinations,
-      if (isMac &&
-          ref.watch(macServerProvider.select((s) => s?.matchingData == null)))
-        NavDestination.review,
+      if (isMac && !ref.watch(macMatchingProvider)) NavDestination.review,
     });
 
 /// Destinations that need the server; hidden while offline.

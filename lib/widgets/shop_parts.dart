@@ -181,6 +181,59 @@ class _ShopLinkState extends ConsumerState<ShopLink> {
   }
 }
 
+/// A text field on a card or the page. [icon] sits inside it on the left.
+class ShopField extends ConsumerWidget {
+  final TextEditingController controller;
+  final String hint;
+  final IconData? icon;
+  final bool enabled, autofocus;
+  final ValueChanged<String>? onChanged, onSubmitted;
+  const ShopField({
+    super.key,
+    required this.controller,
+    required this.hint,
+    this.icon,
+    this.enabled = true,
+    this.autofocus = false,
+    this.onChanged,
+    this.onSubmitted,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    OutlineInputBorder border(Color color, [double width = 1]) =>
+        OutlineInputBorder(
+          borderRadius: BorderRadius.circular(7),
+          borderSide: BorderSide(color: color, width: width),
+        );
+    return TextField(
+      controller: controller,
+      enabled: enabled,
+      autofocus: autofocus,
+      autocorrect: false,
+      style: TextStyle(fontSize: 13, color: c.tx),
+      textAlignVertical: TextAlignVertical.center,
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        fillColor: c.field,
+        hintText: hint,
+        hintStyle: TextStyle(fontSize: 13, color: c.t2),
+        contentPadding:
+            EdgeInsets.symmetric(vertical: 6, horizontal: icon == null ? 10 : 0),
+        prefixIcon: icon == null ? null : Icon(icon, size: 16, color: c.t2),
+        prefixIconConstraints: const BoxConstraints(minWidth: 30),
+        enabledBorder: border(c.buttonBorder),
+        disabledBorder: border(c.hair),
+        focusedBorder: border(c.accent, 2),
+      ),
+      onChanged: onChanged,
+      onSubmitted: onSubmitted,
+    );
+  }
+}
+
 /// One line of a [ShopPopup] or [showShopMenu].
 class ShopMenuItem<T> {
   final T value;

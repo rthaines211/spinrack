@@ -20,6 +20,7 @@ import '../services/mirror/library_view.dart' show splitCreators;
 import 'annual_sheets.dart';
 import 'cover_flight_route.dart';
 import 'issues_table.dart';
+import 'match_picker.dart';
 import 'series_shelves.dart';
 import 'shop_parts.dart';
 
@@ -242,6 +243,9 @@ class _PillSide extends ConsumerWidget {
   }
 }
 
+void _openMatch(BuildContext context, SeriesDetail d) => showMatchPanel(context,
+    seriesId: d.id, name: d.name, issueCount: d.issueCount);
+
 class _Page extends ConsumerWidget {
   final SeriesDetail detail;
   final bool files;
@@ -269,13 +273,10 @@ class _Page extends ConsumerWidget {
                   size: 16, color: context.scheme.t2),
               const SizedBox(width: 8),
               Expanded(
-                child: Text('Not matched yet.',
+                child: Text("LCS isn't sure which series this is.",
                     style: TextStyle(fontSize: 13, color: context.scheme.tx)),
               ),
-              ShopButton('Review',
-                  onPressed: () => ref
-                      .read(navigationProvider.notifier)
-                      .go(NavDestination.review)),
+              ShopButton('Choose…', onPressed: () => _openMatch(context, d)),
             ]),
           ),
         ),
@@ -379,6 +380,12 @@ class _About extends ConsumerWidget {
             const SizedBox(width: 8),
             _More(detail: d),
           ]),
+          const SizedBox(height: 8),
+          ShopButton(
+            matchLabel(d.enrichmentStatus),
+            height: 30,
+            onPressed: () => _openMatch(context, d),
+          ),
           if (d.isAnnual) ...[
             const SizedBox(height: 8),
             ShopButton(
@@ -435,6 +442,9 @@ class _More extends ConsumerWidget {
       ref,
       box.localToGlobal(box.size.bottomLeft(const Offset(0, 4))),
       id: d.id,
+      name: d.name,
+      issueCount: d.issueCount,
+      enrichmentStatus: d.enrichmentStatus,
       folderPath: d.folderPath,
       completed: d.issueCount > 0 && d.readCount >= d.issueCount,
       unread: d.readCount == 0 && !d.issues.any((i) => i.status == 'in_progress'),

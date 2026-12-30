@@ -404,13 +404,17 @@ void main() {
   testWidgets('ComicVine key: set, then remove', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
     expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
-    await t.tap(inRow('ComicVine API key', find.text('Change…')));
+    await t.tap(inRow('ComicVine API key', find.text('Get a Key')));
+    expect(mac.calls, ['open https://comicvine.gamespot.com/api/']);
+    mac.calls.clear();
+    await t.tap(inRow('ComicVine API key', find.text('Add…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), ' abc ');
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(mac.calls, ['key abc']);
     expect(inRow('ComicVine API key', find.text('Set')), findsOneWidget);
+    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
     await t.tap(inRow('ComicVine API key', find.text('Remove')));
     await t.pumpAndSettle();
     expect(mac.calls.last, 'key ');

@@ -17,6 +17,7 @@ import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/mac_server.dart';
 import '../services/reading_server.dart';
+import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/shop_parts.dart';
 
 /// The server's scan interval as it reports it ('' = only by hand).
@@ -26,10 +27,6 @@ final _scheduleProvider = FutureProvider.autoDispose<String>((ref) async {
       .requestJson('GET', '/admin/scan/schedule');
   return (r as Map)['interval'] as String? ?? '';
 }, retry: (_, _) => null);
-
-final _hasKeyProvider = FutureProvider.autoDispose<bool>(
-    (ref) => ref.watch(macServerClientProvider).hasComicVineKey(),
-    retry: (_, _) => null);
 
 /// Read again each time the screen opens, and on coming back from another app
 /// (Claude, say), for when Claude last used it.
@@ -304,7 +301,7 @@ class _Section extends ConsumerWidget {
     final mac = ref.watch(macServerClientProvider);
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final reader = ref.watch(settingsProvider).value;
-    final hasKey = ref.watch(_hasKeyProvider).value ?? false;
+    final hasKey = ref.watch(macHasKeyProvider).value ?? false;
     final readingState = ref.watch(_readingServerProvider);
     final reading = readingState.hasError ? null : readingState.value;
 
@@ -335,7 +332,7 @@ class _Section extends ConsumerWidget {
     Future<void> saveKey(String key) async {
       await _run(context, () => mac.setComicVineKey(key),
           failed: "Couldn't save the key. Try again.");
-      ref.invalidate(_hasKeyProvider);
+      ref.invalidate(macHasKeyProvider);
     }
 
     Future<void> changeKey() async {
@@ -432,16 +429,26 @@ class _Section extends ConsumerWidget {
           ]),
         ],
       SettingsSection.metadata => [
-          _Row(label: 'ComicVine API key', trailing: [
-            _Value(hasKey ? 'Set' : 'Not set'),
-            ShopButton('Change…', onPressed: changeKey),
-            if (hasKey) ShopButton('Remove', onPressed: () => saveKey('')),
-          ]),
+          _Row(
+            label: 'ComicVine API key',
+            sub: hasKey
+                ? 'Series are looked up on ComicVine. The Inbox has the ones '
+                    'to check.'
+                : 'Free. LCS uses it to look up what your series are.',
+            trailing: [
+              _Value(hasKey ? 'Set' : 'Not set'),
+              if (!hasKey)
+                ShopButton('Get a Key',
+                    onPressed: () => mac.openUrl(comicVineKeyUrl)),
+              ShopButton(hasKey ? 'Change…' : 'Add…', onPressed: changeKey),
+              if (hasKey) ShopButton('Remove', onPressed: () => saveKey('')),
+            ],
+          ),
           _Row(
             label: 'Matching data',
             sub: s?.matchingData ??
-                'Off. With a matching data file, the Inbox lists series '
-                    'to check.',
+                'Optional. A matching data file knows many comics by their '
+                    'pages.',
             trailing: [
               ShopButton('Choose…',
                   onPressed: () => _run(context, mac.chooseMatchingData)),

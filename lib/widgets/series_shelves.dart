@@ -19,6 +19,7 @@ import '../providers/smart_filter_provider.dart';
 import '../providers/source_provider.dart';
 import 'facet_picker_sheet.dart';
 import 'mac_actions.dart';
+import 'match_picker.dart';
 import 'series_action_sheet.dart' show setSeriesReadState;
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -346,6 +347,9 @@ class SeriesOnShelf extends ConsumerWidget {
       },
       onMenu: (at) => showSeriesMenu(context, ref, at,
           id: series.id,
+          name: series.name,
+          issueCount: series.issueCount,
+          enrichmentStatus: series.enrichmentStatus,
           folderPath: series.folderPath,
           completed: series.isCompleted,
           unread: series.isUnread),
@@ -364,6 +368,9 @@ class SeriesOnShelf extends ConsumerWidget {
 /// … on its page.
 Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
     {required String id,
+    required String name,
+    required int issueCount,
+    required String? enrichmentStatus,
     required String folderPath,
     required bool completed,
     required bool unread}) async {
@@ -374,6 +381,8 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
   // Not `ref`: the shelf can scroll this item away under the open menu.
   final container = ProviderScope.containerOf(context, listen: false);
   final db = ref.read(mirrorDbProvider);
+  final serverUp = container.read(libraryFeaturesProvider) &&
+      container.read(connectivityProvider);
 
   Future<void> mark(bool read) async {
     final detail = await db.watchSeriesDetail(id).first;
@@ -400,8 +409,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
           add: () => inCollections.addSeries(c.id, id),
           remove: () => inCollections.removeSeries(c.id, id),
           divided: i == 0),
-    if (container.read(libraryFeaturesProvider) &&
-        container.read(connectivityProvider))
+    if (serverUp)
       ShopMenuItem(() async {
         if (context.mounted) await newCollection(context, seriesId: id);
       }, 'New Collection…', divided: collections.isEmpty),
@@ -410,13 +418,19 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
           add: () => inQueues.addSeries(q, id),
           remove: () => inQueues.removeSeries(q, id),
           divided: i == 0),
+    if (serverUp)
+      ShopMenuItem(() async {
+        if (!context.mounted) return;
+        await showMatchPanel(context,
+            seriesId: id, name: name, issueCount: issueCount);
+      }, matchLabel(enrichmentStatus), divided: true),
     if (local && folderPath.isNotEmpty)
       ShopMenuItem(
           () => container
               .read(macServerClientProvider)
               .revealInFinder(folderPath),
           'Show in Finder',
-          divided: true),
+          divided: !serverUp),
   ]);
   await choice?.call();
 }
