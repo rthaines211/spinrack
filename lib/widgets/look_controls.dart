@@ -109,6 +109,9 @@ class LookIconButton extends ConsumerWidget {
 /// when it is on.
 class LookChip extends ConsumerWidget {
   final String label;
+
+  /// What VoiceOver says, when [label] alone isn't enough.
+  final String? semanticLabel;
   final IconData? icon;
   final bool on;
   final VoidCallback onTap;
@@ -117,6 +120,7 @@ class LookChip extends ConsumerWidget {
   const LookChip(this.label,
       {super.key,
       this.icon,
+      this.semanticLabel,
       required this.on,
       required this.onTap,
       this.onLongPress});
@@ -129,7 +133,7 @@ class LookChip extends ConsumerWidget {
       container: true,
       button: true,
       selected: on,
-      label: label,
+      label: semanticLabel ?? label,
       excludeSemantics: true,
       onTap: onTap,
       onLongPress: onLongPress,
