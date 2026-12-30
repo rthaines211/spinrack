@@ -324,11 +324,13 @@ final lockChoicesProvider =
 
 /// What is on screen above the tabs, as the series it belongs to: the reader
 /// and a series' page. The lock covers the app when one of them is locked.
-class LockedPlaces {
+class LockedPlaces extends ChangeNotifier {
   final _open = <Object, String? Function()>{};
   void enter(Object owner, String? Function() seriesId) =>
       _open[owner] = seriesId;
-  void leave(Object owner) => _open.remove(owner);
+  void leave(Object owner) {
+    if (_open.remove(owner) != null) notifyListeners();
+  }
   bool showsAny(Set<String> ids) =>
       _open.values.any((seriesId) => ids.contains(seriesId()));
 }

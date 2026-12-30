@@ -22,6 +22,9 @@ import 'services/crash_detector.dart';
 import 'services/error_capture.dart';
 import 'services/heartbeat_writer.dart';
 import 'services/memory_pressure_watcher.dart';
+import 'providers/widget_sync.dart';
+import 'services/widgets/widget_links.dart';
+import 'services/widgets/widget_store.dart' show hasWidgets;
 import 'config/flavor.dart';
 import 'config/platform.dart';
 import 'services/purchase_intent_service.dart';
@@ -124,6 +127,14 @@ void main() async {
   if (isStore && !isAndroid && !isMac) {
     WidgetsBinding.instance.addPostFrameCallback(
         (_) => PurchaseIntentService(container).start());
+  }
+
+  // The Home and Lock Screen widgets: what they show, and their taps.
+  if (hasWidgets) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetSync(container).start();
+      WidgetLinks(container).start();
+    });
   }
 
   // After the first frame so a cold-start tap can push onto a live navigator.

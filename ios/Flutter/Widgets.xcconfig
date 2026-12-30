@@ -1,0 +1,4 @@
+// For the widgets (SpinRackWidgets): the version and which app they belong to.
+// No Pods: they use only what iOS has.
+#include "Generated.xcconfig"
+#include? "Flavor.xcconfig"

@@ -1,0 +1,244 @@
+{
+  "v": 1,
+  "pro": false,
+  "source": "",
+  "accent": {
+    "fill": "E9B44C",
+    "on": "111111"
+  },
+  "hasComics": true,
+  "reading": {
+    "title": "Moth Season #4",
+    "name": "Moth Season",
+    "issue": "#4",
+    "display": true,
+    "page": 14,
+    "place": "Page 14 of 28",
+    "left": "8 min left",
+    "fraction": 0.5,
+    "cover": "moth-season-4.png",
+    "light": {
+      "fill": "E9B44C",
+      "on": "2A2005"
+    },
+    "dark": {
+      "fill": "E9B44C",
+      "on": "2A2005"
+    },
+    "button": "Turn the page",
+    "url": "spinrack://read",
+    "comic": "",
+    "series": ""
+  },
+  "added": [
+    {
+      "name": "Tidewall",
+      "cover": "tidewall-1.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Easy Gravity",
+      "cover": "easy-gravity-4.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Ghost Tram",
+      "cover": "ghost-tram-8.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Brass Orchard",
+      "cover": "brass-orchard-15.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Low Orbit Laundromat",
+      "cover": "low-orbit-laundromat-1.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Velvet Comet",
+      "cover": "velvet-comet-6.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Gravel & Honey",
+      "cover": "gravel-honey-12.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Salt Cathedral",
+      "cover": "salt-cathedral-5.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Clockhouse Lane",
+      "cover": "clockhouse-lane-7.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Hollow Radio",
+      "cover": "hollow-radio-5.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Long Lantern",
+      "cover": "long-lantern-1.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Juniper Vale",
+      "cover": "juniper-vale-1.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Dust & Dahlia",
+      "cover": "dust-dahlia-5.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Red Kettle Row",
+      "cover": "red-kettle-row-1.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Cinder Parade",
+      "cover": "cinder-parade-6.png",
+      "url": "spinrack://library",
+      "series": ""
+    },
+    {
+      "name": "Paper Falcon",
+      "cover": "paper-falcon-9.png",
+      "url": "spinrack://library",
+      "series": ""
+    }
+  ],
+  "days": [
+    {
+      "from": 0,
+      "pages": 235,
+      "pagesText": "235 pages",
+      "time": "1h 57m",
+      "rows": [
+        {
+          "weight": 2.0,
+          "panels": [
+            {
+              "label": "Friday",
+              "short": "Fri",
+              "pages": 61,
+              "share": 0.507304347826087,
+              "cover": "half-moon-motel-1.png",
+              "comic": "half-moon-motel-1",
+              "series": ""
+            },
+            {
+              "label": "Saturday",
+              "short": "Sat",
+              "pages": 54,
+              "share": 0.49269565217391303,
+              "cover": "captain-thursday-5.png",
+              "comic": "captain-thursday-5",
+              "series": ""
+            }
+          ]
+        },
+        {
+          "weight": 1.918032786885246,
+          "panels": [
+            {
+              "label": "Sunday",
+              "short": "Sun",
+              "pages": 22,
+              "share": 0.4476923076923077,
+              "cover": "ghost-tram-1.png",
+              "comic": "ghost-tram-1",
+              "series": ""
+            },
+            {
+              "label": "Monday",
+              "short": "Mon",
+              "pages": 56,
+              "share": 0.5523076923076923,
+              "cover": "zephyr-kid-1.png",
+              "comic": "zephyr-kid-1",
+              "series": ""
+            }
+          ]
+        },
+        {
+          "weight": 1.459016393442623,
+          "panels": [
+            {
+              "label": "Tuesday",
+              "short": "Tue",
+              "pages": 28,
+              "share": 0.54,
+              "cover": "tidewall-1.png",
+              "comic": "tidewall-1",
+              "series": ""
+            },
+            {
+              "label": "Today",
+              "short": "Today",
+              "pages": 14,
+              "share": 0.45999999999999996,
+              "cover": "moth-season-4.png",
+              "comic": "moth-season-4",
+              "series": ""
+            }
+          ]
+        }
+      ],
+      "bars": [
+        {
+          "day": "T",
+          "pages": 0
+        },
+        {
+          "day": "F",
+          "pages": 61
+        },
+        {
+          "day": "S",
+          "pages": 54
+        },
+        {
+          "day": "S",
+          "pages": 22
+        },
+        {
+          "day": "M",
+          "pages": 56
+        },
+        {
+          "day": "T",
+          "pages": 28
+        },
+        {
+          "day": "W",
+          "pages": 14
+        }
+      ],
+      "streak": 6,
+      "streakDays": "6 days",
+      "streakLine": "in a row, best is 19",
+      "streakTitle": "6 days in a row"
+    }
+  ]
+}
