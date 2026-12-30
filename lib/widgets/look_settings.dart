@@ -148,7 +148,9 @@ class LookMorePage extends ConsumerWidget {
           icon: signedOut ? Icons.lock_outline_rounded : Icons.dns_rounded,
           // The fix for a refused login is a new one, on the next page.
           subtitle: signedOut
-              ? 'Signed out: wrong password'
+              ? server.type.isCloud
+                  ? 'Signed out: sign in again'
+                  : 'Signed out: wrong password'
               : [
                   server.type == SourceType.local
                       ? 'On this ${LayoutBreakpoint.deviceNoun}'

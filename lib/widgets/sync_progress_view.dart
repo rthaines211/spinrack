@@ -9,7 +9,9 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/new_look_provider.dart';
+import '../providers/providers.dart' show isCloudSourceProvider;
 import '../providers/source_provider.dart';
+import '../services/cloud/cloud_drive.dart';
 import '../services/mirror/sync_progress.dart';
 import 'look_parts.dart';
 import 'shimmer_box.dart';
@@ -266,7 +268,13 @@ class _FirstSyncCardState extends ConsumerState<FirstSyncCard> {
     if (p.stage == SyncStage.failed) {
       return SyncCard(
         title: "Couldn't reach $name",
-        line: "Check that the server is running and you're online.",
+        line: ref.watch(isCloudSourceProvider)
+            ? cloudProblemText(
+                p.error is CloudException
+                    ? (p.error! as CloudException).problem
+                    : CloudProblem.other,
+                name)
+            : "Check that the server is running and you're online.",
         showBar: false,
         onRetry: _retry,
       );

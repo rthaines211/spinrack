@@ -4,6 +4,7 @@ import '../models/library_filter.dart';
 import '../models/reading_progress.dart';
 import '../models/series.dart';
 import '../models/stats_summary.dart';
+import '../services/cloud/cloud_client.dart' show CloudClient;
 import '../services/mirror/library_view.dart';
 import '../services/mirror/mirror_database.dart';
 import 'annuals_provider.dart';
@@ -68,7 +69,7 @@ final readTabProvider = StreamProvider.autoDispose<ReadTabData>((ref) {
       .startWith(null);
 
   return Rx.combineLatest3(
-    db.watchReadingList(),
+    db.watchReadingList(listedOnly: client is CloudClient),
     db.watchLibrary(countAnnuals: ref.watch(countAnnualsProvider)),
     stats$,
     (List<ReadingProgress> reading, List<MirrorSeries> lib,

@@ -112,8 +112,8 @@ void main() {
           downloadManagerProvider.overrideWithValue(manager),
         ]);
     await settleUntil(
-        tester, () => find.textContaining("isn't a CBZ").evaluate().isNotEmpty);
-    expect(find.text("Couldn't download this comic. This file isn't a CBZ comic"),
+        tester, () => find.textContaining("isn't a comic").evaluate().isNotEmpty);
+    expect(find.text("Couldn't download this comic. This file isn't a comic"),
         findsOneWidget);
     expect(manager.currentState.all, isEmpty);
     await disposeReader(tester);
