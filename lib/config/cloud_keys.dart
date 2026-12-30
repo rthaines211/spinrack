@@ -6,6 +6,8 @@ import 'platform.dart';
 /// there is no secret. A cloud with no id isn't offered.
 Map<SourceType, String> cloudKeys = const {
   SourceType.dropbox: String.fromEnvironment('DROPBOX_APP_KEY'),
+  SourceType.oneDrive: String.fromEnvironment('ONEDRIVE_CLIENT_ID'),
+  SourceType.googleDrive: String.fromEnvironment('GOOGLE_CLIENT_ID'),
 };
 
 /// The clouds this build can open. iPhone and iPad only: the sign-in page is

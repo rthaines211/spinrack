@@ -249,7 +249,9 @@ void main() {
       expect(works(t), {LockBy.publisher, LockBy.genre}, reason: '$t');
     }
     expect(works(SourceType.opds), isEmpty);
-    expect(works(SourceType.dropbox), isEmpty);
+    for (final t in SourceType.values.where((t) => t.isCloud)) {
+      expect(works(t), isEmpty, reason: '$t');
+    }
     expect(lockRuleProblem(LockBy.collection, of(SourceType.komga)),
         contains('Komga'));
   });

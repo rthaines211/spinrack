@@ -40,7 +40,7 @@ The first lock asks for Face ID once, so nobody locks series away behind somethi
 | Komga, Kavita | yes | yes | no: SpinRack can't see their collections |
 | On this iPad | yes, from the CBZ's own details | same | no |
 | OPDS | no | no | no: a catalog lists none of them |
-| Dropbox | no | no | no: files are known by name only |
+| Dropbox, OneDrive, Google Drive | no | no | no: files are known by name only |
 
 The page says so where the rule would be. What the rules matched is saved, so a launch hides those series before the library is read, and a collection's rule works offline.
 
