@@ -3,6 +3,7 @@
 # Writes the licenses of the bundled server, of every Go module built into it and
 # of the C code inside those, then any extra files. The app lists them under
 # LCS > Licenses (lib/services/bundled_licenses.dart reads "=== <name>" lines).
+# Sorted in the C locale, so the list is the same whoever builds it.
 set -eu
 SRC="$1"; COMMIT="$2"; OUT="$3"; shift 3
 cd "$SRC"
@@ -25,11 +26,11 @@ TMP="$OUT.new"
 		echo
 	done
 } >"$TMP"
-MODS=$(go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . | sort -u)
+MODS=$(go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' . | LC_ALL=C sort -u)
 [ -n "$MODS" ] || { echo "error: go list named no modules" >&2; exit 1; }
 echo "$MODS" | while read -r mod dir; do
 	[ -n "$mod" ] || continue
-	found=$(find "$dir" -type f \( -iname 'LICENSE*' -o -iname 'LICENCE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) | sort)
+	found=$(find "$dir" -type f \( -iname 'LICENSE*' -o -iname 'LICENCE*' -o -iname 'COPYING*' -o -iname 'NOTICE*' \) | LC_ALL=C sort)
 	[ -n "$found" ] || { echo "error: no license file for $mod" >&2; exit 1; }
 	echo "$found" | while read -r f; do
 		sub=${f#"$dir"/}
