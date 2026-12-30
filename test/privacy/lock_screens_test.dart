@@ -117,7 +117,9 @@ void main() {
     c.dispose();
     await t.pump(const Duration(seconds: 1));
     unawaited(t.runAsync(db.close));
-    await t.pump(const Duration(seconds: 1));
+    // The first cover asked for in a run has the image cache clean up 10
+    // seconds later.
+    await t.pump(const Duration(seconds: 11));
   }
 
   void life(WidgetTester t, List<AppLifecycleState> states) {
