@@ -181,7 +181,7 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
                         _busy ? 'Opening…' : 'Use all of ${widget.cloud}',
                         onTap: _busy ? null : _pick),
                     const SizedBox(height: 6),
-                    Text('Slower, and PDFs are left out.',
+                    Text('Slower, and PDFs and ePUBs are left out.',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 14, color: s.t2)),
                   ],
