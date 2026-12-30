@@ -299,9 +299,13 @@ class BundledLicenses(unittest.TestCase):
         go = tmp / "bin/go"
         go.write_text(f'#!/bin/sh\n[ "$1" = env ] && echo /nonexistent || echo "example.com/m {tmp}/mod"\n')
         go.chmod(0o755)
+        # A sort that puts a module's own license last unless the locale is C, as en_US does on a Mac.
+        sort = tmp / "bin/sort"
+        sort.write_text(f'#!/bin/sh\n[ "$LC_ALL" = C ] && exec {shutil.which("sort")} "$@"\nexec {shutil.which("sort")} -r "$@"\n')
+        sort.chmod(0o755)
         run = lambda: subprocess.run(
             [str(ROOT / "macos/scripts/bundled-licenses.sh"), str(tmp / "src"), "abc", str(tmp / "out")],
-            env={**os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}"}, text=True, capture_output=True)
+            env={**os.environ, "LC_ALL": "en_US.UTF-8", "PATH": f"{tmp}/bin:{os.environ['PATH']}"}, text=True, capture_output=True)
         r = run()
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("no license file for example.com/m", r.stderr)
