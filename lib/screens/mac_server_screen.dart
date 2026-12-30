@@ -405,23 +405,18 @@ class _ProblemRow extends ConsumerWidget {
 }
 
 /// The scan code, address and password a device needs, or where they'll be.
-class _Connect extends ConsumerWidget {
+class _Connect extends StatelessWidget {
   final MacServerStatus status;
   const _Connect({required this.status});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = ShopColors.watch(ref, context);
+  Widget build(BuildContext context) {
     return ShopCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const ShopHeading('Read on your iPad'),
-          const SizedBox(height: 5),
-          if (status.isUp)
-            Text(scanCodeSteps,
-                style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           ConnectDevice(status: status),
         ],
       ),
