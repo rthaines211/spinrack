@@ -11,7 +11,7 @@ File bundledLicensesFile() => File(p.join(
     'Resources',
     'bundled-licenses.txt'));
 
-/// One entry per `=== <name>` line in [text].
+/// One entry per `=== <name>` line in [text]. Also reads `assets/licenses.txt`.
 List<LicenseEntry> parseBundledLicenses(String text) => [
       for (final part in text.split(RegExp('^=== ', multiLine: true)).skip(1))
         LicenseEntryWithLineBreaks(

@@ -4,6 +4,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/settings_provider.dart';
+import 'package:comic_reader_app/widgets/look_wall.dart';
+import 'package:comic_reader_app/widgets/pro_sheet.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
 import 'fake_comic_server.dart';
@@ -11,7 +13,24 @@ import 'harness.dart';
 
 /// A free user gets page curl in one issue: the first one opened with Curl
 /// on. Nothing turns Curl on for them.
+/// In both looks: the App Store app has look D since 1.2.
 void main() {
+  for (final look in [false, true]) {
+    group(look ? 'look D:' : 'old look:', () {
+      setUp(() => newLook = look);
+      tearDown(() => newLook = false);
+      _tests();
+    });
+  }
+}
+
+/// No covers to read from the device for the Pro page's wall.
+List<dynamic> get _overrides => [
+  proStoreProvider.overrideWithValue(FakeProStore()),
+  wallCoversProvider.overrideWith((_) async => const []),
+];
+
+void _tests() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory env;
   late FakeComicServer server;
@@ -41,7 +60,7 @@ void main() {
           server: server,
           tempDir: env,
           extraPrefs: {...noZoom, ...prefs},
-          extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+          extraOverrides: _overrides);
 
   testWidgets('curl works in the first issue and says so', (tester) async {
     final h = await open(tester, {});
@@ -56,7 +75,7 @@ void main() {
     final h = await open(tester, {curlTrialKey: ['a']});
     await settleImages(tester);
     expect(animOf(tester, h), 'slide');
-    expect(find.text('SpinRack Pro'), findsOneWidget);
+    expect(find.byType(ProSheet), findsOneWidget);
     expect(find.textContaining(curlTrialOver), findsOneWidget);
     await disposeReader(tester);
   });
@@ -65,7 +84,7 @@ void main() {
     final h = await open(tester, {curlTrialKey: ['a'], 'curl_trial_offer_shown': true});
     await settleImages(tester);
     expect(animOf(tester, h), 'slide');
-    expect(find.text('SpinRack Pro'), findsNothing);
+    expect(find.byType(ProSheet), findsNothing);
     expect(find.text(curlTrialOver), findsOneWidget);
     await disposeReader(tester);
   });
@@ -116,10 +135,10 @@ void main() {
           'zoom_trial_comics': ['x', 'y', 'z'],
           curlTrialKey: ['a'],
         },
-        extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+        extraOverrides: _overrides);
     await settleImages(tester);
     expect(animOf(tester, h), 'slide');
-    expect(find.text('SpinRack Pro'), findsOneWidget, reason: 'the zoom sheet only');
+    expect(find.byType(ProSheet), findsOneWidget, reason: 'the zoom sheet only');
     expect(find.textContaining(zoomTrialOver), findsOneWidget);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('curl_trial_offer_shown'), isNot(true),

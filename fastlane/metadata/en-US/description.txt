@@ -1,13 +1,13 @@
-SpinRack is a comic reader for the comics you already own: CBZ, CBR and PDF files on your iPhone or iPad, or the library on your own Komga, Kavita, OPDS or Gutter server. Reading, file import and progress sync are free. Pro is one purchase, never a subscription.
+SpinRack is a comic reader for the comics you already own: CBZ, CBR and PDF files on your iPhone or iPad, or the library on your own server: Komga, Kavita, OPDS or LCS. Reading, file import and progress sync are free. Pro is one purchase, never a subscription.
 
 TRY IT IN SECONDS
-No comics yet? Tap Try a sample comic on the first screen and you're reading. Have CBZ, CBR or PDF files? Tap Import comics from Files and pick them, from your device or from Dropbox, Google Drive or OneDrive. No SpinRack account, nothing to set up.
+No comics yet? Tap Try a sample comic on the first screen and you're reading. Have CBZ, CBR or PDF files? Tap Import comics from Files and pick them from your device, iCloud Drive, Dropbox, Google Drive or OneDrive. A whole folder works too, where your cloud allows it. No SpinRack account, nothing to set up.
 
 BRING YOUR SERVER
-Connect to Komga or Kavita with your username and password or an API key, to BookOrbit, Calibre-Web or any OPDS catalog with page streaming (OPDS-PSE) or CBZ downloads, or to a self-hosted Gutter server. Your series, covers and place in every issue show up. With Komga, Kavita or a Gutter server, progress syncs both ways.
+Connect to Komga or Kavita with your username and password or an API key, to BookOrbit, Calibre-Web or any OPDS catalog with page streaming (OPDS-PSE) or CBZ downloads, or to LCS, our own free server (it was called Gutter Server). Your series, covers and place in every issue show up. With Komga, Kavita or LCS, progress syncs both ways.
 
 READING
-• Page mode or vertical scroll mode
+• Page mode or vertical scroll mode, and two pages side by side on an iPad held sideways
 • Left-to-right or right-to-left, for manga
 • Fit to screen, width or height
 • Slide, page curl, fade or instant page turns
@@ -18,10 +18,11 @@ READING
 • On iPad, tap the comic's title while reading to see its series in a side panel, without leaving the page
 
 YOUR LIBRARY
-• Pick up where you left off from the Read tab
-• Searchable library with filters and sorting
-• Tap the circle on any issue to mark it read or unread, with Undo
+• Pick up where you left off from the Read tab, with the cover of your comic as big as it fits
+• Searchable library with filters and sorting, and who made each comic when your files or server say so
+• In the list of issues, tap the box to mark one read or unread, with Undo
 • Reading queues to plan what to read next
+• White, dark or sepia, or follow your device
 • Your library stays browsable when the server is out of reach
 
 SpinRack Pro
@@ -30,11 +31,11 @@ One purchase covers every future version. No subscription, ever.
 • Offline downloads: take issues from your server with you. Your first 3 downloads are free
 • Page curl: the page bends under your finger as you turn it, with an optional page sound. Free in your first comic with it on
 • More than one server
-• Reading stats: pages per day, streaks and more, with a card you can share. The card shows your numbers, never what you read
+• Reading stats: your week drawn as a comic page, pages per day, streaks and more, with a card you can share. The card shows your numbers, never what you read
 
 PRIVACY
 SpinRack collects nothing. No accounts, analytics, ads or tracking. It talks only to the servers you add.
 
-SpinRack does not include or sell comics. Apart from the free sample, you need your own CBZ, CBR or PDF files, or your own Komga, Kavita, OPDS or Gutter server. The Gutter server is free and open source: github.com/rthaines211/local-comic-server
+SpinRack does not include or sell comics. Apart from the free sample, you need your own CBZ, CBR or PDF files, or your own Komga, Kavita, OPDS or LCS server. LCS is free and open source: github.com/rthaines211/local-comic-server
 
 SpinRack was called Gutter before version 1.0.9.

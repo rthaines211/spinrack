@@ -38,5 +38,12 @@ Run the `listing-accuracy` check after any feature change.
 
 Public-domain or self-owned comics only (e.g. from Digital Comic Museum, loaded
 into the demo Komga). Required sets: 13" iPad (2064×2752 or 2752×2064) and
-6.9" iPhone (1320×2868). Suggested shots: library grid, series detail,
-reader on a spread, guided zoom step, Pro sheet, offline library.
+6.9" iPhone (1320×2868). The 1.2 set, in order (captions in
+`tools/store_screenshots/captions.json`, framed by `frame.py`):
+
+- **iPhone:** panel, library, read, pages, import, offline, stats, series
+- **iPad:** page, read, library, two_pages (`--device ipad-side`), panel,
+  import, stats, offline
+
+The first ones keep the order of the old set: a test that led with something
+else (Dec 2026) did worse. A picture of a Pro feature says so (Stats).

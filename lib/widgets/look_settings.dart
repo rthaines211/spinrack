@@ -271,10 +271,11 @@ class LookSettingsPage extends ConsumerWidget {
               value: ref.watch(gridDensityProvider),
               onChanged: ref.read(gridDensityProvider.notifier).select,
             )),
-        LookSwitchRow('Old look',
-            subtitle: 'SpinRack as it was before',
-            value: false,
-            onChanged: ref.read(newLookProvider.notifier).useOldLook),
+        if (NewLookNotifier.offersOldLook)
+          LookSwitchRow('Old look',
+              subtitle: 'SpinRack as it was before',
+              value: false,
+              onChanged: ref.read(newLookProvider.notifier).useOldLook),
       ]),
       LookGroup('Library', children: [
         LookSwitchRow('Count annuals',

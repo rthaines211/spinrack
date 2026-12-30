@@ -1,13 +1,13 @@
-O SpinRack é um leitor para os quadrinhos que você já tem: arquivos CBZ no seu iPhone ou iPad, ou a biblioteca do seu próprio servidor Komga, Kavita, OPDS ou Gutter. A leitura, a importação de arquivos e a sincronização do progresso são gratuitas. O Pro é uma compra única, nunca uma assinatura.
+O SpinRack é um leitor para os quadrinhos que você já tem: arquivos CBZ, CBR e PDF no seu iPhone ou iPad, ou a biblioteca do seu próprio servidor: Komga, Kavita, OPDS ou LCS. A leitura, a importação de arquivos e a sincronização do progresso são gratuitas. O Pro é uma compra única, nunca uma assinatura.
 
 EXPERIMENTE EM SEGUNDOS
-Ainda não tem quadrinhos? Toque em “Try a sample comic” na primeira tela e comece a ler. Tem arquivos CBZ? Toque em “Import comics from Files” e escolha-os. Sem conta e sem nada para configurar.
+Ainda não tem quadrinhos? Toque em “Try a sample comic” na primeira tela e comece a ler. Tem arquivos CBZ, CBR ou PDF? Toque em “Import comics from Files” e escolha-os no aparelho, no iCloud Drive, Dropbox, Google Drive ou OneDrive. Uma pasta inteira também serve, se a sua nuvem permitir. Sem conta do SpinRack e sem nada para configurar.
 
 TRAGA SEU SERVIDOR
-Conecte-se ao Komga ou ao Kavita com seu nome de usuário e senha ou com uma chave de API, ao BookOrbit, ao Calibre-Web ou a qualquer catálogo OPDS com streaming de páginas (OPDS-PSE) ou download de arquivos CBZ, ou a um servidor Gutter auto-hospedado. Suas séries, capas e o ponto em que você parou em cada edição aparecem. Com Komga, Kavita ou um servidor Gutter, o progresso é sincronizado nos dois sentidos.
+Conecte-se ao Komga ou ao Kavita com seu nome de usuário e senha ou com uma chave de API, ao BookOrbit, ao Calibre-Web ou a qualquer catálogo OPDS com streaming de páginas (OPDS-PSE) ou download de arquivos CBZ, ou ao LCS, nosso próprio servidor gratuito (antes Gutter Server). Suas séries, capas e o ponto em que você parou em cada edição aparecem. Com Komga, Kavita ou LCS, o progresso é sincronizado nos dois sentidos.
 
 LEITURA
-• Modo página ou rolagem vertical
+• Modo página ou rolagem vertical, e duas páginas lado a lado no iPad na horizontal
 • Da esquerda para a direita, ou da direita para a esquerda para mangá
 • Ajuste à tela, à largura ou à altura
 • Virada de página deslizante, com a página se curvando, com esmaecimento ou instantânea
@@ -18,10 +18,11 @@ LEITURA
 • No iPad, toque no título do quadrinho durante a leitura para ver a série num painel lateral, sem sair da página
 
 SUA BIBLIOTECA
-• Continue de onde parou pela aba Read
-• Biblioteca com busca, filtros e ordenação
-• Toque no círculo de qualquer edição para marcá-la como lida ou não lida, com Desfazer
+• Continue de onde parou pela aba Read, com a capa do seu quadrinho em destaque
+• Biblioteca com busca, filtros e ordenação, e quem fez cada quadrinho quando seus arquivos ou servidor informam
+• Na lista de edições, toque na caixa de qualquer uma para marcá-la como lida ou não lida, com Desfazer
 • Filas de leitura para planejar o que ler em seguida
+• Branco, escuro ou sépia, ou como o aparelho
 • Sua biblioteca continua navegável quando o servidor está fora de alcance
 
 SpinRack Pro
@@ -30,11 +31,11 @@ Uma compra cobre todas as versões futuras. Nunca uma assinatura.
 • Downloads offline: leve com você as edições do seu servidor. Seus 3 primeiros downloads são grátis
 • Página que se curva: a página se dobra sob o seu dedo quando você vira, com som opcional. Grátis no primeiro quadrinho em que você ativar
 • Mais de um servidor
-• Estatísticas de leitura: páginas por dia, sequências de dias e mais, com um cartão para compartilhar. O cartão mostra seus números, nunca o que você lê
+• Estatísticas de leitura: sua semana desenhada como uma página de quadrinho, páginas por dia, sequências de dias e mais, com um cartão para compartilhar. O cartão mostra seus números, nunca o que você lê
 
 PRIVACIDADE
 O SpinRack não coleta nada. Sem contas, análises de uso, anúncios ou rastreamento. Ele se comunica apenas com os servidores que você adiciona.
 
-O SpinRack não vende quadrinhos. Fora o exemplo grátis, você precisa dos seus próprios arquivos CBZ, ou do seu próprio servidor Komga, Kavita, OPDS ou Gutter. O servidor Gutter é gratuito e de código aberto: github.com/rthaines211/local-comic-server
+O SpinRack não inclui nem vende quadrinhos. Fora o exemplo grátis, você precisa dos seus próprios arquivos CBZ, CBR ou PDF, ou do seu próprio servidor Komga, Kavita, OPDS ou LCS. O LCS é gratuito e de código aberto: github.com/rthaines211/local-comic-server
 
 O SpinRack se chamava Gutter antes da versão 1.0.9.
