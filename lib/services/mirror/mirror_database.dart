@@ -779,7 +779,9 @@ class MirrorDatabase extends _$MirrorDatabase {
           });
 
   /// In-progress comics, newest first — the "Continue Reading" shelf.
-  Stream<List<ReadingProgress>> watchReadingList() {
+  /// [listedOnly] leaves out comics that aren't in the library: a cloud keeps
+  /// the progress of one that is out of its folder for now.
+  Stream<List<ReadingProgress>> watchReadingList({bool listedOnly = false}) {
     final query = customSelect('''
       SELECT p.comic_id AS comic_id, p.current_page AS current_page,
              p.total_pages AS total_pages, p.updated_at AS updated_at,
@@ -788,6 +790,7 @@ class MirrorDatabase extends _$MirrorDatabase {
       FROM progress_rows p
       LEFT JOIN issue_rows i ON i.id = p.comic_id
       WHERE p.current_page < p.total_pages
+        ${listedOnly ? 'AND i.id IS NOT NULL' : ''}
       ORDER BY p.updated_at DESC
     ''', readsFrom: {progressRows, issueRows});
     return query.watch().map((rows) => rows

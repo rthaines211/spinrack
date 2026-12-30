@@ -180,7 +180,10 @@ final endPicksProvider = StreamProvider.autoDispose
     .family<List<ReadingProgress>, String>((ref, comicId) {
   final online = ref.watch(connectivityProvider);
   final here = online ? null : ref.watch(onDeviceProvider).comicIds;
-  return ref.watch(mirrorDbProvider).watchReadingList().map((all) => [
+  return ref
+      .watch(mirrorDbProvider)
+      .watchReadingList(listedOnly: ref.watch(isCloudSourceProvider))
+      .map((all) => [
         for (final p in all)
           if (p.comicId != comicId && (here?.contains(p.comicId) ?? true)) p,
       ].take(4).toList());

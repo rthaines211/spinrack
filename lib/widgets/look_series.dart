@@ -601,7 +601,7 @@ class _LookSeriesPageState extends ConsumerState<LookSeriesPage> {
             : entries.length < 4
                 ? 100
                 : 78,
-        words: _issueWords(t, titled),
+        words: lookIssueWords(t, titled),
         rowGap: 12,
       ),
       delegate: SliverChildBuilderDelegate(
@@ -944,7 +944,7 @@ String? _issueMakers(SeriesIssue i) {
 }
 
 /// Room under an issue's cover for its number and its state.
-double _issueWords(TextScaler t, bool titled) => (5 +
+double lookIssueWords(TextScaler t, bool titled) => (5 +
         t.scale(14.5) * 1.2 +
         2 +
         t.scale(12.5) * 1.3 * (titled ? 2 : 1) +
@@ -961,7 +961,7 @@ class _TileWords extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SizedBox(
-        height: _issueWords(lookTileScaler(context), titled),
+        height: lookIssueWords(lookTileScaler(context), titled),
         child: Padding(
           padding: const EdgeInsets.only(top: 5),
           child: Column(

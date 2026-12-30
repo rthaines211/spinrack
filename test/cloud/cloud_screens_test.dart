@@ -1,0 +1,468 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:comic_reader_app/config/app_theme.dart';
+import 'package:comic_reader_app/config/cloud_keys.dart';
+import 'package:comic_reader_app/config/flavor.dart';
+import 'package:comic_reader_app/config/scheme.dart';
+import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/providers/cloud_provider.dart';
+import 'package:comic_reader_app/providers/cover_color_provider.dart';
+import 'package:comic_reader_app/providers/mirror_provider.dart';
+import 'package:comic_reader_app/providers/navigation_provider.dart';
+import 'package:comic_reader_app/providers/providers.dart';
+import 'package:comic_reader_app/providers/remote_provider.dart';
+import 'package:comic_reader_app/providers/source_provider.dart';
+import 'package:comic_reader_app/screens/cloud_screens.dart';
+import 'package:comic_reader_app/screens/library_screen.dart';
+import 'package:comic_reader_app/screens/onboarding_screen.dart';
+import 'package:comic_reader_app/screens/reader_screen.dart';
+import 'package:comic_reader_app/screens/servers_screen.dart';
+import 'package:comic_reader_app/services/cloud/cloud_client.dart';
+import 'package:comic_reader_app/services/cloud/cloud_drive.dart';
+import 'package:comic_reader_app/services/cover_color.dart';
+import 'package:comic_reader_app/services/source_auth_client.dart';
+import 'package:comic_reader_app/widgets/look_series.dart';
+import 'package:comic_reader_app/widgets/look_theme.dart';
+import 'package:comic_reader_app/widgets/page_reader.dart';
+import 'package:comic_reader_app/widgets/pro_sheet.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../reader/harness.dart'
+    show disposeReader, initReaderTestEnv, pageReady, resetImageCaches, settleUntil;
+import 'cloud_env.dart';
+import 'fake_dropbox.dart';
+
+const _komga = ServerSource(
+    id: 'k',
+    name: 'Komga',
+    type: SourceType.komga,
+    baseUrl: 'http://127.0.0.1:9',
+    authType: AuthType.none,
+    isDefault: true);
+
+/// A window that isn't there: what the person does on Dropbox's page.
+class _Person {
+  _Person(this.box);
+  final FakeDropbox box;
+  bool closes = false, denies = false;
+  int asked = 0;
+  Future<Uri?> call(Uri page, String scheme) async {
+    asked++;
+    return closes ? null : box.approve(page, deny: denies);
+  }
+}
+
+late FakeDropbox box;
+var _caches = 0;
+late _Person _person;
+
+Future<CloudEnv> _env(WidgetTester t,
+        {String? folder = '/Comics',
+        bool online = true,
+        bool pro = true,
+        List<ServerSource> others = const []}) async =>
+    (await t.runAsync(() => cloudEnv(box,
+            folder: folder,
+            online: online,
+            pro: pro,
+            others: others,
+            overrides: [
+              cloudWebSessionProvider.overrideWithValue(_person.call),
+              coverColorProvider.overrideWith((ref, id) => CoverColor.none),
+              remoteCommandsProvider.overrideWithValue(
+                  () => const Stream<Map<String, dynamic>>.empty()),
+            ])))!;
+
+Future<void> _pump(WidgetTester t, CloudEnv e, Widget home,
+    {Size size = const Size(600, 1000)}) async {
+  t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => e.docs.path);
+  t.view.physicalSize = size;
+  t.view.devicePixelRatio = 1;
+  addTearDown(t.view.reset);
+  e.container.read(sourceAuthSyncProvider);
+  await t.pumpWidget(UncontrolledProviderScope(
+    container: e.container,
+    child: MaterialApp(
+      theme: AppTheme.themeData(Scheme.whitePaper),
+      builder: (context, child) => newLook
+          ? Theme(
+              data: lookTheme(Theme.of(context), AppTheme.shopYellow),
+              child: child!)
+          : child!,
+      home: home,
+    ),
+  ));
+  await _settle(t);
+}
+
+/// Files and the stand-in answer in real time.
+Future<void> _settle(WidgetTester t, [int rounds = 8]) async {
+  for (var i = 0; i < rounds; i++) {
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 12)));
+    await t.pump(const Duration(milliseconds: 120));
+  }
+}
+
+/// The picture cache tidies up ten seconds later.
+Future<void> _finish(WidgetTester t) async {
+  await t.pumpWidget(const SizedBox());
+  await _settle(t, 3);
+  await t.pump(const Duration(seconds: 11));
+}
+
+Future<void> _tap(WidgetTester t, String text) async {
+  final f = find.text(text);
+  await t.ensureVisible(f.last);
+  await t.tap(f.last);
+  await _settle(t);
+}
+
+Future<void> _sync(WidgetTester t, CloudEnv e) => t.runAsync(
+    () => e.container.read(syncEngineProvider)!.sync(force: true));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(initReaderTestEnv);
+  setUp(() {
+    newLook = true;
+    box = FakeDropbox()
+      ..add('/Comics/Saga/Saga 001.cbz', comic(3), id: 'id:s1')
+      ..add('/Comics/Saga/Saga 002.cbz', comic(2, shade: 60), id: 'id:s2')
+      ..add('/Comics/Mixed/Moth 1.cbr',
+          cbr({'1.png': pagePng(20), '2.png': pagePng(120)}), id: 'id:m1')
+      ..add('/Comics/Mixed/Owl 1.cbz', comic(1), id: 'id:o1')
+      ..add('/Taxes/2025.pdf', utf8.encode('%PDF-1.4'), id: 'id:tax');
+    _person = _Person(box);
+    resetImageCaches();
+    CachedNetworkImageProvider.defaultCacheManager = CacheManager(Config(
+        'cloud${_caches++}',
+        fileService: HttpFileService(httpClient: SourceAuthClient(box))));
+  });
+  tearDown(() {
+    newLook = false;
+    isStore = false;
+  });
+
+  for (final look in [true, false]) {
+    testWidgets('first launch: sign in, pick a folder, and it is the library '
+        '(${look ? 'new' : 'old'} look)', (t) async {
+      newLook = look;
+      final e = await _env(t, folder: null);
+      await _pump(
+          t,
+          e,
+          Consumer(
+              builder: (context, ref, _) =>
+                  ref.watch(activeSourceProvider).baseUrl.isEmpty
+                      ? const OnboardingScreen()
+                      : const Text('the app')));
+      final id = e.source.id;
+      await _tap(t, 'Open Dropbox');
+      expect(find.text('Pick a folder'), findsOneWidget);
+      expect(find.text('Taxes'), findsOneWidget);
+      await _tap(t, 'Comics');
+      expect(find.text('Saga'), findsOneWidget);
+      // Nothing is kept until the choice is made.
+      expect(e.tokens.kept, isEmpty);
+      await _tap(t, 'Use this folder');
+      expect(find.text('the app'), findsOneWidget);
+      expect(find.byType(CloudFolderPage), findsNothing);
+      expect((e.source.type, e.source.id, e.source.username, e.source.isDefault),
+          (SourceType.dropbox, id, 'reader@example.com', true));
+      expect(CloudFolder.decode(e.source.catalogPath)!.path, '/Comics');
+      expect(e.tokens.kept, {id: box.refresh});
+      expect(e.container.read(navigationProvider), NavDestination.library);
+      await _sync(t, e);
+      expect(await t.runAsync(() => e.db.watchLibrary().first), hasLength(3));
+    });
+  }
+
+  testWidgets('Back goes up a folder, and out without a trace', (t) async {
+    final e = await _env(t, folder: null);
+    await _pump(t, e, const OnboardingScreen());
+    await _tap(t, 'Open Dropbox');
+    await _tap(t, 'Comics');
+    await _tap(t, 'Saga');
+    expect(find.text('2 comics right here.'), findsOneWidget);
+    for (var i = 0; i < 3; i++) {
+      await t.tap(find.bySemanticsLabel('Back').last);
+      await _settle(t);
+    }
+    expect(find.byType(CloudFolderPage), findsNothing);
+    expect(e.source.baseUrl, '');
+    expect(e.tokens.kept, isEmpty);
+  });
+
+  testWidgets('closing the sign-in, saying no, and no network', (t) async {
+    final e = await _env(t, folder: null);
+    await _pump(t, e, const OnboardingScreen());
+    _person.closes = true;
+    await _tap(t, 'Open Dropbox');
+    _person
+      ..closes = false
+      ..denies = true;
+    await _tap(t, 'Open Dropbox');
+    expect(find.byType(SnackBar), findsNothing);
+    expect(find.byType(CloudFolderPage), findsNothing);
+    _person.denies = false;
+    box.offline = true;
+    await _tap(t, 'Open Dropbox');
+    expect(find.text("Couldn't reach Dropbox. Check your connection."),
+        findsOneWidget);
+    expect(e.source.baseUrl, '');
+  });
+
+  testWidgets('a folder that does not answer can be tried again', (t) async {
+    final e = await _env(t, folder: null);
+    await _pump(t, e, const OnboardingScreen());
+    await _tap(t, 'Open Dropbox');
+    box.offline = true;
+    await _tap(t, 'Comics');
+    expect(find.text("Couldn't reach Dropbox. Check your connection."),
+        findsOneWidget);
+    box.offline = false;
+    await _tap(t, 'Try again');
+    expect(find.text('Saga'), findsOneWidget);
+  });
+
+  testWidgets('no key in the build: nothing about clouds', (t) async {
+    final e = await _env(t, folder: null);
+    cloudKeys = const {SourceType.dropbox: ''};
+    await _pump(t, e, const OnboardingScreen());
+    expect(find.textContaining('Dropbox'), findsNothing);
+    expect(find.textContaining('cloud'), findsNothing);
+    await _tap(t, 'Connect a server');
+    expect(find.textContaining('cloud'), findsNothing);
+  });
+
+  testWidgets('beside a server it is Pro; the first is free', (t) async {
+    isStore = true;
+    final e = await _env(t, folder: null, pro: false, others: [_komga]);
+    await _pump(t, e, const ServersScreen());
+    await _tap(t, 'Open Dropbox');
+    expect(find.byType(ProSheet), findsOneWidget);
+    expect(_person.asked, 0);
+  });
+
+  testWidgets('beside a server: added, and in use', (t) async {
+    final e = await _env(t, folder: null, others: [_komga]);
+    await _pump(t, e, const ServersScreen());
+    await _tap(t, 'Open Dropbox');
+    await _tap(t, 'Comics');
+    await _tap(t, 'Use this folder');
+    expect(e.container.read(sourceListProvider).map((s) => s.type),
+        [SourceType.komga, SourceType.dropbox]);
+    expect(e.source.type, SourceType.dropbox);
+    expect(e.container.read(isCustomSourceProvider), isFalse);
+  });
+
+  group('the folders', () {
+    testWidgets('open from the Library, with covers and how far you are',
+        (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      final s1 = await t.runAsync(() async => cloudComicId(
+          (await (e.container.read(apiClientProvider) as CloudClient).files())
+              .firstWhere((f) => f.id == 'id:s1')));
+      await t.runAsync(() => e.db.saveProgressLocal(
+          comicId: s1!, currentPage: 1, totalPages: 3));
+      await _pump(t, e, const LibraryScreen());
+      await t.tap(find.bySemanticsLabel('Folders'));
+      await _settle(t);
+      expect(find.byType(CloudBrowsePage), findsOneWidget);
+      expect(find.text('Comics'), findsOneWidget);
+      expect(find.text('Mixed'), findsOneWidget);
+      expect(find.text('2 comics'), findsNWidgets(2));
+      await _tap(t, 'Saga');
+      expect(find.text('#1'), findsOneWidget);
+      expect(find.text('Page 2'), findsOneWidget);
+      expect(find.text('Unread'), findsOneWidget);
+      await t.tap(find.bySemanticsLabel('Back').last);
+      await _settle(t);
+      // Comics of more than one series say which.
+      await _tap(t, 'Mixed');
+      expect(find.text('Moth'), findsOneWidget);
+      expect(find.text('Owl'), findsOneWidget);
+      await t.longPress(find.text('Owl'));
+      await _settle(t);
+      expect(find.byType(LookIssueMenu), findsOneWidget);
+      expect(find.text('Owl #1'), findsOneWidget);
+      await _tap(t, 'Mark as read');
+      expect(find.text('Read'), findsOneWidget);
+      await _finish(t);
+    });
+
+    testWidgets('pulling down finds a new comic', (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      await _pump(t, e, const CloudBrowsePage(path: 'Saga'));
+      expect(find.byType(LookIssueTile), findsNWidgets(2));
+      box.add('/Comics/Saga/Saga 003.cbz', comic(1), id: 'id:s3');
+      await t.fling(find.text('Saga'), const Offset(0, 500), 1500);
+      await _settle(t, 30);
+      expect(find.byType(LookIssueTile), findsNWidgets(3));
+      await _finish(t);
+    });
+
+    testWidgets('are there offline', (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      box.offline = true;
+      await _pump(t, e, const CloudBrowsePage());
+      expect(find.text('Saga'), findsOneWidget);
+    });
+  });
+
+  group('Servers', () {
+    Future<void> menu(WidgetTester t) async {
+      await t.tap(find.bySemanticsLabel('More about Dropbox'));
+      await _settle(t);
+    }
+
+    testWidgets('says whose it is, and picks another folder without losing '
+        'anything', (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      await _pump(t, e, const ServersScreen());
+      expect(find.text('Comics, 3 series. In use now.'), findsOneWidget);
+      await menu(t);
+      expect(find.text('reader@example.com'), findsOneWidget);
+      expect(find.text('Edit address or login'), findsNothing);
+      await _tap(t, 'Choose another folder');
+      await _tap(t, 'Comics');
+      await _tap(t, 'Saga');
+      await _tap(t, 'Use this folder');
+      await _settle(t, 20);
+      expect(e.source.id, 'cloud1');
+      final left = await t.runAsync(() => e.db.watchLibrary().first);
+      expect(left!.map((s) => s.series.name), ['Saga']);
+    });
+
+    testWidgets('signing in again, as the same person or not', (t) async {
+      final e = await _env(t);
+      box
+        ..refresh = null
+        ..expire();
+      await _pump(t, e, const ServersScreen());
+      await menu(t);
+      await _tap(t, 'Sign in again');
+      expect(find.text('Signed in to Dropbox.'), findsOneWidget);
+      expect(e.tokens.kept['cloud1'], box.refresh);
+      expect(
+          await t.runAsync(
+              () => e.container.read(apiClientProvider).probeStatus()),
+          200);
+      await _settle(t, 100);
+      final kept = {...e.tokens.kept};
+      box.email = 'someone.else@example.com';
+      await menu(t);
+      await _tap(t, 'Sign in again');
+      expect(find.textContaining('That is another Dropbox account.'),
+          findsOneWidget);
+      expect(e.tokens.kept, kept);
+    });
+
+    testWidgets('signing out takes the permission back and forgets it all',
+        (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      await _pump(t, e, const ServersScreen());
+      await menu(t);
+      await _tap(t, 'Sign out');
+      await _tap(t, 'Sign out');
+      await _settle(t, 20);
+      expect(box.refresh, isNull);
+      expect(e.source.baseUrl, '');
+      expect(Directory('${e.docs.path}/cache/cloud1').existsSync(), isFalse);
+    });
+
+    testWidgets('signing out works with no connection', (t) async {
+      final e = await _env(t);
+      await _pump(t, e, const ServersScreen());
+      box.offline = true;
+      await menu(t);
+      await _tap(t, 'Sign out');
+      await _tap(t, 'Sign out');
+      await _settle(t, 20);
+      expect(e.source.baseUrl, '');
+    });
+  });
+
+  group('reading', () {
+    Future<void> open(WidgetTester t, CloudEnv e, String folder, String text) async {
+      await _pump(t, e, CloudBrowsePage(path: folder), size: const Size(500, 900));
+      await t.tap(find.text(text).first);
+      await t.pump();
+    }
+
+    testWidgets('a CBZ opens page by page, without being downloaded',
+        (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      await open(t, e, 'Saga', '#1');
+      await settleUntil(
+          t, () => find.byType(PageReader).evaluate().isNotEmpty && pageReady(t));
+      expect(find.byType(PageReader), findsOneWidget);
+      expect(Directory('${e.docs.path}/downloads/cloud1').existsSync() &&
+          Directory('${e.docs.path}/downloads/cloud1').listSync().isNotEmpty,
+          isFalse);
+      await disposeReader(t);
+    });
+
+    testWidgets('a CBR is fetched, read, and gone again, and keeps its cover',
+        (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      await open(t, e, 'Mixed', 'Moth');
+      await settleUntil(
+          t, () => find.byType(PageReader).evaluate().isNotEmpty && pageReady(t));
+      expect(find.byType(PageReader), findsOneWidget);
+      await _settle(t);
+      final dir = Directory('${e.docs.path}/downloads/cloud1');
+      expect(dir.listSync(), hasLength(1));
+      expect(Directory('${e.docs.path}/cache/cloud1/covers').listSync(),
+          isNotEmpty);
+      await disposeReader(t);
+      await _settle(t);
+      expect(dir.listSync(), isEmpty);
+    });
+
+    testWidgets('a RAR that calls itself CBZ still opens', (t) async {
+      box.add('/Comics/Saga/Saga 001.cbz',
+          box.files['/Comics/Mixed/Moth 1.cbr']!.bytes, id: 'id:s1');
+      final e = await _env(t);
+      await _sync(t, e);
+      await open(t, e, 'Saga', '#1');
+      await settleUntil(
+          t, () => find.byType(PageReader).evaluate().isNotEmpty && pageReady(t));
+      expect(find.byType(PageReader), findsOneWidget);
+      await disposeReader(t);
+    });
+
+    testWidgets('says what is wrong when Dropbox can not be asked', (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      box
+        ..refresh = null
+        ..expire();
+      await open(t, e, 'Saga', '#1');
+      await settleUntil(
+          t,
+          () => find
+              .textContaining('needs you to sign in again')
+              .evaluate()
+              .isNotEmpty);
+      expect(find.textContaining('needs you to sign in again'), findsOneWidget);
+      expect(find.byType(ReaderScreen), findsOneWidget);
+      await disposeReader(t);
+    });
+  });
+}

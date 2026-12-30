@@ -61,6 +61,7 @@ import '../widgets/bedtime_card.dart';
 import '../providers/cache_providers.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
+import '../services/cloud/cloud_client.dart' show isCloudWholeFile;
 import '../services/opds_client.dart' show isOpdsFileComic;
 import '../services/download_manager.dart';
 import '../providers/mirror_provider.dart';
@@ -627,10 +628,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         )) {
       _downloadManagerCapture?.delete(_comicId, _sourceIdCapture);
     }
-    // A copy got only to read this (a catalog that serves whole files).
-    if (isOpdsFileComic(_comicId)) {
-      _downloadManagerCapture?.discardTemporary(_comicId, _sourceIdCapture);
-    }
+    // A copy got only to read this, if there is one (a catalog that serves
+    // whole files, a CBR or PDF in a cloud).
+    _downloadManagerCapture?.discardTemporary(_comicId, _sourceIdCapture);
 
     final currentPage = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
     _sessionTracker.endSessionWithPage(currentPage);
@@ -2795,7 +2795,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // not unmount the PageView, or the remount lands on the provider's page.
     if ((settingsAsync.isLoading && !settingsAsync.hasValue) ||
         (readerAsync.isLoading && !readerAsync.hasValue)) {
-      final fetching = isOpdsFileComic(_comicId) && _localPagesPath == null;
+      final fetching = _localPagesPath == null &&
+          (ref.watch(isCloudSourceProvider)
+              ? isCloudWholeFile(_comicId)
+              : isOpdsFileComic(_comicId));
       if (fetching) CoverReveal.of(context)?.ready();
       return Scaffold(
         backgroundColor: Colors.black,
@@ -2835,7 +2838,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           // Its file just landed: read the pages from it, never the network.
           if (pageCount > 0 &&
               _localPagesPath == null &&
-              isOpdsFileComic(_comicId)) {
+              readerState.fromFile) {
             if (!_relookedForPages) {
               _relookedForPages = true;
               _checkLocalDownload();

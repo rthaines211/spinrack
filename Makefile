@@ -12,7 +12,12 @@ COMPOSE_DIR ?=
 PUSH_API_KEY ?=
 APP = build/ios/iphoneos/Runner.app
 
-DART_DEFINES = --dart-define=FLAVOR=personal \
+## The key SpinRack is registered under with each cloud (docs/cloud/registering.md).
+## Not a secret, but left out of the repo: without it the build offers no cloud.
+DROPBOX_APP_KEY ?=
+CLOUD_DEFINES = $(if $(DROPBOX_APP_KEY),--dart-define=DROPBOX_APP_KEY=$(DROPBOX_APP_KEY))
+
+DART_DEFINES = --dart-define=FLAVOR=personal $(CLOUD_DEFINES) \
 	$(if $(PUSH_API_KEY),--dart-define=PUSH_API_KEY=$(PUSH_API_KEY)) \
 	$(if $(BACKEND_URL),--dart-define=DEFAULT_SERVER_URL=$(BACKEND_URL))
 
@@ -118,13 +123,13 @@ iphone-debug: unlock backend-check
 ## the default), no default server, no push key.
 store-ipad: check unlock
 	$(store_flavor)
-	flutter build ios --release
+	flutter build ios --release $(CLOUD_DEFINES)
 	$(call install_to,$(IPAD_DEVICE_ID))
 
 ## Archive the store app for App Store Connect (build/ios/ipa).
 store-ipa: check unlock
 	$(store_flavor)
-	flutter build ipa --release
+	flutter build ipa --release $(CLOUD_DEFINES)
 
 ## The Mac app, LCS (build/macos/Build/Products/<config>/LCS.app). Signed
 ## locally; nothing is installed.

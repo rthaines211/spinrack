@@ -4,6 +4,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import 'cloud/clouds.dart';
 import 'local_pages.dart';
 
 /// Adds the active source's credentials to requests for that source's URLs
@@ -19,14 +20,17 @@ class SourceAuthClient extends http.BaseClient {
 
   /// Called whenever the active source (or its loaded credentials) changes.
   /// [localDir] is a local source's library (`<docs>/downloads/<sourceId>`).
+  /// [cloud] answers a cloud's own `<cloud>:/comics/…` addresses.
   static void use(String baseUrl, Map<String, String> headers,
-      {String? localDir}) {
+      {String? localDir, CloudPages? cloud}) {
+    _cloud = cloud;
     _base = baseUrl.isEmpty ? null : Uri.parse(baseUrl);
     _headers = headers;
     _localDir = localDir;
   }
 
   static String? _localDir;
+  static CloudPages? _cloud;
 
   /// A local source has no server: its `local:/comics/<id>/cover` and
   /// `local:/comics/<id>/pages/<n>` URLs are the imported page files, so
@@ -71,6 +75,13 @@ class SourceAuthClient extends http.BaseClient {
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) {
     if (request.url.scheme == 'local') return Future.value(_local(request));
+    if (!request.url.scheme.startsWith('http')) {
+      final cloud = _cloud;
+      return cloud != null && request.url.scheme == _base?.scheme
+          ? cloud.respond(request)
+          : Future.value(
+              http.StreamedResponse(const Stream.empty(), 404, request: request));
+    }
     if (_headers.isNotEmpty && _ownedBySource(request.url)) {
       request.headers.addAll(_headers);
     }
