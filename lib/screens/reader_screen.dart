@@ -2433,16 +2433,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     return number.isEmpty ? '' : '#$number';
   }
 
-  /// The issue's own title, empty when it has none.
-  String _issueTitle(ComicInfo? info) {
-    final own = info?.title.trim() ?? '';
-    return own == (_seriesName ?? info?.series ?? '') ? '' : own;
-  }
-
   /// The issue's own title when it has one, else the current chapter's.
   String? _topBarLead(ReaderState state) {
-    final own = _issueTitle(state.info);
-    if (own.isNotEmpty) return own;
+    final own = state.info?.title.trim() ?? '';
+    final series = _seriesName ?? state.info?.series ?? '';
+    if (own.isNotEmpty && own != series) return own;
     return chapterTitleAt(
       mergeChapters(
         comicInfo: state.info?.chapters ?? const [],
@@ -2491,7 +2486,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
 
-  ReaderMoreMenu _moreMenu({String? sheetTitle}) {
+  ReaderMoreMenu _moreMenu({String? sheetTitle, String sheetIssue = ''}) {
     final hasSeries = _seriesId != null && _seriesId!.isNotEmpty;
     final scrollMode =
         ref.read(settingsProvider).value?.readingMode == 'scroll';
@@ -2513,6 +2508,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           fixPage == null ? null : () => _fixPage(fixPage, LabelMode.balloons),
       onCredits: _showCredits,
       sheetTitle: sheetTitle,
+      sheetIssue: sheetIssue,
       // The bar shows the moon only while the timer runs.
       onSleepTimer:
           sheetTitle != null && SleepTimer.instance.remaining == null
@@ -2524,10 +2520,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   void _showMoreMenu() {
     setState(() => _moreOpen = true);
     final sheet = lookOn(context) && !_hasRail;
+    final info = ref.read(readerProvider(_readerKey)).value?.info;
     final menu = _moreMenu(
-        sheetTitle: sheet
-            ? _topBarTitle(ref.read(readerProvider(_readerKey)).value?.info)
-            : null);
+        sheetTitle: sheet ? _topBarTitle(info) : null,
+        sheetIssue: _topBarIssue(info));
     // Look D's list grows out of the bar beside it.
     final from = !lookOn(context) || lookStill(context)
         ? Offset.zero
@@ -3073,7 +3069,6 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       entrance: _overlayAnim,
       title: _topBarTitle(readerState.info),
       issue: _topBarIssue(readerState.info),
-      issueTitle: _issueTitle(readerState.info),
       subtitleLead: _topBarLead(readerState),
       pagesLeft: (pageCount - readerState.currentPage - 1)
           .clamp(0, pageCount),
