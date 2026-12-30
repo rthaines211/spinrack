@@ -8,6 +8,7 @@ import '../config/scheme.dart';
 import '../config/platform.dart';
 import '../models/download_item.dart';
 import '../models/server_source.dart';
+import '../widgets/cloud_button.dart';
 import '../widgets/local_import_button.dart';
 import '../providers/download_provider.dart';
 import '../providers/accent_provider.dart';
@@ -17,7 +18,7 @@ import '../providers/server_actions.dart';
 import '../providers/source_provider.dart';
 import '../widgets/look_controls.dart';
 import '../widgets/look_servers.dart';
-import '../widgets/pro_sheet.dart';
+import 'cloud_screens.dart';
 import 'onboarding_screen.dart';
 
 /// Settings → Servers: switch, edit (type, address, login), sign out of, and
@@ -35,6 +36,8 @@ class ServersScreen extends ConsumerWidget {
         onAdd: () => _add(context, ref),
         onEdit: (s) => _edit(context, ref, s),
         onSignOut: (s) => _signOut(context, ref, s),
+        onFolder: (s) => changeCloudFolder(context, ref, s),
+        onSignIn: (s) => signInToCloudAgain(context, ref, s),
         comicCount: (s) => _comicCount(ref, s),
       );
     }
@@ -53,8 +56,10 @@ class ServersScreen extends ConsumerWidget {
               subtitle: Text(
                   _local(s)
                       ? _comics(_comicCount(ref, s))
-                      : '${s.type.label} · '
-                          '${Uri.tryParse(s.baseUrl)?.host ?? s.baseUrl}',
+                      : s.type.isCloud
+                          ? s.username ?? ''
+                          : '${s.type.label} · '
+                              '${Uri.tryParse(s.baseUrl)?.host ?? s.baseUrl}',
                   style: TextStyle(color: context.scheme.t2)),
               leading: Icon(s.id == active.id ? Icons.check : null,
                   color: accent,
@@ -65,13 +70,26 @@ class ServersScreen extends ConsumerWidget {
               },
               trailing: PopupMenuButton<String>(
                 tooltip: '${s.name} options',
-                onSelected: (v) => v == 'edit'
-                    ? _edit(context, ref, s)
-                    : _signOut(context, ref, s),
+                onSelected: (v) => switch (v) {
+                  'edit' => _edit(context, ref, s),
+                  'browse' => CloudBrowsePage.open(context),
+                  'folder' => changeCloudFolder(context, ref, s),
+                  'signin' => signInToCloudAgain(context, ref, s),
+                  _ => _signOut(context, ref, s),
+                },
                 itemBuilder: (_) => [
                   // Nothing to edit on a source with no address or login.
-                  if (!_local(s))
+                  if (!_local(s) && !s.type.isCloud)
                     const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  if (s.type.isCloud) ...[
+                    if (s.id == active.id)
+                      const PopupMenuItem(
+                          value: 'browse', child: Text('Browse folders')),
+                    const PopupMenuItem(
+                        value: 'folder', child: Text('Choose another folder')),
+                    const PopupMenuItem(
+                        value: 'signin', child: Text('Sign in again')),
+                  ],
                   PopupMenuItem(
                       value: 'signout',
                       child: Text(_local(s) ? 'Remove' : 'Sign out')),
@@ -85,6 +103,10 @@ class ServersScreen extends ConsumerWidget {
               label: Text('Add server', style: TextStyle(color: accent)),
               onPressed: () => _add(context, ref),
             ),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child: SizedBox(width: double.infinity, child: CloudButton()),
           ),
           // Free, and next to any servers. iOS only in v1. One step: pick
           // files, and they open in the Library.
@@ -111,16 +133,7 @@ class ServersScreen extends ConsumerWidget {
           .length;
 
   void _add(BuildContext context, WidgetRef ref) {
-    // "On this iPad" is not a server: someone who started with an import or
-    // the sample still gets their first server free.
-    final hasServer = ref
-        .read(sourceListProvider)
-        .any((s) => !_local(s) && s.baseUrl.isNotEmpty);
-    if (hasServer &&
-        !requirePro(context, ref,
-        reason: 'More than one server is part of Pro.')) {
-      return;
-    }
+    if (!mayAddServer(context, ref)) return;
     _pushForm(context, null, (ctx, found) async {
       await ref.read(serverActionsProvider).save(found: found);
       if (ctx.mounted) Navigator.pop(ctx);

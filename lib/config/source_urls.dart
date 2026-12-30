@@ -1,4 +1,5 @@
 import '../models/server_source.dart';
+import '../services/download_manager.dart' show wholeFileMarker;
 import '../services/kavita_client.dart' show kavitaPageUrl;
 import '../services/opds_client.dart' show opdsDownloadUrl, opdsPageUrl;
 
@@ -44,6 +45,8 @@ extension SourceUrls on ServerSource {
         SourceType.komga => '$baseUrl/api/v1/books/${_id(id)}',
         SourceType.kavita => '$baseUrl/api/Chapter?chapterId=${_id(id)}',
         SourceType.opds => opdsDownloadUrl(baseUrl, catalogPath ?? '', id),
+        // Fetched whole; the manager asks the cloud where it is.
+        _ when type.isCloud => '$baseUrl/comics/${_id(id)}$wholeFileMarker',
         _ => '$baseUrl/comics/${_id(id)}',
       };
 

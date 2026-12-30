@@ -11,6 +11,7 @@ import '../config/flavor.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
 import '../widgets/local_import_button.dart';
+import 'cloud_screens.dart';
 import '../widgets/look_controls.dart';
 import '../widgets/look_library.dart';
 import '../widgets/look_nav.dart';
@@ -594,7 +595,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   libraryAsync, activeCollection, collectionsAsync),
               narrow: _selectedSeriesId != null,
               // From a server too: it goes to this device's own comics.
-              extra: isAndroid || isMac
+              extra: ref.watch(isCloudSourceProvider)
+                  ? LookIconButton(Icons.folder_open_rounded,
+                      label: 'Folders',
+                      onTap: () => CloudBrowsePage.open(context))
+                  : isAndroid || isMac
                   ? null
                   : LocalImportButton(
                       compact: true,
@@ -634,6 +639,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 const Spacer(),
               if (ref.watch(isLocalSourceProvider) && !isAndroid && !isMac)
                 const LocalImportButton(compact: true),
+              if (ref.watch(isCloudSourceProvider))
+                IconButton(
+                    tooltip: 'Folders',
+                    icon: Icon(Icons.folder_open_rounded,
+                        color: context.scheme.t2),
+                    onPressed: () => CloudBrowsePage.open(context)),
               const LibraryModePill(),
               const SizedBox(width: 8),
               Semantics(
@@ -1371,7 +1382,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         line: ref.read(isCustomSourceProvider)
             ? 'No comics found in your library folder yet. Add some there, '
                 'then pull down to refresh.'
-            : 'Add comics to your server, then pull down to refresh.',
+            : ref.read(isCloudSourceProvider)
+                ? 'There are no CBZ, CBR or PDF files in this folder. Add '
+                    'some, then pull down to refresh, or choose another '
+                    'folder in More, then Servers.'
+                : 'Add comics to your server, then pull down to refresh.',
       );
     }
     return SliverToBoxAdapter(child: message);

@@ -59,6 +59,7 @@ dependencies:
   in_app_review: ^2.0.12
   package_info_plus: ^9.0.1
   archive: ^4.0.9
+  crypto: ^3.0.6
   koni_archive: ^0.9.0
   # Exactly this version: rar_unpack.dart uses its header parsers from src/.
   koni_rar: 0.9.0

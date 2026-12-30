@@ -117,7 +117,7 @@ void main() {
     await pumpUntil(() => m.currentState.completed.isNotEmpty);
     final item = m.currentState.completed.single;
     expect(item.status, DownloadStatus.failed);
-    expect(item.error, "This file isn't a CBZ comic");
+    expect(item.error, "This file isn't a comic");
     expect(Directory(comicDir('c1')).existsSync(), isFalse);
     m.dispose();
   });
