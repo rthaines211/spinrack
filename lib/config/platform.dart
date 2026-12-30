@@ -22,7 +22,19 @@ Future<Directory> appDataDirectory() =>
 /// `app.comic_reader/panels` channel: iOS, and the Mac, which compiles the
 /// same `ios/Runner/PanelBridge.swift` and model). Off on Android until the
 /// model is ported; sources without server sidecars then offer no Panels zoom.
-bool get onDevicePanels => !isAndroid;
+/// Off on macOS 13 too, which LCS runs on: the model (Core ML 7) needs macOS 14.
+bool get onDevicePanels => !isAndroid && !(isMac && macOSMajor < 14);
+
+/// macOS's major version, from "Version 13.7.8 (Build …)". One that can't be
+/// read counts as new. Tests assign it.
+int macOSMajor = macOSMajorOf(kIsWeb ? '' : Platform.operatingSystemVersion);
+
+int macOSMajorOf(String version) => int.tryParse(RegExp(r'\d+').firstMatch(version)?[0] ?? '') ?? 99;
+
+/// Whether the reader offers zoom by panels (and balloons) for a comic, from a
+/// Gutter server ([gutter]) or another source. A Mac that can't find panels
+/// itself offers none: LCS has none to send.
+bool offersZoom({required bool gutter}) => isMac ? onDevicePanels : gutter || onDevicePanels;
 
 /// The store the Pro unlock is bought from, for user-facing copy.
 String get storeName => isAndroid ? 'Google Play' : 'the App Store';

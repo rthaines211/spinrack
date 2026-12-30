@@ -210,6 +210,22 @@ void main() {
     expect(fit.selected, 'fitHeight');
   });
 
+  testWidgets('no ZOOM row on macOS 13', (t) async {
+    isMac = true;
+    addTearDown(() {
+      isMac = false;
+      macOSMajor = 99;
+    });
+    macOSMajor = 14;
+    await pump(t);
+    expect(find.text('ZOOM'), findsOneWidget);
+    macOSMajor = 13;
+    await t.pumpWidget(const SizedBox());
+    await pump(t);
+    expect(find.text('ZOOM'), findsNothing);
+    expect(find.text('Height'), findsOneWidget);
+  });
+
   testWidgets('RTL sets readingDirection to rtl', (t) async {
     await pump(t);
     await t.tap(find.text('RTL'));

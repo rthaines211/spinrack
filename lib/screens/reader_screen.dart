@@ -3708,7 +3708,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               pageUrlBuilder: (p) => client.pageUrl(_comicId, p),
               localPagesPath: _localPagesPath,
               accent: accent,
-              panelsOn: ref.read(isCustomSourceProvider) || onDevicePanels
+              panelsOn: offersZoom(gutter: ref.read(isCustomSourceProvider))
                   ? settings.zoomMode != 'off' && !spread
                   : null,
               onPanels: () => _toggleOneHandPanels(settings),
