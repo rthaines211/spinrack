@@ -14,11 +14,17 @@ The app works on Ryan's Macs. These are what it needs before anyone else can ins
 | 4 | Shows the licenses of its server, the code inside it (unarr is LGPL) and Sparkle | Done: LCS > Licenses |
 | 5 | A privacy text that is true for LCS | Done: LCS > Privacy, `PRIVACY.md` |
 | 6 | Tried in a Mac account that never had it | Passed on Dec 29: see [Try it](#try-it). Not tried on another Mac |
-| 7 | A page to download it from | Text in [download-page.md](download-page.md) |
+| 7 | A page to download it from | Built on a branch of the site ([spinrack-site#21](https://github.com/rthaines211/spinrack-site/pull/21)). Merge it after the first release: its button has no file until then |
 | 8 | PDFs open quickly in the signed app | Not tried: the server is signed with `Helper.entitlements` since the trial. Run `make lcs-trial` again and open a PDF |
 
-The new look for LCS (#167, #168) is in. Not blockers, but a stranger would see them: first run still
-shows SpinRack's icon, and a series with no year may show "0" ([issues](../issues.md) 4 and 3).
+The new look for LCS (#167, #168) is in, first run shows the LCS mark, and a series with no year shows
+none. Since December 30 LCS also has an App Store code for SpinRack, folders named in any script are series of
+their own, and a folder of loose comics says why its library is empty.
+
+**The first release goes out from `main`** (my recommendation of December 30; Ryan decides). LCS tells people to
+tap "Scan the code in LCS", which needs SpinRack 1.2, so publish after Apple has released that. Annuals in their
+series need SpinRack 1.3: with 1.2 they show as a second "#1" at the end of a series. They and comic ePUBs come
+to LCS with the first update, once SpinRack 1.3 is out.
 
 Build loop entries (`tools/build-loop/roadmap.md`): 1 to 5 are merged. 6 is merged except ⌘K, which
 nobody has built; it isn't needed for a download. 7 is this. 8 (`gutter-server/macapp`) is still
@@ -160,4 +166,4 @@ Still to do:
 
 - **Loose files** in the chosen folder itself are skipped. Both layouts can have them.
 - **Reading progress** from Komga or Kavita is a separate import through their APIs, matched by file name.
-- **PDF and EPUB**, which both serve, aren't read by LCS.
+- **EPUB**, which both serve, isn't read by LCS yet.
