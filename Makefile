@@ -15,7 +15,11 @@ APP = build/ios/iphoneos/Runner.app
 ## The key SpinRack is registered under with each cloud (docs/cloud/registering.md).
 ## Not a secret, but left out of the repo: without it the build offers no cloud.
 DROPBOX_APP_KEY ?=
-CLOUD_DEFINES = $(if $(DROPBOX_APP_KEY),--dart-define=DROPBOX_APP_KEY=$(DROPBOX_APP_KEY))
+ONEDRIVE_CLIENT_ID ?=
+GOOGLE_CLIENT_ID ?=
+CLOUD_DEFINES = $(if $(DROPBOX_APP_KEY),--dart-define=DROPBOX_APP_KEY=$(DROPBOX_APP_KEY)) \
+	$(if $(ONEDRIVE_CLIENT_ID),--dart-define=ONEDRIVE_CLIENT_ID=$(ONEDRIVE_CLIENT_ID)) \
+	$(if $(GOOGLE_CLIENT_ID),--dart-define=GOOGLE_CLIENT_ID=$(GOOGLE_CLIENT_ID))
 
 DART_DEFINES = --dart-define=FLAVOR=personal $(CLOUD_DEFINES) \
 	$(if $(PUSH_API_KEY),--dart-define=PUSH_API_KEY=$(PUSH_API_KEY)) \

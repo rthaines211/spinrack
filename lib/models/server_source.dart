@@ -10,11 +10,14 @@ enum SourceType {
   local('On this device'),
 
   /// No server: a folder in someone's own cloud (`CloudClient`).
-  dropbox('Dropbox');
+  dropbox('Dropbox'),
+  oneDrive('OneDrive'),
+  googleDrive('Google Drive');
 
   const SourceType(this.label);
 
-  bool get isCloud => this == dropbox;
+  bool get isCloud =>
+      this == dropbox || this == oneDrive || this == googleDrive;
 
   /// The server software's name, as the Servers list shows it.
   final String label;

@@ -539,7 +539,7 @@ abstract class CloudDrive {
         return _range(id, 0, 1).then((r) => (bytes: Uint8List(0), total: r.total));
       }
       // A token or an address that ran out: once more with a new one.
-      if (!fresh && const {401, 403, 404, 410}.contains(code)) {
+      if (!fresh && const {401, 404, 410}.contains(code)) {
         unawaited(res.stream.drain<void>().catchError((_) {}));
         fresh = true;
         continue;
@@ -558,6 +558,10 @@ abstract class CloudDrive {
       if (e.problem == CloudProblem.busy && !waited) {
         await pause(const Duration(seconds: 2));
         waited = true;
+        continue;
+      }
+      if (code == 403 && !fresh && e.problem != CloudProblem.busy) {
+        fresh = true;
         continue;
       }
       throw e;

@@ -79,7 +79,10 @@ ApiClient clientFor(ServerSource source,
           onRequestOutcome: onRequestOutcome,
           sessions: sessions,
         ),
-      SourceType.dropbox => CloudClient(
+      SourceType.dropbox ||
+      SourceType.oneDrive ||
+      SourceType.googleDrive =>
+        CloudClient(
           pages: Clouds.of(source),
           folder: CloudFolder.decode(source.catalogPath) ??
               const CloudFolder(id: '', path: ''),
