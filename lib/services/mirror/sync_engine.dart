@@ -105,7 +105,7 @@ class SyncEngine {
     final pending = <String>{};
     final pendingQueues = <String>{};
     final pendingSeries = <String>{};
-    final pendingBookmarks = {...privateComics()};
+    final pendingBookmarks = <String>{};
     for (final entry in await queue.readAll()) {
       final payload = entry['payload'] as Map<String, dynamic>?;
       switch (entry['type']) {
@@ -171,7 +171,9 @@ class SyncEngine {
         protectedComicIds: now(pending, comics),
         protectedQueueIds: pendingQueues,
         protectedSeriesIds: now(pendingSeries, series),
-        protectedBookmarks: now(pendingBookmarks, comics),
+        protectedBookmarks: resp.bookmarks == null
+            ? const {}
+            : now({...pendingBookmarks, ...privateComics()}, comics),
         movedComics: comics,
         movedSeries: series);
     await db.setSyncState(_movedSeen,
