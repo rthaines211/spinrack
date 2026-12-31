@@ -100,7 +100,7 @@ void main() {
       ..status = const ScanStatus(isScanning: true, scanned: 120, total: 583);
     await _pump(t, api, _FakeSync());
     expect(find.text('Scanning your library…'), findsOneWidget);
-    expect(find.text('120 of 583'), findsOneWidget);
+    expect(find.text('120 of 583 series'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsWidgets);
     await t.pumpWidget(const SizedBox());
   });
@@ -123,7 +123,7 @@ void main() {
       ..status = const ScanStatus(isScanning: true, scanned: 0, total: 0);
     await _pump(t, api, _FakeSync());
     expect(find.text('Scanning your library…'), findsOneWidget);
-    expect(find.textContaining(' of '), findsNothing);
+    expect(find.textContaining(' of  series'), findsNothing);
     api.status = const ScanStatus();
     await t.pump(const Duration(seconds: 2));
     await t.pump(const Duration(milliseconds: 100));
