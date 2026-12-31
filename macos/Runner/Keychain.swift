@@ -60,6 +60,13 @@ enum Keychain {
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 
+    /// Takes the place of an item that can't be read: changing one asks for the same access as
+    /// reading it, taking it away doesn't. False leaves the old one, or none: the next start then
+    /// makes one.
+    static func replacePassword(_ value: String, service: String) -> Bool {
+        setPassword(nil, service: service) && setPassword(value, service: service)
+    }
+
     static func newPassword() -> String {
         String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(16))
     }

@@ -132,6 +132,8 @@ class MainFlutterWindow: NSWindow {
   override func close() {
     super.close()
     readerChannel?.invokeMethod("visible", arguments: false)
-    if !AppDelegate.underTest { NSApp.setActivationPolicy(.accessory) }
+    if AppDelegate.underTest { return }
+    NSApp.setActivationPolicy(.accessory)
+    (NSApp.delegate as? AppDelegate)?.windowClosed()
   }
 }

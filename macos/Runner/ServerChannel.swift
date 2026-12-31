@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage
 import FlutterMacOS
+import ServiceManagement
 
 /// The `app.spinrack/server` channel: Dart calls into `ServerSupervisor`,
 /// every supervisor change is pushed back as `status`, and the menu bar panel's
@@ -18,7 +19,7 @@ final class ServerChannel {
         channel = FlutterMethodChannel(name: "app.spinrack/server", binaryMessenger: messenger)
         self.supervisor = supervisor
         supervisor.observe { [weak self] in
-            guard let self else { return }
+            guard let self, self.listening else { return }
             self.channel.invokeMethod("status", arguments: self.supervisor.status())
         }
         channel.setMethodCallHandler { [weak self] call, result in
@@ -83,6 +84,14 @@ final class ServerChannel {
                 let report = ServerSupervisor.firewallReport(apps)
                 await MainActor.run { result(report) }
             }
+        case "replacePassword":
+            result(supervisor.replacePassword()
+                ? nil
+                : FlutterError(code: "keychain", message: "could not replace the password", details: nil))
+        case "forgetSettingsAside": supervisor.forgetSettingsAside(); result(nil)
+        case "openSettings":
+            Self.openSettings(args["pane"] as? String ?? "")
+            result(nil)
         case "setLaunchAtLogin":
             do {
                 try supervisor.setLaunchAtLogin(args["on"] as? Bool ?? false)
@@ -139,7 +148,7 @@ final class ServerChannel {
             // After the answer: the quit question runs its own loop.
             DispatchQueue.main.async { NSApp.terminate(nil) }
         case "openUrl":
-            if let s = args["url"] as? String, let u = URL(string: s), u.scheme == "https" {
+            if let s = args["url"] as? String, let u = URL(string: s), ["https", "mailto"].contains(u.scheme) {
                 NSWorkspace.shared.open(u)
             }
             result(nil)
@@ -164,6 +173,20 @@ final class ServerChannel {
             fail("noClaude", "Claude isn't installed.")
         } catch {
             fail("extension", "Couldn't make the Claude extension file.")
+        }
+    }
+
+    /// One of macOS's own settings pages. An address macOS doesn't know opens the page above
+    /// it, or System Settings.
+    private static func openSettings(_ pane: String) {
+        switch pane {
+        case "login": SMAppService.openSystemSettingsLoginItems()
+        case "folders": open("com.apple.preference.security?Privacy_FilesAndFolders")
+        case "firewall": open("com.apple.Network-Settings.extension?Firewall")
+        default: break
+        }
+        func open(_ page: String) {
+            if let u = URL(string: "x-apple.systempreferences:\(page)") { NSWorkspace.shared.open(u) }
         }
     }
 
