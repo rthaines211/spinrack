@@ -15,7 +15,11 @@ class AppDelegate: FlutterAppDelegate {
   // calling super raises an exception AppKit swallows, silently skipping the rest.
   override func applicationDidFinishLaunching(_ notification: Notification) {
     if Self.underTest { return }
-    statusMenu = StatusMenu(supervisor: .shared) { [weak self] in self?.showMainWindow() }
+    statusMenu = StatusMenu(supervisor: .shared) { [weak self] place in
+      guard let self else { return }
+      if place != .scan { self.showMainWindow() }
+      if let place { (self.mainFlutterWindow as? MainFlutterWindow)?.serverChannel?.open(place) }
+    }
     // Once, before the first start: folder, port and password from the old LCS app.
     LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
                      oldPassword: { Keychain.password(service: LCSMigration.oldKeychainService) },

@@ -88,7 +88,7 @@ class MacServerScreen extends ConsumerWidget {
       'scanning' => (
           'Open',
           s.total > 0
-              ? '${s.scanned} of ${s.total} scanned. You can read while it works.'
+              ? '${s.scanned} of ${s.total} series scanned. You can read while it works.'
               : 'Looking through your comics folders.'
         ),
       'starting' => ('Opening', 'Starting the server…'),

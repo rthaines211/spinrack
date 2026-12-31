@@ -148,6 +148,44 @@ final class ServerSupervisorTests: XCTestCase {
         close(try listen(suggested))
     }
 
+    /// The menu bar panel's Use Port: also after Stop, where a new port alone starts nothing.
+    func testUsePortStartsOnTheFreePort() throws {
+        let port = ServerSupervisor.nextFreePort(after: 18320)
+        listener = try listen(port)
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.setPort(port)
+        s.boot()
+        let free = try XCTUnwrap(s.status()["suggestedPort"] as? Int)
+        s.stop()
+        s.usePort(free)
+        XCTAssertNotNil(s.helperPID)
+        XCTAssertEqual(s.status()["port"] as? Int, free)
+        XCTAssertTrue(s.status()["suggestedPort"] is NSNull)
+    }
+
+    func testStoppedAtIsKeptOnlyForAServerThatRan() throws {
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.stop()
+        XCTAssertNil(s.stoppedAt)
+        XCTAssertNil(s.localRequest("now"), "nothing is sent while the helper is off")
+        s.boot()
+        XCTAssertEqual(s.localRequest("now")?.url?.path, "/now")
+        s.stop()
+        XCTAssertNotNil(s.stoppedAt)
+    }
+
+    func testPanelStaysOnTheScreen() {
+        let room = NSRect(x: 0, y: 0, width: 1440, height: 875)
+        let mid = StatusPanel.frame(anchor: NSRect(x: 700, y: 876, width: 30, height: 24), height: 600, room: room)
+        XCTAssertEqual(mid.midX, 715, accuracy: 1)
+        XCTAssertEqual(mid.maxY, 871, accuracy: 1)
+        let edge = StatusPanel.frame(anchor: NSRect(x: 1420, y: 876, width: 20, height: 24), height: 2000, room: room)
+        XCTAssertLessThanOrEqual(edge.maxX, 1440)
+        XCTAssertGreaterThanOrEqual(edge.minY, 0)
+    }
+
     func testStopKillsHelper() throws {
         let s = make()
         try s.addFolder(try folder("comics"))
@@ -430,14 +468,6 @@ final class ServerSupervisorTests: XCTestCase {
         let args = try await helperArgs()
         XCTAssertEqual(values("-bookmark", args).count, 1)
         XCTAssertEqual(values("-offline", args), [path], "the path it was last opened under")
-    }
-
-    func testMenuNamesOfflineFoldersWhileServing() {
-        let folders: [[String: Any]] = [["path": "/a", "online": true], ["path": "/b", "online": false]]
-        XCTAssertEqual(StatusMenu.offlineLine(.running, folders: folders), "Offline: /b")
-        XCTAssertNil(StatusMenu.offlineLine(.offline, folders: folders), "the detail already names them")
-        XCTAssertNil(StatusMenu.offlineLine(.stopped, folders: folders))
-        XCTAssertNil(StatusMenu.offlineLine(.running, folders: [folders[0]]))
     }
 
     /// Answers every request on `fd` as an idle server until the socket closes.

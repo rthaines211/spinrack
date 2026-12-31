@@ -3,7 +3,8 @@ import CoreImage
 import FlutterMacOS
 
 /// The `app.spinrack/server` channel: Dart calls into `ServerSupervisor`,
-/// and every supervisor change is pushed back as `status`.
+/// every supervisor change is pushed back as `status`, and the menu bar panel's
+/// buttons as `open`.
 @MainActor
 final class ServerChannel {
     private let channel: FlutterMethodChannel
@@ -20,6 +21,13 @@ final class ServerChannel {
             // Flutter delivers platform-channel calls on the main thread.
             MainActor.assumeIsolated { self?.handle(call, result) }
         }
+    }
+
+    /// Opens a place in the window, for the menu bar panel.
+    func open(_ place: MenuPanelModel.Place) {
+        var args = ["place": place.name]
+        if case .series(let id) = place { args["id"] = id }
+        channel.invokeMethod("open", arguments: args)
     }
 
     private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
@@ -193,7 +201,7 @@ final class ServerChannel {
         try supervisor.setMatchingData(url)
     }
 
-    /// The folder panel, shared with the menu bar item. `done` gets [] when cancelled.
+    /// The folder panel, shared with the menu bar panel. `done` gets [] when cancelled.
     static func chooseFolders(_ done: @escaping ([URL]) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
