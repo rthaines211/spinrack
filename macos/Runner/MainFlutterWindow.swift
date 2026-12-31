@@ -39,6 +39,21 @@ class MainFlutterWindow: NSWindow {
       return event
     }
 
+    // Swipes between pages (Dart's `SwipeBack`): Flutter hears two fingers itself and asks
+    // here whether they may; three fingers come as one event that Flutter doesn't know.
+    let swipeChannel = FlutterMethodChannel(
+      name: "app.spinrack/swipe", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    swipeChannel.setMethodCallHandler { call, result in
+      guard call.method == "twoFingers" else { return result(FlutterMethodNotImplemented) }
+      result(NSEvent.isSwipeTrackingFromScrollEventsEnabled)
+    }
+    swipeMonitor = NSEvent.addLocalMonitorForEvents(matching: .swipe) { [weak self] event in
+      if let self, event.window === self, let way = Self.swipe(deltaX: event.deltaX) {
+        swipeChannel.invokeMethod("swiped", arguments: way)
+      }
+      return event
+    }
+
     // Closed, minimised, on another desktop or covered: the reader stops its clock and lets
     // the screen sleep. Flutter's own "hidden" is about the whole app, which the menu bar
     // item keeps visible.
@@ -268,9 +283,16 @@ class MainFlutterWindow: NSWindow {
     backgroundColor = NSColor(patternImage: pattern)
   }
 
+  /// Where a three-finger swipe leads; nil for one up or down.
+  static func swipe(deltaX: CGFloat) -> String? {
+    deltaX > 0 ? "back" : deltaX < 0 ? "forward" : nil
+  }
+
   private var smartMagnifyMonitor: Any?
+  private var swipeMonitor: Any?
 
   deinit {
+    if let swipeMonitor { NSEvent.removeMonitor(swipeMonitor) }
     if let smartMagnifyMonitor { NSEvent.removeMonitor(smartMagnifyMonitor) }
   }
 

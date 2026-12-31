@@ -167,8 +167,9 @@ const macShortcutGroups = [
     'Anywhere',
     [
       ('⌘K', 'Go to a series, a collection or a page by its name'),
-      ('⌘F', 'Search your series'),
-      ('⌘[  ⌘]', 'Back and forward'),
+      ('⌘F', 'Search your series, or inside the one that is open'),
+      ('⌘[  ⌘]', 'Back and forward, as a sideways swipe with two fingers and a '
+            "mouse's side buttons do"),
       ('⌥⌘1  ⌥⌘3', 'Server and Series'),
       ('⌥⌘4  ⌥⌘5  ⌥⌘6', 'In Progress, Unread and Read'),
       ('⌃⌘S', 'Show or hide the sidebar'),
@@ -188,6 +189,7 @@ const macShortcutGroups = [
       ('⌘-click', 'Select several series'),
       ('⇧-click', 'Select all up to that one'),
       ('Return', 'Open'),
+      ('Space', "Look at a comic of a series without opening it"),
       ('⌃Return', 'Open the menu, as a right-click does'),
       ('Esc', 'Leave a series, or deselect'),
     ]

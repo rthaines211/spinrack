@@ -251,7 +251,9 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
         !await confirmShop(context,
             title: 'Close without saving?',
             body: 'What you changed here is lost.',
-            action: "Don't Save")) {
+            action: "Don't Save",
+            danger: true,
+            onReturn: false)) {
       return;
     }
     if (mounted) Navigator.pop(context, _handedBack);

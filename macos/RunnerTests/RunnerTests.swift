@@ -4,6 +4,22 @@ import XCTest
 
 class RunnerTests: XCTestCase {
 
+  @MainActor func testFinderSelectsEveryComicThatIsThere() {
+    let there: Set = ["/c/1.cbz", "/c/3.cbz"]
+    func targets(_ paths: [String]) -> [String] {
+      ServerChannel.finderTargets(paths) { there.contains($0) }.map(\.path)
+    }
+    XCTAssertEqual(targets(["/c/1.cbz", "/c/2.cbz", "/c/3.cbz"]), ["/c/1.cbz", "/c/3.cbz"])
+    XCTAssertEqual(targets(["/c/2.cbz", "/d/9.cbz"]), ["/c"])
+    XCTAssertEqual(targets([]), [])
+  }
+
+  @MainActor func testThreeFingerSwipes() {
+    XCTAssertEqual(MainFlutterWindow.swipe(deltaX: 1), "back")
+    XCTAssertEqual(MainFlutterWindow.swipe(deltaX: -1), "forward")
+    XCTAssertNil(MainFlutterWindow.swipe(deltaX: 0))
+  }
+
   @MainActor func testFullScreenItemSaysWhatItDoes() {
     let item = NSMenuItem(
       title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")

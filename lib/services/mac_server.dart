@@ -458,11 +458,15 @@ class MacServer {
   Future<Uint8List> qrCode(String text) async =>
       (await _channel.invokeMethod<Uint8List>('qrCode', {'text': text}))!;
 
-  /// Selects [path] in Finder, or opens its folder when the file is gone.
   /// The path of a comic or folder picked in a file panel; null on Cancel.
   Future<String?> chooseComic() => _channel.invokeMethod<String>('chooseComic');
-  Future<void> revealInFinder(String path) =>
-      _channel.invokeMethod('revealInFinder', {'path': path});
+
+  /// Selects [path] in Finder, or opens its folder when the file is gone.
+  Future<void> revealInFinder(String path) => revealAllInFinder([path]);
+
+  /// Selects every one of [paths] in Finder, a window for each folder.
+  Future<void> revealAllInFinder(List<String> paths) =>
+      _channel.invokeMethod('revealInFinder', {'paths': paths});
 
   /// Saved in the keychain; empty deletes it. Restarts a running server.
   Future<void> setComicVineKey(String key) =>
