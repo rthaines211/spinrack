@@ -116,7 +116,7 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>SpinRack uses Face ID to show the series you locked.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>SpinRack connects to comic servers on your local network.</string>
+	<string>SpinRack connects to comic servers and shared folders on your local network.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

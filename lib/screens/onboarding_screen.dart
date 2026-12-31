@@ -12,6 +12,7 @@ import '../providers/source_provider.dart';
 import '../models/server_source.dart';
 import '../providers/new_look_provider.dart';
 import '../widgets/cloud_button.dart';
+import '../widgets/network_drive_button.dart';
 import '../widgets/local_import_button.dart';
 import '../widgets/look_setup.dart';
 import '../services/kavita_client.dart';
@@ -592,6 +593,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   if (widget.initial == null) ...[
                     const SizedBox(height: 12),
                     const CloudButton(),
+                    const NetworkDriveButton(),
                   ],
                   // No server needed. iOS only in v1 (no Android picker).
                   if (widget.onConnected == null && !isAndroid && !isMac) ...[

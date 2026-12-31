@@ -32,7 +32,7 @@ abstract class PageFetcher {
 }
 
 /// Plain HTTP in the Dart isolate, one page at a time: tests, and http://
-/// sources (iOS refuses non-HTTPS background transfers). Stops when the app
+/// sources (iOS refuses non-HTTPS background transfers), network drives. Stops when the app
 /// is suspended.
 class HttpFetcher implements PageFetcher {
   HttpFetcher(this._client);
@@ -154,7 +154,8 @@ class BackgroundFetcher implements PageFetcher {
   @override
   Future<void> start(String taskId, List<PageFile> files,
       Map<String, String> headers) async {
-    if (files.isNotEmpty && files.first.url.startsWith('http:')) {
+    // iOS fetches https and nothing else: not plain http, nor a network drive.
+    if (files.isNotEmpty && !files.first.url.startsWith('https:')) {
       _viaHttp.add(taskId);
       return _http.start(taskId, files, headers);
     }

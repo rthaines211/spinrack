@@ -155,7 +155,8 @@ class _CloudFolderPageState extends ConsumerState<CloudFolderPage> {
               },
             ),
           ),
-          _bottom(context, margin, whole),
+          if (!whole || widget.drive.takesWhole)
+            _bottom(context, margin, whole),
         ],
       ),
     );

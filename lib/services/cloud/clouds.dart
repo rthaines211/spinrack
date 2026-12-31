@@ -14,6 +14,7 @@ import 'cloud_client.dart' show cloudFileId, isCloudWholeFile;
 import 'cloud_drive.dart';
 import 'dropbox_drive.dart';
 import 'google_drive.dart';
+import 'network_drive.dart';
 import 'onedrive_drive.dart';
 import 'remote_zip.dart';
 
@@ -57,17 +58,30 @@ abstract final class Clouds {
           client: client,
           tokens: tokens,
           signedIn: signedIn),
+      SourceType.networkDrive => NetworkDrive(
+          sourceId: sourceId,
+          client: client,
+          tokens: tokens,
+          signedIn: signedIn),
       _ => throw ArgumentError(type),
     };
   }
+
+  /// The open drive of [sourceId], if any.
+  static CloudDrive? opened(String sourceId) => _open[sourceId]?.drive;
 
   static CloudPages of(ServerSource source) =>
       _open[source.id] ??= CloudPages(drive(source.type, source.id));
 
   /// After signing in again, or out: the next use starts over.
-  static void forget(String sourceId) => _open.remove(sourceId);
+  static void forget(String sourceId) => _open.remove(sourceId)?.drive.close();
 
-  static void reset() => _open.clear();
+  static void reset() {
+    for (final p in _open.values) {
+      p.drive.close();
+    }
+    _open.clear();
+  }
 }
 
 /// Answers `<cloud>:/comics/<id>/pages/<n>` and `…/cover`, so every cover and
