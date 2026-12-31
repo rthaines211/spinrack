@@ -82,6 +82,7 @@ void main() {
     test('takes its cover off the Mac\'s disk, and nothing else', () async {
       isMac = true;
       await seed('s1');
+      await db.setSyncState('last_server_time', '1'); // as SyncEngine does
       await syncer().syncCovers();
       final other = File('${tempDir.path}/notes.txt')..writeAsStringSync('x');
       final half = File('${tempDir.path}/s1.jpg.tmp')..writeAsStringSync('x');

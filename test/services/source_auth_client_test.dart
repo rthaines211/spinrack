@@ -97,7 +97,9 @@ void main() {
         return http.Response.bytes([1, 2, 3], status);
       }));
       cache = SourceImageCacheManager(
-          http: client, config: Config('test', repo: saves));
+          http: client, config: Config('test', repo: saves,
+              fileSystem: MemoryCacheSystem(),
+              fileService: HttpFileService(httpClient: client)));
     });
     tearDown(() => isMac = false);
 
@@ -108,7 +110,7 @@ void main() {
       expect(await (await cache.getSingleFile(mine)).readAsBytes(), [1, 2, 3]);
       await cache.downloadFile(mine);
       expect(asked, 3);
-      expect(saves.asked, 0);
+      expect((saves.asked, saves.saved), (0, 0));
       expect(File(answer.file.path).existsSync(), isFalse);
     });
 
@@ -130,11 +132,9 @@ void main() {
       expect(SourceImageCacheManager.ownServer(mine), isFalse);
     });
 
-    test('is looked for with any other server, as before', () async {
-      await expectLater(
-          cache.getSingleFile('http://192.168.1.20:18081/comics/c1/pages/1'),
-          throwsA(isA<_Asked>()));
-      expect(saves.asked, greaterThan(0));
+    test('is still made with any other server', () async {
+      await cache.getSingleFile('http://192.168.1.20:18081/comics/c1/pages/1');
+      expect(saves.saved, 1);
     });
 
     test('a page that fails says so, and the next try asks again', () async {
@@ -174,16 +174,28 @@ void main() {
   });
 }
 
-class _Asked implements Exception {}
-
 /// The package's list of saved files: any use of it is a use of the disk.
 class _Saves implements CacheInfoRepository {
-  int asked = 0;
+  int asked = 0, saved = 0;
   @override
-  dynamic noSuchMethod(Invocation i) {
+  Future<bool> open() async => true;
+  @override
+  Future<CacheObject?> get(String key) async {
     asked++;
-    throw _Asked();
+    return null;
   }
+
+  @override
+  Future<void> updateOrInsert(CacheObject cacheObject) async => saved++;
+
+  @override
+  Future<List<CacheObject>> getObjectsOverCapacity(int capacity) async => [];
+  @override
+  Future<List<CacheObject>> getOldObjects(Duration maxAge) async => [];
+  @override
+  Future<int> deleteAll(Iterable<int> ids) async => 0;
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 class _Emptied implements BaseCacheManager {
