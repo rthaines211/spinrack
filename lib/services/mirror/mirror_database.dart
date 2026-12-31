@@ -176,19 +176,22 @@ class MirrorDatabase extends _$MirrorDatabase {
 
   factory MirrorDatabase.open(String sourceId) {
     final name = 'mirror_$sourceId';
-    QueryExecutor open() => driftDatabase(
-        name: name,
-        // drift_flutter defaults to the documents directory (~/Documents on the Mac).
-        native: const DriftNativeOptions(databaseDirectory: appDataDirectory));
-    if (!isMac) return MirrorDatabase(open());
+    if (!isMac) {
+      return MirrorDatabase(driftDatabase(
+          name: name,
+          // drift_flutter defaults to the documents directory.
+          native: const DriftNativeOptions(databaseDirectory: appDataDirectory)));
+    }
     // LCS's server has everything in its mirror but the bookmarks, so a damaged
     // one is made again. Other sources keep reading places only there.
     late final MirrorDatabase db;
-    return db = MirrorDatabase(LazyDatabase(() async {
-      final dir = await appDataDirectory();
-      db._rescued = await setAsideIfDamaged(p.join(dir.path, '$name.sqlite'));
-      return open();
-    }));
+    return db = MirrorDatabase(driftDatabase(
+        name: name,
+        native: DriftNativeOptions(databasePath: () async {
+          final path = p.join((await appDataDirectory()).path, '$name.sqlite');
+          db._rescued = await setAsideIfDamaged(path);
+          return path;
+        })));
   }
 
   /// Bookmarks out of a damaged file, for the new one.
