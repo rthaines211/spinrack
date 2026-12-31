@@ -2087,6 +2087,7 @@ void main() {
         (t) async {
       await _pump(t, _status(), size: const Size(960, 640));
       await t.ensureVisible(find.text('Show Code'));
+      await t.pump();
       await t.tap(find.text('Show Code'));
       await t.pump();
       await t.pump();

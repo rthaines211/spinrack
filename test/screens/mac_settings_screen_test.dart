@@ -666,7 +666,7 @@ void main() {
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();
     expect(mac.calls, ['key abc']);
-    await t.tap(inRow('ComicVine API key', find.text('Remove')));
+    await t.tap(inRow('ComicVine key', find.text('Remove')));
     await t.pumpAndSettle();
     await t.tap(find.descendant(
         of: find.byType(AlertDialog), matching: find.text('Remove')));
