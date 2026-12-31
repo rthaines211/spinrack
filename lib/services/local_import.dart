@@ -72,10 +72,38 @@ typedef UnpackedComic = ({
 
 /// Series name and issue number from a comic's file name: bracketed groups
 /// and underscores go, and a trailing number (`#3`, `003`, `v2`, `Vol. 2`)
-/// is the issue. "Saga (2012) 003 (digital).cbz" → Saga, 3. A story's title
-/// after the number goes too, when the number can't be part of the name (`003`,
-/// `#3`, `v3`, but not `66`), and so does "of 6".
+/// is the issue. "Saga (2012) 003 (digital).cbz" → Saga, 3.
+///
+/// Don't change what this answers: a cloud's and an OPDS catalog's series ids
+/// come from it on every sync, and locks, reading direction and queues are kept
+/// by series id. A locked series would come back unlocked under a new one.
+/// Imports, which keep their series in `metadata.json`, use [parseImportName].
 ({String series, String? number}) parseComicFileName(String fileName) {
+  final name = p
+      .basenameWithoutExtension(fileName)
+      .replaceAll('_', ' ')
+      .replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]'), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  final m = RegExp(
+          r'^(.*?\S)\s*(?:#|\s(?:v|vol\.?|volume)\s*|\s)(\d{1,4}(?:\.\d+)?)$',
+          caseSensitive: false)
+      .firstMatch(name);
+  if (m == null) {
+    return (
+      series: name.isEmpty ? p.basenameWithoutExtension(fileName) : name,
+      number: null
+    );
+  }
+  final series = m[1]!.replaceAll(RegExp(r'[\s\-,]+$'), '');
+  if (series.isEmpty) return (series: name, number: null);
+  return (series: series, number: m[2]!.replaceFirst(RegExp(r'^0+(?=\d)'), ''));
+}
+
+/// [parseComicFileName] for a comic being imported, which knows more kinds of
+/// names. A story's title after the number goes too, when the number can't be
+/// part of the name (`003`, `#3`, `v3`, but not `66`), and so does "of 6".
+({String series, String? number}) parseImportName(String fileName) {
   final name = p
       .basenameWithoutExtension(fileName)
       // Marks for right-to-left text, which don't show.
@@ -106,7 +134,9 @@ typedef UnpackedComic = ({
       number: null
     );
   }
-  final series = name.substring(0, m[1]!.length).replaceAll(RegExp(r'[\s\-–—,]+$'), '');
+  final series = name
+      .substring(0, m[1]!.length)
+      .replaceAll(RegExp(r'[\s\-–—,]+$'), '');
   if (series.isEmpty) return (series: name, number: null);
   return (series: series, number: m[2]!.replaceFirst(RegExp(r'^0+(?=\d)'), ''));
 }
@@ -325,7 +355,7 @@ Future<ImportedComic> _importFile(
 /// web address or an ISBN, so what the book itself says comes first.
 ({String series, String? number}) _filedUnder(
     String fileName, EpubDetails? epub) {
-  final named = parseComicFileName(fileName);
+  final named = parseImportName(fileName);
   final series = epub?.series;
   if (series != null) {
     return (series: series, number: epub!.number ?? named.number);
@@ -335,7 +365,7 @@ Future<ImportedComic> _importFile(
   if (title == null || named.series.contains(RegExp(r'\p{L}', unicode: true))) {
     return named;
   }
-  return parseComicFileName('$title.epub');
+  return parseImportName('$title.epub');
 }
 
 /// A file's first bytes, as many as there are up to [n].

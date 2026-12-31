@@ -60,7 +60,7 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  group('parseComicFileName', () {
+  group('parseImportName', () {
     final cases = {
       'Saga 003.cbz': ('Saga', '3'),
       'Saga (2012) 003 (digital) [group].cbz': ('Saga', '3'),
@@ -104,10 +104,27 @@ void main() {
     };
     cases.forEach((file, want) {
       test(file, () {
-        final got = parseComicFileName(file);
+        final got = parseImportName(file);
         expect((got.series, got.number), want);
       });
     });
+  });
+
+  test('an odd name imports into its series', () async {
+    final zip = writeZip(tmp, 'Saga-003.cbz', {'1.jpg': [1]});
+    final got = await importCbz(cbzPath: zip, docsDir: docs, sourceId: 'local');
+    expect((got.seriesName, got.number), ('Saga', '3'));
+  });
+
+  // Clouds and OPDS make series ids from these on every sync.
+  test('parseComicFileName answers as it did in 1.3', () {
+    for (final name in [
+      'Saga-003', 'Saga.003', 'Saga T03', 'Saga 003 - Title', 'Saga #3 of',
+      'Saga ００３', 'ワンピース 第01巻', //
+    ]) {
+      final got = parseComicFileName('$name.cbz');
+      expect((got.series, got.number), (name, null));
+    }
   });
 
   test('compareNatural orders digit runs as numbers', () {
