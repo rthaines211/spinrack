@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
@@ -127,6 +128,21 @@ class _MacAboutState extends ConsumerState<_MacAbout> {
         ]),
       ]),
     );
+  }
+}
+
+/// Opens the folder picker, and says why when a folder can't be added.
+Future<void> addComicsFolder(BuildContext context) async {
+  final mac = ProviderScope.containerOf(context, listen: false)
+      .read(macServerClientProvider);
+  try {
+    await mac.addFolder();
+  } on PlatformException catch (e) {
+    if (!context.mounted) return;
+    final why = e.message ?? '';
+    await tellShop(context,
+        title: "Couldn't add the folder",
+        body: why.isEmpty ? "The Mac didn't say why. Try again." : why);
   }
 }
 

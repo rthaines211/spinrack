@@ -16,6 +16,7 @@ import 'package:comic_reader_app/screens/mac_server_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/server_problem.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -54,6 +55,7 @@ MacServerStatus _status({
 /// Records calls instead of reaching Swift.
 class _Mac extends MacServer {
   _Mac(this.current);
+  String? refuseFolder;
   MacServerStatus current;
   final calls = <String>[];
   final _ctrl = StreamController<MacServerStatus>.broadcast();
@@ -67,6 +69,9 @@ class _Mac extends MacServer {
   @override
   Future<MacServerStatus?> addFolder() async {
     calls.add('addFolder');
+    if (refuseFolder case final why?) {
+      throw PlatformException(code: 'addFolder', message: why);
+    }
     return null;
   }
 
@@ -595,6 +600,91 @@ void main() {
       expect(mac.calls, contains('addFolder'));
     });
 
+    /// Closes what is open, or the next test finds the panel still up.
+    Future<void> closeAll(WidgetTester t) async {
+      while (find.text('Close').evaluate().isNotEmpty) {
+        await t.tap(find.text('Close').last);
+        await t.pumpAndSettle();
+      }
+    }
+
+    testWidgets("Can't connect? goes through the usual causes", (t) async {
+      await _pump(t, _status());
+      await t.tap(find.text("Can't connect?"));
+      await t.pumpAndSettle();
+      for (final (title, line) in cantConnectReasons) {
+        expect(find.text(title), findsOneWidget);
+        expect(find.text(line), findsOneWidget);
+      }
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(find.text('A VPN'), findsNothing);
+      // The scan code's own panel has it too.
+      unawaited(showScanCode(t.element(find.byType(MacServerScreen))));
+      await t.pumpAndSettle();
+      await t.tap(find.descendant(
+          of: find.byType(Dialog), matching: find.text("Can't connect?")));
+      await t.pumpAndSettle();
+      expect(find.text('A VPN'), findsOneWidget);
+      await closeAll(t);
+    });
+
+    testWidgets("Can't connect? is only there with a code", (t) async {
+      await _pump(t, _status(state: 'stopped'));
+      expect(find.text("Can't connect?"), findsNothing);
+    });
+
+    final busy = _status(
+        state: 'stopped',
+        detail: 'Port 8081 is in use by another app.',
+        problem: 'port',
+        suggestedPort: 8082);
+
+    testWidgets('the scan code panel says why the server is off', (t) async {
+      final (mac, _) = await _pump(t, busy);
+      unawaited(showScanCode(t.element(find.byType(MacServerScreen))));
+      await t.pumpAndSettle();
+      Finder inPanel(String s) =>
+          find.descendant(of: find.byType(Dialog), matching: find.text(s));
+      expect(inPanel('Port 8081 is in use by another app.'), findsOneWidget);
+      expect(inPanel('Start Server'), findsNothing);
+      await t.tap(inPanel('Use port 8082'));
+      await t.pump();
+      expect(mac.calls, containsAllInOrder(['setPort 8082', 'start']));
+      await closeAll(t);
+    });
+
+    testWidgets('on the Server page the reason shows once', (t) async {
+      await _pump(t, busy);
+      expect(find.text('Port 8081 is in use by another app.'), findsOneWidget);
+      expect(find.text('Use port 8082'), findsOneWidget);
+      expect(find.text('Start Server'), findsNothing);
+      expect(find.textContaining("The server can't start."), findsOneWidget);
+    });
+
+    testWidgets('a folder that is refused says why, here and on the page',
+        (t) async {
+      final (mac, _) =
+          await _pump(t, _status(state: 'stopped', folders: const []));
+      mac.refuseFolder = 'No permission.';
+      Future<void> refused(Finder button) async {
+        await t.tap(button);
+        await t.pumpAndSettle();
+        expect(find.text('No permission.'), findsOneWidget);
+        await t.tap(find.text('OK'));
+        await t.pumpAndSettle();
+      }
+
+      expect(find.text('Add Folder…'), findsNWidgets(2));
+      await refused(find.text('Add Folder…').first);
+      await refused(find.text('Add Folder…').last);
+      unawaited(showScanCode(t.element(find.byType(MacServerScreen))));
+      await t.pumpAndSettle();
+      await refused(find.descendant(
+          of: find.byType(Dialog), matching: find.text('Add Folder…')));
+      await closeAll(t);
+    });
+
     testWidgets('Show Scan Code… opens it over any page, once', (t) async {
       final (mac, _) = await _pump(t, _status());
       final page = t.element(find.byType(MacServerScreen));
@@ -637,7 +727,7 @@ void main() {
             ..unreadable = [bad]
             ..unreadableCount = 3);
       expect(find.textContaining('copy-locked'), findsNothing);
-      await t.tap(find.text("3 comics can't be opened"));
+      await t.tap(find.text("3 comics can't be read in full"));
       await t.pumpAndSettle();
       expect(find.text('Saga 001.cbz'), findsOneWidget);
       expect(find.text('This comic is damaged.'), findsOneWidget);
@@ -655,7 +745,7 @@ void main() {
           api: _Api()
             ..unreadable = List.filled(200, bad)
             ..unreadableCount = 200);
-      final link = find.text("200 comics can't be opened");
+      final link = find.text("200 comics can't be read in full");
       await t.ensureVisible(link);
       await t.tap(link);
       await t.pumpAndSettle();
@@ -665,7 +755,7 @@ void main() {
 
     testWidgets('none shows nothing', (t) async {
       await _pump(t, _status(), api: _Api()..unreadable = []);
-      expect(find.textContaining("can't be opened"), findsNothing);
+      expect(find.textContaining("can't be read in full"), findsNothing);
     });
 
     test('come from the status, which an older LCS sends without them', () {
