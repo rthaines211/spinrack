@@ -74,6 +74,26 @@ class KeyCardNotifier extends Notifier<bool> {
 final keyCardProvider =
     NotifierProvider<KeyCardNotifier, bool>(KeyCardNotifier.new);
 
+const _sameNumberKey = 'mac_same_number_ok';
+
+/// The comics with the same number whose line on their series' page was
+/// closed: two covers of one issue can be meant that way. Another file with
+/// that number brings the line back.
+class SameNumberOkNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() =>
+      {...?ref.watch(sharedPrefsProvider).getStringList(_sameNumberKey)};
+
+  void add(String key) {
+    state = {...state, key};
+    ref.read(sharedPrefsProvider).setStringList(_sameNumberKey, [...state]);
+  }
+}
+
+final sameNumberOkProvider =
+    NotifierProvider<SameNumberOkNotifier, Set<String>>(
+        SameNumberOkNotifier.new);
+
 /// Every series in the library, whatever Series is filtered to.
 final allSeriesProvider = Provider<List<Series>>((ref) => [
       for (final m in ref.watch(mirrorLibraryProvider).value ?? const [])

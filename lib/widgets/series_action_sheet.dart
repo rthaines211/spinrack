@@ -312,20 +312,23 @@ SavedPlace savedPlace(SeriesIssue i, int page) =>
 Future<void> writePlaces(ProviderReader reader,
     {required List<SavedPlace> save, required List<SeriesIssue> clear}) async {
   final db = reader(mirrorDbProvider);
-  for (final p in save) {
-    await switch (p.at) {
-      null => db.saveProgressLocal(
-          comicId: p.comicId, currentPage: p.page, totalPages: p.pages),
-      final at => db.restoreProgressLocal(
-          comicId: p.comicId,
-          currentPage: p.page,
-          totalPages: p.pages,
-          updatedAt: at),
-    };
-  }
-  for (final i in clear) {
-    await db.deleteProgressLocal(i.id);
-  }
+  // All at once: what lists the comics is told once, not for each of them.
+  await db.transaction(() async {
+    for (final p in save) {
+      await switch (p.at) {
+        null => db.saveProgressLocal(
+            comicId: p.comicId, currentPage: p.page, totalPages: p.pages),
+        final at => db.restoreProgressLocal(
+            comicId: p.comicId,
+            currentPage: p.page,
+            totalPages: p.pages,
+            updatedAt: at),
+      };
+    }
+    for (final i in clear) {
+      await db.deleteProgressLocal(i.id);
+    }
+  });
 }
 
 /// Sends what [writePlaces] wrote, or queues it, then syncs. Never throws.
@@ -339,23 +342,22 @@ Future<void> pushPlaces(ProviderReader reader,
   try {
     if (updates.isNotEmpty) await client.batchUpdateProgress(updates);
   } catch (_) {
-    final queue = reader(syncQueueProvider);
-    for (final u in updates) {
-      await queue?.enqueue({'type': 'progress', 'payload': u});
-    }
+    await reader(syncQueueProvider)?.enqueueAll([
+      for (final u in updates) {'type': 'progress', 'payload': u},
+    ]);
   }
   try {
     if (clear.isNotEmpty) {
       await client.batchDeleteProgress([for (final i in clear) i.id]);
     }
   } catch (_) {
-    final queue = reader(syncQueueProvider);
-    for (final i in clear) {
-      await queue?.enqueue({
-        'type': 'progress_delete',
-        'payload': {'comic_id': i.id}
-      });
-    }
+    await reader(syncQueueProvider)?.enqueueAll([
+      for (final i in clear)
+        {
+          'type': 'progress_delete',
+          'payload': {'comic_id': i.id}
+        },
+    ]);
   }
   try {
     await reader(syncEngineProvider)?.sync();

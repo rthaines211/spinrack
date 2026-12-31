@@ -17,6 +17,7 @@ import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart' show sharedPrefsProvider;
+import '../providers/scan_status_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
@@ -26,6 +27,7 @@ import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
 import '../widgets/mac_actions.dart';
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
+import '../widgets/no_comics_found.dart';
 import '../widgets/server_problem.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
@@ -466,10 +468,6 @@ Widget _continue(Color accent, VoidCallback? onPressed, [String label = 'Continu
       ),
     );
 
-/// Why a folder that holds comics can give no series.
-const noComicsLine = 'LCS lists CBZ, CBR, CB7, CBT and PDF files, and ePUBs '
-    'whose pages are pictures. It found none it can read in the folder you picked.';
-
 class _ScanStep extends ConsumerStatefulWidget {
   /// How long a server that is up must have found nothing before
   /// [noComicsLine] shows: a new scan takes a moment to be reported.
@@ -559,6 +557,13 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
   Widget build(BuildContext context) {
     final s = ref.watch(macServerProvider);
     final problems = _whyNot(s);
+    // Scan Again's: nothing else on this page takes what it found, and left
+    // done it would keep the Library waiting for it.
+    ref.listen(scanStatusProvider.select((s) => s.phase), (_, phase) {
+      if (phase != ScanPhase.done) return;
+      _sync();
+      ref.read(scanStatusProvider.notifier).dismiss();
+    });
     final line = problems.isNotEmpty
         ? '$appName can look for your comics once its server is running.'
         : s == null || !s.isUp
@@ -584,9 +589,8 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
             child: ServerProblemRow(problem: p, tryAgain: true),
           ),
         if (_empty && series.isEmpty)
-          Text(noComicsLine,
-              style: TextStyle(
-                  fontSize: 14, height: 1.4, color: context.scheme.tx)),
+          const Expanded(child: NoComicsFound(addFolder: false))
+        else
         Expanded(
           child: GridView.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(

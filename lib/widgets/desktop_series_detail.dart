@@ -25,6 +25,7 @@ import 'cover_flight_route.dart';
 import 'issues_table.dart';
 import 'mac_details_editor.dart';
 import 'match_picker.dart';
+import 'same_number.dart';
 import 'series_menu.dart';
 import 'shelf_grid.dart';
 import 'shop_parts.dart';
@@ -311,6 +312,7 @@ class _Page extends ConsumerWidget {
             ]),
           ),
         ),
+      SameNumberLine(d),
       AnnualSuggestion(d,
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
           onMoved: ref.read(desktopSeriesProvider.notifier).close),

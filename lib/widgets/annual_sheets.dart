@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/platform.dart';
 import '../config/scheme.dart';
+import '../config/shop_colors.dart';
 import '../models/series.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/mirror_provider.dart';
@@ -15,6 +16,7 @@ import 'look_parts.dart';
 import 'look_theme.dart';
 import 'series_action_sheet.dart' show ProviderReader;
 import 'shop_dialog.dart';
+import 'shop_parts.dart';
 
 const _notSaved =
     "That didn't save. Check the connection to your server, then try again.";
@@ -228,6 +230,25 @@ class AnnualSuggestion extends ConsumerWidget {
     void put() => putAnnualIn(
         context, (id: detail.id, name: detail.name), to,
         onMoved: onMoved);
+    if (isMac) {
+      final c = ShopColors.watch(ref, context);
+      return Padding(
+        padding: padding,
+        child: ShopCard(
+          padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+          child: Row(children: [
+            Icon(Icons.move_down_rounded, size: 16, color: c.t2),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text('These look like annuals of ${to.name}.',
+                  style: TextStyle(fontSize: 13, height: 1.35, color: c.tx)),
+            ),
+            const SizedBox(width: 12),
+            ShopButton('Put them in ${to.name}', onPressed: put),
+          ]),
+        ),
+      );
+    }
     return Padding(
       padding: padding,
       child: lookOn(context)
@@ -255,7 +276,8 @@ Future<void> showAnnualSeries(BuildContext context, SeriesDetail detail) async {
     context,
     (context) => _PickList<SeriesRef>(
       title: 'Annuals in ${detail.name}',
-      line: 'Tap one that doesn’t belong here to show it as its own series.',
+      line: '${isMac ? 'Click' : 'Tap'} one that doesn’t belong here to show '
+          'it as its own series.',
       options: [
         for (final a in detail.annualSeries)
           (value: a, name: a.name, line: 'Show as its own series', on: false),
@@ -294,6 +316,94 @@ class _PickList<T> extends StatefulWidget {
 class _PickListState<T> extends State<_PickList<T>> {
   final _query = TextEditingController();
 
+  /// In the look of LCS's other panels.
+  Widget _mac(WidgetRef ref, List<_Option<T>> shown) {
+    final c = ShopColors.watch(ref, context);
+    Widget row(_Option<T> o) => Semantics(
+          selected: o.on,
+          child: Material(
+            color: o.on ? c.well : Colors.transparent,
+            borderRadius: BorderRadius.circular(7),
+            child: InkWell(
+              borderRadius: BorderRadius.circular(7),
+              focusColor: c.accent.withValues(alpha: 0.25),
+              onTap: () => Navigator.pop(context, o.value),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                child: Row(children: [
+                  Expanded(
+                    child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(o.name,
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  height: 1.3,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.tx)),
+                          if ((o.line ?? '').isNotEmpty)
+                            Text(o.line!,
+                                style: TextStyle(
+                                    fontSize: 12.5, height: 1.3, color: c.t2)),
+                        ]),
+                  ),
+                  if (o.on) Icon(Icons.check_rounded, size: 16, color: c.tx),
+                ]),
+              ),
+            ),
+          ),
+        );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 520),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 20, 22, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ShopHeading(widget.title, size: 18),
+            const SizedBox(height: 4),
+            Text(widget.line,
+                style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+            const SizedBox(height: 12),
+            if (widget.search) ...[
+              SizedBox(
+                height: 30,
+                child: ShopField(
+                  controller: _query,
+                  hint: 'Find a series',
+                  icon: Icons.search_rounded,
+                  autofocus: true,
+                  onChanged: (_) => setState(() {}),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
+            Flexible(
+              child: shown.isEmpty
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      child: Text('No series has that in its name.',
+                          style: TextStyle(fontSize: 13, color: c.t2)),
+                    )
+                  : ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: shown.length,
+                      itemBuilder: (_, i) => row(shown[i]),
+                    ),
+            ),
+            const SizedBox(height: 16),
+            Align(
+              alignment: Alignment.centerRight,
+              child: ShopButton('Cancel',
+                  onPressed: () => Navigator.pop(context)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   void dispose() {
     _query.dispose();
@@ -308,6 +418,7 @@ class _PickListState<T> extends State<_PickList<T>> {
       for (final o in widget.options)
         if (o.name.toLowerCase().contains(q)) o,
     ];
+    if (isMac) return Consumer(builder: (_, ref, _) => _mac(ref, shown));
     Widget row(_Option<T> o) {
       void pick() => Navigator.pop(context, o.value);
       final line = (o.line ?? '').isEmpty ? null : o.line;
