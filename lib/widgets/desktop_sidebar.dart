@@ -509,51 +509,54 @@ class _Row extends ConsumerWidget {
     final c = ShopColors.watch(ref, context);
     final ink = selected ? ShopColors.onSide : ShopColors.onSideDim;
     // InkWell, not GestureDetector: Tab/Space reach the row on the Mac.
-    return Semantics(
-      selected: selected,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 2),
-        child: InkWell(
-          onTap: onTap,
-          onSecondaryTapUp:
-              onMenu == null ? null : (d) => onMenu!(d.globalPosition),
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: Colors.white.withValues(alpha: 0.05),
-          focusColor: c.sideAccent.withValues(alpha: 0.35),
-          child: Ink(
-            height: 34,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: selected ? c.sideSelected : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(children: [
-              SizedBox(
-                width: 17,
-                child: icon != null
-                    ? Icon(icon, size: 17, color: selected ? c.sideAccent : ink)
-                    : Center(child: _Dot(dot ?? c.sideAccent)),
+    return ShopMenuTarget(
+      name: label,
+      onMenu: onMenu,
+      child: Semantics(
+        container: true,
+        selected: selected,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: InkWell(
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(8),
+            hoverColor: Colors.white.withValues(alpha: 0.05),
+            focusColor: c.sideAccent.withValues(alpha: 0.35),
+            child: Ink(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: selected ? c.sideSelected : Colors.transparent,
+                borderRadius: BorderRadius.circular(8),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                        color: ink)),
-              ),
-              if (status case final st?)
-                Semantics(
-                  label: st.state,
-                  child: _Dot(macServerColor(st)),
+              child: Row(children: [
+                SizedBox(
+                  width: 17,
+                  child: icon != null
+                      ? Icon(icon, size: 17, color: selected ? c.sideAccent : ink)
+                      : Center(child: _Dot(dot ?? c.sideAccent)),
                 ),
-              if (count > 0)
-                Text('$count',
-                    style: const TextStyle(
-                        fontSize: 12, color: ShopColors.onSideDim)),
-            ]),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
+                          color: ink)),
+                ),
+                if (status case final st?)
+                  Semantics(
+                    label: st.state,
+                    child: _Dot(macServerColor(st)),
+                  ),
+                if (count > 0)
+                  Text('$count',
+                      style: const TextStyle(
+                          fontSize: 12, color: ShopColors.onSideDim)),
+              ]),
+            ),
           ),
         ),
       ),
