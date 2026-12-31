@@ -24,6 +24,13 @@ const _legacyZoomTrialKey = 'zoom_trial_comic';
 /// Set once guided zoom was turned on for the sample comic.
 const zoomSampleKey = 'zoom_sample_started';
 
+/// Set once guided zoom was turned on for the first comic opened.
+const zoomStartedKey = 'zoom_trial_started';
+
+/// Turning this many pages with guided zoom on uses up a free issue. Fewer
+/// is a peek, and costs nothing.
+const zoomTrialTurns = 5;
+
 List<String> _savedZoomTrial(SharedPreferences prefs) {
   final list = prefs.getStringList(zoomTrialKey);
   if (list != null) return list;
@@ -46,30 +53,30 @@ bool inZoomTrial(SharedPreferences prefs, String comicId) =>
     comicId == sampleComicId || zoomTrialComics(prefs).contains(comicId);
 
 /// Guided zoom without Pro: it works in [zoomTrialIssues] issues, the first
-/// ones it is on in. True when [comicId] is one of them; claims it when
-/// there is room.
+/// ones read with it on. True when [comicId] is one of them, or can still
+/// become one. Claims nothing: [useZoomTrial] does.
+bool zoomTrialCovers(SharedPreferences prefs, String comicId) =>
+    inZoomTrial(prefs, comicId) ||
+    zoomTrialComics(prefs).length < zoomTrialIssues;
+
+/// [comicId] has been read with guided zoom on ([zoomTrialTurns] pages, or to
+/// its end): it is one of the free issues from now on, if there is room.
 // ponytail: kept in prefs, so a reinstall gives the free issues again.
-bool zoomTrialCovers(SharedPreferences prefs, String comicId) {
-  if (inZoomTrial(prefs, comicId)) return true;
-  final trial = zoomTrialComics(prefs);
-  if (trial.length >= zoomTrialIssues) return false;
+void useZoomTrial(SharedPreferences prefs, String comicId) {
+  if (inZoomTrial(prefs, comicId) || !zoomTrialCovers(prefs, comicId)) return;
   _addZoomTrialComic(prefs, comicId);
-  return true;
 }
 
 /// Without Pro, the first issue opened starts with guided zoom on, so the
-/// trial is felt, not hidden in Aa. True when this call claims the trial
-/// for [comicId]; false once any issue has it (the setting then stays as
-/// the reader left it, so turning zoom off is respected). The sample comic
-/// starts with it on too, and uses none of the free issues.
-bool claimZoomTrial(SharedPreferences prefs, String comicId) {
+/// trial is felt, not hidden in Aa. True the one time to turn it on; false
+/// from then on (the setting stays as the reader left it, so turning zoom
+/// off is respected). Uses up no free issue, and the sample comic never does.
+bool startZoomTrial(SharedPreferences prefs, String comicId) {
   if (_savedZoomTrial(prefs).isNotEmpty) return false;
   if (prefs.getBool(zoomSampleKey) ?? false) return false;
-  if (comicId == sampleComicId) {
-    prefs.setBool(zoomSampleKey, true);
-    return true;
-  }
-  _addZoomTrialComic(prefs, comicId);
+  if (prefs.getBool(zoomStartedKey) ?? false) return false;
+  prefs.setBool(
+      comicId == sampleComicId ? zoomSampleKey : zoomStartedKey, true);
   return true;
 }
 
@@ -86,7 +93,9 @@ String zoomTrialNote(SharedPreferences prefs, String comicId) {
     return 'Guided zoom is free in this sample and in $zoomTrialIssues more '
         'issues. It is part of Pro.';
   }
-  final n = zoomTrialComics(prefs).indexOf(comicId) + 1;
+  final trial = zoomTrialComics(prefs);
+  final at = trial.indexOf(comicId);
+  final n = (at < 0 ? trial.length : at) + 1; // not used up yet: the next one
   return 'Guided zoom is free for this issue ($n of $zoomTrialIssues). '
       'It is part of Pro.';
 }
@@ -97,6 +106,10 @@ const zoomTrialOver =
 /// The paywall line when the last free issue is finished.
 const zoomTrialLast =
     'That was your last free issue of guided zoom. Pro keeps it on in every comic.';
+
+/// The zoom mode the end of the free issues turned off. Buying Pro puts it
+/// back, however long after.
+const zoomToRestoreKey = 'zoom_to_restore';
 
 const _trialOfferKey = 'zoom_trial_offer_shown';
 

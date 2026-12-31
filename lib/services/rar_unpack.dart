@@ -205,7 +205,9 @@ Future<UnpackedComic> unpackRar(
       pageCount: pages.length,
       size: size,
       firstPage: dest(0),
-      epub: null
+      epub: null,
+      // ponytail: a CBR's ComicInfo.xml isn't read yet.
+      rightToLeft: false
     );
   } on ArchiveException catch (e) {
     fail(_problem(e)); // FileSystemException goes through: a full disk isn't the file's fault

@@ -9,10 +9,11 @@ import 'package:comic_reader_app/models/reader_settings.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart' show isCustomSourceProvider, sharedPrefsProvider;
 import 'package:comic_reader_app/widgets/pro_sheet.dart' show ProTag;
+import 'package:in_app_purchase/in_app_purchase.dart' show PurchaseStatus;
 import 'package:comic_reader_app/widgets/reader_aa_panel.dart';
 import 'package:comic_reader_app/widgets/reader_settings_form.dart' show SettingsSegControl, SettingsSegRow, SettingsToggleRow;
 
-import '../providers/pro_provider_test.dart' show FakeProStore;
+import '../providers/pro_provider_test.dart' show FakeProStore, purchase;
 
 void main() {
   late ReaderSettings? changed;
@@ -26,6 +27,7 @@ void main() {
     String? comicId,
     Map<String, Object> prefsValues = const {},
     double text = 1,
+    FakeProStore? store,
   }) async {
     SharedPreferences.setMockInitialValues(prefsValues);
     final prefs = await SharedPreferences.getInstance();
@@ -38,7 +40,7 @@ void main() {
       ProviderScope(
         overrides: [
           sharedPrefsProvider.overrideWithValue(prefs),
-          proStoreProvider.overrideWithValue(FakeProStore()),
+          proStoreProvider.overrideWithValue(store ?? FakeProStore()),
           isCustomSourceProvider.overrideWithValue(gutterServer),
         ],
         child: MaterialApp(
@@ -128,14 +130,29 @@ void main() {
     setUp(() => isStore = true);
     tearDown(() => isStore = false);
 
-    testWidgets('the first issue it is turned on in gets it', (t) async {
+    testWidgets('turning it on works, and uses up nothing yet', (t) async {
       await pump(t, comicId: 'c1');
       await t.tap(find.text('Panels'));
       await t.pumpAndSettle();
       expect(changed?.zoomMode, 'panels');
       expect(find.text('Restore Purchases'), findsNothing);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('zoom_trial_comics'), ['c1']);
+      expect(prefs.getStringList('zoom_trial_comics'), isNull);
+    });
+
+    testWidgets('bought from there: the tap goes through', (t) async {
+      final store = FakeProStore();
+      await pump(t,
+          comicId: 'c4',
+          store: store,
+          prefsValues: {'zoom_trial_comics': ['c1', 'c2', 'c3']});
+      await t.tap(find.text('Panels'));
+      await t.pumpAndSettle();
+      expect(changed, isNull);
+      store.controller.add([purchase(PurchaseStatus.purchased)]);
+      await t.pumpAndSettle();
+      expect(find.text('Restore Purchases'), findsNothing);
+      expect(changed?.zoomMode, 'panels');
     });
 
     testWidgets('that issue keeps it', (t) async {

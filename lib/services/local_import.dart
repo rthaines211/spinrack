@@ -59,12 +59,14 @@ typedef ImportedComic = ({
 });
 
 /// A comic's pages written as pictures; [epub] is what an ePUB says about
-/// itself, null for every other kind of file.
+/// itself, null for every other kind of file. [rightToLeft] when an ePUB, or a
+/// CBZ's ComicInfo.xml, says that it reads that way.
 typedef UnpackedComic = ({
   int pageCount,
   int size,
   String firstPage,
   EpubDetails? epub,
+  bool rightToLeft,
 });
 
 /// Series name and issue number from a comic's file name: bracketed groups
@@ -247,7 +249,7 @@ Future<ImportedComic> _importFile(
         jsonEncode({
           if (epub != null && epub.info.isNotEmpty) 'info': epub.info,
           ...?extra,
-          if (epub?.rightToLeft ?? false) 'reading_direction': 'rtl',
+          if (unpacked.rightToLeft) 'reading_direction': 'rtl',
           'comic_id': comicId,
           'source_id': sourceId,
           'series_id': seriesId,
@@ -267,7 +269,7 @@ Future<ImportedComic> _importFile(
       comicName: comicName,
       number: parsed.number,
       pageCount: unpacked.pageCount,
-      rightToLeft: epub?.rightToLeft ?? false,
+      rightToLeft: unpacked.rightToLeft,
     );
   } catch (_) {
     // Any failure (a bad zip, a full disk): leave no partial comic behind.
@@ -337,7 +339,7 @@ Future<UnpackedComic> drawPdf(
       if (size > maxBytes) fail(LocalImportError.tooLarge);
       onPage?.call(i + 1, count);
     }
-    return (pageCount: count, size: size, firstPage: page(0), epub: null);
+    return (pageCount: count, size: size, firstPage: page(0), epub: null, rightToLeft: false);
   } on PlatformException catch (e) {
     final error = pdfImportError(e);
     if (error == null) rethrow;
@@ -431,7 +433,9 @@ UnpackedComic unpackCbzSync(
       pageCount: pages.length,
       size: size,
       firstPage: first!,
-      epub: book?.details
+      epub: book?.details,
+      rightToLeft: book?.details.rightToLeft ??
+          comicInfoIn(archive)['reading_direction'] == 'rtl'
     );
   } finally {
     input.closeSync();

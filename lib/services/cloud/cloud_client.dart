@@ -167,6 +167,7 @@ class CloudClient extends ApiClient with LocalReaderData {
       summary: said['summary'] as String?,
       publisher: said['publisher'] as String?,
       pageCount: zip.pages.length,
+      rightToLeft: said['reading_direction'] == 'rtl',
     );
   }
 

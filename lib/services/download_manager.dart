@@ -30,7 +30,7 @@ bool isDownloadComplete(String comicDir) =>
     File(p.join(comicDir, 'metadata.json')).existsSync();
 
 /// Whether the comic in [comicDir] came from a file that says its pages turn
-/// right to left (an ePUB can).
+/// right to left (an ePUB can, and a CBZ's ComicInfo.xml).
 bool readsRightToLeft(String comicDir) {
   try {
     final meta = jsonDecode(
@@ -769,7 +769,7 @@ class DownloadManager {
       final file = p.join(downloadDir, wholeFileName);
       final pagesDir = p.join(downloadDir, 'pages');
       final unpacked = await _unpack(file, pagesDir, pdf);
-      rightToLeft = unpacked.epub?.rightToLeft ?? false;
+      rightToLeft = unpacked.rightToLeft;
       await File(file).delete();
     }
 

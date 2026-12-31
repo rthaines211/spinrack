@@ -202,10 +202,15 @@ void main() {
     test('covers the first three issues, then no more', () async {
       final p = await prefs();
       expect(zoomTrialCovers(p, 'a'), isTrue);
-      expect(zoomTrialCovers(p, 'b'), isTrue);
-      expect(zoomTrialCovers(p, 'a'), isTrue); // no second slot
+      expect(zoomTrialComics(p), isEmpty); // looking costs nothing
+      expect(zoomTrialNote(p, 'a'), contains('(1 of 3)'));
+      useZoomTrial(p, 'a');
+      useZoomTrial(p, 'b');
+      useZoomTrial(p, 'a'); // no second slot
       expect(isLastZoomTrialIssue(p, 'b'), isFalse);
       expect(zoomTrialCovers(p, 'c'), isTrue);
+      useZoomTrial(p, 'c');
+      useZoomTrial(p, 'd'); // no room
       expect(isLastZoomTrialIssue(p, 'c'), isTrue);
       expect(zoomTrialCovers(p, 'd'), isFalse);
       expect(zoomTrialComics(p), ['a', 'b', 'c']);
@@ -217,22 +222,23 @@ void main() {
     test("1.0.6's one free issue counts as the first", () async {
       final p = await prefs({'zoom_trial_comic': 'old'});
       expect(inZoomTrial(p, 'old'), isTrue);
-      expect(claimZoomTrial(p, 'x'), isFalse);
-      expect(zoomTrialCovers(p, 'x'), isTrue);
+      expect(startZoomTrial(p, 'x'), isFalse);
+      useZoomTrial(p, 'x');
       expect(zoomTrialComics(p), ['old', 'x']);
     });
 
     test('the sample comic starts with zoom on and uses no free issue', () async {
       SharedPreferences.setMockInitialValues({});
       final p = await SharedPreferences.getInstance();
-      expect(claimZoomTrial(p, sampleComicId), isTrue);
-      expect(claimZoomTrial(p, sampleComicId), isFalse); // off stays off
-      expect(zoomTrialCovers(p, sampleComicId), isTrue);
+      expect(startZoomTrial(p, sampleComicId), isTrue);
+      expect(startZoomTrial(p, sampleComicId), isFalse); // off stays off
+      useZoomTrial(p, sampleComicId);
       expect(zoomTrialComics(p), isEmpty);
       // Turned off in the sample: the next comic doesn't turn it on again.
-      expect(claimZoomTrial(p, 'a'), isFalse);
+      expect(startZoomTrial(p, 'a'), isFalse);
       for (final id in ['a', 'b', 'c']) {
         expect(zoomTrialCovers(p, id), isTrue);
+        useZoomTrial(p, id);
       }
       expect(zoomTrialCovers(p, 'd'), isFalse);
       expect(zoomTrialCovers(p, sampleComicId), isTrue);
@@ -244,18 +250,18 @@ void main() {
         zoomTrialKey: [sampleComicId, 'a', 'b'],
       });
       final p = await SharedPreferences.getInstance();
-      expect(claimZoomTrial(p, 'c'), isFalse);
-      expect(zoomTrialCovers(p, 'c'), isTrue);
+      expect(startZoomTrial(p, 'c'), isFalse);
+      useZoomTrial(p, 'c');
       expect(zoomTrialComics(p), ['a', 'b', 'c']);
     });
 
-    test('claim only starts the trial; inZoomTrial claims nothing', () async {
+    test('starting turns zoom on once and uses up nothing', () async {
       final p = await prefs();
       expect(inZoomTrial(p, 'a'), isFalse);
       expect(zoomTrialComics(p), isEmpty);
-      expect(claimZoomTrial(p, 'a'), isTrue);
-      expect(claimZoomTrial(p, 'b'), isFalse);
-      expect(zoomTrialComics(p), ['a']);
+      expect(startZoomTrial(p, 'a'), isTrue);
+      expect(startZoomTrial(p, 'b'), isFalse);
+      expect(zoomTrialComics(p), isEmpty);
     });
   });
 

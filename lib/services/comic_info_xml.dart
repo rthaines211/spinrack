@@ -28,8 +28,18 @@ Map<String, dynamic> readComicInfo(String path) {
   InputFileStream? input;
   try {
     input = InputFileStream(path);
-    final entry = openZip(input)
-        .files
+    return comicInfoIn(openZip(input));
+  } catch (_) {
+    return const {};
+  } finally {
+    input?.closeSync();
+  }
+}
+
+/// [readComicInfo] for a zip that is open already.
+Map<String, dynamic> comicInfoIn(Archive zip) {
+  try {
+    final entry = zip.files
         .where((f) =>
             f.isFile &&
             f.size <= _maxBytes &&
@@ -41,8 +51,6 @@ Map<String, dynamic> readComicInfo(String path) {
             allowMalformed: true));
   } catch (_) {
     return const {};
-  } finally {
-    input?.closeSync();
   }
 }
 
@@ -89,6 +97,10 @@ Map<String, dynamic> parseComicInfo(String xml) {
           : '$published',
     // Taggers write the year a series began as its volume.
     'start_year': ?year('Volume'),
+    // "Yes" is manga too, but doesn't say which way it reads: many are
+    // printed left to right.
+    if (text('Manga')?.toLowerCase() == 'yesandrighttoleft')
+      'reading_direction': 'rtl',
     if (genres.isNotEmpty) 'genres': genres,
     if (characters.isNotEmpty) 'characters': characters,
     if (creators.isNotEmpty) 'creators': creators,

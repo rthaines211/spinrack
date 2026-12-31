@@ -59,17 +59,22 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
   // Local copy, so an edit shows before the save comes back.
   late ReaderSettings _s = widget.settings;
 
-  /// Pro, or this is the free issue; otherwise opens the paywall.
+  /// Pro, or this is a free issue.
   bool _zoomAllowed() {
     if (ref.read(proProvider)) return true;
     final id = widget.comicId;
-    if (id != null && zoomTrialCovers(ref.read(sharedPrefsProvider), id)) {
-      return true;
-    }
-    showProSheet(context,
+    return id != null && zoomTrialCovers(ref.read(sharedPrefsProvider), id);
+  }
+
+  /// The paywall for [pick], the settings with the zoom that was tapped.
+  /// Bought there: the tap goes through.
+  Future<void> _buyZoom(ReaderSettings Function() pick) async {
+    await showProSheet(context,
         feature: ProFeature.zoom,
-        reason: id == null ? 'Guided zoom is part of Pro.' : zoomTrialOver);
-    return false;
+        reason: widget.comicId == null
+            ? 'Guided zoom is part of Pro.'
+            : zoomTrialOver);
+    if (mounted && ref.read(proProvider)) _update(pick());
   }
 
   /// Page curl: Pro, or this is the free curl issue; otherwise the paywall.
@@ -238,9 +243,13 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               // Two pages have no zoom steps, so what shows now is Off, and
               // turning zoom on goes to single pages.
               twoUp ? 'off' : _s.zoomMode,
-              (v) => v == 'off' || _zoomAllowed()
-                  ? _s.copyWith(zoomMode: v, pageLayout: twoUp && v != 'off' ? 'single' : null)
-                  : null,
+              (v) {
+                ReaderSettings pick() => _s.copyWith(
+                    zoomMode: v, pageLayout: twoUp && v != 'off' ? 'single' : null);
+                if (v == 'off' || _zoomAllowed()) return pick();
+                _buyZoom(pick);
+                return null;
+              },
               tag: const ProTag(),
             ),
           ],

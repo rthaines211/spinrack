@@ -36,6 +36,16 @@ void main() {
         isEmpty);
   });
 
+  test('manga is right to left only when it says so', () {
+    Object? dir(String manga) => parseComicInfo(
+        '<ComicInfo><Manga>$manga</Manga></ComicInfo>')['reading_direction'];
+    expect(dir('YesAndRightToLeft'), 'rtl');
+    expect(dir(' yesandrighttoleft '), 'rtl');
+    for (final other in ['Yes', 'No', 'Unknown', '']) {
+      expect(dir(other), isNull, reason: other);
+    }
+  });
+
   test('a broken file or none is empty, never an error', () {
     expect(parseComicInfo('<ComicInfo><Title>'), isEmpty);
     expect(parseComicInfo(''), isEmpty);
