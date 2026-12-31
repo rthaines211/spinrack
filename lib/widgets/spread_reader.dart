@@ -177,6 +177,11 @@ class _SpreadReaderState extends State<SpreadReader> {
     );
   }
 
+  /// A page from the server, asked for again if it failed (see [RetryPage]).
+  Widget _retried(Widget Function() page) => widget.localPagesPath != null
+      ? page()
+      : RetryPage(builder: (_) => page());
+
   Widget _broken() {
     widget.onPageFailed?.call(); // CoverReveal.ready() is safe during build
     return const BrokenPage();
@@ -212,8 +217,7 @@ class _SpreadReaderState extends State<SpreadReader> {
               children: [
                 for (var j = 0; j < shown.length; j++)
                   Expanded(
-                    child: RetryPage(
-                      builder: (_) => _page(
+                    child: _retried(() => _page(
                         shown[j],
                         // The two pages meet at the gutter.
                         shown.length == 1
@@ -222,8 +226,7 @@ class _SpreadReaderState extends State<SpreadReader> {
                                 ? Alignment.centerRight
                                 : Alignment.centerLeft,
                         mate: shown.length == 1 ? null : shown[1 - j],
-                      ),
-                    ),
+                        )),
                   ),
               ],
             ),

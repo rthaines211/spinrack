@@ -15,11 +15,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/models/server_source.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/reader_provider.dart';
+import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
@@ -94,6 +96,8 @@ void main() {
       mirrorDbProvider.overrideWithValue(db),
       syncQueueProvider.overrideWithValue(queue),
       connectivityProvider.overrideWith(_AlwaysOnline.new),
+      activeSourceProvider.overrideWithValue(
+          ServerSource.createDefault(url: 'http://test')),
     ]);
   }
 

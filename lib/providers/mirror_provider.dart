@@ -60,12 +60,10 @@ SyncProgressUpdate _progressSink(Ref ref) =>
 final syncEngineProvider = Provider<SyncEngine?>((ref) {
   final queue = ref.watch(syncQueueProvider);
   if (queue == null) return null;
-  final prefs = ref.watch(sharedPrefsProvider);
-  final idKey =
-      lcsIdKey(ref.watch(activeSourceProvider.select((s) => s.id)));
+  final client = ref.watch(apiClientProvider);
   return SyncEngine(
     db: ref.watch(mirrorDbProvider),
-    client: ref.watch(apiClientProvider),
+    client: client,
     queue: queue,
     // Each Komga, Kavita or OPDS pull re-reads the whole library.
     minPullInterval: switch (ref.watch(activeSourceProvider).type) {
@@ -74,7 +72,13 @@ final syncEngineProvider = Provider<SyncEngine?>((ref) {
     },
     onProgress: _progressSink(ref),
     onServerId: (id) {
-      if (prefs.getString(idKey) != id) prefs.setString(idKey, id).ignore();
+      // A sync that outlived a switch of servers: not this source's id.
+      if (!ref.mounted || !identical(ref.read(apiClientProvider), client)) {
+        return;
+      }
+      final prefs = ref.read(sharedPrefsProvider);
+      final key = lcsIdKey(ref.read(activeSourceProvider).id);
+      if (prefs.getString(key) != id) prefs.setString(key, id).ignore();
     },
   );
 });
