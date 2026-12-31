@@ -7,10 +7,34 @@ import '../providers/providers.dart';
 import '../services/api_client.dart';
 import '../services/api_error.dart';
 import 'comicvine_key_dialog.dart';
+import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
 /// Where anyone with a (free) ComicVine account sees their API key.
 const comicVineKeyUrl = 'https://comicvine.gamespot.com/api/';
+
+/// [MatchKeyForm] by itself, over any page.
+Future<void> showMatchKeyPanel(BuildContext context) => showShopPanel<void>(
+      context,
+      width: 560,
+      child: Builder(
+        builder: (context) => Padding(
+          padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(children: [
+                const Expanded(child: ShopHeading('Fill In the Details')),
+                ShopButton('Close', onPressed: () => Navigator.pop(context)),
+              ]),
+              const SizedBox(height: 14),
+              MatchKeyForm(query: '', onDone: () => Navigator.pop(context)),
+            ],
+          ),
+        ),
+      ),
+    );
 
 /// Adds a ComicVine API key where a match needs one, and checks that ComicVine
 /// takes it. [query] is what the check looks up, so the lookup isn't wasted.

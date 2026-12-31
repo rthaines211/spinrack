@@ -8,8 +8,10 @@ import 'package:path/path.dart' as p;
 import '../config/shop_colors.dart';
 import '../models/review_item.dart';
 import '../providers/mac_data_file_provider.dart';
+import '../providers/library_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_lookups_provider.dart';
+import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
@@ -17,6 +19,7 @@ import '../providers/source_provider.dart';
 import '../services/api_error.dart';
 import 'accept_likely.dart';
 import 'data_file_problem.dart';
+import 'issues_table.dart';
 import 'match_key_form.dart';
 import 'match_picker.dart';
 import 'shop_parts.dart';
@@ -37,6 +40,9 @@ class _MacInboxState extends ConsumerState<MacInbox> {
   /// Where the chosen one stood, so the one after it is next.
   int _at = 0;
 
+  /// Showing what LCS matched by itself instead.
+  bool _matched = false;
+
   void _reload() =>
       ref.read(reviewQueueProvider.notifier).reload().catchError((_) {});
 
@@ -49,6 +55,8 @@ class _MacInboxState extends ConsumerState<MacInbox> {
           prev != next &&
           !ref.read(reviewQueueProvider).isLoading) {
         _reload();
+        ref.invalidate(matchedByItselfProvider);
+        if (_matched) setState(() => _matched = false);
       }
     });
     final queue = ref.watch(reviewQueueProvider);
@@ -72,25 +80,36 @@ class _MacInboxState extends ConsumerState<MacInbox> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const ShopHeading('Inbox', size: 21),
+                      ShopHeading(_matched ? 'Matched by LCS' : 'Inbox',
+                          size: 21),
                       const SizedBox(height: 4),
                       Text(
-                        st == null ? '' : _summary(st),
+                        _matched
+                            ? 'LCS picked these by itself. Look at the cover '
+                                'and the year.'
+                            : st == null
+                                ? ''
+                                : _summary(st),
                         style:
                             TextStyle(fontSize: 13, height: 1.35, color: c.t2),
                       ),
                     ]),
               ),
               // One is as quick to accept in the list.
-              if (likely.length > 1) ...[
+              if (likely.length > 1 && !_matched) ...[
                 const SizedBox(width: 12),
                 ShopButton('Accept ${likely.length} Likely Matches…',
                     onPressed: () => showAcceptLikely(context, likely)),
               ],
+              const SizedBox(width: 12),
+              ShopButton(_matched ? 'Back to Inbox' : 'Matched by LCS',
+                  onPressed: () => setState(() => _matched = !_matched)),
             ]),
             const SizedBox(height: 16),
             Expanded(
-              child: st?.problem == 'key'
+              child: _matched
+                  ? const _MatchedList()
+                  : st?.problem == 'key'
                   ? _OnCard(
                       child: MatchKeyForm(
                         query: matchQuery(st!.items.firstOrNull?.name ?? ''),
@@ -205,7 +224,9 @@ class _MacInboxState extends ConsumerState<MacInbox> {
                               series.issueCount == 1
                                   ? 'You have 1 issue.'
                                   : 'You have ${series.issueCount} issues.',
-                            if (item.isCollection)
+                            if (item.parentName.isNotEmpty)
+                              'They show inside ${item.parentName}.'
+                            else if (item.isCollection)
                               'It looks like a folder of separate books.'
                             else
                               'Which series is it?',
@@ -217,12 +238,17 @@ class _MacInboxState extends ConsumerState<MacInbox> {
                           Text(item.reason,
                               style: TextStyle(fontSize: 13, color: c.t2)),
                         ],
+                        _Files(item.seriesId),
                       ]),
                 ),
                 const SizedBox(width: 12),
-                ShopButton('Open Series', onPressed: () {
+                ShopButton(
+                    item.parentName.isEmpty
+                        ? 'Open Series'
+                        : 'Open ${item.parentName}', onPressed: () {
                   showSeries(ref);
-                  ref.read(desktopSeriesProvider.notifier).open(item.seriesId);
+                  ref.read(desktopSeriesProvider.notifier).open(
+                      item.parentId.isEmpty ? item.seriesId : item.parentId);
                 }),
               ]),
               const SizedBox(height: 14),
@@ -242,6 +268,167 @@ class _MacInboxState extends ConsumerState<MacInbox> {
       ),
     ]);
   }
+}
+
+/// The first of a series' files by name, to tell what it is. A click shows the
+/// file in Finder.
+class _Files extends ConsumerWidget {
+  final String seriesId;
+  const _Files(this.seriesId);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final d = ref.watch(seriesDetailProvider(seriesId)).value;
+    if (d == null || d.issues.isEmpty) return const SizedBox.shrink();
+    final c = ShopColors.watch(ref, context);
+    final here = d.folderPath.isNotEmpty &&
+        ref.watch(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
+    final more = d.issues.length - 3;
+    final quiet = TextStyle(fontSize: 13, height: 1.35, color: c.t2);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final i in d.issues.take(3))
+          here
+              ? ShopLink(i.name,
+                  tooltip: 'Show in Finder',
+                  onTap: () => ref
+                      .read(macServerClientProvider)
+                      .revealInFinder(issuePath(d.folderPath, i)))
+              : Text(i.name, style: quiet),
+        if (more > 0)
+          Text('and $more more ${more == 1 ? 'file' : 'files'}', style: quiet),
+      ]),
+    );
+  }
+}
+
+/// The series LCS matched by itself: someone's own beside what it was matched
+/// to, with a way to change it.
+class _MatchedList extends ConsumerWidget {
+  const _MatchedList();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final list = ref.watch(matchedByItselfProvider);
+    if (list.hasError) {
+      return Center(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(apiErrorText(list.error!),
+              style: TextStyle(fontSize: 13, color: c.tx)),
+          const SizedBox(height: 12),
+          ShopButton('Try Again',
+              onPressed: () => ref.invalidate(matchedByItselfProvider)),
+        ]),
+      );
+    }
+    final items = list.value;
+    if (items == null) return const SizedBox.shrink();
+    if (items.isEmpty) {
+      return Center(
+        child: Text('Nothing yet.', style: TextStyle(fontSize: 13, color: c.t2)),
+      );
+    }
+    return ListView.builder(
+      itemCount: items.length,
+      itemBuilder: (_, i) =>
+          _MatchedRow(items[i], key: ValueKey(items[i].seriesId)),
+    );
+  }
+}
+
+class _MatchedRow extends ConsumerWidget {
+  final MatchedItem item;
+  const _MatchedRow(this.item, {super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final source = ref.watch(activeSourceProvider);
+    final covers = ref.watch(coversDirProvider);
+    final m = item.match;
+    final year = item.year == 0 ? '' : '${item.year}';
+    // What to look at first.
+    final other = year.isNotEmpty && m.year.isNotEmpty && year != m.year;
+    String count(int n) => '$n ${n == 1 ? 'issue' : 'issues'}';
+    Widget side(Widget cover, String who, String name, String year,
+            List<String> rest) =>
+        Expanded(
+          child: MergeSemantics(
+            child: Row(children: [
+              ExcludeSemantics(child: cover),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(who, style: TextStyle(fontSize: 12, color: c.t2)),
+                      Text(name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 13,
+                              height: 1.25,
+                              fontWeight: FontWeight.w600,
+                              color: c.tx)),
+                      if (year.isNotEmpty)
+                        Text(year,
+                            style: TextStyle(
+                                fontSize: 13,
+                                fontWeight:
+                                    other ? FontWeight.w700 : FontWeight.w400,
+                                color: other ? c.tx : c.t2)),
+                      Text(rest.where((s) => s.isNotEmpty).join(', '),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 12, color: c.t2)),
+                    ]),
+              ),
+            ]),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8, right: 12),
+      child: ShopCard(
+        padding: const EdgeInsets.all(10),
+        child: Row(children: [
+          side(
+              ShelfCover(
+                width: 52,
+                file: covers == null
+                    ? null
+                    : FileImage(File(p.join(covers, '${item.seriesId}.jpg'))),
+                url: item.localCoverUrl.isEmpty
+                    ? ''
+                    : '${source.baseUrl}${item.localCoverUrl}',
+              ),
+              'Yours',
+              item.name,
+              year,
+              [
+                count(item.issueCount),
+                if (item.parentName.isNotEmpty) 'inside ${item.parentName}',
+              ]),
+          const SizedBox(width: 12),
+          side(ShelfCover(width: 52, url: m.coverUrl), 'Match', m.name, m.year,
+              [m.publisher, if (m.issueCount > 0) count(m.issueCount)]),
+          const SizedBox(width: 12),
+          Semantics(
+            label: 'Change the match of ${item.name}',
+            button: true,
+            excludeSemantics: true,
+            onTap: () => _change(context),
+            child: ShopButton('Change…', onPressed: () => _change(context)),
+          ),
+        ]),
+      ),
+    );
+  }
+
+  void _change(BuildContext context) => showMatchPanel(context,
+      seriesId: item.seriesId, name: item.name, issueCount: item.issueCount);
 }
 
 class _OnCard extends StatelessWidget {
@@ -270,7 +457,9 @@ class _InboxRow extends ConsumerWidget {
     final source = ref.watch(activeSourceProvider);
     final covers = ref.watch(coversDirProvider);
     final n = item.candidates.length;
-    final line = item.isCollection
+    final line = item.parentName.isNotEmpty
+        ? 'Inside ${item.parentName}'
+        : item.isCollection
         ? 'Separate books?'
         : n > 1
             ? '$n possible'

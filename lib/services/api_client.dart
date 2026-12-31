@@ -837,6 +837,45 @@ class ApiClient {
         .toList();
   }
 
+  /// What ComicVine has beyond the matching data file. From a server without
+  /// this it's the same as [searchReviewVolumes].
+  Future<List<VolumeHit>> searchOnlineVolumes(String query,
+          {required String seriesId}) async =>
+      [
+        for (final h in await requestJson(
+            'GET',
+            '/review/search?q=${Uri.encodeQueryComponent(query.trim())}'
+                '&series=${Uri.encodeQueryComponent(seriesId)}'
+                '&online=only') as List)
+          VolumeHit.fromJson(h as Map<String, dynamic>),
+      ];
+
+  /// The series LCS matched by itself, newest first.
+  Future<List<MatchedItem>> fetchMatched() async => [
+        for (final i in ((await requestJson('GET', '/review/matched')
+                as Map<String, dynamic>)['items'] as List? ??
+            const []))
+          MatchedItem.fromJson(i as Map<String, dynamic>),
+      ];
+
+  /// Where a series' details come from.
+  Future<DetailSources> fetchDetailSources(String seriesId) async =>
+      DetailSources.fromJson(await requestJson(
+              'GET', '/series/${Uri.encodeComponent(seriesId)}/details')
+          as Map<String, dynamic>);
+
+  /// Lets go of what someone typed in [field]: the match's own comes back, or
+  /// the comic file's. Of a comic with [comicId], else of the series.
+  Future<void> handBackDetail(String field,
+          {required String seriesId, String? comicId}) =>
+      _postNoContent(
+          '${comicId == null ? '/series/${Uri.encodeComponent(seriesId)}' : '/comics/${Uri.encodeComponent(comicId)}'}'
+          '/metadata/reset',
+          {
+            'fields': [field],
+          },
+          const Duration(seconds: 90));
+
   Future<void> confirmReview(String seriesId) =>
       _postNoContent('/review/${Uri.encodeComponent(seriesId)}/confirm');
 

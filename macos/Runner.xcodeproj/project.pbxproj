@@ -29,6 +29,9 @@
 		5A1E0000000000000000B002 /* LibraryBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000B001 /* LibraryBackup.swift */; };
 		5A1E0000000000000000000C /* LCSMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000000B /* LCSMigration.swift */; };
 		5A1E000000000000000000D2 /* Drives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000D1 /* Drives.swift */; };
+		5A1E0000000000000000C202 /* PasswordWords.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000C201 /* PasswordWords.swift */; };
+		5A1E0000000000000000C102 /* BesideServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000C101 /* BesideServer.swift */; };
+		5A1E0000000000000000C002 /* FolderWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000C001 /* FolderWatch.swift */; };
 		5A1E00000000000000000016 /* ReadingServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000015 /* ReadingServer.swift */; };
 		5A1E0000000000000000001C /* ClaudeExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001B /* ClaudeExtension.swift */; };
 		5A1E00000000000000000075 /* WindowClosedTip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000074 /* WindowClosedTip.swift */; };
@@ -103,6 +106,9 @@
 		5A1E0000000000000000B001 /* LibraryBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryBackup.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000000B /* LCSMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LCSMigration.swift; sourceTree = "<group>"; };
 		5A1E000000000000000000D1 /* Drives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drives.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000C201 /* PasswordWords.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasswordWords.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000C101 /* BesideServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BesideServer.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000C001 /* FolderWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatch.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000015 /* ReadingServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingServer.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001B /* ClaudeExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeExtension.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000074 /* WindowClosedTip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowClosedTip.swift; sourceTree = "<group>"; };
@@ -263,6 +269,9 @@
 				5A1E0000000000000000002B /* StatusPanel.swift */,
 				5A1E0000000000000000000B /* LCSMigration.swift */,
 				5A1E000000000000000000D1 /* Drives.swift */,
+				5A1E0000000000000000C201 /* PasswordWords.swift */,
+				5A1E0000000000000000C101 /* BesideServer.swift */,
+				5A1E0000000000000000C001 /* FolderWatch.swift */,
 				5A1E00000000000000000015 /* ReadingServer.swift */,
 				5A1E0000000000000000001B /* ClaudeExtension.swift */,
 				5A1E00000000000000000074 /* WindowClosedTip.swift */,
@@ -582,6 +591,9 @@
 				5A1E0000000000000000002C /* StatusPanel.swift in Sources */,
 				5A1E0000000000000000000C /* LCSMigration.swift in Sources */,
 				5A1E000000000000000000D2 /* Drives.swift in Sources */,
+				5A1E0000000000000000C202 /* PasswordWords.swift in Sources */,
+				5A1E0000000000000000C102 /* BesideServer.swift in Sources */,
+				5A1E0000000000000000C002 /* FolderWatch.swift in Sources */,
 				5A1E00000000000000000016 /* ReadingServer.swift in Sources */,
 				5A1E0000000000000000001C /* ClaudeExtension.swift in Sources */,
 				5A1E00000000000000000075 /* WindowClosedTip.swift in Sources */,

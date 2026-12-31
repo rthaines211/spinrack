@@ -59,6 +59,9 @@ class _Mac extends MacServer {
   @override
   Future<void> setLaunchAtLogin(bool on) => _call('launch $on');
   @override
+  Future<void> setAnnounced(bool on) => _call('announce $on');
+
+  @override
   Future<void> openSettings(MacSettingsPane pane) =>
       _call('settings ${pane.name}');
   @override
@@ -447,6 +450,14 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining("didn't save the new password"), findsOneWidget);
     expect(find.byType(ConnectDevice), findsNothing);
+  });
+
+  testWidgets('finding this Mac by name is off until you say so', (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.server);
+    final box = find.byType(Checkbox);
+    expect(t.widget<Checkbox>(box).value, isFalse);
+    await t.tap(box);
+    expect(mac.calls, ['announce true']);
   });
 
   testWidgets('port: warns first, rejects bad ones, then saves', (t) async {

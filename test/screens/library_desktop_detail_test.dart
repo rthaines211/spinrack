@@ -448,6 +448,7 @@ void main() {
     await pumpLibrary(t, count: 0, extra: [
       macNoFoldersProvider.overrideWithValue(true),
       macServerClientProvider.overrideWithValue(mac),
+      macHasKeyProvider.overrideWith((ref) => true),
     ]);
     // Not even a search left from before hides the button.
     ProviderScope.containerOf(t.element(find.byType(LibraryScreen)))
@@ -456,6 +457,43 @@ void main() {
     await t.pump();
     await t.tap(find.text('Add Folder…'));
     expect(mac.folderAsks, 1);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('without a ComicVine key a card says what one is for, until closed',
+      (t) async {
+    const card = 'No writers, dates or summaries?';
+    Future<void> pump({required bool key, String? writer}) => pumpLibrary(t,
+        mirror: [
+          MirrorSeries(
+            series: Series.fromJson({
+              'id': 's1', 'name': 'Saga', 'cover_url': '', 'writer': writer,
+            }),
+          ),
+        ],
+        extra: [macHasKeyProvider.overrideWith((ref) => key)]);
+
+    await pump(key: true);
+    expect(find.textContaining(card), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    await pump(key: false, writer: 'Brian K. Vaughan'); // the files say it all
+    expect(find.textContaining(card), findsNothing);
+    await t.pumpWidget(const SizedBox());
+
+    await pump(key: false);
+    expect(find.textContaining(card), findsOneWidget);
+    await t.tap(find.text('Add a Key…'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Get a Key'), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    await t.tap(find.byTooltip('Hide this'));
+    await t.pump();
+    expect(find.textContaining(card), findsNothing);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    expect(c.read(sharedPrefsProvider).getBool('mac_key_card'), isFalse);
     await t.pumpWidget(const SizedBox());
   });
 
