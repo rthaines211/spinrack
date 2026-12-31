@@ -487,6 +487,14 @@ void main() {
       await _tap(t, find.text('Change…'));
       await _tap(t, find.text('Batman Annual'));
       expect(_client.asked, ['ann in none']);
+      // The message goes away by itself, and Undo works until then.
+      final said = find.text('Batman Annual is its own series now.');
+      await t.pump(const Duration(seconds: 5));
+      expect(said, findsOneWidget);
+      expect(find.text('Undo').hitTestable(), findsOneWidget);
+      await t.pump(const Duration(seconds: 4));
+      await _settle(t);
+      expect(said, findsNothing);
     });
 
     testWidgets('right-click chooses when one is read, not where its file is',

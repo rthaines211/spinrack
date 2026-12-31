@@ -203,6 +203,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   /// The Mac's shelves on show, and where each was scrolled to.
   Object? _shelves;
+  (String, int?, String)? _view;
   final _shelfOffsets = <Object, double>{};
 
   /// Where to scroll once what's listed reaches that far, and until when: a
@@ -216,11 +217,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (place.dest != NavDestination.library) return;
     final next = shelvesOf(place), last = _shelves;
     _shelves = next;
+    final view = (place.status, place.collection, place.smart), was = _view;
+    _view = view;
     if (last == null || last == next) return;
+    // What is selected stays while a search or a filter finds more to select.
     // Told after the frame: this can be in the middle of building one.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(seriesSelectionProvider.notifier).clear();
-    });
+    if (view != was) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(seriesSelectionProvider.notifier).clear();
+      });
+    }
     if (!_scrollController.hasClients) return;
     _shelfOffsets[last] = _returnTo ?? _scrollController.offset;
     final back =
@@ -533,10 +539,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     });
     ref.listen(locksOpenProvider, (_, open) => _onLocks(open));
     if (isMac) {
-      _shelves ??= switch (ref.read(macPlaceProvider)) {
-        final p when p.dest == NavDestination.library => shelvesOf(p),
-        _ => null,
-      };
+      if (_shelves == null) {
+        final p = ref.read(macPlaceProvider);
+        if (p.dest == NavDestination.library) {
+          _shelves = shelvesOf(p);
+          _view = (p.status, p.collection, p.smart);
+        }
+      }
       ref.listen(macPlaceProvider, (_, place) => _onPlace(place));
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollBack());
     }

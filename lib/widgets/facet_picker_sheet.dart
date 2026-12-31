@@ -73,8 +73,7 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
       {required String says,
       required VoidCallback onTap,
       required Widget child,
-      double radius = 0,
-      bool? selected}) {
+      double radius = 0}) {
     if (!widget.panel) {
       return GestureDetector(
           onTap: onTap, behavior: HitTestBehavior.opaque, child: child);
@@ -82,7 +81,6 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
     return Semantics(
       container: true,
       button: true,
-      selected: selected,
       label: says,
       excludeSemantics: true,
       onTap: onTap,
@@ -456,13 +454,12 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
     bool isAny = false,
   }) {
     return _press(
-      // The words say what is selected too, whatever its role makes of it.
+      // In words: as a state of the button VoiceOver would say it twice.
       says: [
         label,
         if (count != null) count == 1 ? '1 series' : '$count series',
         if (selected) 'selected',
       ].join(', '),
-      selected: selected,
       onTap: onTap,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
