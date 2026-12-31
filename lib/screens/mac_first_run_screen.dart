@@ -462,7 +462,8 @@ class _FolderRowState extends ConsumerState<_FolderRow> {
                       style: TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w600, color: c.tx)),
                 ),
-                if (!folder.writable && denied == null) pill('read-only'),
+                if (!folder.writable && denied == null)
+                  Tooltip(message: readOnlyNote, child: pill('read-only')),
                 if (status != null) pill(status),
               ]),
               const SizedBox(height: 2),

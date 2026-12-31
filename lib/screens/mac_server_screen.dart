@@ -5,9 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/scheme.dart';
+import '../config/string_utils.dart';
 import '../config/shop_colors.dart';
 import '../models/scan_status.dart';
 import '../models/series.dart';
+import '../providers/connected_devices_provider.dart';
+import '../providers/library_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -20,6 +23,7 @@ import '../widgets/desktop_series_detail.dart' show openSeriesIssue;
 import '../widgets/mac_actions.dart';
 import '../widgets/page_check.dart';
 import '../widgets/folder_drop.dart';
+import '../widgets/path_text.dart';
 import '../widgets/scan_report.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/server_problem.dart';
@@ -77,7 +81,14 @@ class MacServerScreen extends ConsumerWidget {
                   const _LookingUp(),
                   const _Continue(),
                   const SizedBox(height: 20),
-                  _pair(width, _Connect(status: s), _Folders(folders: s.folders)),
+                  if (ref.watch(connectFoldedProvider)) ...[
+                    ShopCard(
+                        child: ConnectDevice(
+                            status: s, problemsAbove: true, folded: true)),
+                    const SizedBox(height: 20),
+                    _Folders(folders: s.folders),
+                  ] else
+                    _pair(width, _Connect(status: s), _Folders(folders: s.folders)),
                   _JustIn(width: width),
                 ],
               ],
@@ -112,7 +123,7 @@ class MacServerScreen extends ConsumerWidget {
       'scanning' => (
           'Open',
           s.total > 0
-              ? '${s.scanned} of ${s.total} series scanned. You can read while it works.'
+              ? '${thousands(s.scanned)} of ${thousands(s.total)} series scanned. You can read while it works.'
               : 'Looking through your comics folders.'
         ),
       'starting' => (
@@ -136,6 +147,21 @@ String lastScanLine(BuildContext context, DateTime at) {
       : 'Last scan ${l.formatShortMonthDay(at)}.';
 }
 
+/// "Next scan 7:12 PM.", so that people know when a comic they copied appears at
+/// the latest. Empty with an LCS that doesn't say.
+String nextScanLine(BuildContext context, ScanStatus s) {
+  if (!s.saysNext) return '';
+  final at = s.nextScanAt;
+  if (at == null) return 'Scans start by hand.';
+  final now = clock.now();
+  if (s.waitsForPower) return 'The next scan starts when this Mac is plugged in.';
+  if (!at.isAfter(now)) return 'The next scan starts soon.';
+  final time = TimeOfDay.fromDateTime(at).format(context);
+  return DateUtils.isSameDay(at, now)
+      ? 'Next scan $time.'
+      : 'Next scan ${MaterialLocalizations.of(context).formatShortMonthDay(at)}, $time.';
+}
+
 /// The hanging shop sign: open in the accent, closed in ink, with the buttons
 /// that change it.
 class _Sign extends ConsumerWidget {
@@ -153,10 +179,12 @@ class _Sign extends ConsumerWidget {
     final board = open ? c.sign : c.closedSign;
     final series = ref.watch(allSeriesProvider.select((l) => l.length));
     final scanned = ref.watch(lastScanProvider).value;
+    final scan = ref.watch(macScanProvider).value;
     final more = [
-      if (series > 0) '$series series on the shelves.',
+      if (series > 0) '${thousands(series)} series on the shelves.',
       if (scanned != null && s.state == 'running') lastScanLine(context, scanned),
-    ].join(' ');
+      if (scan != null && s.state == 'running') nextScanLine(context, scan),
+    ].where((l) => l.isNotEmpty).join(' ');
     final narrow = width < 600;
 
     Widget button(String label, VoidCallback? onPressed, {bool filled = false}) =>
@@ -178,7 +206,7 @@ class _Sign extends ConsumerWidget {
           button('Restart', mac.restart),
           const SizedBox(width: 8),
         ],
-        button('Stop', mac.stop),
+        button('Stop', () => stopServer(context, ref)),
       ],
     ]);
     // VoiceOver hears the plain state, as in the menu bar.
@@ -386,7 +414,7 @@ class _LookingUp extends ConsumerWidget {
           children: [
             const ShopHeading('Looking up your series'),
             const SizedBox(height: 8),
-            Text('$done of ${l.total} series looked up on ComicVine.',
+            Text('${thousands(done)} of ${thousands(l.total)} series looked up on ComicVine.',
                 style: TextStyle(
                     fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
             const SizedBox(height: 8),
@@ -452,7 +480,7 @@ String lockedEpubsLine(List<String> names) {
 String unreadableLine(int count) =>
     count == 1
         ? "1 comic can't be read in full"
-        : "$count comics can't be read in full";
+        : "${thousands(count)} comics can't be read in full";
 
 /// The comics that can't be read, each with the reason and its file.
 class _Unreadable extends ConsumerWidget {
@@ -483,7 +511,7 @@ class _Unreadable extends ConsumerWidget {
               itemBuilder: (_, i) => i == comics.length
                   ? Padding(
                       padding: const EdgeInsets.symmetric(vertical: 8),
-                      child: Text('And $more more.',
+                      child: Text('And ${thousands(more)} more.',
                           style: TextStyle(fontSize: 12, color: c.t2)),
                     )
                   : _UnreadableRow(comics[i]),
@@ -536,7 +564,7 @@ class _UnreadableRow extends ConsumerWidget {
 String tuckedAnnualsLine(int n) => n == 1
     ? "1 folder of annuals or specials is shown inside another series, so it isn't "
         'counted as a series.'
-    : "$n folders of annuals and specials are shown inside other series, so they aren't "
+    : "${thousands(n)} folders of annuals and specials are shown inside other series, so they aren't "
         'counted as series.';
 
 class _Folders extends ConsumerWidget {
@@ -546,9 +574,13 @@ class _Folders extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
-    final running =
-        ref.watch(macServerProvider.select((s) => s?.state == 'running'));
+    final state = ref.watch(macServerProvider.select((s) => s?.state));
+    final running = state == 'running';
     final scan = ref.watch(scanStatusProvider.select((s) => s.phase));
+    // The server can have started one by itself.
+    final canStop = state == 'scanning' ||
+        scan == ScanPhase.scanning &&
+            ref.watch(scanStatusProvider.select((s) => s.status.isScanning));
     final status = ref.watch(macScanProvider).value;
     final unreadable = status?.unreadable;
     final unreadableCount = status?.unreadableCount ?? 0;
@@ -560,12 +592,15 @@ class _Folders extends ConsumerWidget {
         children: [
           Row(children: [
             const Expanded(child: ShopHeading('Folders')),
-            ShopButton(
-              scan == ScanPhase.scanning ? 'Scanning…' : 'Scan Now',
-              onPressed: running && scan != ScanPhase.scanning
-                  ? () => ref.read(scanStatusProvider.notifier).startScan()
-                  : null,
-            ),
+            if (canStop)
+              const _StopScan()
+            else
+              ShopButton(
+                scan == ScanPhase.scanning ? 'Scanning…' : 'Scan Now',
+                onPressed: running && scan != ScanPhase.scanning
+                    ? () => ref.read(scanStatusProvider.notifier).startScan()
+                    : null,
+              ),
           ]),
           // With the server's reason, it is under Needs attention.
           if (scan == ScanPhase.error && (status?.lastScanError ?? '').isEmpty)
@@ -579,7 +614,13 @@ class _Folders extends ConsumerWidget {
             _FolderRow(folder: f),
             const _Rule(),
           ],
-          if (status?.found case final found?)
+          if (status?.stopped ?? false)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('The last scan was stopped. What it found stays.',
+                  style: TextStyle(fontSize: 12, color: c.t2)),
+            )
+          else if (status?.found case final found?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(scanFoundLine(found),
@@ -635,6 +676,37 @@ class _Folders extends ConsumerWidget {
   }
 }
 
+/// Ends the scan, which can take hours over a slow network. The server goes on
+/// with the comic it is at, so this can take a moment.
+class _StopScan extends ConsumerStatefulWidget {
+  const _StopScan();
+
+  @override
+  ConsumerState<_StopScan> createState() => _StopScanState();
+}
+
+class _StopScanState extends ConsumerState<_StopScan> {
+  bool _stopping = false;
+
+  Future<void> _stop() async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    setState(() => _stopping = true);
+    try {
+      await ref.read(scanStatusProvider.notifier).stopScan();
+    } catch (e) {
+      debugPrint('stop scan: $e');
+      if (mounted) setState(() => _stopping = false);
+      messenger?.showSnackBar(const SnackBar(
+          content: Text("Couldn't stop the scan. Try again.")));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ShopButton(
+      _stopping ? 'Stopping…' : 'Stop Scan',
+      onPressed: _stopping ? null : _stop);
+}
+
 class _FolderRow extends ConsumerWidget {
   final MacFolder folder;
   const _FolderRow({required this.folder});
@@ -657,9 +729,17 @@ class _FolderRow extends ConsumerWidget {
     final at = box.localToGlobal(box.size.bottomRight(Offset.zero));
     final choice = await showShopMenu(context, at, [
       if (folder.online) const ShopMenuItem('finder', 'Show in Finder'),
+      if (folder.online &&
+          folder.denied == null &&
+          ref.read(macServerProvider)?.state == 'running')
+        const ShopMenuItem('scan', 'Scan This Folder'),
       const ShopMenuItem('remove', 'Remove…'),
     ]);
     if (choice == 'finder') await mac.revealInFinder(folder.path);
+    if (choice == 'scan' && context.mounted) {
+      await scanFolder(
+          context, ProviderScope.containerOf(context), folder.path);
+    }
     if (choice == 'remove' && context.mounted) await _remove(context, mac);
   }
 
@@ -674,12 +754,11 @@ class _FolderRow extends ConsumerWidget {
         ref.watch(macScanProvider.select((s) => s.value?.saysWhy ?? false));
     final empty = canSay && f.online && f.denied == null && (f.hasComics == false || n == 0);
     final state = [
-      if (n > 0) '$n series',
+      if (n > 0) '${thousands(n)} series',
       if (f.denied != null)
         "can't be read"
       else if (f.hasComics == false)
         'no comics found',
-      if (!f.writable && f.denied == null) 'read-only',
       if (f.denied == null) f.online ? 'online' : 'offline',
     ].join(', ');
     return Padding(
@@ -692,19 +771,18 @@ class _FolderRow extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Tooltip(
-                message: f.path,
-                waitDuration: const Duration(milliseconds: 700),
-                excludeFromSemantics: true,
-                child: Text(f.path,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
-              ),
+              PathText(f.path,
+                  style: TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
               Wrap(spacing: 8, children: [
                 Text(state[0].toUpperCase() + state.substring(1),
                     style: TextStyle(fontSize: 12, color: c.t2)),
+                if (!f.writable && f.denied == null)
+                  ShopLink('Read-only',
+                      tooltip: 'What this means',
+                      onTap: () => tellShop(context,
+                          title: 'This folder is read-only',
+                          body: readOnlyNote)),
                 if (empty)
                   ShopLink('Why?',
                       tooltip: 'Why no series from this folder are listed',
@@ -726,7 +804,6 @@ class _FolderRow extends ConsumerWidget {
   }
 }
 
-/// The newest series, on a shelf at the bottom of the page.
 /// The comic someone was last reading, here or on an iPad.
 class _Continue extends ConsumerWidget {
   const _Continue();
@@ -774,6 +851,7 @@ class _Continue extends ConsumerWidget {
   }
 }
 
+/// The newest series, on a shelf at the bottom of the page.
 class _JustIn extends ConsumerWidget {
   final double width;
   const _JustIn({required this.width});
@@ -787,7 +865,15 @@ class _JustIn extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 18),
-        const ShopHeading('Just in'),
+        Row(children: [
+          const Expanded(child: ShopHeading('Just in')),
+          ShopLink('See All', tooltip: 'Every series, newest first', onTap: () {
+            showSeries(ref);
+            ref.read(libraryFilterProvider.notifier)
+              ..setSort('recent')
+              ..setOrder('desc');
+          }),
+        ]),
         const SizedBox(height: 10),
         // One shelf of them: it doesn't scroll by itself.
         CustomScrollView(

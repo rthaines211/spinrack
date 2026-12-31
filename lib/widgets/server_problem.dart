@@ -24,6 +24,7 @@ enum ServerProblemKind {
   port,
   crash,
   gaveUp,
+  slow,
   privacy,
   permissions,
   password,
@@ -54,13 +55,17 @@ class ServerProblem {
 
   /// When it happened, said after [line].
   final DateTime? at;
+
+  /// A restart can help too.
+  final bool restart;
   const ServerProblem(this.kind, this.title,
       {this.line,
       this.suggestedPort,
       this.noticeId,
       this.path,
       this.folder,
-      this.at});
+      this.at,
+      this.restart = false});
 }
 
 /// Why LCS can't read a comics folder that is there, and who can change that.
@@ -79,6 +84,11 @@ ServerProblem? folderDenied(MacFolder f) => switch (f.denied) {
               'reopen LCS, choose that.',
           path: f.path),
     };
+
+/// What a read-only comics folder means: nothing is wrong with it.
+const readOnlyNote = 'You can read everything in it as usual. LCS just '
+    "can't rename its files or save details in them. To allow that, change "
+    "the folder's permissions in Finder → Get Info.";
 
 /// Why [f] is offline and what to do about it.
 String offlineAdvice(MacFolder f) => switch (f.why) {
@@ -121,6 +131,9 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
       ServerProblem(ServerProblemKind.port, s.detail,
           suggestedPort: port,
           line: switch (s.portHolder) {
+            null when s.portApp != null =>
+              'Quit ${s.portApp} and LCS starts by itself, or let LCS use '
+                  'another port.',
             null => 'LCS starts by itself once the port is free.',
             '' => 'Quit the other one, or let both run, each on its own port.',
             _ => 'Both can run, each on its own port and with its own library. '
@@ -142,7 +155,17 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
           line: 'Choose Try Again, and Always Allow if macOS asks. If that '
               "doesn't help, make a new password.")
     else if (stopped && s.detail.isNotEmpty)
-      ServerProblem(ServerProblemKind.other, s.detail),
+      ServerProblem(ServerProblemKind.other, s.detail)
+    else if (s.state == 'starting' && s.slowStart != null)
+      s.slowStart == 'preparing'
+          ? const ServerProblem(ServerProblemKind.slow,
+              'LCS is getting your library ready',
+              line: 'After an update that can take a while with many comics. '
+                  'Leave LCS open. Your comics are safe.')
+          : const ServerProblem(
+              ServerProblemKind.slow, 'The server is taking long to start',
+              line: "It hasn't answered yet. If this goes on, restart it.",
+              restart: true),
     if (firewall && s.isUp)
       const ServerProblem(ServerProblemKind.firewall,
           "This Mac's firewall keeps your iPad out",
@@ -178,6 +201,29 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
               ? '1 series needs a look'
               : '$reviewCount series need a look'),
   ];
+}
+
+/// "at 2:10 AM", or "on Dec 28 at 2:10 AM" when that isn't today.
+String _when(BuildContext context, DateTime at,
+    {String today = '', String day = ''}) {
+  final time = TimeOfDay.fromDateTime(at).format(context);
+  final words = DateUtils.isSameDay(at, clock.now())
+      ? '$today $time'
+      : '$day ${MaterialLocalizations.of(context).formatShortMonthDay(at)} at $time';
+  return words.trim();
+}
+
+/// Since when a folder is away, to link it to a restart or a drive that went to
+/// sleep. When it last worked is said only when LCS wasn't there to see it go.
+String offlineSince(BuildContext context, MacFolder f) {
+  final since = f.offlineSince, seen = f.lastSeen;
+  if (since == null) return '';
+  final gap = seen == null ? Duration.zero : since.difference(seen);
+  return [
+    'Offline since ${_when(context, since)}.',
+    if (gap > const Duration(minutes: 2))
+      'It last worked ${_when(context, seen!, today: 'at', day: 'on')}.',
+  ].join(' ');
 }
 
 /// What is wrong and the button that helps. First run shows it too, with
@@ -249,6 +295,20 @@ class ServerProblemRow extends ConsumerWidget {
     }
   }
 
+  /// Looks for the drive again. A press that finds nothing says so: the row
+  /// alone wouldn't change.
+  static Future<void> _retry(
+      BuildContext context, MacServer mac, MacFolder f) async {
+    await mac.retry();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    // The row goes once the folder is back.
+    if (!context.mounted) return;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text('${f.path.split('/').last} is still offline.')));
+  }
+
   static Future<void> _copy(BuildContext context, WidgetRef ref) async {
     final messenger = ScaffoldMessenger.maybeOf(context);
     var said = 'Diagnostics copied.';
@@ -308,7 +368,7 @@ class ServerProblemRow extends ConsumerWidget {
               'Reconnect',
               () => mac.reconnect(path)
             ),
-          _ => ('Retry', mac.retry),
+          final f => ('Retry', () => _retry(context, mac, f)),
         },
       ServerProblemKind.froze => ('OK', mac.dismissFroze),
       ServerProblemKind.port => (
@@ -339,6 +399,7 @@ class ServerProblemRow extends ConsumerWidget {
       ServerProblemKind.settings => ('OK', mac.forgetSettingsAside),
       ServerProblemKind.crash ||
       ServerProblemKind.gaveUp ||
+      ServerProblemKind.slow ||
       ServerProblemKind.other =>
         ('Show Logs', mac.showLogs),
       ServerProblemKind.damaged => ('Restart Server', mac.restart),
@@ -364,12 +425,14 @@ class ServerProblemRow extends ConsumerWidget {
         ),
     };
     final review = p.kind == ServerProblemKind.review;
-    final line = switch (p.at) {
-      final at? => '${p.line} '
-          '${DateUtils.isSameDay(at, clock.now()) ? 'at' : 'on ${MaterialLocalizations.of(context).formatShortMonthDay(at)} at'} '
-          '${TimeOfDay.fromDateTime(at).format(context)}.',
-      _ => p.line ?? '',
-    };
+    final line = [
+      switch (p.at) {
+        final at? =>
+          '${p.line} ${_when(context, at, today: 'at', day: 'on')}.',
+        _ => p.line ?? '',
+      },
+      if (p.folder case final f?) offlineSince(context, f),
+    ].where((l) => l.isNotEmpty).join(' ');
     return Row(children: [
       Icon(review ? Icons.inbox_outlined : Icons.warning_amber_rounded,
           size: 18,
@@ -408,6 +471,10 @@ class ServerProblemRow extends ConsumerWidget {
       if (p.kind != ServerProblemKind.gaveUp) ...[
         const SizedBox(width: 12),
         ShopButton(label, onPressed: onPressed),
+      ],
+      if (p.restart) ...[
+        const SizedBox(width: 8),
+        ShopButton('Restart', onPressed: mac.restart),
       ],
       if (p.kind == ServerProblemKind.password ||
           tryAgain &&

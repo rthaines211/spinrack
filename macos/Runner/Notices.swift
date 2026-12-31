@@ -139,3 +139,80 @@ struct ArrivalNotices: Codable, Equatable {
         return true
     }
 }
+
+/// A device that has signed in to the server, as GET /devices/seen tells of it.
+struct SeenDevices: Decodable, Equatable {
+    struct Device: Decodable, Equatable { let id, name, user_agent: String }
+    let devices: [Device]
+
+    /// SpinRacks but this window (`own`), by the window's rule (`SeenDevice`). A browser or
+    /// another reader app has no id of its own: it would be new after each of its updates.
+    func readers(own: String?) -> [(id: String, name: String)] {
+        devices.compactMap { d in
+            let named = !d.name.isEmpty && d.name != d.user_agent
+            guard !d.id.isEmpty, d.id != own, !d.id.hasPrefix("ua:"), d.id != "claude-lcs",
+                  named || d.user_agent.hasPrefix("Dart/") else { return nil }
+            return (d.id, named ? d.name : "SpinRack")
+        }
+    }
+}
+
+/// Which devices have connected before. Pure, for the tests.
+struct DeviceNotices: Equatable {
+    /// nil: not looked yet, so the ones that are here are no news.
+    private(set) var known: Set<String>?
+
+    init(known: Set<String>? = nil) { self.known = known }
+
+    /// The ones that are here for the first time. Someone who has the window in front
+    /// (`watched`) sees them there.
+    mutating func new(_ here: [(id: String, name: String)], watched: Bool) -> [(id: String, name: String)] {
+        let before = known
+        known = (before ?? []).union(here.map(\.id))
+        guard let before, !watched else { return [] }
+        return here.filter { !before.contains($0.id) }
+    }
+
+    static func body(_ name: String) -> String {
+        "“\(name)” can read your comics now. If you don’t know it, change the password in LCS → Settings → Server."
+    }
+}
+
+/// When each comics folder was last there, and since when it isn't. Kept over a restart of
+/// LCS or of the Mac.
+struct FolderTimes {
+    private let defaults: UserDefaults
+    private(set) var seen, away: [String: Double]
+    private var here: Set<String> = [] // online since LCS opened, so its last moment is known
+    static let every: TimeInterval = 600
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        seen = defaults.dictionary(forKey: "folderSeen") as? [String: Double] ?? [:]
+        away = defaults.dictionary(forKey: "folderAway") as? [String: Double] ?? [:]
+    }
+
+    /// `answered` is when a share last said something. Writes seldom: `saveSeen` is for a
+    /// server that is being stopped.
+    mutating func note(_ folders: [(path: String, online: Bool, answered: Date?)], at now: Date, saveSeen: Bool = false) {
+        var seen = seen.filter { s in folders.contains { $0.path == s.key } }
+        var away = away.filter { a in folders.contains { $0.path == a.key } }
+        for f in folders {
+            if f.online {
+                here.insert(f.path)
+                away[f.path] = nil
+                if saveSeen || now.timeIntervalSince1970 - (seen[f.path] ?? 0) >= Self.every {
+                    seen[f.path] = (f.answered ?? now).timeIntervalSince1970
+                }
+            } else {
+                if away[f.path] == nil {
+                    away[f.path] = now.timeIntervalSince1970
+                    if here.contains(f.path) { seen[f.path] = (f.answered ?? now).timeIntervalSince1970 }
+                }
+                here.remove(f.path)
+            }
+        }
+        if seen != self.seen { self.seen = seen; defaults.set(seen, forKey: "folderSeen") }
+        if away != self.away { self.away = away; defaults.set(away, forKey: "folderAway") }
+    }
+}
