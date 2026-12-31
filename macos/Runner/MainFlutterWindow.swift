@@ -101,6 +101,10 @@ class MainFlutterWindow: NSWindow {
         self?.menuTicks = call.arguments as? [String] ?? []
         return result(nil)
       }
+      if call.method == "title" {
+        self?.say(comic: call.arguments as? String)
+        return result(nil)
+      }
       guard call.method == "titleBar", let args = call.arguments as? [String: Any] else {
         return result(FlutterMethodNotImplemented)
       }
@@ -118,6 +122,21 @@ class MainFlutterWindow: NSWindow {
       object: nil)
 
     super.awakeFromNib()
+  }
+
+  /// LCS's own name, as the nib has it.
+  private lazy var ownTitle = title
+
+  /// Names the window after the open comic, for the Window menu, Mission Control and
+  /// VoiceOver (the title bar shows no words); nil or empty is LCS's own name again.
+  func say(comic: String?) {
+    let own = ownTitle  // read before the first change
+    title = Self.title(comic: comic, own: own)
+  }
+
+  static func title(comic: String?, own: String) -> String {
+    let name = (comic ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? own : name
   }
 
   /// The View menu's items that have a tick (Dart's `menuTicks`).
