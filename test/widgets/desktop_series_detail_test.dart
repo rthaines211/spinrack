@@ -117,6 +117,11 @@ class _MacStatus extends MacServerNotifier {
       {'state': 'running', 'matchingData': matchingData});
 }
 
+class _NoMac extends MacServerNotifier {
+  @override
+  MacServerStatus? build() => null;
+}
+
 const macSource = ServerSource(
   id: 'mac',
   name: 'This Mac',
@@ -361,6 +366,56 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Mark as Read'), findsOneWidget);
     expect(find.text('Mark as Unread'), findsOneWidget);
+  });
+
+  testWidgets("a cover's menu by Control-click, by keyboard and by VoiceOver",
+      (t) async {
+    final semantics = t.ensureSemantics();
+    await pumpDetail(t, series(threeIssues));
+    Future<void> closeMenu() async {
+      expect(find.text('Mark as Read'), findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(find.text('Mark as Read'), findsNothing);
+      expect(find.byType(ReaderScreen, skipOffstage: false), findsNothing);
+    }
+
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(find.text('#3'));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    await closeMenu();
+
+    Focus.of(t.element(find.text('#3'))).requestFocus();
+    await t.pump();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pumpAndSettle();
+    await closeMenu();
+    expect(Focus.of(t.element(find.text('#3'))).hasPrimaryFocus, isTrue);
+
+    expect(find.semantics.byLabel('#3, Unread'), findsOne);
+    t.semantics.tap(find.semantics.byLabel('Menu for #3'));
+    await t.pumpAndSettle();
+    await closeMenu();
+    semantics.dispose();
+  });
+
+  testWidgets('Read on your iPad opens the scan code, and can be hidden',
+      (t) async {
+    await pumpDetail(t, series(threeIssues), mac: _NoMac.new);
+    await t.ensureVisible(find.text('Read on your iPad'));
+    await t.tap(find.text('Read on your iPad'));
+    await t.pumpAndSettle();
+    expect(find.text('Connect your iPad or iPhone'), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+    await t.tap(find.byTooltip('Hide this line'));
+    await t.pumpAndSettle();
+    expect(find.text('Read on your iPad'), findsNothing);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('mac_ipad_line'), isFalse);
   });
 
   testWidgets('clicking a cover opens that issue', (t) async {
