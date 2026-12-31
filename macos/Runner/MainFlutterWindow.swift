@@ -2,7 +2,7 @@ import Cocoa
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
-  private var serverChannel: ServerChannel?
+  private(set) var serverChannel: ServerChannel?
   private var panelBridge: PanelBridge?
 
   override func awakeFromNib() {

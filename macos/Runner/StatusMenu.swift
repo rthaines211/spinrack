@@ -1,16 +1,30 @@
 import AppKit
 
-/// The menu bar item: server state and controls, there while the window is closed.
+/// The menu bar item: the server's state in its icon, and `MenuPanel` under it. There while
+/// the window is closed.
 @MainActor
 final class StatusMenu: NSObject {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let supervisor: ServerSupervisor
-    private let openApp: () -> Void
+    private let model: MenuPanelModel
+    private let panel: StatusPanel
 
-    init(supervisor: ServerSupervisor, openApp: @escaping () -> Void) {
+    /// `openWindow` brings the window forward, on a place in it when one is given.
+    init(supervisor: ServerSupervisor, openWindow: @escaping (MenuPanelModel.Place?) -> Void) {
         self.supervisor = supervisor
-        self.openApp = openApp
+        model = MenuPanelModel(supervisor: supervisor)
+        panel = StatusPanel(model: model)
         super.init()
+        model.openWindow = openWindow
+        model.close = { [weak self] in self?.panel.dismiss() }
+        panel.closed = { [weak self] in
+            self?.item.button?.highlight(false)
+            self?.model.closed()
+        }
+        item.button?.target = self
+        item.button?.action = #selector(toggle)
+        // On the press, as a menu opens.
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         supervisor.observe { [weak self] in self?.rebuild() }
         Updater.shared.observe { [weak self] in self?.rebuild() }
         rebuild()
@@ -27,19 +41,12 @@ final class StatusMenu: NSObject {
         state == .stopped && !warns(problem)
     }
 
-    /// Names the offline folders while the others are served. nil when stopped, and when
-    /// waiting for a folder: the detail names it then.
-    static func offlineLine(_ state: ServerSupervisor.State, folders: [[String: Any]]) -> String? {
-        guard state != .stopped, state != .offline else { return nil }
-        let paths = folders.filter { $0["online"] as? Bool == false }.compactMap { $0["path"] as? String }
-        return paths.isEmpty ? nil : "Offline: \(paths.joined(separator: ", "))"
-    }
-
     static func accessibilityLabel(_ problem: String?) -> String {
         switch problem {
         case nil: return "LCS: Local Comic Server"
         case "offline": return "LCS: a comics folder is offline"
         case "port": return "LCS: the port is in use by another app"
+        case "password": return "LCS: the keychain won't give the server's password"
         case "crash": return "LCS: the server stopped unexpectedly"
         default: return "LCS: the server can't start"
         }
@@ -85,85 +92,20 @@ final class StatusMenu: NSObject {
     private func rebuild() {
         let s = supervisor.status()
         let state = ServerSupervisor.State(rawValue: s["state"] as? String ?? "") ?? .stopped
-        let detail = s["detail"] as? String ?? ""
-        let urls = s["urls"] as? [String] ?? []
-        let folders = s["folders"] as? [[String: Any]] ?? []
-        let offline = Self.offlineLine(state, folders: folders)
-
         let problem = s["problem"] as? String
         item.button?.image = Self.icon(warning: Self.warns(problem))
         item.button?.setAccessibilityLabel(Self.accessibilityLabel(problem))
         item.button?.appearsDisabled = Self.dims(state, problem: problem)
-
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        menu.addItem(label("LCS: \(state.rawValue.capitalized)"))
-        if !detail.isEmpty { menu.addItem(label(detail)) }
-        if let offline { menu.addItem(label(offline)) }
-        if state != .stopped, !urls.isEmpty {
-            let copy = NSMenuItem(title: "Copy Server Address", action: nil, keyEquivalent: "")
-            copy.submenu = NSMenu()
-            for url in urls {
-                let u = action(url, #selector(copyAddress(_:)))
-                u.representedObject = url
-                copy.submenu?.addItem(u)
-            }
-            menu.addItem(copy)
-        }
-        menu.addItem(.separator())
-        if state == .stopped {
-            let start = action("Start", #selector(start))
-            start.isEnabled = !folders.isEmpty
-            menu.addItem(start)
-        } else {
-            menu.addItem(action("Stop", #selector(stop)))
-        }
-        if state == .offline || offline != nil {
-            let shares = folders.contains { $0["online"] as? Bool == false && $0["share"] as? Bool == true }
-            menu.addItem(action(shares ? "Reconnect" : "Retry", #selector(reconnect)))
-        }
-        menu.addItem(.separator())
-        menu.addItem(action("Open LCS", #selector(open)))
-        menu.addItem(action("Add Folder…", #selector(addFolder)))
-        menu.addItem(action("Show Logs", #selector(showLogs)))
-        menu.addItem(action(Updater.menuTitle(available: Updater.shared.available), #selector(checkForUpdates)))
-        menu.addItem(.separator())
-        menu.addItem(action("Quit LCS", #selector(quit), key: "q"))
-        item.menu = menu
+        model.refresh()
     }
 
-    private func label(_ title: String) -> NSMenuItem {
-        let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        i.isEnabled = false
-        return i
-    }
-
-    private func action(_ title: String, _ sel: Selector, key: String = "") -> NSMenuItem {
-        let i = NSMenuItem(title: title, action: sel, keyEquivalent: key)
-        i.target = self
-        return i
-    }
-
-    @objc private func copyAddress(_ sender: NSMenuItem) {
-        guard let url = sender.representedObject as? String else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url, forType: .string)
-    }
-
-    // Start and Retry: restart() also clears the failure count.
-    @objc private func start() { supervisor.restart() }
-    @objc private func stop() { supervisor.stop() }
-    @objc private func reconnect() { supervisor.retry() }
-    @objc private func open() { openApp() }
-    @objc private func showLogs() { NSWorkspace.shared.open(supervisor.logURL) }
-    @objc private func checkForUpdates() { Updater.shared.check() }
-    @objc private func quit() { NSApp.terminate(nil) }
-
-    @objc private func addFolder() {
-        NSApp.activate(ignoringOtherApps: true) // else the panel opens behind other apps
-        ServerChannel.chooseFolders { [weak self] urls in
-            guard let self else { return }
-            for url in urls { ServerChannel.addAndSay(url, to: self.supervisor) }
-        }
+    @objc private func toggle() {
+        guard let button = item.button else { return }
+        // The press that closes an open panel by taking its focus must not open it again.
+        if panel.isVisible || Date().timeIntervalSince(panel.closedAt) < 0.2 { return panel.dismiss() }
+        model.opened()
+        panel.show(under: button)
+        // After the press: AppKit takes the highlight off as the mouse comes up.
+        DispatchQueue.main.async { [weak self] in button.highlight(self?.panel.isVisible == true) }
     }
 }

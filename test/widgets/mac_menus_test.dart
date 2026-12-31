@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/app.dart' show navigatorKey;
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
+import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
@@ -226,6 +227,44 @@ void main() {
       await t.pump();
       await t.pump(const Duration(seconds: 1));
       expect(find.byType(LicensePage), findsOneWidget);
+    });
+
+    testWidgets('the menu bar panel opens places in the window', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      const channel = MethodChannel('app.spinrack/server');
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          macServerProvider.overrideWith(_NoStatus.new),
+          isCustomSourceProvider.overrideWithValue(true),
+          hiddenDestinationsProvider.overrideWithValue(const {}),
+        ],
+        child: MaterialApp(
+          navigatorKey: navigatorKey,
+          builder: (context, child) =>
+              MacMenus(useMenuBar: false, child: child!),
+          home: const Scaffold(body: Text('home')),
+        ),
+      ));
+      final c = ProviderScope.containerOf(t.element(find.text('home')));
+      Future<void> ask(Map<String, String> args) async {
+        await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+            channel.name,
+            channel.codec.encodeMethodCall(MethodCall('open', args)),
+            (_) {});
+        await t.pumpAndSettle();
+      }
+
+      await ask({'place': 'settings'});
+      expect(find.byType(MacSettingsScreen), findsOneWidget);
+      // Over Settings, or a comic: the page asked for comes to the front.
+      await ask({'place': 'inbox'});
+      expect(find.byType(MacSettingsScreen), findsNothing);
+      expect(c.read(navigationProvider), NavDestination.review);
+      await ask({'place': 'series', 'id': 's1'});
+      expect(c.read(navigationProvider), NavDestination.library);
+      expect(c.read(desktopSeriesProvider), 's1');
     });
 
     testWidgets('cmd-F does nothing over a pushed route', (t) async {

@@ -251,18 +251,38 @@ class MacReadingServer {
       );
 }
 
+/// A place in the window that the menu bar panel asks for: `settings`, `about`,
+/// `inbox`, `series` with its [id], or `scan`, a scan started there.
+typedef MacPlaceAsked = ({String place, String? id});
+
 /// The `app.spinrack/server` channel to `ServerChannel.swift`.
 class MacServer {
   MacServer([this._channel = const MethodChannel('app.spinrack/server')]) {
     _channel.setMethodCallHandler((call) async {
       if (call.method == 'status') {
         _changes.add(MacServerStatus.fromMap(call.arguments as Map));
+      } else if (call.method == 'open') {
+        final m = call.arguments as Map;
+        final a = (place: m['place'] as String, id: m['id'] as String?);
+        _asked.hasListener ? _asked.add(a) : _early = a;
       }
     });
   }
 
   final MethodChannel _channel;
   final _changes = StreamController<MacServerStatus>.broadcast();
+
+  late final StreamController<MacPlaceAsked> _asked =
+      StreamController<MacPlaceAsked>.broadcast(onListen: () {
+    if (_early case final a?) _asked.add(a);
+    _early = null;
+  });
+
+  /// Asked for before the window's first page was there to listen.
+  MacPlaceAsked? _early;
+
+  /// What the menu bar panel opens in the window.
+  Stream<MacPlaceAsked> get asked => _asked.stream;
 
   /// Every status the Swift side pushes (state, folders, scan progress).
   Stream<MacServerStatus> get changes => _changes.stream;
@@ -271,6 +291,7 @@ class MacServer {
   void dispose() {
     _channel.setMethodCallHandler(null);
     _changes.close();
+    _asked.close();
   }
 
   Future<MacServerStatus> status() async =>
