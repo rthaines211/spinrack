@@ -75,7 +75,8 @@ final shownSmartFilterProvider =
       m.series.id: m,
   };
   return AsyncData(applyLibraryFilter(
-      [for (final s in list) known[s.id] ?? MirrorSeries(series: s)], filter));
+      [for (final s in list) known[s.id] ?? MirrorSeries(series: s)], filter,
+      found: ref.watch(librarySearchProvider)?.has));
 });
 
 class SmartFilterNotifier extends Notifier<AsyncValue<void>> {

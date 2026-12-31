@@ -308,24 +308,41 @@ class SeriesShelves extends StatelessWidget {
 class SeriesOnShelf extends ConsumerWidget {
   final Series series;
   final bool labelled;
+
+  /// What came into the series, on a sticker on its cover: "#12", "3 new".
+  final String? news;
   final FocusNode? focusNode;
   const SeriesOnShelf({
     super.key,
     required this.series,
     this.focusNode,
     this.labelled = true,
+    this.news,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final news = this.news;
     final covers = ref.watch(coversDirProvider);
     final server = ref.watch(activeSourceProvider.select((s) => s.baseUrl));
-    final line = seriesShelfLine(series);
+    // A series found by a comic in it says which one.
+    final comic = labelled
+        ? ref.watch(librarySearchProvider.select((found) =>
+            found == null || found.seriesIds.contains(series.id)
+                ? null
+                : found.inIssues[series.id]?.label))
+        : null;
+    final line =
+        comic == null || comic.isEmpty ? seriesShelfLine(series) : comic;
     return ShelfItem(
       focusNode: focusNode,
       title: labelled ? series.name : null,
       line: line,
-      semanticLabel: labelled ? '${series.name}, $line' : series.name,
+      semanticLabel: labelled
+          ? '${series.name}, $line'
+          : news == null
+              ? series.name
+              : '${series.name}, new: $news',
       onOpen: () {
         HapticFeedback.selectionClick();
         // From the Server page too, where Series isn't showing yet.
@@ -340,11 +357,50 @@ class SeriesOnShelf extends ConsumerWidget {
           folderPath: series.folderPath,
           completed: series.isCompleted,
           unread: series.isUnread),
-      cover: ShelfCover(
-        file: covers == null
-            ? null
-            : FileImage(File(p.join(covers, '${series.id}.jpg'))),
-        url: series.coverUrl.isEmpty ? '' : '$server${series.coverUrl}',
+      cover: _stickered(
+        news,
+        ShelfCover(
+          file: covers == null
+              ? null
+              : FileImage(File(p.join(covers, '${series.id}.jpg'))),
+          url: series.coverUrl.isEmpty ? '' : '$server${series.coverUrl}',
+        ),
+      ),
+    );
+  }
+}
+
+Widget _stickered(String? news, Widget cover) => news == null
+    ? cover
+    : Stack(fit: StackFit.expand, children: [
+        cover,
+        Positioned(left: 4, right: 4, bottom: 4, child: _Sticker(news)),
+      ]);
+
+class _Sticker extends ConsumerWidget {
+  final String text;
+  const _Sticker(this.text);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Align(
+      alignment: Alignment.bottomLeft,
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(5, 2, 5, 3),
+        decoration: BoxDecoration(
+          color: c.strip,
+          borderRadius: BorderRadius.circular(3),
+          border: Border.all(color: c.stripBorder),
+        ),
+        child: Text(text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+                fontSize: 11,
+                height: 1.2,
+                fontWeight: FontWeight.w700,
+                color: c.tx)),
       ),
     );
   }

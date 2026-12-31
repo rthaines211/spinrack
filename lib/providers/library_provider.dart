@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart' show FocusNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/platform.dart';
 import '../models/library_filter.dart';
 import '../models/series.dart';
+import '../services/library_search.dart';
 import '../services/mirror/library_view.dart';
 import 'annuals_provider.dart';
 import 'mac_server_provider.dart';
@@ -89,6 +93,7 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
   final onDevice = filter.status == 'on_device'
       ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
       : null;
+  final found = ref.watch(librarySearchProvider)?.has;
   return db
       .watchLibrary(countAnnuals: ref.watch(countAnnualsProvider))
       .asyncMap((all) async {
@@ -100,11 +105,41 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
           return null;
         }
         return applyLibraryFilter(hidden.leaveOut(all), filter,
-            onDevice: onDevice);
+            onDevice: onDevice, found: found);
       })
       .where((result) => result != null)
       .cast<List<Series>>();
 });
+
+final _searchingProvider = Provider.autoDispose<bool>((ref) =>
+    isMac &&
+    ref.watch(
+        libraryFilterProvider.select((f) => f.query.trim().isNotEmpty)));
+
+/// The words of every issue, read once a search starts.
+final _issueIndexProvider = StreamProvider.autoDispose<IssueIndex>((ref) =>
+    ref.watch(mirrorDbProvider).watchIssueTexts().asyncMap(IssueIndex.of));
+
+/// The series that may show, ready to search.
+final _searchSeriesProvider = Provider.autoDispose<LibrarySearch?>((ref) {
+  final all = ref.watch(mirrorLibraryProvider).value;
+  return all == null ? null : LibrarySearch([for (final m in all) m.series], null);
+});
+
+final _searchIndexProvider = Provider.autoDispose<LibrarySearch?>((ref) => ref
+    .watch(_searchSeriesProvider)
+    ?.withIssues(ref.watch(_issueIndexProvider).value));
+
+/// What the search in LCS finds: names, people, publishers and the titles of
+/// issues, and near misses when nothing fits. Null when nothing is typed, while
+/// the library is still being read, and on the iPad, which looks in the series
+/// names only.
+final librarySearchProvider = Provider.autoDispose<LibraryMatches?>((ref) =>
+    ref.watch(_searchingProvider)
+        ? ref
+            .watch(_searchIndexProvider)
+            ?.find(ref.watch(libraryFilterProvider.select((f) => f.query)))
+        : null);
 
 final seriesDetailProvider =
     StreamProvider.autoDispose.family<SeriesDetail, String>((ref, seriesId) {
