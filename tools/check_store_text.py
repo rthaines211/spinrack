@@ -105,6 +105,18 @@ def check(folder):
     return errors, warnings
 
 
+def unlike_us(folder, us):
+    """Britain, Canada and Australia are meant to be copies of the US text."""
+    if folder == us or not folder.name.startswith('en-') or not us.is_dir():
+        return []
+    names = {p.name for d in (folder, us) for p in d.glob('*.txt')}
+
+    def read(d, name):
+        return (d / name).read_text('utf-8').strip() if (d / name).exists() else None
+    return [f'{n[:-4]}: differs from en-US' for n in sorted(names)
+            if read(folder, n) != read(us, n)]
+
+
 def main(argv):
     root = Path(argv[1]) if len(argv) > 1 else (
         Path(__file__).resolve().parent.parent / 'fastlane' / 'metadata')
@@ -115,6 +127,7 @@ def main(argv):
     failed = False
     for folder in folders:
         errors, warnings = check(folder)
+        warnings += unlike_us(folder, root / 'en-US')
         failed |= bool(errors)
         print(f'{folder.name}: {"FAIL" if errors else "ok"}')
         for line in errors:
