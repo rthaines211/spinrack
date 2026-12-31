@@ -84,6 +84,13 @@ make lcs-release         # tests, builds, signs, notarizes: build/lcs-release/LC
 make lcs-publish         # asks for the version, then puts it on GitHub for everyone
 ```
 
+After publishing, and again after the site changes, run this. It downloads LCS through both site
+addresses and the update feed, and says GOOD or BAD for each:
+
+```sh
+python3 macos/scripts/check_download.py
+```
+
 Before: raise the version in `pubspec.yaml` (LCS and SpinRack share it; the number after `+` must
 go up) and write `docs/lcs/releases/<version>.md`. People see it in the update window.
 
