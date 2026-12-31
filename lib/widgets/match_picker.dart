@@ -375,15 +375,13 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
                       return SingleChildScrollView(
                         padding: const EdgeInsets.only(bottom: 4),
                         child: Wrap(spacing: 12, runSpacing: 12, children: [
-                          for (final (i, h) in hits.indexed)
+                          for (final h in hits)
                             SizedBox(
                               width: width,
                               child: _HitCard(
                                 hit: h,
                                 have: widget.issueCount,
                                 current: h.isSame(widget.now?.match),
-                                // The matcher put it first.
-                                likely: i == 0 && hits.length > 1,
                                 saving:
                                     _saving == '${h.source}:${h.volumeId}',
                                 onPick: busy ? null : () => _pick(h),
@@ -407,13 +405,12 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
 class _HitCard extends ConsumerWidget {
   final VolumeHit hit;
   final int? have;
-  final bool current, likely, saving;
+  final bool current, saving;
   final VoidCallback? onPick;
   const _HitCard({
     required this.hit,
     required this.have,
     required this.current,
-    required this.likely,
     required this.saving,
     required this.onPick,
   });
@@ -463,7 +460,7 @@ class _HitCard extends ConsumerWidget {
                               fontWeight: FontWeight.w600, color: c.accent))
                     else
                       ShopButton(saving ? 'Saving…' : 'Use This',
-                          primary: likely, onPressed: onPick),
+                          primary: h.likely, onPressed: onPick),
                     if (h.source == 'gcd') ...[
                       const SizedBox(width: 8),
                       Text('GCD', style: quiet),
