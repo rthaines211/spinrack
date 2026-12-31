@@ -60,9 +60,13 @@ final class MenuPanelModel: ObservableObject {
     init(supervisor: ServerSupervisor, defaults: UserDefaults = .standard) {
         self.supervisor = supervisor
         self.defaults = defaults
-        palette = ShopPalette(defaults: defaults)
+        palette = Self.palette(defaults)
         status = PanelStatus(supervisor.status())
         schedule()
+    }
+
+    private static func palette(_ defaults: UserDefaults) -> ShopPalette {
+        ShopPalette(defaults: defaults, firm: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
     }
 
     // MARK: what it shows
@@ -171,7 +175,7 @@ final class MenuPanelModel: ObservableObject {
 
     func opened() {
         open = true
-        palette = ShopPalette(defaults: defaults) // Settings may have changed it
+        palette = Self.palette(defaults) // Settings may have changed it
         now = Date()
         schedule()
         Task { await ask() }

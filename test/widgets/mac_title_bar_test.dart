@@ -18,13 +18,16 @@ class _FirstRun extends MacFirstRunNotifier {
   bool? build() => value;
 }
 
+Route<void> macSettingsLike() => RawDialogRoute<void>(
+    barrierColor: null, pageBuilder: (_, _, _) => const Text('settings'));
+
 void main() {
   setUp(() => isMac = true);
   tearDown(() => isMac = false);
 
   Future<(List<Map>, NavigatorState, ProviderContainer)> pump(WidgetTester t,
       {Size size = const Size(1200, 800),
-      Scheme scheme = Scheme.sepiaPaper,
+      Scheme scheme = Scheme.macPaper,
       bool? firstRun = false}) async {
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
@@ -61,7 +64,7 @@ void main() {
     );
   }
 
-  final paper = Scheme.sepiaPaper.bg.toARGB32();
+  final paper = Scheme.macPaper.bg.toARGB32();
 
   testWidgets('ink over the sidebar, paper over the rest', (t) async {
     final (sent, _, _) = await pump(t);
@@ -107,12 +110,72 @@ void main() {
     expect((sent.last['split'], sent.last['dark']), (desktopSidebarWidth, false));
   });
 
-  testWidgets("a dialog over the page doesn't change it", (t) async {
+  for (final scheme in [Scheme.macPaper, Scheme.macInk]) {
+    testWidgets('${scheme.dark ? 'ink' : 'paper'}: the bar dims with the page '
+        'under a question', (t) async {
+      final (sent, nav, _) = await pump(t, scheme: scheme);
+      final before = sent.single;
+      showDialog<void>(
+          context: nav.context, builder: (_) => const AlertDialog());
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 60));
+      final barrier = find.byType(ModalBarrier).last;
+      Color over() => t
+          .widget<ColoredBox>(find.descendant(
+              of: barrier, matching: find.byType(ColoredBox)))
+          .color;
+      void same() {
+        for (final (key, color) in [
+          ('left', const Color(0xFF1B1720)),
+          ('right', scheme.bg),
+        ]) {
+          final own = key == 'left' ? Color(before['left'] as int) : color;
+          expect(sent.last[key], Color.alphaBlend(over(), own).toARGB32(),
+              reason: key);
+        }
+        expect(sent.last['dark'], scheme.dark);
+        expect(sent.last['split'], desktopSidebarWidth);
+      }
+
+      expect(over().a, greaterThan(0));
+      expect(over().a, lessThan(Colors.black54.a));
+      same(); // half way
+      await t.pumpAndSettle();
+      expect(over().a, closeTo(Colors.black54.a, 0.01));
+      same();
+      nav.pop();
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 60));
+      same(); // on its way out
+      await t.pumpAndSettle();
+      expect(sent.last, before);
+    });
+  }
+
+  testWidgets('a panel that lets the page show leaves the bar alone', (t) async {
     final (sent, nav, _) = await pump(t);
-    showDialog<void>(
-        context: nav.context, builder: (_) => const AlertDialog());
+    nav.push(macSettingsLike());
     await t.pumpAndSettle();
     expect(sent, hasLength(1));
+  });
+
+  testWidgets('two boxes dim twice, and taking them away brings it back',
+      (t) async {
+    final (sent, nav, _) = await pump(t);
+    final before = sent.single;
+    for (var i = 0; i < 2; i++) {
+      showDialog<void>(
+          context: nav.context, builder: (_) => const AlertDialog());
+      await t.pumpAndSettle();
+    }
+    expect(
+        sent.last['right'],
+        Color.alphaBlend(Colors.black54,
+                Color.alphaBlend(Colors.black54, Scheme.macPaper.bg))
+            .toARGB32());
+    nav.popUntil((r) => r.isFirst);
+    await t.pumpAndSettle();
+    expect(sent.last, before);
   });
 
   testWidgets('an unanswered channel is fine', (t) async {
@@ -130,7 +193,7 @@ void main() {
   });
 
   group('ShopColors', () {
-    for (final scheme in [Scheme.sepiaPaper, Scheme.macInk]) {
+    for (final scheme in [Scheme.macPaper, Scheme.macInk]) {
       for (final accent in AppTheme.accentPresets.entries) {
         test('${scheme.dark ? 'ink' : 'paper'}, ${accent.key}: all text reads', () {
           final c = ShopColors.of(scheme, accent.value);
@@ -159,7 +222,7 @@ void main() {
     }
 
     test('the default blue is the design\'s', () {
-      final light = ShopColors.of(Scheme.sepiaPaper, AppTheme.accent);
+      final light = ShopColors.of(Scheme.macPaper, AppTheme.accent);
       expect(HSLColor.fromColor(light.sign).hue,
           closeTo(HSLColor.fromColor(const Color(0xFF0B5FBF)).hue, 4));
     });

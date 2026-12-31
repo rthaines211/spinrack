@@ -14,6 +14,7 @@ import '../providers/providers.dart';
 import '../screens/mac_settings_screen.dart';
 import '../services/api_client.dart';
 import 'lcs_mark.dart';
+import 'mac_licenses.dart';
 import 'mark_with_undo.dart';
 import 'privacy_sheet.dart';
 import 'shop_dialog.dart';
@@ -44,8 +45,7 @@ void openMacPrivacy(BuildContext context) => showModalBottomSheet<void>(
       builder: (_) => const PrivacySheet(),
     );
 
-void openMacLicenses(BuildContext context) =>
-    showLicensePage(context: context, applicationName: macAppFullName);
+void openMacLicenses(BuildContext context) => showMacLicenses(context);
 
 /// Where a problem with LCS is reported, as the privacy text says.
 const macProblemUrl = 'https://github.com/rthaines211/spinrack/issues/new';

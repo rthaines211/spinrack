@@ -24,6 +24,10 @@ class Scheme extends ThemeExtension<Scheme> {
   /// Phase 1; Phase 4 consumes it.
   final bool dots;
 
+  /// Made for the Mac's Increase Contrast: darker (or lighter) text and firm
+  /// outlines. `ShopColors` goes by it too.
+  final bool firm;
+
   const Scheme({
     required this.bg,
     required this.bgRaised,
@@ -42,6 +46,7 @@ class Scheme extends ThemeExtension<Scheme> {
     required this.scrim,
     required this.dark,
     required this.dots,
+    this.firm = false,
   });
 
   /// Ink colour for text/icons sitting ON an accent fill. The accent is
@@ -104,9 +109,9 @@ class Scheme extends ThemeExtension<Scheme> {
     tx: Color(0xFFF4ECDC),
     t2: Color(0xFFC6BCAE),
     t3: Color(0xFFB0A698),
-    t4: Color(0xFF7A7080),
+    t4: Color(0xFF8D829A),
     hair: Color(0xFF3C3543),
-    hairStrong: Color(0xFF524A5C),
+    hairStrong: Color(0xFF8D829A),
     borderFaint: Color(0xFF3C3543),
     glass: Color(0xC72A2530),
     ink: Color(0xFFF4ECDC),
@@ -177,6 +182,51 @@ class Scheme extends ThemeExtension<Scheme> {
     dots: false,
   );
 
+  /// The Mac app's light theme: [sepiaPaper] with text that reads (4.5:1 even
+  /// on [s2]) and outlines that show (3:1). The iPad keeps [sepiaPaper].
+  static const macPaper = Scheme(
+    bg: Color(0xFFEFE4CC),
+    bgRaised: Color(0xFFF3EAD4),
+    s1: Color(0xFFF8F0DD),
+    s2: Color(0xFFE6D9BC),
+    s3: Color(0xFFD5C5A2),
+    tx: Color(0xFF2A2116),
+    t2: Color(0xFF584C39),
+    t3: Color(0xFF6A5D49),
+    t4: Color(0xFF857145),
+    hair: Color(0x242A2116),
+    hairStrong: Color(0xFF857145),
+    borderFaint: Color(0x192A2116),
+    glass: Color(0xC7F8F0DD),
+    ink: Color(0xFF111111),
+    scrim: Color(0x40000000),
+    dark: false,
+    dots: false,
+  );
+
+  /// This Mac theme with Increase Contrast on.
+  Scheme get firmed => firm
+      ? this
+      : dark
+          ? copyWith(
+              tx: const Color(0xFFFFFFFF),
+              t2: const Color(0xFFEDE5D6),
+              t3: const Color(0xFFE4DBCB),
+              t4: const Color(0xFFC9C0D4),
+              hair: const Color(0xFF9489A3),
+              hairStrong: const Color(0xFFC9C0D4),
+              borderFaint: const Color(0xFF9489A3),
+              firm: true)
+          : copyWith(
+              tx: const Color(0xFF140F08),
+              t2: const Color(0xFF362C19),
+              t3: const Color(0xFF40351F),
+              t4: const Color(0xFF5A4A2C),
+              hair: const Color(0xFF8A7647),
+              hairStrong: const Color(0xFF5A4A2C),
+              borderFaint: const Color(0xFF8A7647),
+              firm: true);
+
   @override
   Scheme copyWith({
     Color? bg, Color? bgRaised, Color? s1, Color? s2, Color? s3,
@@ -184,7 +234,7 @@ class Scheme extends ThemeExtension<Scheme> {
     Color? hair, Color? hairStrong, Color? borderFaint,
     Color? glass, Color? ink,
     Color? scrim,
-    bool? dark, bool? dots,
+    bool? dark, bool? dots, bool? firm,
   }) {
     return Scheme(
       bg: bg ?? this.bg,
@@ -204,6 +254,7 @@ class Scheme extends ThemeExtension<Scheme> {
       scrim: scrim ?? this.scrim,
       dark: dark ?? this.dark,
       dots: dots ?? this.dots,
+      firm: firm ?? this.firm,
     );
   }
 
@@ -228,6 +279,7 @@ class Scheme extends ThemeExtension<Scheme> {
       scrim: Color.lerp(scrim, other.scrim, t)!,
       dark: t < 0.5 ? dark : other.dark,
       dots: t < 0.5 ? dots : other.dots,
+      firm: t < 0.5 ? firm : other.firm,
     );
   }
 }

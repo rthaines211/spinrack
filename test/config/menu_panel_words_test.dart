@@ -18,28 +18,36 @@ void main() {
       File('macos/RunnerTests/MenuPanelTests.swift').readAsStringSync();
 
   test('the panel has the colours of the window', () {
-    for (final scheme in [Scheme.sepiaPaper, Scheme.macInk]) {
-      final c = ShopColors.of(scheme, AppTheme.accent);
-      final name = scheme.dark ? 'dark' : 'light';
-      for (final (part, color) in [
-        ('bg', c.bg),
-        ('card', c.card),
-        ('tx', c.tx),
-        ('t2', c.t2),
-        ('hair', c.hair),
-        ('well', c.well),
-        ('button', c.button),
-        ('buttonBorder', c.buttonBorder),
-        ('plank', c.plank),
-        ('plankEdge', c.plankEdge),
-        ('closedSign', c.closedSign),
-      ]) {
-        expect(palette, contains('$part = RGB(${hex(color)})'),
-            reason: '$name $part');
+    for (final scheme in [Scheme.macPaper, Scheme.macInk]) {
+      List<(String, Color)> parts(Scheme s) {
+        final c = ShopColors.of(s, AppTheme.accent);
+        return [
+          ('bg', c.bg),
+          ('card', c.card),
+          ('tx', c.tx),
+          ('t2', c.t2),
+          ('hair', c.hair),
+          ('well', c.well),
+          ('button', c.button),
+          ('buttonBorder', c.buttonBorder),
+          ('plank', c.plank),
+          ('plankEdge', c.plankEdge),
+          ('closedSign', c.closedSign),
+        ];
+      }
+
+      // With Increase Contrast on, some of them are firmer.
+      final firm = parts(scheme.firmed);
+      for (final (i, (part, color)) in parts(scheme).indexed) {
+        final (plain, firmer) = (hex(color), hex(firm[i].$2));
+        final value =
+            plain == firmer ? plain : 'firm ? $firmer : $plain';
+        expect(palette, contains('$part = RGB($value)'),
+            reason: '${scheme.dark ? 'dark' : 'light'} $part');
       }
     }
     for (final MapEntry(:key, :value) in AppTheme.accentPresets.entries) {
-      final light = ShopColors.of(Scheme.sepiaPaper, value);
+      final light = ShopColors.of(Scheme.macPaper, value);
       final dark = ShopColors.of(Scheme.macInk, value);
       expect(
           tests,

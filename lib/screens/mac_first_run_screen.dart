@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path/path.dart' as p;
 
 import '../config/app_theme.dart';
 import '../config/comic_style.dart';
@@ -25,12 +27,13 @@ import '../services/mac_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/get_spinrack.dart';
-import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
 import '../widgets/mac_actions.dart';
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/no_comics_found.dart';
+import '../widgets/series_shelves.dart' show seriesShelfLine;
 import '../widgets/server_problem.dart';
+import '../widgets/shelf_grid.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
@@ -99,19 +102,21 @@ class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
 }
 
 /// Step title and line, shared by every step.
-class FirstRunHeading extends StatelessWidget {
+class FirstRunHeading extends ConsumerWidget {
   final String title, line;
   const FirstRunHeading(this.title, this.line, {super.key});
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context, WidgetRef ref) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(title,
+          ShopHeading(title, size: 27),
+          const SizedBox(height: 9),
+          Text(line,
               style: TextStyle(
-                  fontSize: 24, fontWeight: FontWeight.w600, color: context.scheme.tx)),
-          const SizedBox(height: 8),
-          Text(line, style: TextStyle(fontSize: 14, color: context.scheme.t2)),
+                  fontSize: 14,
+                  height: 1.4,
+                  color: ShopColors.watch(ref, context).t2)),
           const SizedBox(height: 20),
         ],
       );
@@ -339,14 +344,10 @@ class _FolderRowState extends State<_FolderRow> {
         : folder.hasComics == null
             ? 'Checking…'
             : null;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: ShopCard(
       padding: const EdgeInsets.fromLTRB(14, 10, 6, 10),
-      decoration: BoxDecoration(
-        color: s.s1,
-        borderRadius: BorderRadius.circular(AppTheme.r12),
-        border: Border.all(color: s.borderFaint, width: 0.5),
-      ),
       child: Row(children: [
         Icon(Icons.folder_outlined, size: 20, color: s.t2),
         const SizedBox(width: 12),
@@ -414,6 +415,7 @@ class _FolderRowState extends State<_FolderRow> {
           onPressed: widget.onRemove,
         ),
       ]),
+      ),
     );
   }
 }
@@ -578,6 +580,7 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
             : 'Found ${_thousands(s.scanned > 0 ? s.scanned : s.total)} series';
     final series = [...?ref.watch(libraryProvider).value]
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final covers = ref.watch(coversDirProvider);
     final baseUrl = ref.watch(activeSourceProvider.select((s) => s.baseUrl));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -596,24 +599,35 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
           const Expanded(child: NoComicsFound(addFolder: false))
         else
         Expanded(
-          child: GridView.builder(
-            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-              maxCrossAxisExtent: 110,
-              childAspectRatio: 0.55,
-              crossAxisSpacing: 10,
-              mainAxisSpacing: 10,
+          child: CustomScrollView(slivers: [
+            ShelfGrid(
+              target: 98,
+              gap: 18,
+              rowGap: 18,
+              itemCount: series.length.clamp(0, 60),
+              // To look at only: nothing opens before the last step.
+              itemBuilder: (_, i) => ExcludeFocus(
+                key: ValueKey(series[i].id),
+                child: IgnorePointer(
+                  child: ShelfItem(
+                    title: series[i].name,
+                    line: seriesShelfLine(series[i]),
+                    semanticLabel: series[i].name,
+                    onOpen: () {},
+                    cover: ShelfCover(
+                      file: covers == null
+                          ? null
+                          : FileImage(
+                              File(p.join(covers, '${series[i].id}.jpg'))),
+                      url: series[i].coverUrl.isEmpty
+                          ? ''
+                          : '$baseUrl${series[i].coverUrl}',
+                    ),
+                  ),
+                ),
+              ),
             ),
-            itemCount: series.length.clamp(0, 60),
-            itemBuilder: (_, i) => SeriesGridTile(
-              series: series[i],
-              serverUrl: baseUrl,
-              onTap: () {},
-              density: 4,
-              accent: widget.accent,
-              // Everything is new during the first scan.
-              showNewBadge: false,
-            ),
-          ),
+          ]),
         ),
         const SizedBox(height: 12),
         Row(children: [
@@ -702,20 +716,21 @@ class _HaveSpinRack extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = context.scheme;
+    final c = ShopColors.watch(ref, context);
     Widget card(IconData icon, String title, String line, bool answer) =>
         Expanded(
           child: OutlinedButton(
             onPressed: () => onAnswer(answer),
             style: OutlinedButton.styleFrom(
-              backgroundColor: s.s1,
-              foregroundColor: s.tx,
-              side: BorderSide(color: s.t3),
+              backgroundColor: c.card,
+              foregroundColor: c.tx,
+              side: BorderSide(color: c.buttonBorder),
               padding: const EdgeInsets.all(20),
               shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(AppTheme.r12)),
             ),
             child: Column(children: [
-              Icon(icon, size: 40, color: s.tx),
+              Icon(icon, size: 40, color: c.accent),
               const SizedBox(height: 12),
               Text(title,
                   textAlign: TextAlign.center,
@@ -729,9 +744,7 @@ class _HaveSpinRack extends ConsumerWidget {
           ),
         );
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Do you have it yet?',
-          style: TextStyle(
-              fontSize: 16, fontWeight: FontWeight.w600, color: s.tx)),
+      const ShopHeading('Do you have it yet?'),
       const SizedBox(height: 12),
       IntrinsicHeight(
         child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -789,12 +802,11 @@ class _MetadataStepState extends ConsumerState<_MetadataStep>
         ),
         Row(children: [
           Expanded(
-            child: TextField(
+            child: ShopField(
               controller: vineKey,
               enabled: !busy,
-              autocorrect: false,
-              enableSuggestions: false,
-              decoration: const InputDecoration(labelText: 'ComicVine API key'),
+              hint: 'ComicVine API key',
+              semanticLabel: 'ComicVine API key',
               onChanged: (_) => setState(() {}),
             ),
           ),
@@ -810,13 +822,14 @@ class _MetadataStepState extends ConsumerState<_MetadataStep>
           Padding(
             padding: const EdgeInsets.only(top: 8),
             child: Text(error,
-                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                style: TextStyle(
+                    fontSize: 13,
+                    color: shopError(ShopColors.watch(ref, context)))),
           ),
         const Spacer(),
         CheckboxListTile(
           value: _launchAtLogin,
           onChanged: busy ? null : (v) => setState(() => _launchAtLogin = v!),
-          activeColor: widget.accent,
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
           title: const Text('Start LCS when I log in'),

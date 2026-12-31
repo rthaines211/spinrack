@@ -21,6 +21,10 @@ class MacTitleBar extends ConsumerStatefulWidget {
   /// don't count.
   static final page = ValueNotifier<String?>(null);
 
+  /// What the question or panel in front lays over the page, for the bar too:
+  /// see-through when there's none.
+  static final dim = ValueNotifier(const Color(0x00000000));
+
   /// One for the app's life: `ComicReaderApp` rebuilds its observer list, and
   /// a new one wouldn't know the pages already open.
   static final observer = MacPageObserver();
@@ -38,12 +42,14 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
   void initState() {
     super.initState();
     MacTitleBar.page.addListener(_changed);
+    MacTitleBar.dim.addListener(_changed);
     macInkWidth.addListener(_changed);
   }
 
   @override
   void dispose() {
     MacTitleBar.page.removeListener(_changed);
+    MacTitleBar.dim.removeListener(_changed);
     macInkWidth.removeListener(_changed);
     super.dispose();
   }
@@ -64,12 +70,13 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
     final sidebar = page == null && ref.watch(macFirstRunProvider) == false;
     final c = ShopColors.watch(ref, context);
     final rest = page == '/reader' ? Colors.black : context.scheme.bg;
+    final dim = MacTitleBar.dim.value;
     final bar = <String, Object>{
       // Along with the sidebar while it slides.
       'split':
           sidebar ? macInkWidth.value ?? macSidebarWidth(context, ref) : 0.0,
-      'left': c.side.toARGB32(),
-      'right': rest.toARGB32(),
+      'left': Color.alphaBlend(dim, c.side).toARGB32(),
+      'right': Color.alphaBlend(dim, rest).toARGB32(),
       'dark': page == '/reader' || context.scheme.dark,
     };
     if (_sent == null || bar.entries.any((e) => _sent![e.key] != e.value)) {
@@ -80,43 +87,87 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
   }
 }
 
-/// Keeps [MacTitleBar.page].
+/// Keeps [MacTitleBar.page] and [MacTitleBar.dim].
 class MacPageObserver extends NavigatorObserver {
-  final _pages = <PageRoute<dynamic>>[];
+  /// The pages, and the boxes that dim what's under them, in order.
+  final _routes = <ModalRoute<dynamic>>[];
+
+  static bool _dims(Route<dynamic>? route) =>
+      route is ModalRoute && route is! PageRoute && route.barrierColor != null;
 
   void _update() {
-    final top = _pages.isEmpty ? null : _pages.last;
-    final name = top == null || top.isFirst
-        ? null
-        : top.settings.name ?? 'page';
     // After the frame: these callbacks can run mid-build.
-    WidgetsBinding.instance
-        .addPostFrameCallback((_) => MacTitleBar.page.value = name);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final top = _routes.whereType<PageRoute<dynamic>>().lastOrNull;
+      MacTitleBar.page.value = top == null || top.isFirst
+          ? null
+          : top.settings.name ?? 'page';
+      _dim();
+    });
+  }
+
+  /// As dark as the barriers over the page in front are now.
+  void _dim() {
+    var over = const Color(0x00000000);
+    for (final r in _routes) {
+      if (r is PageRoute) {
+        over = const Color(0x00000000);
+        continue;
+      }
+      final color = r.barrierColor!;
+      // As ModalRoute fades its own barrier.
+      final t = r.barrierCurve.transform(r.animation?.value ?? 1);
+      over = Color.alphaBlend(
+          Color.lerp(color.withValues(alpha: 0), color, t)!, over);
+    }
+    MacTitleBar.dim.value = over;
+  }
+
+  void _add(Route<dynamic> route, [int? at]) {
+    if (route is! PageRoute && !_dims(route)) return;
+    _routes.insert(at ?? _routes.length, route as ModalRoute<dynamic>);
+    if (_dims(route)) {
+      route.animation?.addListener(_dim);
+      route.animation?.addStatusListener((status) {
+        if (status.isDismissed && !route.isActive) _drop(route);
+      });
+    }
+    _update();
+  }
+
+  void _drop(Route<dynamic>? route) {
+    if (!_routes.remove(route)) return;
+    if (_dims(route)) {
+      (route! as ModalRoute<dynamic>).animation?.removeListener(_dim);
+    }
+    _update();
   }
 
   @override
   void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) {
-    if (previousRoute == null) _pages.clear(); // a new navigator
-    if (route is! PageRoute) return;
-    _pages.add(route);
-    _update();
-  }
-
-  void _remove(Route<dynamic>? route) {
-    if (_pages.remove(route)) _update();
+    if (previousRoute == null) _routes.clear(); // a new navigator
+    _add(route);
   }
 
   @override
-  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      _remove(route);
+  void didPop(Route<dynamic> route, Route<dynamic>? previousRoute) {
+    // A box goes when its barrier has faded.
+    if (_dims(route) &&
+        !((route as ModalRoute<dynamic>).animation?.isDismissed ?? true)) {
+      return;
+    }
+    _drop(route);
+  }
+
   @override
   void didRemove(Route<dynamic> route, Route<dynamic>? previousRoute) =>
-      _remove(route);
+      _drop(route);
+
   @override
   void didReplace({Route<dynamic>? newRoute, Route<dynamic>? oldRoute}) {
-    final at = oldRoute is PageRoute ? _pages.indexOf(oldRoute) : -1;
+    final at = _routes.indexWhere((r) => r == oldRoute);
     if (at < 0) return;
-    newRoute is PageRoute ? _pages[at] = newRoute : _pages.removeAt(at);
-    _update();
+    _drop(oldRoute);
+    if (newRoute != null) _add(newRoute, at);
   }
 }
