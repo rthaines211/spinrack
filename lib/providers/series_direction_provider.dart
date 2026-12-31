@@ -10,8 +10,8 @@ const _prefsKey = 'reader_series_direction';
 /// Per-series reading direction ('ltr' | 'rtl') over the global setting.
 /// Kept on the device (the server has no column for it). On the Mac, Aa's
 /// direction is always the series'; on the iPad and iPhone only a series that
-/// has one here keeps its own, and it gets one from an ePUB that says it reads
-/// right to left.
+/// has one here keeps its own: from Aa's "Direction just for this series", or from an ePUB
+/// that says it reads right to left.
 class SeriesDirectionNotifier extends Notifier<Map<String, String>> {
   @override
   Map<String, String> build() {
@@ -26,6 +26,12 @@ class SeriesDirectionNotifier extends Notifier<Map<String, String>> {
 
   Future<void> set(String seriesId, String direction) async {
     state = {...state, seriesId: direction};
+    await ref.read(sharedPrefsProvider).setString(_prefsKey, jsonEncode(state));
+  }
+
+  /// The series follows the global direction again.
+  Future<void> clear(String seriesId) async {
+    state = {...state}..remove(seriesId);
     await ref.read(sharedPrefsProvider).setString(_prefsKey, jsonEncode(state));
   }
 }

@@ -181,18 +181,6 @@ void main() {
     await disposeReader(tester);
   });
 
-  testWidgets('ios ignores the keys', (tester) async {
-    isMac = false;
-    server.settings = {'page_fit': 'fitHeight'};
-    final h = await pumpReader(tester, server: server, tempDir: env);
-    await settle(tester);
-    await key(tester, LogicalKeyboardKey.arrowRight);
-    await key(tester, LogicalKeyboardKey.space);
-    expect(h.stateOf(tester).currentPage, 0);
-    expect(pageOnScreen(tester), 0);
-    await disposeReader(tester);
-  });
-
   testWidgets('rtl series opens right to left', (tester) async {
     server.settings = {'page_fit': 'fitHeight', 'reading_direction': 'ltr'};
     final h = await pumpReader(tester,

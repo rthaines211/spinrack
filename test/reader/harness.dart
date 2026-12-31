@@ -215,6 +215,7 @@ Future<ReaderHarness> pumpReader(
   Map<String, Object> extraPrefs = const {},
   bool overRoute = false,
   bool private = false,
+  TransitionBuilder? builder,
 }) async {
   // The first-run tap-zone hint is covered by its own widget test; mark it
   // already-shown here so it never overlays the reader in these tests. The
@@ -258,6 +259,7 @@ Future<ReaderHarness> pumpReader(
       ...extraOverrides,
     ],
     child: MaterialApp(
+      builder: builder,
       // overRoute: the reader is pushed over a route ('below'), so closing
       // it has somewhere to go.
       home: overRoute ? null : reader,
