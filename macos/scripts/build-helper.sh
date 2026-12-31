@@ -14,6 +14,9 @@ SRC="$DERIVED_FILE_DIR/server-src"
 rm -rf "$SRC"; mkdir -p "$SRC"
 git -C "$DIR" archive "$REF" | tar -x -C "$SRC"
 cd "$SRC"
+# An older server would write details into comics without keeping the originals first.
+grep -q 'writeback_originals' config/config.go ||
+	{ echo "error: server $REF is too old for this LCS: it can't keep a copy of a comic before writing into it" >&2; exit 1; }
 OUT="$DERIVED_FILE_DIR/helper"; mkdir -p "$OUT"
 MIN="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
 for arch in arm64 amd64; do
