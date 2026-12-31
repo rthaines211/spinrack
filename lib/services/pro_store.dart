@@ -1,12 +1,18 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
 
+import '../config/flavor.dart';
 import '../config/platform.dart';
 
 /// The one-time Pro unlock (non-consumable, $12.99 in App Store Connect).
 const proProductId = 'com.ryanhaines.gutter.pro';
+
+/// Whether Pro can be unlocked with an Apple offer code in the app. Play's
+/// codes are typed in Play itself, and the Mac app sells nothing.
+bool get canRedeemCode => isStore && !isAndroid && !isMac;
 
 /// True when the store took [purchase] back: a refund, or a family member who
 /// no longer shares it. StoreKit sends these as `purchased`, with the date in
@@ -33,6 +39,10 @@ abstract class ProStore {
   /// Asks the App Store for the account's purchases again. Apple may ask for
   /// a sign-in, so only after a tap.
   Future<void> sync();
+
+  /// Apple's own sheet for typing an offer code. A code that works comes on
+  /// [purchases], like any purchase. Closing the sheet is not an error.
+  Future<void> redeemCode();
 
   /// Whether this account owns Pro now (not refunded), as far as the device
   /// knows.
@@ -64,6 +74,16 @@ class InAppPurchaseProStore implements ProStore {
   @override
   Future<void> sync() async {
     if (!isAndroid) await AppStore().sync();
+  }
+
+  @override
+  Future<void> redeemCode() async {
+    try {
+      await AppStore().presentOfferCodeRedeemSheet();
+    } on PlatformException catch (e) {
+      // The plugin passes StoreKit's own error on as the code.
+      if (!e.code.contains('userCancelled')) rethrow;
+    }
   }
 
   @override

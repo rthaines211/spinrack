@@ -14,7 +14,10 @@ import 'package:comic_reader_app/services/pro_store.dart';
 class FakeProStore implements ProStore {
   final controller = StreamController<List<PurchaseDetails>>.broadcast();
   final completed = <PurchaseDetails>[];
-  int restores = 0, buys = 0, syncs = 0;
+  int restores = 0, buys = 0, syncs = 0, redeems = 0;
+
+  /// What Apple's code sheet does: null closes it, else it throws this.
+  Object? redeemError;
 
   /// What the Apple Account owns now, for a refund.
   bool ownsPro = false;
@@ -34,6 +37,11 @@ class FakeProStore implements ProStore {
   Future<void> restore() async => restores++;
   @override
   Future<void> sync() async => syncs++;
+  @override
+  Future<void> redeemCode() async {
+    redeems++;
+    if (redeemError case final e?) throw e;
+  }
   @override
   Future<bool> owned() async => ownsPro;
   @override

@@ -11,6 +11,7 @@ import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
 import '../services/device_lock.dart';
+import '../services/pro_store.dart' show canRedeemCode;
 import '../services/review_prompt.dart';
 import '../providers/new_look_provider.dart';
 import '../services/widgets/widget_store.dart' show hasWidgets;
@@ -164,6 +165,9 @@ class _ProSheetState extends ConsumerState<ProSheet> {
   /// A purchase or a restore is on its way: a second tap waits for it.
   bool _busy = false;
 
+  /// Not [_busy]: should Apple's sheet never report back, buying still works.
+  bool _redeeming = false;
+
   /// The price didn't come (no connection): ask again.
   void _retry() => setState(() {
         _product = ref.read(proProvider.notifier).product;
@@ -215,6 +219,22 @@ class _ProSheetState extends ConsumerState<ProSheet> {
     }
   }
 
+  Future<void> _redeem() async {
+    if (_redeeming) return;
+    _redeeming = true;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(proProvider.notifier).redeemCode();
+      // Nothing to say without an unlock: the sheet itself says when a code
+      // is wrong, and StoreKit doesn't tell that from closing it.
+    } catch (_) {
+      _say(messenger,
+          "Couldn't open the page for codes. Check your connection and try again.");
+    } finally {
+      _redeeming = false;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen(proProvider, (_, pro) {
@@ -231,6 +251,7 @@ class _ProSheetState extends ConsumerState<ProSheet> {
         onBuy: _buy,
         onRetry: _retry,
         onRestore: _restore,
+        onRedeem: canRedeemCode ? _redeem : null,
       );
     }
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
@@ -295,6 +316,11 @@ class _ProSheetState extends ConsumerState<ProSheet> {
               onPressed: _restore,
               child: const Text('Restore Purchases'),
             ),
+            if (canRedeemCode && !ref.watch(proProvider))
+              TextButton(
+                onPressed: _redeem,
+                child: const Text('Redeem a code'),
+              ),
           ],
         ),
       ),
