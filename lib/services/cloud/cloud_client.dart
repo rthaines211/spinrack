@@ -33,8 +33,8 @@ String cloudComicId(CloudFile f) {
 String cloudFileId(String comicId) =>
     utf8.decode(base64Url.decode(base64Url.normalize(comicId.substring(1))));
 
-/// Whether the comic can only be read once its file is here: a CBR, PDF or
-/// ePUB.
+/// Whether the comic can only be read once its file is here: a CBR,
+/// CB7, CBT, PDF or ePUB.
 /// A CBZ is read page by page from where it is.
 bool isCloudWholeFile(String comicId) => comicId.startsWith('w');
 

@@ -80,15 +80,15 @@ typedef FolderImport = ({
 typedef _Job = ({String name, Future<String> Function() fetch});
 
 String importProblem(LocalImportError e) => switch (e) {
-      LocalImportError.notAZip => 'Not a CBZ, CBR, PDF or ePUB file.',
+      LocalImportError.notAZip => 'Not a CBZ, CBR, CB7, CBT, PDF or ePUB file.',
       LocalImportError.noImages => 'No pages found in it.',
       LocalImportError.alreadyImported => 'Already imported.',
       LocalImportError.tooLarge =>
-        'Too large (over 4 GB unpacked, or 512 MB for a solid RAR).',
+        'Too large (over 4 GB unpacked, or 512 MB for a solid RAR or 7z).',
       LocalImportError.encrypted =>
         'Password-protected. Remove the password and try again.',
       LocalImportError.unsupported =>
-        'This kind of RAR file isn\'t supported (it may be one part of a set, or a solid RAR).',
+        'This kind of RAR or 7z file isn\'t supported (it may be one part of a set, or a solid RAR).',
       LocalImportError.damagedPdf =>
         'This PDF is damaged. Download it again and try once more.',
       LocalImportError.locked =>

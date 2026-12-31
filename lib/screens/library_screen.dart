@@ -899,7 +899,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       children: [
                         Text(
                           'No comics on this ${LayoutBreakpoint.deviceNoun} yet.\n'
-                          'Import CBZ, CBR, PDF or ePUB files to read them here.',
+                          'Import CBZ, CBR, CB7, CBT, PDF or ePUB files to read them here.',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: context.scheme.t2),
                         ),
@@ -1513,7 +1513,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     } else if (ref.watch(isLocalSourceProvider)) {
       message = LookMessage(
         title: 'Add your first comic',
-        line: 'Import CBZ, CBR, PDF or ePUB files to read them on this '
+        line: 'Import CBZ, CBR, CB7, CBT, PDF or ePUB files to read them on this '
             '${LayoutBreakpoint.deviceNoun}.',
         actions: [
           if (!isMac) ...[
@@ -1535,7 +1535,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             ? 'No comics found in your library folder yet. Add some there, '
                 'then pull down to refresh.'
             : ref.read(isCloudSourceProvider)
-                ? 'There are no CBZ, CBR, PDF or ePUB files in this folder. Add '
+                ? 'There are no CBZ, CBR, CB7, CBT, PDF or ePUB files in this folder. Add '
                     'some, then pull down to refresh, or choose another '
                     'folder in More, then Servers.'
                 : 'Add comics to your server, then pull down to refresh.',

@@ -89,7 +89,8 @@ Future<(Archive, List<Rar5FileHeader>)> _open(String path) async {
   }
 }
 
-LocalImportError _problem(ArchiveException e) => switch (e) {
+/// What an archive koni_archive refused has wrong with it.
+LocalImportError archiveProblem(ArchiveException e) => switch (e) {
       EncryptedArchiveException() => LocalImportError.encrypted,
       UnsupportedFeatureException() => LocalImportError.unsupported,
       SizeLimitExceededException() => LocalImportError.tooLarge,
@@ -175,7 +176,7 @@ Future<UnpackedComic> unpackRar(
   try {
     (archive, headers) = await _open(path);
   } on ArchiveException catch (e) {
-    fail(_problem(e));
+    fail(archiveProblem(e));
   }
   try {
     // ponytail: koni reads a bare signature followed by garbage as an empty
@@ -253,7 +254,7 @@ Future<UnpackedComic> unpackRar(
       info: info,
     );
   } on ArchiveException catch (e) {
-    fail(_problem(e)); // FileSystemException goes through: a full disk isn't the file's fault
+    fail(archiveProblem(e)); // FileSystemException goes through: a full disk isn't the file's fault
   } finally {
     await archive.close();
   }

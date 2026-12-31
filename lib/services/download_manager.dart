@@ -12,11 +12,10 @@ import 'local_import.dart'
         UnpackedComic,
         drawPdf,
         isPdf,
-        unpackCbzSync;
+        unpackArchive;
 import 'local_pages.dart';
 import 'page_fetcher.dart';
 import 'pdf_pages.dart';
-import 'rar_unpack.dart';
 
 /// Ends a download URL that is one whole comic file to fetch and unpack (an
 /// OPDS catalog that serves files, not pages: Calibre-Web, BookOrbit; a
@@ -70,16 +69,13 @@ Future<UnpackedComic> _unpack(String file, String pagesDir, PdfPages pdf) async 
   if (isPdf(head)) {
     return drawPdf(file, pagesDir, pdf);
   } else {
-    return _unpackInIsolate(file, pagesDir, isRar(head));
+    return _unpackInIsolate(file, pagesDir);
   }
 }
 
 /// Top level, so the isolate's closure captures only what it is given.
-Future<UnpackedComic> _unpackInIsolate(
-        String file, String pagesDir, bool rar) =>
-    Isolate.run(() async => rar
-        ? await unpackRar(file, pagesDir, fileName: wholeFileName)
-        : unpackCbzSync(file, pagesDir, fileName: wholeFileName));
+Future<UnpackedComic> _unpackInIsolate(String file, String pagesDir) =>
+    Isolate.run(() => unpackArchive(file, pagesDir, fileName: wholeFileName));
 
 class DownloadManager {
   final PageFetcher _fetcher;
@@ -700,7 +696,7 @@ class DownloadManager {
                     LocalImportError.tooLarge => 'This file is too large',
                     LocalImportError.encrypted => 'This file has a password',
                     LocalImportError.unsupported =>
-                      'This kind of CBR can\'t be opened',
+                      'This kind of CBR or CB7 can\'t be opened',
                     LocalImportError.damagedPdf => 'This PDF is damaged',
                     LocalImportError.locked =>
                       'This ePUB is copy-locked by its store',

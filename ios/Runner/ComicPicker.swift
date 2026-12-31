@@ -83,10 +83,10 @@ final class ComicPicker: NSObject, UIDocumentPickerDelegate {
     while let presented = top.presentedViewController {
       top = presented
     }
-    // .cbz and .cbr have no system type: Info.plist imports them, and
+    // .cbz, .cbr, .cb7 and .cbt have no system type: Info.plist imports them, and
     // whatever each extension resolves to on this device (ours, another
     // app's, or a dynamic type) is what the files are tagged with. Plain
-    // .rar stays unpickable.
+    // .rar, .7z and .tar stay unpickable.
     let types: [UTType] = folder
       ? [.folder]
       : extensions.sorted().compactMap { UTType(filenameExtension: $0) }
