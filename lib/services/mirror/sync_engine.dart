@@ -30,12 +30,16 @@ class SyncEngine {
   /// Progress for the sync UI; reporting only, never changes the sync.
   final SyncProgressUpdate? onProgress;
 
+  /// Told which LCS answered, at every pull.
+  final void Function(String serverId)? onServerId;
+
   SyncEngine({
     required this.db,
     required this.client,
     required this.queue,
     this.minPullInterval = Duration.zero,
     this.onProgress,
+    this.onServerId,
   });
 
   void _report(SyncProgress Function(SyncProgress) f) => onProgress?.call(f);
@@ -116,6 +120,7 @@ class SyncEngine {
         since: since,
         onSeries: (done, total) =>
             _report((p) => p.next(seriesDone: done, seriesTotal: total)));
+    if (resp.serverId case final id?) onServerId?.call(id);
     _report((p) => p.next(
         stage: SyncStage.applying,
         seriesTotal: p.seriesTotal ?? resp.series.length));

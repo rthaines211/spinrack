@@ -17,6 +17,10 @@ class SyncResponse {
   /// cut short): the mirror then upserts but prunes nothing.
   final bool complete;
 
+  /// Which LCS answered (see `lcs_identity.dart`); null from an older one and
+  /// from every other kind of server.
+  final String? serverId;
+
   const SyncResponse({
     required this.serverTime,
     required this.series,
@@ -29,10 +33,12 @@ class SyncResponse {
     this.arcIds = const [],
     this.serverHasQueues = true,
     this.complete = true,
+    this.serverId,
   });
 
   factory SyncResponse.fromJson(Map<String, dynamic> json) {
     return SyncResponse(
+      serverId: json['server_id'] as String?,
       serverTime: json['server_time'] as int? ?? 0,
       series: (json['series'] as List<dynamic>? ?? [])
           .cast<Map<String, dynamic>>(),

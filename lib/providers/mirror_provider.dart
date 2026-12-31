@@ -4,6 +4,7 @@ import '../models/server_source.dart';
 import '../services/source_auth_client.dart';
 import 'package:path/path.dart' as p;
 
+import '../services/lcs_identity.dart';
 import '../services/mirror/cover_syncer.dart';
 import '../services/mirror/mirror_database.dart';
 import '../services/mirror/sync_engine.dart';
@@ -59,6 +60,9 @@ SyncProgressUpdate _progressSink(Ref ref) =>
 final syncEngineProvider = Provider<SyncEngine?>((ref) {
   final queue = ref.watch(syncQueueProvider);
   if (queue == null) return null;
+  final prefs = ref.watch(sharedPrefsProvider);
+  final idKey =
+      lcsIdKey(ref.watch(activeSourceProvider.select((s) => s.id)));
   return SyncEngine(
     db: ref.watch(mirrorDbProvider),
     client: ref.watch(apiClientProvider),
@@ -69,6 +73,9 @@ final syncEngineProvider = Provider<SyncEngine?>((ref) {
       _ => const Duration(minutes: 10),
     },
     onProgress: _progressSink(ref),
+    onServerId: (id) {
+      if (prefs.getString(idKey) != id) prefs.setString(idKey, id).ignore();
+    },
   );
 });
 
