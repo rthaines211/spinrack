@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
@@ -13,6 +14,7 @@ import 'package:koni_rar/src/rar5_container.dart'
     show Rar5FileHeader, Rar5Toc;
 import 'package:path/path.dart' as p;
 
+import 'comic_info_xml.dart';
 import 'local_import.dart';
 
 /// ponytail: koni_archive keeps every page of a *solid* RAR in memory until
@@ -121,6 +123,37 @@ bool _solidTooLong(Iterable<Rar5FileHeader> headers) {
   return false;
 }
 
+/// Where the ComicInfo.xml is among [archive]'s entries; null when there is
+/// none, or reading it would take more than a page may.
+int? _comicInfoAt(Archive archive, List<Rar5FileHeader> headers,
+    {required bool solid, required int maxDictionaryBytes}) {
+  final at =
+      archive.entries.indexWhere((e) => e.isFile && isComicInfo(e.path));
+  if (at < 0) return null;
+  final h = headers[at];
+  bool small(int size) => size >= 0 && size <= maxComicInfoBytes;
+  return small(h.unpackedSize) &&
+          small(h.dataSize) &&
+          h.windowSize <= maxDictionaryBytes &&
+          !(solid && _solidTooLong(headers.take(at + 1)))
+      ? at
+      : null;
+}
+
+/// What the ComicInfo.xml at [at] says. A comic opens without it.
+Future<Map<String, dynamic>> _readInfo(Archive archive, int at) async {
+  try {
+    final bytes = BytesBuilder(copy: false);
+    await for (final chunk in archive.openRead(archive.entries[at])) {
+      bytes.add(chunk);
+      if (bytes.length > maxComicInfoBytes) return const {};
+    }
+    return parseComicInfo(utf8.decode(bytes.takeBytes(), allowMalformed: true));
+  } on ArchiveException catch (_) {
+    return const {};
+  }
+}
+
 /// [unpackCbzSync] for a RAR: the same pages, names, record and exceptions.
 /// Pages are streamed to disk one at a time, counted against [maxBytes] as
 /// they arrive. Refused before anything is decoded: a solid file whose entries
@@ -187,6 +220,14 @@ Future<UnpackedComic> unpackRar(
     // Last one first in a solid file: koni then decodes the run once and has
     // the rest ready. Going forward it starts over for every page.
     if (solid) order.sort((a, b) => pages[b].at.compareTo(pages[a].at));
+    final about = _comicInfoAt(archive, headers,
+        solid: solid, maxDictionaryBytes: maxDictionaryBytes);
+    final lastPage = pages.map((f) => f.at).reduce(max);
+    var info = const <String, dynamic>{};
+    // In a solid file whichever comes last goes first, as with the pages.
+    if (about != null && about > lastPage) {
+      info = await _readInfo(archive, about);
+    }
     var size = 0;
     for (final i in order) {
       final out = File(dest(i)).openSync(mode: FileMode.writeOnly);
@@ -201,11 +242,15 @@ Future<UnpackedComic> unpackRar(
         out.closeSync();
       }
     }
+    if (about != null && about < lastPage) {
+      info = await _readInfo(archive, about);
+    }
     return (
       pageCount: pages.length,
       size: size,
       firstPage: dest(0),
-      epub: null
+      epub: null,
+      info: info,
     );
   } on ArchiveException catch (e) {
     fail(_problem(e)); // FileSystemException goes through: a full disk isn't the file's fault

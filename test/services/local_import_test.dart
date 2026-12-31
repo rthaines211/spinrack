@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/services/local_import.dart';
 import 'package:comic_reader_app/services/pdf_pages.dart';
+import 'package:comic_reader_app/services/comic_info_xml.dart';
 import 'package:comic_reader_app/services/rar_unpack.dart';
 
 /// Writes a zip named [name] with [entries] (entry name → bytes).
@@ -437,6 +438,60 @@ void main() {
               .having((e) => e.error, 'error', LocalImportError.tooLarge)));
       expect(Directory(dir).existsSync(), false);
       expect(maxSolidRarBytes, 512 * 1024 * 1024);
+    });
+
+    /// A RAR4 of [files], stored as they are.
+    String storedRar(String name, List<(String, List<int>)> files) {
+      List<int> le(int v, int n) => [for (var i = 0; i < n; i++) v >> 8 * i & 255];
+      List<int> block(List<int> body) => [...le(getCrc32(body) & 0xffff, 2), ...body];
+      final path = p.join(tmp.path, name);
+      File(path).writeAsBytesSync([
+        ...ascii.encode('Rar!'), 0x1a, 7, 0, //
+        ...block([0x73, ...le(0, 2), ...le(13, 2), ...le(0, 6)]),
+        for (final (name, data) in files) ...[
+          ...block([
+            0x74, ...le(0x8000, 2), ...le(32 + name.length, 2),
+            ...le(data.length, 4), ...le(data.length, 4), 3,
+            ...le(getCrc32(data), 4), ...le(0, 4), 20, 0x30,
+            ...le(name.length, 2), ...le(0x81a4, 4), ...ascii.encode(name),
+          ]),
+          ...data,
+        ],
+      ]);
+      return path;
+    }
+
+    test('a CBR keeps what its ComicInfo.xml says', () async {
+      final xml = ascii.encode('<ComicInfo><Title>The Lamp</Title>'
+          '<Number>4</Number><Writer>Ines Calder</Writer></ComicInfo>');
+      for (final (i, files) in [
+        [('1.jpg', [1, 2]), ('ComicInfo.xml', xml)],
+        [('ComicInfo.xml', xml), ('1.jpg', [1, 2])],
+      ].indexed) {
+        final got = await importCbz(
+            cbzPath: storedRar('Moth $i.cbr', files),
+            docsDir: docs,
+            sourceId: 'local');
+        expect(got.pageCount, 1);
+        final meta = jsonDecode(File(p.join(docs, 'downloads', 'local',
+                got.comicId, 'metadata.json')).readAsStringSync()) as Map;
+        final info = meta['info'] as Map;
+        expect((info['title'], info['number'], info['writer']),
+            ('The Lamp', '4', 'Ines Calder'));
+      }
+    });
+
+    test('a CBR opens when its ComicInfo.xml is broken or huge', () async {
+      for (final (i, xml) in [
+        ascii.encode('<ComicInfo><Title>'),
+        List.filled(maxComicInfoBytes + 1, 32),
+      ].indexed) {
+        final got = await unpackRar(
+            storedRar('Bad $i.cbr', [('1.jpg', [1]), ('ComicInfo.xml', xml)]),
+            p.join(tmp.path, 'bad$i'));
+        expect(got.pageCount, 1);
+        expect(got.info, isEmpty);
+      }
     });
 
     /// A copy of fixture [name] with the bytes from [at] on replaced by

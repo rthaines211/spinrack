@@ -60,6 +60,7 @@ import '../services/device_lock.dart' show canLockSeries;
 import '../widgets/scan_banner.dart';
 import '../widgets/sync_progress_view.dart';
 import '../widgets/creator_search_rows.dart';
+import '../widgets/issue_search_rows.dart';
 import '../widgets/desktop_series_detail.dart';
 import '../widgets/look_motion.dart';
 import '../widgets/series_lock.dart';
@@ -750,6 +751,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           if (!isStore)
             SliverToBoxAdapter(child: CreatorSearchRows(query: filter.query)),
 
+        if (filter.query.trim().isNotEmpty && !_viewMode.startsWith('smart:'))
+          CloseMatchLine(query: filter.query.trim(), side: _side),
+
         // Content based on view mode
         if (_viewMode.startsWith('smart:'))
           _buildSmartFilterGrid(tablet, columns, serverUrl)
@@ -758,6 +762,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             libraryAsync, serverUrl, filter, viewMode,
             activeCollection, collectionsAsync, tablet, columns,
           ),
+
+        if (!_viewMode.startsWith('smart:'))
+          IssueSearchRows(
+              among: collectionSeriesIds(activeCollection, collectionsAsync),
+              side: _side),
 
         // Fill any remaining viewport so content covers full screen
         const SliverFillRemaining(
@@ -839,6 +848,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               rest: (filteredList, {required onlyLocked}) {
             if (filteredList.isEmpty) {
               if (onlyLocked) return const SliverToBoxAdapter();
+              // The comics found are under this.
+              if (IssueSearchRows.found(
+                  ref, collectionSeriesIds(activeCollection, collectionsAsync))) {
+                return const SliverToBoxAdapter();
+              }
               final unfiltered = filter.isDefault && activeCollection == null;
               if (unfiltered && ref.watch(lockedCountProvider) > 0) {
                 return const SliverToBoxAdapter(
@@ -1485,7 +1499,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 ? 'Comics you download can be read without a connection.'
                 : 'Download comics to read them without a connection.'
             : filter.query.trim().isNotEmpty
-                ? 'No series called “${filter.query.trim()}” here.'
+                ? 'No series, issue or creator called '
+                    '“${filter.query.trim()}” here.'
                 : 'No series fits what you picked.',
         actions: [
           Align(
