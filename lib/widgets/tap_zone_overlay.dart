@@ -33,6 +33,13 @@ class TapZoneOverlay extends StatefulWidget {
   final void Function(Offset positionInOverlay)? onLongPress;
   final VoidCallback? onTwoFingerTap;
 
+  /// The page on screen (from 0) and how many there are, for VoiceOver.
+  final int page;
+  final int pageCount;
+
+  /// VoiceOver turned the page: 1 is on, -1 is back.
+  final void Function(int delta) onStep;
+
   const TapZoneOverlay({
     super.key,
     required this.layout,
@@ -50,6 +57,9 @@ class TapZoneOverlay extends StatefulWidget {
     this.onDoubleTap,
     this.onLongPress,
     this.onTwoFingerTap,
+    required this.page,
+    required this.pageCount,
+    required this.onStep,
   });
 
   @override
@@ -100,8 +110,36 @@ class _TapZoneOverlayState extends State<TapZoneOverlay> {
     }
   }
 
+  String _spoken(int page) => page < 0
+      ? 'Start of the comic'
+      : page >= widget.pageCount
+          ? 'End of the comic'
+          : 'Page ${page + 1} of ${widget.pageCount}';
+
+  /// The zones are raw pointer events, which VoiceOver can't see. To it the
+  /// page is one adjustable control: a double tap shows or hides the
+  /// controls, a swipe up or down turns the page.
   @override
   Widget build(BuildContext context) {
+    return Semantics(
+      container: true,
+      label: 'Comic page',
+      value: _spoken(widget.page),
+      increasedValue: _spoken(widget.page + 1),
+      decreasedValue: _spoken(widget.page - 1),
+      onIncrease: () => widget.onStep(1),
+      onDecrease: () => widget.onStep(-1),
+      onTap: () => widget.chromeVisible()
+          ? widget.onHideChrome()
+          : widget.onShowChrome(),
+      hint: widget.chromeVisible()
+          ? 'Double tap to hide the controls'
+          : 'Double tap to show the controls',
+      child: _zones(),
+    );
+  }
+
+  Widget _zones() {
     return LayoutBuilder(
       builder: (context, constraints) {
         final size = Size(constraints.maxWidth, constraints.maxHeight);

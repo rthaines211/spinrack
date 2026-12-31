@@ -3479,6 +3479,20 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             onDoubleTap: _handleDoubleTap,
             onLongPress: (pos) => _handleLongPress(settings, pos),
             onTwoFingerTap: _onTwoFingerTap,
+            page: readerState.currentPage,
+            pageCount: readerState.info!.pageCount,
+            onStep: (delta) {
+              if (settings.readingMode == 'scroll') {
+                // Nothing to step through here: go to the page itself.
+                final to = readerState.currentPage + delta;
+                if (to >= 0 && to < readerState.info!.pageCount) {
+                  _jumpToPage(to);
+                }
+              } else {
+                // The whole page, past any zoom steps left in it.
+                _turnPage(delta, settings);
+              }
+            },
           ),
 
         // "Clip a panel" armed: this layer takes the next tap whole, so it
