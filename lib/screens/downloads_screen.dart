@@ -342,9 +342,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
             IconButton(
               tooltip: 'Retry',
               icon: Icon(Icons.refresh_rounded, size: 18, color: accent),
-              onPressed: () => ref
-                  .read(downloadManagerProvider)
-                  ?.retry(item.comicId, item.sourceId),
+              onPressed: () => retryDownload(context, ref, item),
             ),
           ],
         ),

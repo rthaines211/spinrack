@@ -120,12 +120,16 @@ class LookProPage extends ConsumerWidget {
   final String? reason;
   final ProFeature? feature;
   final Future<ProductDetails?> product;
+
+  /// A price from before, shown until [product] answers.
+  final ProductDetails? known;
   final VoidCallback onBuy, onRetry, onRestore;
   const LookProPage(
       {super.key,
       this.reason,
       this.feature,
       required this.product,
+      this.known,
       required this.onBuy,
       required this.onRetry,
       required this.onRestore});
@@ -203,6 +207,7 @@ class LookProPage extends ConsumerWidget {
         children: [
           FutureBuilder(
             future: product,
+            initialData: known,
             builder: (context, snap) {
               final item = snap.data;
               if (!pro && item != null) {

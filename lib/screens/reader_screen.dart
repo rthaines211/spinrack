@@ -583,6 +583,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           });
         }
       }
+      // This issue's end can bring a Pro offer: have its price ready.
+      fetchPriceEarly(ref);
       // Mac two-page layout has no zoom steps: turning zoom on goes to
       // single pages; picking Two Pages turns zoom off. Only when one of the
       // two just changed: on open or after another edit, zoom on just shows

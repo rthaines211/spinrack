@@ -20,6 +20,7 @@ import '../services/mirror/cover_syncer.dart' show evictCover;
 import 'local_import_provider.dart' show pdfPagesProvider;
 import 'mirror_provider.dart';
 import 'lock_provider.dart';
+import 'pro_provider.dart' show freeDownloadLanded, returnFreeDownload;
 import 'providers.dart';
 import 'source_provider.dart';
 import 'cache_providers.dart';
@@ -63,6 +64,13 @@ final downloadManagerProvider = Provider<DownloadManager?>((ref) {
     },
     pdf: ref.read(pdfPagesProvider),
     cloudFile: cloudFileResolver(ref),
+    // A download that brought nothing doesn't use up a free one.
+    onEnded: (sourceId, comicId, {required landed}) {
+      if (!ref.mounted) return;
+      final prefs = ref.read(sharedPrefsProvider);
+      (landed ? freeDownloadLanded : returnFreeDownload)(
+          prefs, '$sourceId/$comicId');
+    },
     // A local source's library is what's on disk: list it again.
     onDeleted: (sourceId, seriesId) {
       if (!ref.mounted) return;

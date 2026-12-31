@@ -90,6 +90,25 @@ void _tests() {
     await disposeReader(tester);
   });
 
+  for (final (before, asked) in [(['a'], 0), (['a', 'b'], 1)]) {
+    testWidgets('free issue ${before.length + 1} of 3: price asked for $asked times',
+        (tester) async {
+      final store = FakeProStore();
+      await pumpReader(tester,
+          server: server,
+          tempDir: env,
+          extraPrefs: {'zoom_trial_comics': before},
+          extraOverrides: [
+            proStoreProvider.overrideWithValue(store),
+            wallCoversProvider.overrideWith((_) async => const []),
+          ]);
+      await settleImages(tester);
+      expect(store.asked, asked);
+      expect(find.byType(ProSheet), findsNothing);
+      await disposeReader(tester);
+    });
+  }
+
   testWidgets('turned off in an earlier free issue: stays off', (tester) async {
     server.settings = {'page_fit': 'fitHeight', 'zoom_mode': 'off'};
     final h = await pumpReader(tester,
