@@ -26,6 +26,7 @@ import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:drift/native.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/copy_button.dart';
+import 'package:comic_reader_app/widgets/drawn_steps.dart';
 import 'package:comic_reader_app/widgets/get_spinrack.dart';
 import 'package:comic_reader_app/widgets/mac_actions.dart';
 import 'package:comic_reader_app/services/connection_check.dart';
@@ -600,11 +601,11 @@ void main() {
           hasKey: true,
           api: _Api()..lookups = {'problem': 'key', 'total': 9, 'waiting': 9});
       await t.pumpAndSettle();
-      expect(find.text("ComicVine didn't accept your API key"), findsOneWidget);
+      expect(find.text("ComicVine didn't accept your key"), findsOneWidget);
       expect(find.text('Looking up your series'), findsNothing);
       await t.tap(find.text('Change…'));
       await t.pumpAndSettle();
-      expect(find.text('ComicVine API Key'), findsOneWidget);
+      expect(find.text('ComicVine Key'), findsOneWidget);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
     });
@@ -1272,7 +1273,7 @@ void main() {
       }
       expect(find.text(spinRackNeeds), findsOneWidget);
       expect(find.text(_lan), findsNothing);
-      expect(find.text(scanCodeSteps), findsNothing); // they are for the other code
+      expect(find.byType(ScanSteps), findsNothing); // they are for the other code
 
       await t.tap(find.text('Back to My Code'));
       await t.pump();

@@ -12,6 +12,7 @@ import '../config/string_utils.dart';
 import '../models/reader_settings.dart';
 import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
+import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_data_file_provider.dart';
 import '../providers/connected_devices_provider.dart';
@@ -19,13 +20,13 @@ import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/page_transform_calculator.dart' show macFit;
 import '../services/api_client.dart';
 import '../services/mac_server.dart';
 import '../services/reading_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/mac_actions.dart' show diagnosticsHold;
-import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
@@ -542,6 +543,19 @@ class _Section extends ConsumerWidget {
                     ref.read(accentProvider.notifier).selectPreset(e.key),
               ),
           ]),
+          _Row(
+              label: 'Setup',
+              sub: 'Goes through the first steps again. Your folders, password '
+                  'and library stay as they are.',
+              trailing: [
+                ShopButton('Run Setup Again', onPressed: () {
+                  final setup = ref.read(macFirstRunProvider.notifier);
+                  // Setup takes the window's place, under every box.
+                  Navigator.of(context, rootNavigator: true)
+                      .popUntil((r) => r.isFirst);
+                  setup.runAgain();
+                }),
+              ]),
         ],
       SettingsSection.server => [
           if (s?.isUp ?? false) const _DevicesRow(),
@@ -586,7 +600,7 @@ class _Section extends ConsumerWidget {
         ],
       SettingsSection.metadata => [
           _Row(
-            label: 'ComicVine API key',
+            label: 'ComicVine key',
             sub: refused
                 ? "ComicVine didn't accept this key, so new series aren't "
                     'looked up. Change it to go on.'
@@ -600,9 +614,6 @@ class _Section extends ConsumerWidget {
                   : hasKey
                       ? 'Set'
                       : 'Not set'),
-              if (!hasKey)
-                ShopButton('Get a Key',
-                    onPressed: () => mac.openUrl(comicVineKeyUrl)),
               ShopButton(hasKey ? 'Change…' : 'Add…',
                   onPressed: () => showShopDialog<void>(context,
                       overWindow: true,
@@ -735,6 +746,53 @@ class _Section extends ConsumerWidget {
               },
               onChanged: (v) =>
                   saveReader((r) => r.copyWith(readingDirection: v)),
+            ),
+            _Choice(
+              label: 'Page fit',
+              value: macFit(reader.pageFit),
+              options: const {
+                'fitHeight': 'Height',
+                'fitWidth': 'Width',
+                'original': 'Original',
+              },
+              onChanged: (v) => saveReader((r) => r.copyWith(pageFit: v)),
+            ),
+            _Choice(
+              label: 'Background',
+              value: reader.theme == 'paper' ? 'white' : reader.theme,
+              options: const {
+                'black': 'Black',
+                'sepia': 'Sepia',
+                'white': 'Paper',
+              },
+              onChanged: (v) => saveReader((r) => r.copyWith(theme: v)),
+            ),
+            _Row(label: 'Clean up', trailing: [
+              _Check(
+                label: 'Crop empty borders',
+                value: reader.cropBorders,
+                onChanged: (on) =>
+                    saveReader((r) => r.copyWith(cropBorders: on)),
+              ),
+              _Check(
+                label: 'Sharpen soft scans',
+                value: reader.sharpenPages,
+                onChanged: (on) =>
+                    saveReader((r) => r.copyWith(sharpenPages: on)),
+              ),
+            ]),
+            _Choice(
+              label: 'Page turn',
+              sub: 'With Reduce Motion on, pages change at once.',
+              value: reader.pageAnimation,
+              options: const {
+                'slide': 'Slide',
+                'curl': 'Curl',
+                'fade': 'Fade',
+                'none': 'None',
+              },
+              onChanged: (v) =>
+                  saveReader((r) => r.copyWith(pageAnimation: v)),
             ),
           ],
         ],

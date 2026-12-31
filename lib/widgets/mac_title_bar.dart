@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../providers/mac_first_run_provider.dart';
+import '../providers/reader_menu_provider.dart';
 import 'desktop_sidebar.dart';
 
 /// Colours the window's title bar to continue the page under it: ink over the
@@ -37,11 +38,14 @@ class MacTitleBar extends ConsumerStatefulWidget {
 
 class _MacTitleBarState extends ConsumerState<MacTitleBar> {
   Map<String, Object>? _sent;
+  String _title = '';
+  late final ReaderWindowNotifier _reader = ref.read(readerWindowProvider);
 
   @override
   void initState() {
     super.initState();
     MacTitleBar.page.addListener(_changed);
+    _reader.addListener(_changed);
     MacTitleBar.dim.addListener(_changed);
     macInkWidth.addListener(_changed);
   }
@@ -49,6 +53,7 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
   @override
   void dispose() {
     MacTitleBar.page.removeListener(_changed);
+    _reader.removeListener(_changed);
     MacTitleBar.dim.removeListener(_changed);
     macInkWidth.removeListener(_changed);
     super.dispose();
@@ -56,9 +61,9 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
 
   void _changed() => setState(() {});
 
-  Future<void> _send(Map<String, Object> bar) async {
+  Future<void> _send(String method, Object what) async {
     try {
-      await MacTitleBar.channel.invokeMethod('titleBar', bar);
+      await MacTitleBar.channel.invokeMethod(method, what);
     } on MissingPluginException {
       // Under test, or an older window: the standard title bar stays.
     }
@@ -69,7 +74,11 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
     final page = MacTitleBar.page.value;
     final sidebar = page == null && ref.watch(macFirstRunProvider) == false;
     final c = ShopColors.watch(ref, context);
-    final rest = page == '/reader' ? Colors.black : context.scheme.bg;
+    // The strip above a comic goes on in the color around its pages.
+    final comic = _reader.value;
+    final rest = page == '/reader'
+        ? comic?.background ?? Colors.black
+        : context.scheme.bg;
     final dim = MacTitleBar.dim.value;
     final bar = <String, Object>{
       // Along with the sidebar while it slides.
@@ -77,11 +86,20 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
           sidebar ? macInkWidth.value ?? macSidebarWidth(context, ref) : 0.0,
       'left': Color.alphaBlend(dim, c.side).toARGB32(),
       'right': Color.alphaBlend(dim, rest).toARGB32(),
-      'dark': page == '/reader' || context.scheme.dark,
+      'dark': page == '/reader'
+          ? ThemeData.estimateBrightnessForColor(rest) == Brightness.dark
+          : context.scheme.dark,
     };
     if (_sent == null || bar.entries.any((e) => _sent![e.key] != e.value)) {
       _sent = bar;
-      unawaited(_send(bar));
+      unawaited(_send('titleBar', bar));
+    }
+    // What the Window menu and Mission Control call this window; '' is LCS's
+    // own name.
+    final title = comic?.title ?? '';
+    if (title != _title) {
+      _title = title;
+      unawaited(_send('title', title));
     }
     return widget.child;
   }

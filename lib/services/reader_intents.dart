@@ -39,6 +39,11 @@ class BookmarkIntent extends Intent {
   const BookmarkIntent();
 }
 
+/// Turn the page a quarter to the right, for one scanned on its side.
+class RotatePageIntent extends Intent {
+  const RotatePageIntent();
+}
+
 /// Show small pictures of all pages.
 class AllPagesIntent extends Intent {
   const AllPagesIntent();

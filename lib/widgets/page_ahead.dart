@@ -11,9 +11,11 @@ import '../providers/series_layout_provider.dart';
 import '../providers/settings_provider.dart';
 import '../providers/shifted_pairs_provider.dart';
 import '../providers/source_provider.dart';
+import '../providers/turned_pages_provider.dart';
 import '../services/clean_page_image.dart';
 import '../services/page_cleanup.dart';
 import '../services/spread_pairing.dart';
+import '../services/turned_page_image.dart';
 
 /// The page cleanup [s] asks for; null shows pages as they are.
 PageCleanup? pageCleanupOf(ReaderSettings s) => s.cropBorders || s.sharpenPages
@@ -73,8 +75,10 @@ class _PageAheadState extends ConsumerState<PageAhead> {
       if (!ref.read(isCustomSourceProvider)) return;
       final raw = await ref.read(settingsProvider.future);
       if (!mounted) return;
-      final sizes = await ref.read(pageManifestProvider(comic).future);
+      final whole = await ref.read(pageManifestProvider(comic).future);
       if (!mounted) return;
+      final turned = ref.read(turnedPagesProvider)[comic];
+      final sizes = whole == null ? null : turnSizes(whole, turned);
       final settings = withLayout(raw,
           own: ref.read(seriesLayoutProvider)[widget.seriesId],
           strip: isStripComic(sizes));
@@ -85,11 +89,13 @@ class _PageAheadState extends ConsumerState<PageAhead> {
       final source = ref.read(activeSourceProvider);
       ImageProvider image(int p) {
         final url = ref.read(apiClientProvider).pageUrl(comic, p);
-        return CachedNetworkImageProvider(url, headers: {
-          ...imageHeadersFor(source, url),
-          // So that LCS doesn't start to copy the whole comic off its drive.
-          'Sec-Purpose': 'prefetch',
-        });
+        return TurnedPageImage.of(
+            CachedNetworkImageProvider(url, headers: {
+              ...imageHeadersFor(source, url),
+              // So that LCS doesn't start to copy the whole comic off its drive.
+              'Sec-Purpose': 'prefetch',
+            }),
+            turned?[p] ?? 0);
       }
 
       final cleanup = pageCleanupOf(settings);

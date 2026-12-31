@@ -176,13 +176,14 @@ class FakeServer extends ApiClient {
               updatedAt: DateTime(2026)),
       ];
   @override
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() async =>
+  Future<ReviewAnswer> fetchReviewQueue() async =>
       (
         count: 2,
         items: [_review('saga'), _review('bone')],
         waiting: 0,
-        problem: null
+        problem: null,
+        setAside: 0,
+        matching: null
       );
   @override
   Future<StatsSummary> fetchStatsSummary() async =>

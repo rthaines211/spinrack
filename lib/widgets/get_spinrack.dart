@@ -50,8 +50,14 @@ class GetSpinRack extends ConsumerStatefulWidget {
 
   /// The button that goes on to the server's own code.
   final String back;
+
+  /// They have it, in a version from before it could scan LCS's code.
+  final bool update;
   const GetSpinRack(
-      {super.key, required this.onBack, this.back = 'Back to My Code'});
+      {super.key,
+      required this.onBack,
+      this.back = 'Back to My Code',
+      this.update = false});
 
   @override
   ConsumerState<GetSpinRack> createState() => _GetSpinRackState();
@@ -69,6 +75,7 @@ class _GetSpinRackState extends ConsumerState<GetSpinRack> {
         TextStyle(fontSize: size, fontWeight: FontWeight.w600, color: c.tx);
     final small = TextStyle(fontSize: 12, height: 1.35, color: c.t2);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (!widget.update) ...[
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         // Drawn by SpinRack's own Read page, with the sample comic's cover.
         Container(
@@ -110,6 +117,7 @@ class _GetSpinRackState extends ConsumerState<GetSpinRack> {
         ),
       ]),
       const SizedBox(height: 16),
+      ],
       Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         CodeBox(
             qr: _qr,
@@ -121,9 +129,17 @@ class _GetSpinRackState extends ConsumerState<GetSpinRack> {
         Expanded(
           child:
               Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('Get SpinRack on your iPad or iPhone', style: strong(13)),
+            Text(
+                widget.update
+                    ? 'Update SpinRack on your device'
+                    : 'Get SpinRack on your iPad or iPhone',
+                style: strong(13)),
             const SizedBox(height: 4),
-            Text('Point its camera at this code, then come back here.',
+            Text(
+                widget.update
+                    ? 'Point its camera at this code and tap Update in the App '
+                        'Store. Then come back here.'
+                    : 'Point its camera at this code, then come back here.',
                 style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
             const SizedBox(height: 4),
             Text(spinRackNeeds, style: small),

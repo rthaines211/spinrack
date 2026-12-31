@@ -192,7 +192,7 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
           line: scan.lastScanError),
     if (keyRefused)
       const ServerProblem(
-          ServerProblemKind.key, "ComicVine didn't accept your API key",
+          ServerProblemKind.key, "ComicVine didn't accept your key",
           line: "New series aren't looked up until you change it."),
     if (reviewCount > 0)
       ServerProblem(
@@ -234,12 +234,17 @@ class ServerProblemRow extends ConsumerWidget {
   const ServerProblemRow(
       {super.key, required this.problem, this.tryAgain = false});
 
+  /// In setup, with no device connected yet. Not when setup runs again.
+  static bool _firstRun(WidgetRef ref) =>
+      (ref.read(macFirstRunProvider) ?? false) &&
+      !ref.read(macFirstRunProvider.notifier).again;
+
   /// Says what a new address means before it changes, then shows its scan code.
   /// Not in first run: no device has the old one yet.
   static Future<void> _usePort(
       BuildContext context, WidgetRef ref, int port) async {
     final mac = ref.read(macServerClientProvider);
-    final firstRun = ref.read(macFirstRunProvider) ?? false;
+    final firstRun = _firstRun(ref);
     // This row goes once the server starts.
     final window = Navigator.of(context, rootNavigator: true).context;
     if (!firstRun &&
@@ -320,7 +325,7 @@ class ServerProblemRow extends ConsumerWidget {
   /// and then shows its scan code, as [_usePort] does.
   static Future<void> _newPassword(BuildContext context, WidgetRef ref) async {
     final mac = ref.read(macServerClientProvider);
-    final firstRun = ref.read(macFirstRunProvider) ?? false;
+    final firstRun = _firstRun(ref);
     final window = Navigator.of(context, rootNavigator: true).context;
     if (!firstRun &&
         !await confirmShop(context,

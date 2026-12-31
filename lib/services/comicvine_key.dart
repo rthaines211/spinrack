@@ -3,6 +3,23 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+/// The key in whatever was pasted: a whole line of ComicVine's page, a web
+/// address with the key in it, or the key with spaces or a line break inside. ComicVine's
+/// keys are 40 letters (a to f) and digits. Text without one comes back
+/// trimmed, for ComicVine to say no to.
+String pickVineKey(String pasted) {
+  final whole =
+      RegExp(r'(?<![0-9a-zA-Z])[0-9a-fA-F]{40}(?![0-9a-zA-Z])');
+  if (whole.firstMatch(pasted) case final m?) return m[0]!;
+  final joined = pasted.replaceAll(RegExp('[\\s\\u200B-\\u200D\\u2060\\uFEFF"\'“”‘’]'), '');
+  // After "Your API key:", or by itself.
+  if (RegExp(r'(?:^|[^0-9a-zA-Z])([0-9a-fA-F]{40})$').firstMatch(joined)
+      case final m?) {
+    return m[1]!;
+  }
+  return pasted.trim();
+}
+
 /// What ComicVine said about an API key.
 enum VineAnswer { accepted, refused, none }
 
