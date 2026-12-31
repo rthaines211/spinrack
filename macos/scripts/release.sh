@@ -6,8 +6,11 @@
 #   release.sh --check   only say what is missing
 #   release.sh           make build/lcs-release/{LCS.dmg,appcast.xml,release.env}
 #   release.sh --trial   the same from any branch, for trying out; publish.sh refuses it.
-#                        LCS_DOWNLOAD_PREFIX is where its feed says LCS.dmg is, for trying
-#                        an update from a local server.
+#                        Its feed says that LCS.dmg is where rehearse.sh serves it, or at
+#                        LCS_DOWNLOAD_PREFIX. LCS_SKIP_TESTS=1 leaves the tests out.
+#
+# The tests run first: the server's, the app's and the Mac's own. One that fails stops it
+# before anything is made.
 #
 # It never asks for an Apple password or a key: notarytool, codesign and Sparkle's tools
 # read them from the keychain.
@@ -17,9 +20,9 @@ S=macos/scripts
 OUT=build/lcs-release
 REPO=rthaines211/spinrack
 PROFILE="${NOTARY_PROFILE:-spinrack-notary}"
-SPARKLE_BIN="${SPARKLE_BIN:-macos/Pods/Sparkle/bin}"
+SPARKLE_BIN="${SPARKLE_BIN:-build/macos/SourcePackages/artifacts/sparkle/Sparkle/bin}"
 SERVER_DIR="${GUTTER_SERVER_DIR:-$HOME/Projects/gutter-server}"
-SERVER_REF="${GUTTER_SERVER_REF:-origin/main}"
+PATH="$PATH:/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin" # for go, last
 # Apple silicon only while Flutter can't build both with Xcode 27 (CLAUDE.md, Build & Run).
 ARCHS="${LCS_ARCHS:-arm64}"
 
@@ -47,9 +50,26 @@ git -C "$SERVER_DIR" fetch --quiet origin main || need "Can't reach the server's
 [ -z "$(git status --porcelain)" ] || need "There are uncommitted changes." "See: git status"
 [ "$MODE" = --trial ] || [ "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" ] ||
 	need "This isn't the latest main." "A download is always made from main: git switch main && git pull"
-COMMIT="$(git -C "$SERVER_DIR" rev-parse --verify --quiet "$SERVER_REF^{commit}")" || {
-	COMMIT=""; need "No server commit $SERVER_REF in $SERVER_DIR." "Check: git -C $SERVER_DIR fetch origin"; }
-[ -s "$NOTES" ] || need "No release notes for $VERSION." "Write $NOTES"
+COMMIT="$("$S/server-version.sh" 2>/dev/null)" || { COMMIT=""; need "macos/server-version names no server." "Run: $S/server-version.sh origin/main"; }
+if [ -n "$COMMIT" ]; then
+	if ! git -C "$SERVER_DIR" cat-file -e "$COMMIT^{commit}" 2>/dev/null; then
+		need "Server $COMMIT isn't in $SERVER_DIR." "Check: git -C $SERVER_DIR fetch origin"
+	elif [ "$MODE" != --trial ] && ! git -C "$SERVER_DIR" merge-base --is-ancestor "$COMMIT" origin/main; then
+		need "Server $COMMIT isn't on the server's main." "Merge it there, or run: $S/server-version.sh origin/main"
+	else
+		newer="$(git -C "$SERVER_DIR" rev-list --count "$COMMIT..origin/main")"
+		[ "$newer" = 0 ] || echo "The server's main has $newer newer commits than the server of this LCS. That's fine if you meant it."
+	fi
+	other="${GUTTER_SERVER_REF:+$(git -C "$SERVER_DIR" rev-parse --verify --quiet "$GUTTER_SERVER_REF^{commit}" || echo unknown)}"
+	[ -z "$other" ] || [ "$other" = "$COMMIT" ] ||
+		need "GUTTER_SERVER_REF asks for server $other, and macos/server-version says $COMMIT." "Run: unset GUTTER_SERVER_REF"
+fi
+if [ ! -s "$NOTES" ]; then
+	need "No release notes for $VERSION." "Write $NOTES"
+elif grep -q TODO "$NOTES"; then
+	need "The release notes for $VERSION aren't finished." "Replace the TODO in $NOTES"
+fi
+command -v go >/dev/null || need "Go isn't installed." "brew install go"
 
 IDS="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | sort -u)"
 ID="${LCS_SIGN_IDENTITY:-$IDS}"
@@ -63,7 +83,7 @@ xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1 ||
 
 KEY="$(plist SUPublicEDKey)"
 if [ ! -x "$SPARKLE_BIN/generate_keys" ]; then
-	need "Sparkle's tools aren't here yet." "flutter pub get && (cd macos && pod install)"
+	need "Sparkle's tools aren't here yet." "FLUTTER_XCODE_ARCHS=$ARCHS flutter build macos --release"
 elif ! MINE="$("$SPARKLE_BIN/generate_keys" -p 2>/dev/null)"; then
 	need "No update key in this Mac's keychain." "$SPARKLE_BIN/generate_keys"
 elif [ "$KEY" != "$MINE" ]; then
@@ -85,7 +105,29 @@ if [ "$problems" -gt 0 ]; then echo; echo "Not ready: $problems to fix."; exit 1
 echo "Ready. Server $COMMIT, signed by \"$ID\"."
 [ "$MODE" != --check ] || exit 0
 PREFIX="https://github.com/$REPO/releases/download/$TAG/"
-[ "$MODE" != --trial ] || PREFIX="${LCS_DOWNLOAD_PREFIX:-$PREFIX}"
+[ "$MODE" != --trial ] || PREFIX="${LCS_DOWNLOAD_PREFIX:-http://127.0.0.1:8765/$REPO/releases/download/$TAG/}"
+
+# --- Test ----------------------------------------------------------------------------
+
+rm -rf "$OUT" # whatever comes now, nothing old can be published
+T=build/lcs-tests
+rm -rf "$T/server"; mkdir -p "$T/server"
+git -C "$SERVER_DIR" archive "$COMMIT" | tar -x -C "$T/server"
+if [ "$MODE" = --trial ] && [ "${LCS_SKIP_TESTS:-}" = 1 ]; then
+	step "Not testing (LCS_SKIP_TESTS)"
+else
+	broken() { echo "$1 Nothing was made." >&2; exit 1; }
+	step "Testing the server"
+	(cd "$T/server" && go vet . && go test ./...) || broken "The server's tests failed."
+	step "Testing the app"
+	{ flutter analyze --no-fatal-infos && flutter test; } || broken "The app's tests failed."
+	step "Testing the Mac's own part"
+	flutter build macos --config-only --debug
+	GUTTER_SERVER_DIR="$SERVER_DIR" GUTTER_SERVER_REF="$COMMIT" \
+		xcodebuild test -quiet -workspace macos/Runner.xcworkspace -scheme Runner \
+		-destination 'platform=macOS,arch=arm64' -only-testing:RunnerTests -derivedDataPath "$T/mac" \
+		ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGN_IDENTITY=- || broken "The Mac tests failed."
+fi
 
 # --- Build ---------------------------------------------------------------------------
 
@@ -95,13 +137,15 @@ GUTTER_SERVER_DIR="$SERVER_DIR" GUTTER_SERVER_REF="$COMMIT" FLUTTER_XCODE_ARCHS=
 [ -z "$(git status --porcelain)" ] || { git status --short; echo "The build changed files in the repo. Commit them and start again." >&2; exit 1; }
 
 step "Signing"
-rm -rf "$OUT"
 mkdir -p "$OUT/work" "$OUT/feed"
 APP="$OUT/work/LCS.app"
 ditto build/macos/Build/Products/Release/LCS.app "$APP"
 xattr -cr "$APP"
 "$S/sign-app.sh" "$APP" "$ID"
 "$S/check-release.sh" "$APP" "$COMMIT"
+
+step "Opening every kind of comic with the finished server"
+"$T/server/scripts/check-server.sh" "$APP"
 
 # --- Notarize ------------------------------------------------------------------------
 
@@ -176,4 +220,5 @@ APPCAST_SHA256=$(shasum -a 256 "$OUT/appcast.xml" | cut -d' ' -f1)
 EOF
 echo
 echo "Made $OUT/LCS.dmg. Nothing is published."
-[ "$MODE" = --trial ] || echo "Next: try it (docs/lcs/shipping.md, \"Try it\"), then make lcs-publish."
+echo "Next: make lcs-rehearse, then try it (docs/lcs/shipping.md, \"Try it\")."
+[ "$MODE" = --trial ] || echo "Then make lcs-publish."

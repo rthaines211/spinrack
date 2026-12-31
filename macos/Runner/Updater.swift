@@ -29,7 +29,7 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate {
     }
 
     func start() {
-        guard controller == nil,
+        guard controller == nil, !TestCopy.isOne, // the feed has the real LCS
               Self.isPublicKey(Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey")) else { return }
         controller = SPUStandardUpdaterController(
             startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self)

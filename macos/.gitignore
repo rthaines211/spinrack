@@ -2,6 +2,9 @@
 **/Flutter/ephemeral/
 **/Pods/
 
+# A test copy's name and port (scripts/test-copy.sh)
+Runner/Configs/TestCopy.xcconfig
+
 # Xcode-related
 **/dgph
 **/xcuserdata/

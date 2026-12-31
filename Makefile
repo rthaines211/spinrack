@@ -25,7 +25,7 @@ DART_DEFINES = --dart-define=FLAVOR=personal $(CLOUD_DEFINES) \
 	$(if $(PUSH_API_KEY),--dart-define=PUSH_API_KEY=$(PUSH_API_KEY)) \
 	$(if $(BACKEND_URL),--dart-define=DEFAULT_SERVER_URL=$(BACKEND_URL))
 
-.PHONY: ipad ipad-release ipad-debug iphone iphone-release iphone-debug store-ipad store-ipa dropbox-key mac mac-debug lcs-release-check lcs-trial lcs-release lcs-publish clean devices backend-check backend-deploy unlock check
+.PHONY: ipad ipad-release ipad-debug iphone iphone-release iphone-debug store-ipad store-ipa dropbox-key mac mac-debug lcs-release-check lcs-trial lcs-release lcs-publish lcs-rehearse lcs-take-back lcs-test-copy lcs-test-copy-remove clean devices backend-check backend-deploy unlock check
 
 ## Install over the existing app instead of `flutter install`, which uninstalls
 ## first and wipes the app's data (server URL, mirror DB, downloads) every time.
@@ -150,15 +150,28 @@ mac-debug:
 	flutter build macos --debug
 
 ## LCS for other people (docs/lcs/shipping.md): what's missing; a trial from any branch;
-## the signed, notarized LCS.dmg and its update feed in build/lcs-release; publishing them.
+## the signed, notarized LCS.dmg and its update feed in build/lcs-release (all tests first);
+## publishing them.
 lcs-release-check:
 	macos/scripts/release.sh --check
 lcs-trial:
 	macos/scripts/release.sh --trial
-lcs-release: check
+lcs-release:
 	macos/scripts/release.sh
 lcs-publish:
 	macos/scripts/publish.sh
+## Publishing and taking back, tried on this Mac with the last trial or release.
+lcs-rehearse:
+	macos/scripts/rehearse.sh
+## Takes a bad release down again and starts the fixed one. Asks first.
+lcs-take-back:
+	macos/scripts/take-back.sh
+
+## A copy of LCS to try things in, beside your own: macos/scripts/test-copy.sh.
+lcs-test-copy:
+	macos/scripts/test-copy.sh open
+lcs-test-copy-remove:
+	macos/scripts/test-copy.sh remove
 
 ## List connected devices
 devices:

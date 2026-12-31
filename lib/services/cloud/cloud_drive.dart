@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../../config/flavor.dart';
 import '../app_logger.dart';
 
 /// Why a cloud didn't answer as hoped. [signIn]: its permission is gone, only
@@ -153,7 +154,8 @@ class CloudOAuth {
 class CloudTokenStore {
   const CloudTokenStore();
   static const _storage = FlutterSecureStorage(
-      mOptions: MacOsOptions(useDataProtectionKeyChain: false));
+      mOptions: MacOsOptions(
+          accountName: macKeychainAccount, useDataProtectionKeyChain: false));
   static String _key(String sourceId) => 'source_cred_${sourceId}_cloud';
 
   Future<String?> read(String sourceId) => _storage.read(key: _key(sourceId));

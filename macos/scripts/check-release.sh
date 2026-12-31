@@ -30,6 +30,7 @@ done < <(find "$APP/Contents" -type f -print0)
 [ "$n" -ge 6 ] || fail "found only $n programs in the app"
 
 plist() { plutil -extract "$1" raw -o - "$APP/Contents/Info.plist" 2>/dev/null || true; }
+[ -z "$(plist LCSTestCopy)" ] || fail "this is a test copy, $(plist LCSTestCopy)"
 [ "$(plist CFBundleIdentifier)" = com.ryanhaines.spinrack ] || fail "bundle id is $(plist CFBundleIdentifier)"
 [ "$(plist SUPublicEDKey | base64 -d 2>/dev/null | wc -c | tr -d ' ')" = 32 ] || fail "SUPublicEDKey isn't an update key"
 [ "$(plist SURequireSignedFeed)" = true ] || fail "SURequireSignedFeed is off"

@@ -23,7 +23,7 @@ class AppDelegate: FlutterAppDelegate {
       NSApp.setActivationPolicy(.accessory)
       mainFlutterWindow?.orderOut(nil)
     }
-    if ApplicationMover.offer() { return NSApp.terminate(nil) }
+    if !TestCopy.isOne, ApplicationMover.offer() { return NSApp.terminate(nil) }
     // Not before the question: the xib doesn't show the window by itself.
     if !atLogin { mainFlutterWindow?.makeKeyAndOrderFront(nil) }
     statusMenu = StatusMenu(supervisor: .shared) { [weak self] place in
@@ -32,9 +32,11 @@ class AppDelegate: FlutterAppDelegate {
       if let place { (self.mainFlutterWindow as? MainFlutterWindow)?.serverChannel?.open(place) }
     }
     // Once, before the first start: folder, port and password from the old LCS app.
-    LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
-                     oldPassword: { Keychain.password(service: LCSMigration.oldKeychainService) },
-                     confirmQuitLCS: LCSMigration.askToQuitLCS)
+    if !TestCopy.isOne {
+      LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
+                       oldPassword: { Keychain.password(service: LCSMigration.oldKeychainService) },
+                       confirmQuitLCS: LCSMigration.askToQuitLCS)
+    }
     let pending = launchFolders ?? []
     launchFolders = nil
     addFolders(pending)
