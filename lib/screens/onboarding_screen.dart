@@ -74,10 +74,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _httpUrl;
   // Camera access is off: offer Settings under the error.
   bool _cameraOff = false;
+  // When the last try failed with no answer at all, and whether the app left
+  // the foreground around then (see [_onLifecycle]).
+  DateTime? _failedAt;
+  bool _interrupted = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     final s = widget.initial;
     if (s == null) return;
     _type = s.type == SourceType.komga ||
@@ -95,6 +101,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     for (final c in [_urlCtrl, _userCtrl, _passCtrl, _keyCtrl]) {
       c.dispose();
     }
@@ -261,7 +268,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     await _connect();
   }
 
-  Future<void> _connect() async {
+  /// iOS asks about the local network at the first try at an address at home,
+  /// and that try fails before anyone can answer. The question takes the app
+  /// out of the foreground: once it's back, the same address is tried again,
+  /// once, without being asked.
+  // ponytail: any other interruption looks the same and costs one more try.
+  void _onLifecycle(AppLifecycleState state) {
+    if (isMac || isAndroid) return;
+    if (state != AppLifecycleState.resumed) {
+      final failed = _failedAt;
+      if (_probing ||
+          failed != null &&
+              DateTime.now().difference(failed) < const Duration(seconds: 2)) {
+        _interrupted = true;
+      }
+    } else if (_interrupted && !_probing) {
+      _interrupted = false;
+      if (_failedAt != null && _canConnect) _connect(again: true);
+    }
+  }
+
+  /// Tries the address as typed. [again]: the one retry of [_onLifecycle].
+  Future<void> _connect({bool again = false}) async {
     // A login is never retried over plain http unless typed: a blocked 443
     // would otherwise send the password in the clear.
     var candidates = _authUrl != null
@@ -273,6 +301,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final withAuth = _authUrl != null;
     setState(() {
       _probing = true;
+      _failedAt = null;
       _error = null;
       _httpUrl = null;
       _cameraOff = false;
@@ -299,6 +328,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       if (_opds && (status == 401 || status == 403)) loginRefused ??= c;
     }
     if (!mounted) return;
+    if (found == null && !answered && !again) {
+      // Interrupted and already back: the answer came while this was trying.
+      if (_interrupted &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _interrupted = false;
+        return _connect(again: true);
+      }
+      _failedAt = DateTime.now();
+    } else {
+      _interrupted = false;
+    }
     if (found != null && widget.onConnected != null) {
       await widget.onConnected!(found);
       if (mounted) setState(() => _probing = false);
@@ -376,6 +416,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
 
   void _pickType(SourceType type) => setState(() {
+        _failedAt = null;
         _type = type;
         if (_opds) _useKey = false;
         _error = null;
