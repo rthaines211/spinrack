@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show Size;
 import 'package:http/http.dart' as http;
 import '../models/comic_file.dart';
@@ -38,6 +39,16 @@ class ApiException implements Exception {
   @override
   String toString() => 'ApiException($statusCode): $message';
 }
+
+/// What [ApiClient.fetchReviewQueue] answers.
+typedef ReviewAnswer = ({
+  int count,
+  List<ReviewItem> items,
+  int waiting,
+  String? problem,
+  int setAside,
+  MatchingNow? matching,
+});
 
 class ApiClient {
   final String baseUrl;
@@ -858,8 +869,9 @@ class ApiClient {
 
   /// The Inbox: series a person has to match. [waiting] more haven't been
   /// looked up yet; [problem] is 'key' when ComicVine refuses the API key.
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() async {
+  /// [setAside] of them were said to have no match, and [matching] is how far
+  /// a run through the data file is; older servers say neither.
+  Future<ReviewAnswer> fetchReviewQueue() async {
     final map = await _get('/review') as Map<String, dynamic>;
     final items = (map['items'] as List<dynamic>? ?? [])
         .map((e) => ReviewItem.fromJson(e as Map<String, dynamic>))
@@ -869,6 +881,8 @@ class ApiClient {
       items: items,
       waiting: map['waiting'] as int? ?? 0,
       problem: map['problem'] as String?,
+      setAside: map['set_aside'] as int? ?? 0,
+      matching: matchingFrom(map['matching']),
     );
   }
 
@@ -911,6 +925,63 @@ class ApiClient {
             const []))
           MatchedItem.fromJson(i as Map<String, dynamic>),
       ];
+
+  /// How far a run through the matching data file is; null when none goes on.
+  Future<MatchingNow?> fetchMatching() async => matchingFrom(
+      (await requestJson('GET', '/review/matching') as Map)['matching']);
+
+  /// The series a person said have no match.
+  Future<List<SetAsideItem>> fetchSetAside() async => [
+        for (final i in ((await requestJson('GET', '/review/set-aside')
+                as Map<String, dynamic>)['items'] as List? ??
+            const []))
+          SetAsideItem.fromJson(i as Map<String, dynamic>),
+      ];
+
+  /// The last changes to matches and details, newest first.
+  Future<List<LibraryChange>> fetchChanges() async => [
+        for (final i in ((await requestJson('GET', '/changes')
+                as Map<String, dynamic>)['items'] as List? ??
+            const []))
+          LibraryChange.fromJson(i as Map<String, dynamic>),
+      ];
+
+  Future<void> undoChange(int id) =>
+      requestJson('POST', '/changes/$id/undo', body: const {});
+
+  /// Gives all of [seriesIds] the same [fields] in one step; the id of that
+  /// change, for [undoChange].
+  Future<int> patchManySeries(
+          List<String> seriesIds, Map<String, dynamic> fields) async =>
+      ((await requestJson('POST', '/series/metadata',
+              body: {'series_ids': seriesIds, ...fields})
+          as Map<String, dynamic>)['change'] as num)
+          .toInt();
+
+  /// What the library doesn't say about its comics.
+  Future<MissingDetails> fetchMissingDetails() async => MissingDetails.fromJson(
+      await requestJson('GET', '/library/missing') as Map<String, dynamic>);
+
+  /// The whole library as a table, a file for Numbers or Excel.
+  Future<Uint8List> fetchLibraryTable() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/library/table',
+        timeout: const Duration(seconds: 90));
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    return response.bodyBytes;
+  }
+
+  /// Who made a comic, by the server's names for the fields.
+  Future<Map<String, String>> fetchPeople(String comicId) async => {
+        for (final MapEntry(:key, :value) in (await requestJson(
+                    'GET', '/comics/${Uri.encodeComponent(comicId)}/people')
+                as Map<String, dynamic>)
+            .entries)
+          key: '$value',
+      };
 
   /// Where a series' details come from.
   Future<DetailSources> fetchDetailSources(String seriesId) async =>
