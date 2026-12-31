@@ -60,10 +60,12 @@ This covers the store flavor only: `isStore`, bundle `com.ryanhaines.gutter`.
 ## Checked and fine
 
 - `ITSAppUsesNonExemptEncryption = false` (HTTPS only, exempt).
-- `NSLocalNetworkUsageDescription` is present and specific. No other usage
-  strings are needed (no photos, location or contacts). Since Dec 29 2026
-  there is also `NSCameraUsageDescription`, for scanning the QR code LCS shows. There are no
-  Bonjour services, so no `NSBonjourServices`.
+- `NSLocalNetworkUsageDescription` is present and specific. Since Dec 29 2026
+  there is also `NSCameraUsageDescription`, for scanning the QR code LCS shows,
+  and since Dec 31 2026 `NSPhotoLibraryAddUsageDescription`: Stats and Clip a
+  panel share a picture, and iOS closes an app without it on Save Image. It
+  only adds; SpinRack never reads Photos, so the privacy answers stay the
+  same. No location or contacts. There are no Bonjour services, so no `NSBonjourServices`.
 - No background modes are declared. `background_downloader` uses a
   background URLSession, which needs none.
 - No ads, analytics, ATT, third-party login (Sign in with Apple N/A), or
