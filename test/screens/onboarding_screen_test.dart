@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 
@@ -87,6 +88,74 @@ void main() {
     await t.pump();
     expect(find.textContaining("Couldn't reach"), findsOneWidget);
     expect(c.read(activeSourceProvider).baseUrl, isEmpty);
+  });
+
+  group('iOS asks about the local network at the first try', () {
+    void app(WidgetTester t, AppLifecycleState s) =>
+        t.binding.handleAppLifecycleStateChanged(s);
+
+    Future<ProviderContainer> connect(WidgetTester t, bool Function() allowed,
+        List<String> tried) async {
+      addTearDown(() => app(t, AppLifecycleState.resumed));
+      final c = await _pump(t, (url, _) async {
+        tried.add(url);
+        return allowed() ? 200 : null;
+      });
+      await t.enterText(_url, 'http://192.168.1.5:8080');
+      await t.pump();
+      await t.tap(find.text('Connect'));
+      await t.pump();
+      return c;
+    }
+
+    testWidgets('allowed: connects by itself', (t) async {
+      var allowed = false;
+      final tried = <String>[];
+      final c = await connect(t, () => allowed, tried);
+      await t.pump(const Duration(milliseconds: 150));
+      app(t, AppLifecycleState.inactive); // the question is up
+      await t.pump(const Duration(seconds: 5));
+      expect(tried, hasLength(1));
+      allowed = true;
+      app(t, AppLifecycleState.resumed);
+      await t.pump();
+      expect(tried, hasLength(2));
+      expect(c.read(activeSourceProvider).baseUrl, 'http://192.168.1.5:8080');
+    });
+
+    testWidgets('refused: one more try, then the error', (t) async {
+      final tried = <String>[];
+      await connect(t, () => false, tried);
+      app(t, AppLifecycleState.inactive);
+      await t.pump(const Duration(seconds: 1));
+      app(t, AppLifecycleState.resumed);
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+      expect(tried, hasLength(2));
+      expect(find.textContaining("Couldn't reach"), findsOneWidget);
+    });
+
+    testWidgets('answered while the first try still waits: tries again',
+        (t) async {
+      addTearDown(() => app(t, AppLifecycleState.resumed));
+      final first = Completer<int?>();
+      var tries = 0;
+      final c = await _pump(
+          t, (url, _) => ++tries == 1 ? first.future : Future.value(200));
+      await t.enterText(_url, 'http://192.168.1.5:8080');
+      await t.pump();
+      await t.tap(find.text('Connect'));
+      await t.pump();
+      app(t, AppLifecycleState.inactive);
+      app(t, AppLifecycleState.resumed);
+      await t.pump();
+      expect(tries, 1);
+      first.complete(null);
+      await t.pump();
+      await t.pump();
+      expect(tries, 2);
+      expect(c.read(activeSourceProvider).baseUrl, 'http://192.168.1.5:8080');
+    });
   });
 
   testWidgets('reachable server: saved as the default source', (t) async {
