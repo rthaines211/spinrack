@@ -1,5 +1,8 @@
 # Extra keyword fields
 
+Check any change with `python3 tools/check_store_text.py`. Which words are
+safe or risky under Apple's rules: `keyword-risk.md`.
+
 The US storefront also indexes the keyword fields of some other locales
 (Spanish (Mexico), French, Portuguese (Brazil) and more). Source: AppTweak,
 Nov 2025; Apple lists the locales but does not document the indexing, so the

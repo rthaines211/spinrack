@@ -97,18 +97,6 @@ String timeLeftLabel(int pagesLeft,
 String _thousands(int n) =>
     n.toString().replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
 
-/// Bundled logo for a ComicInfo publisher name, or null (text stamp).
-@visibleForTesting
-String? publisherLogo(String publisher) {
-  final s = publisher.toLowerCase();
-  if (s.contains('marvel')) return 'marvel';
-  if (s == 'dc' || s.startsWith('dc ')) return 'dc';
-  if (s.startsWith('image')) return 'image';
-  if (s.contains('dark horse')) return 'darkhorse';
-  if (s.startsWith('idw')) return 'idw';
-  return null;
-}
-
 const _months = [
   'JAN',
   'FEB',
@@ -243,21 +231,9 @@ class ResumeHeroCard extends ConsumerWidget {
     );
 
     final publisher = info?.publisher?.trim() ?? '';
-    final logoKey = publisherLogo(publisher);
-    final Widget? logo = !tablet || publisher.isEmpty
+    // The name, never a logo: publishers' logos are trademarks.
+    final Widget? stamp = !tablet || publisher.isEmpty
         ? null
-        : logoKey != null
-        ? ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 96, maxHeight: 40),
-            child: Image.asset(
-              'assets/publishers/$logoKey.png',
-              fit: BoxFit.contain,
-              // Dark Horse's wordmark is white-on-transparent.
-              color: logoKey == 'darkhorse' ? _captionInk : null,
-              colorBlendMode: BlendMode.srcIn,
-              semanticLabel: publisher,
-            ),
-          )
         : Container(
             constraints: const BoxConstraints(maxWidth: 140),
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
@@ -274,7 +250,7 @@ class ResumeHeroCard extends ConsumerWidget {
               ).copyWith(color: _captionInk),
             ),
           );
-    final logoGap = logo == null ? 0.0 : (logoKey != null ? 108.0 : 152.0);
+    final stampGap = stamp == null ? 0.0 : 152.0;
 
     final titleSize = tablet
         ? (title.length <= 18
@@ -386,7 +362,7 @@ class ResumeHeroCard extends ConsumerWidget {
                         );
                         if (lines < 1) return const SizedBox.shrink();
                         return Padding(
-                          padding: EdgeInsets.only(right: logoGap),
+                          padding: EdgeInsets.only(right: stampGap),
                           child: Align(
                             alignment: Alignment.bottomLeft,
                             child: Text(
@@ -409,7 +385,7 @@ class ResumeHeroCard extends ConsumerWidget {
                 ] else if (sparse) ...[
                   const SizedBox(height: 8),
                   Padding(
-                    padding: EdgeInsets.only(right: logoGap),
+                    padding: EdgeInsets.only(right: stampGap),
                     child: Text(
                       facts,
                       maxLines: 1,
@@ -457,7 +433,7 @@ class ResumeHeroCard extends ConsumerWidget {
                               ),
                         ];
                         return Padding(
-                          padding: EdgeInsets.only(right: logoGap),
+                          padding: EdgeInsets.only(right: stampGap),
                           child: Align(
                             alignment: Alignment.bottomLeft,
                             child: Column(
@@ -485,7 +461,7 @@ class ResumeHeroCard extends ConsumerWidget {
                 ],
               ],
             ),
-            if (logo != null) Positioned(right: 0, bottom: 0, child: logo),
+            if (stamp != null) Positioned(right: 0, bottom: 0, child: stamp),
           ],
         ),
       ),
