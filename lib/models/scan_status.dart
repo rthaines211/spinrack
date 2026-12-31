@@ -1,3 +1,14 @@
+/// A comic the server can't read, and why.
+class UnreadableComic {
+  final String path;
+
+  /// The server's own sentence.
+  final String text;
+  const UnreadableComic({required this.path, required this.text});
+
+  String get name => path.split('/').last;
+}
+
 class ScanStatus {
   final bool isScanning;
   final int scanned;
@@ -12,6 +23,14 @@ class ScanStatus {
   /// File names of ePUBs the server can't list: their store copy-locked them.
   final List<String> lockedEpubs;
 
+  /// Every comic that can't be read, those ePUBs too: the first 200 of
+  /// [unreadableCount]. Null from an LCS from before it kept the list.
+  final List<UnreadableComic>? unreadable;
+  final int unreadableCount;
+
+  /// Folders of annuals shown inside another series, so not counted as series.
+  final int tuckedAnnuals;
+
   const ScanStatus({
     this.isScanning = false,
     this.scanned = 0,
@@ -23,6 +42,9 @@ class ScanStatus {
     this.lastScanAt,
     this.pipelineRunning = false,
     this.lockedEpubs = const [],
+    this.unreadable,
+    this.unreadableCount = 0,
+    this.tuckedAnnuals = 0,
   });
 
   factory ScanStatus.fromJson(Map<String, dynamic> json) {
@@ -41,6 +63,14 @@ class ScanStatus {
           : null,
       pipelineRunning: json['pipeline_running'] as bool? ?? false,
       lockedEpubs: (json['locked_epubs'] as List?)?.cast<String>() ?? const [],
+      unreadable: (json['unreadable_comics'] as List?)
+          ?.whereType<Map<String, dynamic>>()
+          .map((c) => UnreadableComic(
+              path: c['path'] as String? ?? '',
+              text: c['text'] as String? ?? ''))
+          .toList(),
+      unreadableCount: json['unreadable_comic_count'] as int? ?? 0,
+      tuckedAnnuals: json['tucked_annuals'] as int? ?? 0,
     );
   }
 
