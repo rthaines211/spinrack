@@ -36,6 +36,7 @@
 		51D6E7000000000000000014 /* JustAdded.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000024 /* JustAdded.swift */; };
 		51D6E7000000000000000015 /* SpinRackWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000025 /* SpinRackWidgets.swift */; };
 		51D6E7000000000000000030 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000031 /* WidgetBridge.swift */; };
+		51D6E7000000000000000043 /* ContinueReading.swift in Sources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000044 /* ContinueReading.swift */; };
 		51D6E7000000000000000032 /* Example in Resources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000033 /* Example */; };
 		51D6E7000000000000000034 /* Bangers-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000035 /* Bangers-Regular.ttf */; };
 		51D6E7000000000000000036 /* SpinRackWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 51D6E7000000000000000001 /* SpinRackWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
@@ -127,6 +128,7 @@
 		51D6E7000000000000000024 /* JustAdded.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JustAdded.swift; sourceTree = "<group>"; };
 		51D6E7000000000000000025 /* SpinRackWidgets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SpinRackWidgets.swift; sourceTree = "<group>"; };
 		51D6E7000000000000000031 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
+		51D6E7000000000000000044 /* ContinueReading.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContinueReading.swift; sourceTree = "<group>"; };
 		51D6E7000000000000000033 /* Example */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Example; sourceTree = "<group>"; };
 		51D6E7000000000000000035 /* Bangers-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; name = "Bangers-Regular.ttf"; path = "../assets/fonts/Bangers-Regular.ttf"; sourceTree = SOURCE_ROOT; };
 		51D6E7000000000000000037 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
@@ -221,6 +223,7 @@
 				5C0DE5CA22E4A1B2C3D4E502 /* ServerCodeScanner.swift */,
 				DE71CE10C4E4A1B2C3D4E502 /* DeviceLock.swift */,
 				51D6E7000000000000000031 /* WidgetBridge.swift */,
+				51D6E7000000000000000044 /* ContinueReading.swift */,
 				C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */,
 				C0A1B2C3D4E5F60718293A22 /* PdfBridge.swift */,
 				C0A1B2C3D4E5F60718293A32 /* PdfPages.swift */,
@@ -525,6 +528,7 @@
 				5C0DE5CA22E4A1B2C3D4E501 /* ServerCodeScanner.swift in Sources */,
 				DE71CE10C4E4A1B2C3D4E501 /* DeviceLock.swift in Sources */,
 				51D6E7000000000000000030 /* WidgetBridge.swift in Sources */,
+				51D6E7000000000000000043 /* ContinueReading.swift in Sources */,
 				C0A1B2C3D4E5F60718293A01 /* PanelBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A21 /* PdfBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A31 /* PdfPages.swift in Sources */,

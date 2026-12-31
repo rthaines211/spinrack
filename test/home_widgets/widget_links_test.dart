@@ -13,6 +13,7 @@ import 'package:comic_reader_app/providers/download_provider.dart';
 import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
+import 'package:comic_reader_app/providers/private_reading_provider.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/widget_sync.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
@@ -217,6 +218,91 @@ void main() {
     expect(find.byType(ProSheet), findsNothing);
     expect(find.text('Shell'), findsOneWidget);
     await done(t);
+  });
+
+  group('Continue reading, from Siri or Shortcuts,', () {
+    final go = widgetLink('continue');
+
+    /// What Keep reading would show: the first that nothing hides.
+    Future<List<String>> inOrder(WidgetTester t) async => (await t.runAsync(
+            () => db.watchReadingList().first))!
+        .map((p) => p.comicId)
+        .toList();
+
+    testWidgets('opens the comic read last', (t) async {
+      await pump(t);
+      final first = (await inOrder(t)).first;
+      await tap(t, go);
+      expect(reader(t).comicId, first);
+      await done(t);
+    });
+
+    testWidgets('starts the app with it', (t) async {
+      await pump(t, waiting: '$go');
+      expect(reader(t).comicId, (await inOrder(t)).first);
+      await done(t);
+    });
+
+    testWidgets('is free', (t) async {
+      await pump(t, pro: false);
+      await tap(t, go);
+      expect(find.byType(ProSheet), findsNothing);
+      expect(anyReader, findsOneWidget);
+      await done(t);
+    });
+
+    for (final open in [false, true]) {
+      testWidgets(
+          'passes over a locked comic, its lock ${open ? 'open' : 'closed'}',
+          (t) async {
+        await pump(t);
+        final order = await inOrder(t);
+        final series = (await t.runAsync(() => db.watchLibrary().first))!
+            .firstWhere((m) => m.series.id == order.first.split('-').first)
+            .series;
+        c.read(seriesLocksProvider.notifier).setLocked(series, true);
+        if (open) {
+          await t.runAsync(() => c.read(locksOpenProvider.notifier).open('x'));
+        }
+        await tap(t, go);
+        expect(reader(t).comicId, order[1]);
+        await done(t);
+      });
+    }
+
+    testWidgets('passes over a comic read privately', (t) async {
+      await pump(t);
+      final order = await inOrder(t);
+      c.read(privateReadingProvider.notifier).savePlace(order.first, 7, 20);
+      await settle(t);
+      await tap(t, go);
+      expect(reader(t).comicId, order[1]);
+      await done(t);
+    });
+
+    testWidgets('with every comic locked: Read, and nothing said', (t) async {
+      await pump(t,
+          locks: const SeriesLocks(ids: {'saga', 'bone', 'monstress', 'akira'}));
+      c.read(navigationProvider.notifier).go(NavDestination.library);
+      await tap(t, go);
+      expect(anyReader, findsNothing);
+      expect(lock.asked, isEmpty);
+      expect(c.read(navigationProvider), NavDestination.read);
+      await done(t);
+    });
+
+    testWidgets('leaves a comic that is open alone', (t) async {
+      await pump(t);
+      c.read(appBreadcrumbsProvider.notifier)
+          .readerOpened(comicId: 'saga-1', totalPages: 20, initialPage: 5);
+      navigatorKey.currentState!.push(
+          MaterialPageRoute<void>(builder: (_) => const Text('Reading Saga')));
+      await settle(t);
+      await tap(t, go);
+      expect(find.text('Reading Saga'), findsOneWidget);
+      expect(anyReader, findsNothing);
+      await done(t);
+    });
   });
 
   testWidgets('other addresses do nothing', (t) async {

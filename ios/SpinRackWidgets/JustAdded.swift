@@ -1,7 +1,8 @@
 import SwiftUI
 import WidgetKit
 
-/// New series nobody has started, newest first. A tap on a cover opens it.
+/// New series nobody has started, newest first. A tap on a cover opens it. The
+/// smallest size has the newest one only.
 struct JustAddedWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "JustAdded", provider: SnapshotProvider(daily: false)) { entry in
@@ -10,7 +11,7 @@ struct JustAddedWidget: Widget {
     .configurationDisplayName("Just added")
     .description("New comics in your library. It updates when you open SpinRack.")
     // The widest is for iPad only; iPhone leaves it out by itself.
-    .supportedFamilies([.systemMedium, .systemLarge, .systemExtraLarge])
+    .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
     .contentMarginsDisabled()
   }
 }
@@ -22,6 +23,44 @@ struct JustAddedView: View {
   private var added: [Added] { entry.snapshot.added ?? [] }
 
   var body: some View {
+    if family == .systemSmall { small } else { covers }
+  }
+
+  /// Laid out as Keep reading's. iOS gives this size one tap, not a tap for
+  /// each cover, so there is one series on it.
+  private var small: some View {
+    let newest = added.first
+    return Page(width: 155) { s in
+      let clip = s.ink.flat ? s.aboveCut(top: 82, cut: 17, band: 7, line: 2) : nil
+      if let newest {
+        s.cover(newest.cover, example: entry.example, x: 0, y: 0, w: s.w, h: 104, align: .top).cutOut(clip)
+      } else {
+        s.box(Rectangle().fill(s.ink.s2), x: 0, y: 0, w: s.w, h: 104).cutOut(clip)
+        s.box(Rack(size: 62 * s.k, color: s.ink.tx), x: 47, y: 9, w: 62, h: 62)
+      }
+      s.cutBelow(top: 82, cut: 17, band: 7, line: 2, fill: fill)
+      if entry.needsPro { s.stamp(x: 108, y: 56) }
+      s.big("Just added", 20, x: 14, y: s.h - 35, width: s.w - 28)
+      s.line(smallLine(newest), 12.5, x: 14, y: s.h - 18, width: s.w - 28)
+    }
+    .widgetURL(entry.url(newest?.url ?? "spinrack://library"))
+    .says(smallSaid(newest))
+  }
+
+  private var fill: Color { entry.snapshot.accent.map { Color(hex: $0.fill) } ?? .shopYellow }
+
+  private func smallLine(_ newest: Added?) -> String {
+    if entry.needsPro { return "See Pro" }
+    return newest?.name ?? (entry.snapshot.hasComics == true ? "Nothing new" : "Open Library")
+  }
+
+  private func smallSaid(_ newest: Added?) -> String {
+    if entry.needsPro { return "Just added. Part of SpinRack Pro." }
+    guard let newest else { return "Just added. Nothing new right now." }
+    return "Just added: \(newest.name)"
+  }
+
+  private var covers: some View {
     Page(width: family == .systemExtraLarge ? 715.5 : 342) { s in
       s.big("Just added", 23, x: 16, y: 33, width: 200)
       if entry.needsPro {
