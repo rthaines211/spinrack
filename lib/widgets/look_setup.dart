@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/cloud_keys.dart';
+import '../config/languages.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/server_source.dart';
@@ -32,14 +33,13 @@ class LookWelcomePage extends ConsumerWidget {
           children: [
             MediaQuery.withClampedTextScaling(
                 maxScaleFactor: 1.3,
-                child: const LookHeading('Your comics, off\u00A0the\u00A0shelf',
+                child: LookHeading(context.words.welcomeTitle,
                     fontSize: 48, maxLines: 3)),
             const SizedBox(height: 6),
             Text(
                 isAndroid
-                    ? 'Connect the server they live on.'
-                    : 'Connect the server they live on, or open files you '
-                        'already have.',
+                    ? context.words.welcomeLineServerOnly
+                    : context.words.welcomeLine,
                 style: TextStyle(
                     fontSize: 17,
                     height: 1.4,
@@ -47,7 +47,7 @@ class LookWelcomePage extends ConsumerWidget {
                     color: context.scheme.t2)),
             const SizedBox(height: 16),
             LookButton(
-                label: 'Connect a server',
+                label: context.words.connectServer,
                 colors: highlightStripe(ref),
                 onTap: onConnect),
             // No Android file picker yet.
@@ -60,7 +60,7 @@ class LookWelcomePage extends ConsumerWidget {
               ],
               if (onShelf != null) ...[
                 const SizedBox(height: 10),
-                LookPlainButton('Pick a free classic',
+                LookPlainButton(context.words.pickFreeClassic,
                     icon: Icons.auto_stories_rounded, onTap: onShelf!),
               ],
               const SizedBox(height: 6),
@@ -159,7 +159,7 @@ class LookServerForm extends ConsumerWidget {
                 if (onScan case final scan?)
                   Padding(
                     padding: const EdgeInsets.only(top: 14),
-                    child: LookPlainButton('Scan the code in LCS',
+                    child: LookPlainButton(context.words.serverScan,
                         icon: Icons.qr_code_scanner_rounded,
                         onTap: busy ? null : scan),
                   ),
@@ -224,26 +224,26 @@ class LookServerForm extends ConsumerWidget {
                     child: Transform.translate(
                         offset: const Offset(-8, 0),
                         child:
-                            LookWord('Open Settings', onTap: open)),
+                            LookWord(context.words.openSettings, onTap: open)),
                   ),
                 if (onHttp case final http?)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
-                    child: LookPlainButton('Try http', onTap: http),
+                    child: LookPlainButton(context.words.serverTryHttp, onTap: http),
                   ),
               ],
             ),
           ),
           const SizedBox(height: 18),
           LookButton(
-            label: busy ? 'Checking…' : 'Connect',
+            label: busy ? context.words.serverChecking : context.words.serverConnect,
             colors: highlightStripe(ref),
             busy: busy,
             onTap: connect,
           ),
           if (clouds && cloudTypes.isNotEmpty) ...[
             const SizedBox(height: 28),
-            Text('No server? Read from your own cloud drive.',
+            Text(context.words.cloudInstead,
                 style: TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
             const SizedBox(height: 10),
             const CloudButton(),
@@ -305,7 +305,7 @@ class LookServerForm extends ConsumerWidget {
               left: 8,
               top: top + 14,
               child: LookIconButton(Icons.arrow_back_ios_new_rounded,
-                  label: 'Back',
+                  label: context.words.back,
                   size: 21,
                   onTap: () => Navigator.pop(context)),
             ),

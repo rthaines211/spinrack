@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/languages.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../config/app_theme.dart';
@@ -72,6 +73,7 @@ class LocalImportButton extends ConsumerWidget {
     // the shell mid-import, so this button is gone by the end: ask and report
     // on the navigator, which stays.
     final navigator = Navigator.of(context);
+    final words = context.words;
     final container = ProviderScope.containerOf(context, listen: false);
     final import = ref.read(localImportProvider.notifier);
     final look = ref.read(newLookProvider);
@@ -100,7 +102,7 @@ class LocalImportButton extends ConsumerWidget {
       }
     } catch (_) {
       messenger.showSnackBar(
-          const SnackBar(content: Text('Could not open the file picker.')));
+          SnackBar(content: Text(words.importPickerFailed)));
       return;
     }
     if (report == null) return;
@@ -121,7 +123,7 @@ class LocalImportButton extends ConsumerWidget {
         look: look,
         action: leaves
             ? SnackBarAction(
-                label: 'Back to server',
+                label: words.backToServer,
                 onPressed: () => sources.select(server.id))
             : null);
   }
@@ -142,16 +144,20 @@ class LocalImportButton extends ConsumerWidget {
     final busy = progress != null;
     final pdf = ref.watch(pdfImportProvider);
     final fetching = ref.watch(comicFetchingProvider);
+    final words = context.words;
     final label = busy && pdf != null
-        ? 'Importing page ${pdf.page} of ${pdf.pages}'
+        ? words.importPage(pdf.page, pdf.pages)
         : busy
             ? progress.total == 0
-                ? 'Looking for comics'
-                : '${fetching ? 'Downloading' : 'Importing'} '
-                    '${progress.done + 1 > progress.total ? progress.total : progress.done + 1} of ${progress.total}'
+                ? words.importLooking
+                : (fetching ? words.importDownloading : words.importRunning)(
+                    progress.done + 1 > progress.total
+                        ? progress.total
+                        : progress.done + 1,
+                    progress.total)
             : intoLocal && !compact
-                ? 'Import comics from Files'
-                : 'Import comics';
+                ? words.importFromFiles
+                : words.importComics;
     final onPressed = !busy
         ? () => _import(context, ref)
         : ref.read(localImportProvider.notifier).canStop
@@ -183,7 +189,7 @@ class LocalImportButton extends ConsumerWidget {
                 const SizedBox(width: 7),
                 MediaQuery.withClampedTextScaling(
                   maxScaleFactor: 1.35,
-                  child: Text('Import',
+                  child: Text(words.importShort,
                       style: TextStyle(
                           fontSize: 16.5,
                           fontWeight: FontWeight.w700,
@@ -267,6 +273,7 @@ class SampleComicButton extends ConsumerWidget {
     HapticFeedback.selectionClick();
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final words = context.words;
     final container = ProviderScope.containerOf(context, listen: false);
     final outcomes =
         await ref.read(localImportProvider.notifier).importSample();
@@ -276,7 +283,7 @@ class SampleComicButton extends ConsumerWidget {
     final problem = outcomes.firstOrNull?.problem;
     if (problem != null && problem != importProblem(LocalImportError.alreadyImported)) {
       messenger.showSnackBar(
-          const SnackBar(content: Text('Could not add the sample comic.')));
+          SnackBar(content: Text(words.sampleFailed)));
     } else if (outcomes.isNotEmpty) {
       await _openImported(container, navigator, outcomes.single.fileName);
     }
@@ -289,9 +296,9 @@ class SampleComicButton extends ConsumerWidget {
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          LookWord('Try a sample comic',
+          LookWord(context.words.sampleTry,
               onTap: () => busy ? null : _import(context, ref)),
-          Text(sampleComicCredit,
+          Text(context.words.sampleCredit,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13, color: context.scheme.t2)),
         ],
@@ -303,9 +310,9 @@ class SampleComicButton extends ConsumerWidget {
       children: [
         TextButton(
           onPressed: busy ? null : () => _import(context, ref),
-          child: Text('Try a sample comic', style: TextStyle(color: accent)),
+          child: Text(context.words.sampleTry, style: TextStyle(color: accent)),
         ),
-        Text(sampleComicCredit,
+        Text(context.words.sampleCredit,
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12, color: context.scheme.t2)),
       ],

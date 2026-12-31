@@ -6,6 +6,7 @@ import 'providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/app_theme.dart';
 import 'config/flavor.dart';
+import 'config/languages.dart';
 import 'config/layout_breakpoint.dart';
 import 'config/platform.dart';
 import 'config/scheme.dart';
@@ -46,10 +47,13 @@ class ComicReaderApp extends ConsumerWidget {
     // The Mac runs its own server, so it never asks for one.
     final needsServer = !isMac &&
         ref.watch(activeSourceProvider.select((s) => s.baseUrl.isEmpty));
+    final locales = appLocales();
     return MaterialApp(
       navigatorKey: navigatorKey,
       debugShowCheckedModeBanner: false,
       title: isMac ? macAppFullName : appName,
+      supportedLocales: locales,
+      localizationsDelegates: appWordDelegates(locales),
       // themeMode picks between them only for the Automatic theme; any other
       // choice, dark ones too, is `theme`.
       theme: AppTheme.themeData(schemes.light),

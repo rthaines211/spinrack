@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/cloud_keys.dart';
+import '../config/languages.dart';
 import '../config/scheme.dart';
 import '../models/server_source.dart';
 import '../providers/cloud_provider.dart';
@@ -24,7 +25,7 @@ bool mayAddServer(BuildContext context, WidgetRef ref) =>
         .read(sourceListProvider)
         .any((s) => s.type != SourceType.local && s.baseUrl.isNotEmpty) ||
     requirePro(context, ref, 
-        reason: 'Keep all your servers in one app with Pro.',
+        reason: context.words.whyServers,
         feature: ProFeature.servers);
 
 /// "Open Dropbox", or a choice when this build can open more than one cloud.
@@ -40,7 +41,7 @@ class CloudButton extends ConsumerWidget {
         : await showLookSheet<SourceType>(
             context,
             (sheet) => LookSheet(
-              title: 'Open a cloud drive',
+              title: sheet.words.cloudOpenAny,
               child: Column(children: [
                 const LookRule(),
                 for (final t in types)
@@ -58,8 +59,8 @@ class CloudButton extends ConsumerWidget {
     final types = cloudTypes;
     if (types.isEmpty) return const SizedBox.shrink();
     final label = types.length == 1
-        ? 'Open ${types.single.label}'
-        : 'Open a cloud drive';
+        ? context.words.cloudOpen(types.single.label)
+        : context.words.cloudOpenAny;
     void tap() => _tap(context, ref);
     return ref.watch(newLookProvider)
         ? LookPlainButton(label, icon: Icons.cloud_outlined, onTap: tap)
