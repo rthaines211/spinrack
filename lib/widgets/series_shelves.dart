@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../config/shop_colors.dart';
+import '../models/library_filter.dart';
 import '../models/series.dart';
 import '../providers/collection_provider.dart';
 import '../providers/connectivity_provider.dart';
@@ -19,8 +20,8 @@ import '../providers/smart_filter_provider.dart';
 import '../providers/source_provider.dart';
 import 'facet_picker_sheet.dart';
 import 'mac_actions.dart';
+import 'mark_with_undo.dart';
 import 'match_picker.dart';
-import 'series_action_sheet.dart' show setSeriesReadState;
 import 'shelf_grid.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -48,7 +49,7 @@ class SeriesToolbar extends ConsumerWidget {
         // One Expanded: a Flexible beside it would push the buttons mid-row.
         Expanded(
           child: Row(children: [
-            Flexible(child: ShopHeading(_title(ref), size: 22)),
+            Flexible(child: ShopHeading(seriesViewTitle(ref), size: 22)),
             const SizedBox(width: 10),
             if (count case final n?)
               Text('$n', style: TextStyle(fontSize: 13, color: c.t2)),
@@ -86,35 +87,58 @@ class SeriesToolbar extends ConsumerWidget {
       ]),
     );
   }
+}
 
-  /// The name of the view the sidebar has selected.
-  String _title(WidgetRef ref) {
-    final smart = ref.watch(librarySmartFilterProvider);
-    if (smart.startsWith('smart:')) {
-      return ref
-              .watch(smartFilterListProvider)
-              .value
-              ?.where((f) => smart == 'smart:${f.id}')
-              .firstOrNull
-              ?.name ??
-          'Smart List';
-    }
-    final collection = ref.watch(activeCollectionProvider);
-    if (collection != null) {
-      return ref
-              .watch(collectionsProvider)
-              .value
-              ?.where((c) => c.id == collection)
-              .firstOrNull
-              ?.name ??
-          'Collection';
-    }
-    return switch (ref.watch(libraryFilterProvider.select((f) => f.status))) {
-      'in_progress' => 'In Progress',
-      'unread' => 'Unread',
-      _ => 'Series',
-    };
+/// The name of the view the sidebar has selected.
+String seriesViewTitle(WidgetRef ref) {
+  final smart = ref.watch(librarySmartFilterProvider);
+  if (smart.startsWith('smart:')) {
+    return ref
+            .watch(smartFilterListProvider)
+            .value
+            ?.where((f) => smart == 'smart:${f.id}')
+            .firstOrNull
+            ?.name ??
+        'Smart List';
   }
+  final collection = ref.watch(activeCollectionProvider);
+  if (collection != null) {
+    return ref
+            .watch(collectionsProvider)
+            .value
+            ?.where((c) => c.id == collection)
+            .firstOrNull
+            ?.name ??
+        'Collection';
+  }
+  return switch (ref.watch(libraryFilterProvider.select((f) => f.status))) {
+    'in_progress' => 'In Progress',
+    'unread' => 'Unread',
+    _ => 'Series',
+  };
+}
+
+/// "Publisher: DC" and the like for each filter in [f], and what drops it.
+List<(String, VoidCallback)> _filterLabels(
+    LibraryFilter f, LibraryFilterNotifier filters) {
+  final (from, to) = (f.yearMin, f.yearMax);
+  final years = from == to
+      ? from?.toString()
+      : from == null
+          ? 'to $to'
+          : to == null
+              ? 'from $from'
+              : '$from–$to';
+  return [
+    for (final (what, value, drop) in [
+      ('Publisher', f.publisher, () => filters.setPublisher(null)),
+      ('Writer', f.writer, () => filters.setWriter(null)),
+      ('Artist', f.penciller, () => filters.setPenciller(null)),
+      ('Genre', f.genre, () => filters.setGenre(null)),
+      ('Years', years, () => filters.setYearRange(null, null)),
+    ])
+      if (value != null) ('$what: $value', drop),
+  ];
 }
 
 /// What Series is filtered by, each with a way to drop it; nothing without
@@ -127,32 +151,105 @@ class SeriesFilterChips extends ConsumerWidget {
     final f = ref.watch(libraryFilterProvider);
     if (f.activeFilterCount == 0) return const SizedBox.shrink();
     final filters = ref.read(libraryFilterProvider.notifier);
-    final (from, to) = (f.yearMin, f.yearMax);
-    final years = from == to
-        ? '$from'
-        : from == null
-            ? 'to $to'
-            : to == null
-                ? 'from $from'
-                : '$from–$to';
     return Container(
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
       child: Wrap(spacing: 8, runSpacing: 8, children: [
-        for (final (what, value, drop) in [
-          ('Publisher', f.publisher, () => filters.setPublisher(null)),
-          ('Writer', f.writer, () => filters.setWriter(null)),
-          ('Artist', f.penciller, () => filters.setPenciller(null)),
-          ('Genre', f.genre, () => filters.setGenre(null)),
-          (
-            'Years',
-            from == null && to == null ? null : years,
-            () => filters.setYearRange(null, null)
-          ),
-        ])
-          if (value != null)
-            _FilterChip(label: '$what: $value', onRemove: drop),
+        for (final (label, drop) in _filterLabels(f, filters))
+          _FilterChip(label: label, onRemove: drop),
       ]),
+    );
+  }
+}
+
+/// The Mac's Series with nothing in it: why, and the way out.
+class SeriesEmpty extends ConsumerWidget {
+  /// What to say when it isn't the search, a filter or the view that is empty.
+  final String line;
+
+  /// Offers Add Folder… then.
+  final bool addFolder;
+  const SeriesEmpty({super.key, required this.line, this.addFolder = false});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final filter = ref.watch(libraryFilterProvider);
+    final filters = ref.read(libraryFilterProvider.notifier);
+    final collection = ref.watch(activeCollectionProvider) != null;
+    final whole = filter.status == 'all' && !collection;
+    final view = seriesViewTitle(ref);
+
+    final String title, body;
+    final (String, VoidCallback)? action;
+    if (addFolder) {
+      title = 'No comics yet';
+      body = line;
+      action = (
+        'Add Folder…',
+        () => ref.read(macServerClientProvider).addFolder()
+      );
+    } else if (filter.narrows) {
+      final search = filter.query;
+      final labels = [for (final (l, _) in _filterLabels(filter, filters)) l];
+      title = 'Nothing matches';
+      body = [
+        if (whole) 'Your comics are still here.' else 'You are in “$view”.',
+        [
+          'This page shows only what fits ',
+          if (search.isNotEmpty) 'your search for “$search”',
+          if (search.isNotEmpty && labels.isNotEmpty) ' and ',
+          if (labels.isNotEmpty)
+            '${labels.length == 1 ? 'the filter' : 'the filters'} '
+                '${labels.join(', ')}',
+          '.',
+        ].join(),
+      ].join('\n');
+      action = (
+        search.isEmpty
+            ? labels.length == 1
+                ? 'Clear Filter'
+                : 'Clear Filters'
+            : labels.isEmpty
+                ? 'Clear Search'
+                : 'Clear Search and Filters',
+        filters.clearSearchAndFilters
+      );
+    } else if (!whole) {
+      title = collection
+          ? '“$view” is empty'
+          : filter.status == 'in_progress'
+              ? 'Nothing in progress'
+              : 'Nothing unread';
+      body = collection
+          ? 'To add a series, right-click its cover.'
+          : filter.status == 'in_progress'
+              ? 'Series you have started show here.'
+              : 'You have started or read every series.';
+      action = ('Show All Series', () => showSeries(ref));
+    } else {
+      title = 'No comics yet';
+      body = line;
+      action = null;
+    }
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            ShopHeading(title, size: 20),
+            const SizedBox(height: 10),
+            Text(body,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13.5, height: 1.4, color: c.t2)),
+            if (action case (final label, final go)?) ...[
+              const SizedBox(height: 16),
+              ShopButton(label, primary: true, onPressed: go),
+            ],
+          ]),
+        ),
+      ),
     );
   }
 }
@@ -366,6 +463,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
       ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
   // Not `ref`: the shelf can scroll this item away under the open menu.
   final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(context);
   final db = ref.read(mirrorDbProvider);
   final serverUp = container.read(libraryFeaturesProvider) &&
       container.read(connectivityProvider);
@@ -373,7 +471,8 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
   Future<void> mark(bool read) async {
     final detail = await db.watchSeriesDetail(id).first;
     if (detail != null) {
-      await setSeriesReadState(container.read, detail, read: read);
+      await markWithUndo(container, messenger, detail.issues,
+          read: read, name: name);
     }
   }
 

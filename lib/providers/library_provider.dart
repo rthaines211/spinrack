@@ -1,5 +1,6 @@
 import 'package:flutter/widgets.dart' show FocusNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/platform.dart';
 import '../models/library_filter.dart';
 import '../models/series.dart';
 import '../services/mirror/library_view.dart';
@@ -18,11 +19,31 @@ final librarySearchFocusProvider = Provider<FocusNode>((ref) {
 });
 
 class LibraryFilterNotifier extends Notifier<LibraryFilter> {
-  @override
-  LibraryFilter build() => const LibraryFilter();
+  static const _macSortKey = 'mac_series_sort';
 
-  void setSort(String sort) => state = state.copyWith(sort: sort);
-  void setOrder(String order) => state = state.copyWith(order: order);
+  /// LCS opens Series sorted as it was left. SpinRack starts at Name.
+  @override
+  LibraryFilter build() {
+    if (!isMac) return const LibraryFilter();
+    final saved = ref.read(sharedPrefsProvider).getStringList(_macSortKey);
+    return switch (saved) {
+      [final sort, final order && ('asc' || 'desc')] =>
+        LibraryFilter(sort: sort, order: order),
+      _ => const LibraryFilter(),
+    };
+  }
+
+  void setSort(String sort) => _sorted(state.copyWith(sort: sort));
+  void setOrder(String order) => _sorted(state.copyWith(order: order));
+
+  void _sorted(LibraryFilter filter) {
+    state = filter;
+    if (!isMac) return;
+    ref
+        .read(sharedPrefsProvider)
+        .setStringList(_macSortKey, [filter.sort, filter.order]);
+  }
+
   void setStatus(String status) => state = state.copyWith(status: status);
   void setQuery(String query) => state = state.copyWith(query: query);
 
@@ -65,6 +86,12 @@ class LibraryFilterNotifier extends Notifier<LibraryFilter> {
         clearYearMin: true,
         clearYearMax: true,
       );
+
+  /// Drops the search and the filters; the view and its sort stay.
+  void clearSearchAndFilters() {
+    setQuery('');
+    clearMetadataFilters();
+  }
 
   /// Everything at once: the Mac's arrows, and its links on a series page.
   void show(LibraryFilter filter) => state = filter;

@@ -12,6 +12,7 @@ import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/library_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/desktop_series_detail.dart';
 import 'package:comic_reader_app/widgets/facet_picker_sheet.dart';
 import 'package:comic_reader_app/widgets/series_detail_panel.dart';
@@ -25,6 +26,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../widgets/desktop_series_detail_test.dart' as d;
+import 'mac_first_run_fakes.dart';
 
 class _Connectivity extends ConnectivityNotifier {
   _Connectivity(this.online);
@@ -38,6 +40,16 @@ class _Mac extends MacServerNotifier {
   final String serverState;
   @override
   MacServerStatus? build() => MacServerStatus.fromMap({'state': serverState});
+}
+
+class _Adds extends FakeMacServer {
+  _Adds() : super(macStatus());
+  int asked = 0;
+  @override
+  Future<MacServerStatus?> addFolder() async {
+    asked++;
+    return null;
+  }
 }
 
 class _FakeApi extends ApiClient {
@@ -54,7 +66,8 @@ void main() {
       {String state = 'running',
       bool online = true,
       int count = 1,
-      Size size = const Size(1280, 800)}) async {
+      Size size = const Size(1280, 800),
+      List<Object> extra = const []}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -68,7 +81,8 @@ void main() {
             Series.fromJson({'id': 's1', 'name': 'Saga', 'cover_url': ''}),
             for (var i = 2; i <= count; i++)
               Series.fromJson({'id': 's$i', 'name': 'Series $i', 'cover_url': ''}),
-          ])),
+          ].take(count).toList())),
+      ...extra,
     ]);
     await t.pumpWidget(ProviderScope(
       overrides: overrides.cast(),
@@ -252,6 +266,124 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
     expect(find.byType(FacetPickerSheet), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('Filter… lists every name, and switches from one to another',
+      (t) async {
+    final writers = [
+      for (var i = 0; i < 2000; i++)
+        MirrorSeries(
+            series: Series.fromJson({
+              'id': 'w$i',
+              'name': 'Series $i',
+              'cover_url': '',
+              'writer': 'Writer ${'$i'.padLeft(4, '0')}',
+            })),
+    ];
+    await pumpLibrary(t, extra: [
+      mirrorLibraryProvider.overrideWith((ref) => Stream.value(writers)),
+    ]);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    await t.tap(find.text('Filter…'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.text('Writer'));
+    await t.pump();
+    await t.pump();
+    final list = find.descendant(
+        of: find.byType(FacetPickerSheet), matching: find.byType(CustomScrollView));
+    expect(find.text('Writer 0000'), findsOneWidget);
+    // Only the rows in sight are built.
+    expect(find.textContaining('Writer 0').evaluate().length, lessThan(60));
+    final position = t.state<ScrollableState>(
+            find.descendant(of: list, matching: find.byType(Scrollable)).first)
+        .position;
+    Future<void> toEnd() async {
+      for (var i = 0; i < 5; i++) {
+        position.jumpTo(position.maxScrollExtent);
+        await t.pump();
+      }
+    }
+
+    await toEnd();
+    expect(find.text('Writer 1999'), findsOneWidget);
+    await t.tap(find.text('Writer 1999'));
+    await t.pump();
+    await t.pump();
+    expect(c.read(libraryFilterProvider).writer, 'Writer 1999');
+    // Still there, with the rest to switch to.
+    expect(find.text('Writer 1998'), findsOneWidget);
+    await t.tap(find.text('Writer 1998'));
+    await t.pump();
+    expect(c.read(libraryFilterProvider).writer, 'Writer 1998');
+    // The heading stays in reach; another kind closes this one.
+    await toEnd();
+    expect(find.text('Writer').hitTestable(), findsOneWidget);
+    await t.tap(find.text('Genre'));
+    await t.pump();
+    expect(find.text('Writer 1997'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('nothing matches: the page says why, and one click clears it',
+      (t) async {
+    await pumpLibrary(t, count: 0);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    c.read(libraryFilterProvider.notifier)
+      ..setSort('recent')
+      ..setQuery('sag')
+      ..setPublisher('DC')
+      ..setYearRange(1990, 1990);
+    await t.pump();
+    expect(
+        find.textContaining('your search for “sag” and the filters '
+            'Publisher: DC, Years: 1990.'),
+        findsOneWidget);
+    await t.tap(find.text('Clear Search and Filters'));
+    await t.pump();
+    final f = c.read(libraryFilterProvider);
+    expect((f.narrows, f.sort), (false, 'recent'));
+    // Sorted, not filtered: the library itself is empty.
+    expect(find.text('No comics yet'), findsOneWidget);
+
+    c.read(libraryFilterProvider.notifier).setQuery('x');
+    await t.pump();
+    expect(find.text('Clear Search'), findsOneWidget);
+    c.read(libraryFilterProvider.notifier)
+      ..setQuery('')
+      ..setWriter('Tom King');
+    await t.pump();
+    expect(find.text('Clear Filter'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('an empty view says so, and goes to all series', (t) async {
+    await pumpLibrary(t, count: 0);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    c.read(libraryFilterProvider.notifier).setStatus('in_progress');
+    await t.pump();
+    expect(find.text('Nothing in progress'), findsOneWidget);
+    await t.tap(find.text('Show All Series'));
+    await t.pump();
+    expect(c.read(libraryFilterProvider).status, 'all');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('no folders yet: Add Folder… opens the folder chooser',
+      (t) async {
+    final mac = _Adds();
+    await pumpLibrary(t, count: 0, extra: [
+      macNoFoldersProvider.overrideWithValue(true),
+      macServerClientProvider.overrideWithValue(mac),
+    ]);
+    // Not even a search left from before hides the button.
+    ProviderScope.containerOf(t.element(find.byType(LibraryScreen)))
+        .read(libraryFilterProvider.notifier)
+        .setQuery('sag');
+    await t.pump();
+    await t.tap(find.text('Add Folder…'));
+    expect(mac.asked, 1);
     await t.pumpWidget(const SizedBox());
   });
 
