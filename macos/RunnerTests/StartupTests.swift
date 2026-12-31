@@ -35,6 +35,9 @@ final class StartupTests: XCTestCase {
         try (old + "new\n").write(to: log, atomically: true, encoding: .utf8)
         XCTAssertEqual(StopReason.tail(of: log, from: UInt64(old.utf8.count)), "new\n")
         XCTAssertEqual(StopReason.tail(of: log, from: 0, limit: 4), "new\n")
+        XCTAssertEqual(StopReason.tail(of: log, from: UInt64((old + "new\n").utf8.count)), "")
+        // The server emptied it since.
+        XCTAssertEqual(StopReason.tail(of: log, from: 5_000_000), old + "new\n")
         XCTAssertEqual(StopReason.tail(of: tmp.appendingPathComponent("none"), from: 0), "")
     }
 
