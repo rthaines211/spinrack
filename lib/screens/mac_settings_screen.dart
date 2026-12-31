@@ -8,6 +8,7 @@ import '../config/app_theme.dart';
 import '../config/flavor.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
+import '../config/string_utils.dart';
 import '../models/reader_settings.dart';
 import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
@@ -17,6 +18,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/api_client.dart';
 import '../services/mac_server.dart';
 import '../services/reading_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
@@ -26,12 +28,32 @@ import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
-/// The server's scan interval as it reports it ('' = only by hand).
-final _scheduleProvider = FutureProvider.autoDispose<String>((ref) async {
+/// When the server scans, as it reports it: the interval ('' = only by hand),
+/// and the hours without scans ('23:00-07:00', '' = none, null = an older
+/// server, which has none to choose).
+final _scheduleProvider =
+    FutureProvider.autoDispose<({String interval, String? quiet})>((ref) async {
   final r = await ref
       .watch(apiClientProvider)
-      .requestJson('GET', '/admin/scan/schedule');
-  return (r as Map)['interval'] as String? ?? '';
+      .requestJson('GET', '/admin/scan/schedule') as Map;
+  return (
+    interval: r['interval'] as String? ?? '',
+    quiet: r['quiet_hours'] as String?,
+  );
+}, retry: (_, _) => null);
+
+/// The disk space the server takes for what it can make again. Null from an
+/// older server.
+final _storageProvider =
+    FutureProvider.autoDispose<Map<String, dynamic>?>((ref) async {
+  try {
+    return await ref
+        .watch(apiClientProvider)
+        .requestJson('GET', '/library/storage') as Map<String, dynamic>;
+  } on ApiException catch (e) {
+    if (e.statusCode == 404) return null;
+    rethrow;
+  }
 }, retry: (_, _) => null);
 
 /// Read again each time the screen opens, and on coming back from another app
@@ -547,7 +569,7 @@ class _Section extends ConsumerWidget {
             ],
           ),
           if (s?.isUp ?? false)
-            const _ScheduleRow()
+            ...const [_ScheduleRow(), _QuietRow()]
           else
             const _Row(
                 label: _ScheduleRow.label,
@@ -662,6 +684,12 @@ class _Section extends ConsumerWidget {
         ],
       SettingsSection.advanced => [
           const BackupRow(),
+          if (s?.isUp ?? false)
+            const _StorageRow()
+          else
+            const _Row(
+                label: _StorageRow.label,
+                sub: 'Available while the server is running.'),
           _Row(label: 'Server log', trailing: [
             ShopButton('Show Logs', onPressed: () => _run(context, mac.showLogs)),
           ]),
@@ -717,7 +745,7 @@ class _ScheduleRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final schedule = ref.watch(_scheduleProvider);
-    final value = schedule.value;
+    final value = schedule.value?.interval;
     if (value == null) {
       return _Row(
         label: label,
@@ -744,6 +772,157 @@ class _ScheduleRow extends ConsumerWidget {
         );
         if (saved && context.mounted) ref.invalidate(_scheduleProvider);
       },
+    );
+  }
+}
+
+/// The hours in which no scan starts by itself, so that drives can sleep.
+class _QuietRow extends ConsumerWidget {
+  const _QuietRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final quiet = ref.watch(_scheduleProvider).value?.quiet;
+    if (quiet == null) return const SizedBox.shrink();
+    final hours = quiet.split('-');
+    final (from, to) = hours.length == 2 ? (hours[0], hours[1]) : ('', '');
+
+    Future<void> save(String value) async {
+      final saved = await MacSettingsScreen._run(
+        context,
+        () => ref.read(apiClientProvider).requestJson(
+            'PUT', '/admin/scan/schedule',
+            body: {'quiet_hours': value}),
+        failed: "Couldn't change the quiet hours.",
+      );
+      if (saved && context.mounted) ref.invalidate(_scheduleProvider);
+    }
+
+    String clock(int hour) => '${'$hour'.padLeft(2, '0')}:00';
+    // config.yaml can hold a time that isn't a whole hour.
+    List<String> times(String now, {String but = ''}) => {
+          for (var h = 0; h < 24; h++) clock(h),
+          if (now.isNotEmpty) now,
+        }.where((t) => t != but).toList()
+          ..sort();
+    String name(String time) {
+      final parts = time.split(':').map(int.tryParse).toList();
+      return parts.length == 2 && parts[0] != null && parts[1] != null
+          ? TimeOfDay(hour: parts[0]!, minute: parts[1]!).format(context)
+          : time;
+    }
+
+    return _Row(
+      label: 'Quiet hours',
+      sub: 'No scan starts by itself then, so your drives can sleep. One runs '
+          'right after.',
+      trailing: [
+        ShopPopup<String>(
+          semanticLabel: from.isEmpty ? 'Quiet hours' : 'Quiet hours from',
+          label: from.isEmpty ? 'Off' : name(from),
+          checked: {from},
+          items: [
+            const ShopMenuItem('', 'Off'),
+            for (final t in times(from, but: to)) ShopMenuItem(t, name(t)),
+          ],
+          onSelected: (v) {
+            if (v == from) return;
+            // The first choice gets a night's end, to change beside it.
+            final end = to.isNotEmpty
+                ? to
+                : clock((int.parse(v.isEmpty ? '0' : v.substring(0, 2)) + 8) %
+                    24);
+            save(v.isEmpty ? '' : '$v-$end');
+          },
+        ),
+        if (from.isNotEmpty) ...[
+          const _Value('to'),
+          ShopPopup<String>(
+            semanticLabel: 'Quiet hours to',
+            label: name(to),
+            checked: {to},
+            items: [
+              for (final t in times(to, but: from)) ShopMenuItem(t, name(t)),
+            ],
+            onSelected: (v) {
+              if (v != to) save('$from-$v');
+            },
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The disk space for covers and unpacked pages: how much, the most it may be,
+/// and Clear.
+class _StorageRow extends ConsumerWidget {
+  const _StorageRow();
+  static const label = 'Disk space';
+  static const _limits = [1, 2, 5, 10, 20, 50];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final storage = ref.watch(_storageProvider);
+    if (storage.isLoading && !storage.hasValue) {
+      return const _Row(label: label, sub: 'Loading…');
+    }
+    if (storage.hasError) {
+      return _Row(
+        label: label,
+        sub: "Couldn't load how much there is.",
+        trailing: [
+          ShopButton('Retry', onPressed: () => ref.invalidate(_storageProvider)),
+        ],
+      );
+    }
+    final s = storage.value;
+    if (s == null) return const SizedBox.shrink();
+    int bytes(String of) => (s[of] as num?)?.toInt() ?? 0;
+    final limit = (s['limit_gb'] as num?) ?? 0;
+
+    Future<bool> ask(String method, String failed, [Object? body]) async {
+      final done = await MacSettingsScreen._run(
+        context,
+        () => ref
+            .read(apiClientProvider)
+            .requestJson(method, '/library/storage', body: body),
+        failed: failed,
+      );
+      if (context.mounted) ref.invalidate(_storageProvider);
+      return done;
+    }
+
+    String gb(num n) => 'Pages up to ${n == n.roundToDouble() ? n.round() : n} GB';
+    return _Row(
+      label: label,
+      sub: 'Covers take ${formatBytes(bytes('covers'))}, unpacked pages '
+          '${formatBytes(bytes('pages'))}. LCS makes them again when they are '
+          'needed, so you lose nothing by clearing them.',
+      trailing: [
+        ShopPopup<num>(
+          semanticLabel: 'The most that unpacked pages may take',
+          label: gb(limit),
+          checked: {limit},
+          items: [
+            for (final n in {..._limits, limit}.toList()..sort())
+              ShopMenuItem<num>(n, gb(n)),
+          ],
+          onSelected: (v) {
+            if (v != limit) {
+              ask('PUT', "Couldn't change the limit.", {'limit_gb': v});
+            }
+          },
+        ),
+        ShopButton('Clear', onPressed: () async {
+          final messenger = ScaffoldMessenger.of(context);
+          if (await ask('DELETE', "Couldn't clear them. Try again.")) {
+            messenger.showSnackBar(const SnackBar(
+                content: Text('Cleared. Comics that are open keep their '
+                    'pages.')));
+          }
+        }),
+      ],
     );
   }
 }

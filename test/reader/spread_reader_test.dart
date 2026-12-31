@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/models/reader_settings.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/providers/series_layout_provider.dart';
 import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
@@ -227,14 +228,20 @@ void main() {
         server: server, tempDir: env, initialPage: 1, extraPrefs: doublePref);
     await settle(tester);
     final c = ProviderScope.containerOf(tester.element(find.byType(ReaderScreen)));
-    // Not awaited: save() PUTs over real HTTP, which only runs in runAsync.
-    c.read(settingsProvider.notifier).save(
-        c.read(settingsProvider).value!.copyWith(zoomMode: 'panels'));
+    tester.state<ReaderScreenState>(find.byType(ReaderScreen)).showChrome();
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.bySemanticsLabel('Reader settings'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.descendant(
+        of: find.byType(ReaderAaPanel), matching: find.text('Panels')));
     await tester.pump();
     await tester.pump();
     expect(find.text('Panels zoom uses single pages.'), findsOneWidget);
     await settle(tester);
-    expect(c.read(settingsProvider).value!.pageLayout, 'single');
+    expect(c.read(settingsProvider).value!.zoomMode, 'panels');
+    expect(c.read(seriesLayoutProvider).values, ['single']);
     expect(find.byType(SpreadReader), findsNothing);
     await disposeReader(tester);
   });

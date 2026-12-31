@@ -120,7 +120,7 @@ Future<_World> _pump(WidgetTester t, {SeriesDetail? detail, Widget? home}) async
         child: ValueListenableBuilder(
           valueListenable: atRootRoute,
           builder: (_, _, _) => Consumer(builder: (_, ref, _) {
-            _a = macMenuActions(ref);
+            _a = macMenuActions(ref, edit: EditItem.values.toSet());
             return child!;
           }),
         ),

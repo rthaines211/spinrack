@@ -7,7 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/providers/series_direction_provider.dart';
+import 'package:comic_reader_app/providers/series_layout_provider.dart';
 import 'package:comic_reader_app/providers/settings_provider.dart';
+import 'package:comic_reader_app/widgets/page_reader.dart';
 import 'package:comic_reader_app/widgets/reader_aa_panel.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/widgets/focus_tap.dart';
@@ -114,7 +116,9 @@ void main() {
     await key(tester, LogicalKeyboardKey.digit2, meta: true);
     final c =
         ProviderScope.containerOf(tester.element(find.byType(ReaderScreen)));
-    expect(c.read(settingsProvider).value!.pageLayout, 'double');
+    // This series' own (the folder's, here); Settings keep theirs.
+    expect(c.read(seriesLayoutProvider).values, ['double']);
+    expect(c.read(settingsProvider).value!.pageLayout, 'single');
     final view = tester.getRect(find.byType(SpreadReader));
     final shown = find
         .descendant(
@@ -124,11 +128,11 @@ void main() {
     expect(shown.length, 2);
 
     await key(tester, LogicalKeyboardKey.digit3, meta: true);
-    expect(c.read(settingsProvider).value!.readingMode, 'scroll');
+    expect(c.read(seriesLayoutProvider).values, ['scroll']);
     expect(find.byType(ScrollReader), findsOneWidget);
     await key(tester, LogicalKeyboardKey.digit1, meta: true);
-    expect(c.read(settingsProvider).value!.readingMode, 'page');
-    expect(c.read(settingsProvider).value!.pageLayout, 'single');
+    expect(c.read(seriesLayoutProvider).values, ['single']);
+    expect(find.byType(PageReader), findsOneWidget);
     expect(find.byType(SpreadReader), findsNothing);
     await disposeReader(tester);
   });
@@ -318,7 +322,7 @@ void main() {
 
     // Another Aa setting leaves the override and the global value alone.
     await pick('Two Pages');
-    expect(c.read(settingsProvider).value!.pageLayout, 'double');
+    expect(c.read(seriesLayoutProvider), {'S': 'double'});
     expect(c.read(seriesDirectionProvider), {'S': 'rtl'});
     expect(c.read(settingsProvider).value!.readingDirection, 'ltr');
     await disposeReader(tester);
@@ -335,7 +339,7 @@ void main() {
     await settle(tester);
     final c = h.containerOf(tester);
     await key(tester, LogicalKeyboardKey.digit2, meta: true);
-    expect(c.read(settingsProvider).value!.pageLayout, 'double');
+    expect(c.read(seriesLayoutProvider), {'S': 'double'});
     expect(c.read(seriesDirectionProvider), {'S': 'rtl'});
     await key(tester, LogicalKeyboardKey.digit1, meta: true);
     expect(c.read(seriesDirectionProvider), {'S': 'rtl'});

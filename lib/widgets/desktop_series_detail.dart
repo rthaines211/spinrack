@@ -34,6 +34,7 @@ import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'missing_issue_slot.dart' show DashedFramePainter;
+import 'page_ahead.dart';
 import 'same_number.dart';
 import 'say_found.dart';
 import 'series_menu.dart';
@@ -507,7 +508,16 @@ class _About extends ConsumerWidget {
     final sources = ref.watch(detailSourcesProvider(d.id)).value;
     final missing = missingFrom(d, sources);
     final quiet = TextStyle(fontSize: 13, height: 1.35, color: c.t2);
-    return SingleChildScrollView(
+    final page = resume?.currentPage ?? 0;
+    return PageAhead(
+      seriesId: d.id,
+      comicId: resume == null ||
+              page >= (resume.totalPages ?? page + 1) ||
+              offlineFolderOfIssue(d, resume, ref.watch(macFoldersProvider)) != null
+          ? null
+          : resume.id,
+      page: page,
+      child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 4, 22, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -649,7 +659,7 @@ class _About extends ConsumerWidget {
           ],
         ],
       ),
-    );
+    ));
   }
 }
 

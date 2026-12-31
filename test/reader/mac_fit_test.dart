@@ -290,6 +290,7 @@ void main() {
       final calls = <MethodCall>[];
       Object? answer = true;
       messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'isFullScreen') return false;
         calls.add(call);
         return answer;
       });
