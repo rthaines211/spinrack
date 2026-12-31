@@ -8,8 +8,10 @@ import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/smart_filter_provider.dart';
+import 'package:comic_reader_app/providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _Collections extends CollectionsNotifier {
   @override
@@ -30,7 +32,10 @@ void main() {
   late ProviderContainer c;
   setUp(() async {
     isMac = true;
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     c = ProviderContainer(overrides: [
+      sharedPrefsProvider.overrideWithValue(prefs),
       hiddenDestinationsProvider.overrideWith((ref) => ref.watch(_hidden)),
       macNoFoldersProvider.overrideWithValue(false),
       collectionsProvider.overrideWith(_Collections.new),
