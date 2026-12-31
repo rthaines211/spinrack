@@ -1,19 +1,37 @@
+/// What a device read last (`GET /now`). Never a comic in private reading.
+typedef DeviceRead = ({DateTime at, String title, bool reading});
+
 /// A device that has signed in to an LCS server (`GET /devices/seen`).
 class SeenDevice {
   final String id, name, userAgent;
   final DateTime lastSeen;
+
+  /// Null when it hasn't read, or when nobody asked.
+  final DeviceRead? read;
   const SeenDevice(
       {required this.id,
       required this.name,
       required this.lastSeen,
-      this.userAgent = ''});
+      this.userAgent = '',
+      this.read});
 
   factory SeenDevice.fromJson(Map<String, dynamic> j) => SeenDevice(
         id: j['id'] as String? ?? '',
         name: j['name'] as String? ?? '',
         userAgent: j['user_agent'] as String? ?? '',
         lastSeen: DateTime.parse(j['last_seen'] as String).toLocal(),
+        read: switch (j['read']) {
+          {'at': final String at} && final Map r => (
+              at: DateTime.parse(at).toLocal(),
+              title: r['title'] as String? ?? '',
+              reading: r['reading'] as bool? ?? false
+            ),
+          _ => null,
+        },
       );
+
+  SeenDevice withRead(DeviceRead? read) => SeenDevice(
+      id: id, name: name, lastSeen: lastSeen, userAgent: userAgent, read: read);
 
   /// Whether it said what it is. Older SpinRacks don't, and the server
   /// then puts its user agent ("Dart/3.11 (dart:io)") in [name].

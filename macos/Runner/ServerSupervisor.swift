@@ -100,6 +100,13 @@ final class ServerSupervisor {
     private var polling = false
     private var unanswered = 0
     private var hasAnswered = false // this helper, so far
+    /// It has been starting for a minute: "silent" without a word from it, "preparing" when it
+    /// says itself that it isn't ready (a large library after an update).
+    private var slowStart: String?
+    /// Runs each time the server has answered, for what wants to ask it more (Notifier).
+    var onAnswer: () -> Void = {}
+    private var macName = ""
+    private lazy var times = FolderTimes(defaults: defaults)
     /// When a server that had stopped answering was last started again; nil once the user said OK.
     private var frozeAt: Date?
 
@@ -134,6 +141,7 @@ final class ServerSupervisor {
         var mindHidden = 30.0
         var frozenPolls = 8      // unanswered in a row
         var retry = 1.0          // times `backoff`
+        var slowStart = 60.0     // a server that starts and says nothing for this long needs a word
         var portRefused = 60.0   // before a port is tried again that looks free and isn't
         var tell = 15.0          // the server has this long to take other folders
         var restore = 30.0       // a stopped helper that is still there then holds up a restore
@@ -311,16 +319,21 @@ final class ServerSupervisor {
                         "share": f.found.share != nil,
                         "connecting": connecting.contains(f.path),
                         "why": f.online ? NSNull() : why(f).map { $0 as Any } ?? NSNull(),
+                        "offlineSince": f.online ? NSNull() : times.away[f.path].map { Int($0 * 1000) as Any } ?? NSNull(),
+                        "lastSeen": f.online ? NSNull() : times.seen[f.path].map { Int($0 * 1000) as Any } ?? NSNull(),
                         // Unknown until the background check is done: never stat a share here.
                         "writable": c?.writable ?? true,
                         "hasComics": c.map { $0.hasComics as Any } ?? NSNull(),
                         "loose": c?.loose ?? false,
                         "denied": c?.denied.map { $0 as Any } ?? NSNull()]
             },
+            "macName": macName,
+            "slowStart": slowStart.map { $0 as Any } ?? NSNull(),
             "announced": announced,
             "keepDockIcon": defaults.bool(forKey: Self.dockKey),
             "notifyProblems": Notifier.isOn(Notifier.problemsKey, defaults),
             "notifyNewComics": Notifier.isOn(Notifier.newComicsKey, defaults),
+            "notifyNewDevices": Notifier.isOn(Notifier.newDevicesKey, defaults),
             "notificationsDenied": notificationsDenied,
             "lastScan": lastScan.map { $0 as Any } ?? NSNull(),
             "scanned": scanned,
@@ -330,7 +343,10 @@ final class ServerSupervisor {
             "settingsAside": defaults.string(forKey: Self.settingsAsideKey).map { $0 as Any } ?? NSNull(),
             "suggestedPort": suggestedPort.map { $0 as Any } ?? NSNull(),
             "portHolder": suggestedPort == nil ? NSNull() : portHolder.map {
-                switch $0 { case .account(let name): name as Any; case .lcs: "" as Any }
+                switch $0 { case .account(let name): name as Any; case .lcs: "" as Any; case .app: NSNull() as Any }
+            } ?? NSNull(),
+            "portApp": suggestedPort == nil ? NSNull() : portHolder.map {
+                if case .app(let name) = $0 { name as Any } else { NSNull() as Any }
             } ?? NSNull(),
             "problem": problem.map { $0.rawValue as Any } ?? NSNull(),
             "gaveUp": problem == .crash && gaveUp,
@@ -356,10 +372,13 @@ final class ServerSupervisor {
     /// past five seconds. One that is still there then has been told to end and does so when
     /// its drive lets go; the next LCS waits for it.
     func stop(quitting: Bool = false) {
+        let wantedBefore = wantRunning
         wantRunning = false
         if proc != nil { stoppedAt = Date() }
+        if wantedBefore { noteTimes(now: true) }
         startAfterLook = false
         waitingSince = nil
+        slowStart = nil
         minder?.invalidate()
         killHelper(quitting: quitting)
         state = .stopped
@@ -602,7 +621,7 @@ final class ServerSupervisor {
     func setComicVineKey(_ key: String) -> Bool {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Keychain.setPassword(k, service: keychainService, account: Keychain.comicVineAccount) else {
-            note("could not save the ComicVine key to the keychain")
+            note("could not \(k.isEmpty ? "remove the ComicVine key from" : "save the ComicVine key to") the keychain")
             return false
         }
         settingChanged()
@@ -938,7 +957,8 @@ final class ServerSupervisor {
             proc = pr
             moved = [:]
             try? "\(pr.processIdentifier)\n".write(to: pidURL, atomically: true, encoding: .utf8)
-            unanswered = 0; hasAnswered = false
+            unanswered = 0; hasAnswered = false; slowStart = nil
+            macName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
             activePort = p
             ReadingServer(defaults: defaults, keychainService: keychainService,
                           dir: support.appendingPathComponent("claude")).follow(port: p, password: password ?? "")
@@ -996,6 +1016,7 @@ final class ServerSupervisor {
         switch holder {
         case .account(let name): "LCS already runs in \(name)’s account on this Mac, on port \(port)."
         case .lcs: "Another LCS on this Mac uses port \(port)."
+        case .app(let name): "\(name) uses port \(port)."
         }
     }
 
@@ -1250,6 +1271,7 @@ final class ServerSupervisor {
         }
         if bms != bookmarks { bookmarks = bms }
         for f in folders where f.online && f.found.url != nil { remember(f.bookmark, at: f.path) }
+        noteTimes()
         checkFolders()
         if startAfterLook {
             startAfterLook = false
@@ -1291,10 +1313,17 @@ final class ServerSupervisor {
         minder = every(mindEvery) { $0.mind() }
     }
 
+    /// When each folder was last there, for "Offline since".
+    private func noteTimes(now: Bool = false) {
+        times.note(folders.map { ($0.path, $0.online, $0.found.network ? lastAnswer[$0.path] : nil) },
+                   at: Date(), saveSeen: now)
+    }
+
     /// Now and then: do the shares still answer, and is a lost one back?
     private func mind() {
         guard wantRunning, !asleep else { return }
         let now = Date()
+        noteTimes()
         for f in folders where silent.contains(f.path) || (f.online && f.found.network) {
             if let bad = badSince[f.path], now.timeIntervalSince(bad) >= patience.error { lost(f.path) }
             if let p = probes[f.path] {
@@ -1583,7 +1612,11 @@ final class ServerSupervisor {
         hasAnswered = true
         pacePolls()
         guard (resp as? HTTPURLResponse)?.statusCode == 200,
-              let s = try? JSONDecoder().decode(ScanStatus.self, from: data) else { return }
+              let s = try? JSONDecoder().decode(ScanStatus.self, from: data) else {
+            return stillStarting((resp as? HTTPURLResponse)?.statusCode == 503 ? "preparing" : "silent")
+        }
+        slowStart = nil
+        defer { onAnswer() }
         tuckedAnnuals = s.tucked_annuals
         let next: State = s.is_scanning ? .scanning : .running
         let recovered = problem != folderProblem
@@ -1626,12 +1659,21 @@ final class ServerSupervisor {
     /// answered yet: an update of a large library takes its time before that.
     private func unansweredPoll() {
         unanswered += 1
+        if !hasAnswered { stillStarting("silent") }
         guard hasAnswered, unanswered >= patience.frozenPolls else { return pacePolls() }
         note("the server stopped answering; starting it again")
         frozeAt = Date()
         stoppedAt = Date()
         killHelper()
         failed("The server stopped answering.")
+    }
+
+    /// "Opening" for a minute: from then on the page says why, and what helps.
+    private func stillStarting(_ why: String) {
+        guard state == .starting, slowStart != why, Date().timeIntervalSince(startedAt) >= patience.slowStart else { return }
+        slowStart = why
+        note("still starting after \(Int(Date().timeIntervalSince(startedAt))) seconds (\(why))")
+        changed()
     }
 
     /// The user has seen that the server was started again.

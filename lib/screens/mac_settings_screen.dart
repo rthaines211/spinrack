@@ -15,6 +15,7 @@ import '../providers/accent_provider.dart';
 import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_data_file_provider.dart';
+import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
@@ -346,17 +347,23 @@ class _Section extends ConsumerWidget {
         : null;
     final refused = hasKey && ref.watch(macKeyRefusedProvider);
 
+    String? shortPassword(String v) => v.trim().length < 6
+        ? 'That is short, so someone on your network could guess it.'
+        : null;
+
     Future<void> changePassword() async {
-      final v = await _ask(context,
+      final v = (await _ask(context,
           title: 'Change the password?',
           note: 'Every connected device needs the new password before it can '
               'read again. The server restarts.',
           action: 'Change Password',
           check: (v) => v.trim().isEmpty
               ? 'Enter a password.'
-              : v == s?.guestPassword
+              : v.trim() == s?.guestPassword
                   ? "That's the guest password. Use another."
-                  : null);
+                  : null,
+          warn: shortPassword,
+          suggest: mac.suggestPassword))?.trim();
       if (v == null || v == s?.password || !context.mounted) return;
       final saved = await _run(context, () => mac.setPassword(v),
           failed: "Your Mac's keychain didn't save the new password. The old "
@@ -367,7 +374,7 @@ class _Section extends ConsumerWidget {
     }
 
     Future<void> changeGuests() async {
-      final v = await _ask(context,
+      final v = (await _ask(context,
           title: 'Guest password',
           note: 'A guest types it in SpinRack instead of yours. Guests read '
               "everything and can't rename, match or delete, or change your "
@@ -377,9 +384,11 @@ class _Section extends ConsumerWidget {
           initial: s?.guestPassword ?? '',
           check: (v) => v.trim().isEmpty
               ? 'Enter a password.'
-              : v == s?.password
+              : v.trim() == s?.password
                   ? 'Use another than your own, or guests can change everything.'
-                  : null);
+                  : null,
+          warn: shortPassword,
+          suggest: mac.suggestPassword))?.trim();
       if (v == null || v == s?.guestPassword || !context.mounted) return;
       await _run(context, () => mac.setGuestPassword(v),
           failed: "Couldn't save the guest password. Try again.");
@@ -406,6 +415,15 @@ class _Section extends ConsumerWidget {
     }
 
     Future<void> removeKey() async {
+      if (!await confirmShop(context,
+          title: 'Remove the ComicVine key?',
+          body: 'LCS stops looking up new series on ComicVine. The details it '
+              'has already stay. You can add the key again.',
+          action: 'Remove',
+          danger: true)) {
+        return;
+      }
+      if (!context.mounted) return;
       await _run(context, () => mac.setComicVineKey(''),
           failed: "Couldn't remove the key. Try again.");
       ref.invalidate(macHasKeyProvider);
@@ -463,6 +481,12 @@ class _Section extends ConsumerWidget {
                   onChanged: (on) => _run(
                       context, () => mac.setNotify(MacNotice.problems, on)),
                 ),
+                _Check(
+                  label: 'A new device connects',
+                  value: s?.notifyNewDevices ?? true,
+                  onChanged: (on) => _run(
+                      context, () => mac.setNotify(MacNotice.newDevices, on)),
+                ),
                 if (s?.notificationsDenied ?? false)
                   ShopButton('Open Settings',
                       onPressed: () =>
@@ -504,6 +528,7 @@ class _Section extends ConsumerWidget {
               ]),
         ],
       SettingsSection.server => [
+          if (s?.isUp ?? false) const _DevicesRow(),
           _Row(label: 'Password', trailing: [
             ShopButton('Change…', onPressed: s == null ? null : changePassword),
           ]),
@@ -778,6 +803,44 @@ class _UpdatesRow extends ConsumerWidget {
           if (context.mounted) ref.invalidate(_updatesProvider);
         }),
       ],
+    );
+  }
+}
+
+/// Who reads from this Mac, the last one first.
+class _DevicesRow extends ConsumerStatefulWidget {
+  static const _most = 8;
+  const _DevicesRow();
+
+  @override
+  ConsumerState<_DevicesRow> createState() => _DevicesRowState();
+}
+
+class _DevicesRowState extends ConsumerState<_DevicesRow> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(connectedDevicesProvider.notifier).refresh();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final devices = ref.watch(connectedDevicesProvider);
+    if (devices == null) return const SizedBox.shrink();
+    final more = devices.length - _DevicesRow._most;
+    return _Row(
+      label: 'Devices',
+      sub: [
+        for (final d in byLastRead(devices).take(_DevicesRow._most))
+          '${d.shownName}: ${lastReadLine(context, d)}',
+        if (more > 0) 'and $more more',
+        if (devices.isEmpty)
+          'No iPad or iPhone has connected in the last month.'
+        else
+          "One you don't know? Change the password.",
+      ].join('\n'),
     );
   }
 }
@@ -1273,6 +1336,8 @@ Future<String?> _ask(
   required String action,
   required String? Function(String) check,
   Future<void> Function(String)? save,
+  String? Function(String)? warn,
+  Future<String> Function()? suggest,
   String initial = '',
 }) =>
     showShopDialog<String>(
@@ -1284,6 +1349,8 @@ Future<String?> _ask(
           action: action,
           check: check,
           save: save,
+          warn: warn,
+          suggest: suggest,
           initial: initial),
     );
 
@@ -1293,6 +1360,12 @@ class _AskDialog extends StatefulWidget {
 
   /// Done before the dialog closes; what it throws is shown in the form.
   final Future<void> Function(String)? save;
+
+  /// What speaks against the text, though it can be used: a second press does.
+  final String? Function(String)? warn;
+
+  /// Makes a text for people who don't want to think of one.
+  final Future<String> Function()? suggest;
   const _AskDialog({
     required this.title,
     required this.note,
@@ -1300,6 +1373,8 @@ class _AskDialog extends StatefulWidget {
     required this.check,
     required this.initial,
     this.save,
+    this.warn,
+    this.suggest,
   });
 
   @override
@@ -1318,10 +1393,30 @@ class _AskDialogState extends State<_AskDialog> {
 
   bool _saving = false;
 
+  /// The text that was warned about.
+  String? _warned;
+
+  Future<void> _suggest() async {
+    try {
+      final text = await widget.suggest!();
+      if (!mounted) return;
+      setState(() {
+        _error = _warned = null;
+        _text.text = text;
+      });
+    } catch (e) {
+      debugPrint('mac settings: $e');
+    }
+  }
+
   Future<void> _submit() async {
     if (_saving) return;
     final value = _text.text;
     var error = widget.check(value);
+    if (error == null && value != _warned) {
+      error = widget.warn?.call(value);
+      _warned = error == null ? null : value;
+    }
     if (error == null && widget.save != null) {
       _saving = true;
       try {
@@ -1358,8 +1453,17 @@ class _AskDialogState extends State<_AskDialog> {
                 enableSuggestions: false,
                 style: TextStyle(color: context.scheme.tx),
                 decoration: InputDecoration(errorText: _error, errorMaxLines: 3),
+                onChanged: (v) {
+                  if (_warned != null && v != _warned) {
+                    setState(() => _error = _warned = null);
+                  }
+                },
                 onSubmitted: (_) => _submit(),
               ),
+              if (widget.suggest != null) ...[
+                const SizedBox(height: 10),
+                ShopButton('Suggest One', onPressed: _suggest),
+              ],
             ],
           ),
         ),
@@ -1367,7 +1471,9 @@ class _AskDialogState extends State<_AskDialog> {
           TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancel')),
-          FilledButton(onPressed: _submit, child: Text(widget.action)),
+          FilledButton(
+              onPressed: _submit,
+              child: Text(_warned == null ? widget.action : 'Use It Anyway')),
         ],
       );
 }

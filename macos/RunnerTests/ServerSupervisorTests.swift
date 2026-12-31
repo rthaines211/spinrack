@@ -1292,6 +1292,39 @@ final class ServerSupervisorTests: XCTestCase {
         }
     }
 
+    func testTheAppOnAPortIsReadFromLsof() {
+        let found = Ports.listeners("p501\ncDocker\\x20Desktop\nf12\np77\ncnode\nf3\nf4\n")
+        XCTAssertEqual(found.map(\.pid), [501, 77])
+        XCTAssertEqual(found.map(\.command), ["Docker Desktop", "node"])
+        XCTAssertTrue(Ports.listeners("").isEmpty)
+        XCTAssertEqual(ServerSupervisor.taken(8081, by: .app("Docker Desktop")), "Docker Desktop uses port 8081.")
+    }
+
+    func testAnotherAppOnThePortIsNamed() throws {
+        let port = ServerSupervisor.nextFreePort(after: 18800)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+        p.arguments = ["-lk", "127.0.0.1", "\(port)"]
+        try p.run()
+        defer { p.terminate() }
+        for _ in 0..<50 where Ports.free(port) { usleep(50_000) }
+        XCTAssertEqual(Ports.holder(of: port), .app("nc"))
+    }
+
+    func testASlowStartIsSaidUntilTheServerAnswers() async throws {
+        try recordArguments() // it never answers
+        let s = make()
+        s.patience.poll = 0.1
+        s.patience.slowStart = 0.3
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        XCTAssertTrue(s.status()["slowStart"] is NSNull)
+        for _ in 0..<100 where s.status()["slowStart"] is NSNull { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(s.status()["slowStart"] as? String, "silent")
+        s.stop()
+        XCTAssertTrue(s.status()["slowStart"] is NSNull)
+    }
+
     private func hold(_ port: Int, _ family: Int32, _ address: String) throws -> Int32 {
         let fd = socket(family, SOCK_STREAM, 0)
         var bound: Int32 = -1

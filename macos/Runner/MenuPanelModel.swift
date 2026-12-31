@@ -90,7 +90,7 @@ final class MenuPanelModel: ObservableObject {
     var code: String? {
         guard status.isUp, let url = status.urls.first else { return nil }
         guard passwordInCode else { return url }
-        return codeShown ? PanelWords.code(url: url, password: password) : nil
+        return codeShown ? PanelWords.code(url: url, password: password, name: status.macName) : nil
     }
 
     /// The server forgets its last scan when it restarts; the window keeps it.
@@ -106,7 +106,7 @@ final class MenuPanelModel: ObservableObject {
         switch action {
         case .start: supervisor.restart() // also clears the failure count
         case .retry: supervisor.retry()
-        case .stop: supervisor.stop()
+        case .stop: stop()
         case .usePort(let p):
             supervisor.usePort(p)
             tab = .devices // the code there has the new address
@@ -116,6 +116,21 @@ final class MenuPanelModel: ObservableObject {
             close()
             NSWorkspace.shared.open(supervisor.logURL)
         }
+    }
+
+    /// Asks first while someone reads, as the window does.
+    private func stop() {
+        if let question = PanelWords.stopQuestion(devices) {
+            close()
+            let alert = NSAlert()
+            alert.messageText = "Stop the server?"
+            alert.informativeText = question
+            alert.addButton(withTitle: "Stop")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        supervisor.stop()
     }
 
     func copy(_ text: String) {

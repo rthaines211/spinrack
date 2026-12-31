@@ -88,6 +88,33 @@ class SeriesScan {
       );
 }
 
+/// How the last scan of one comics folder went, or goes.
+class FolderScan {
+  final String path;
+  final bool running, failed, stopped;
+
+  /// The server had to look through every folder after all: comics had moved.
+  final bool wholeLibrary;
+  final int newIssues;
+  const FolderScan({
+    required this.path,
+    this.running = false,
+    this.failed = false,
+    this.stopped = false,
+    this.wholeLibrary = false,
+    this.newIssues = 0,
+  });
+
+  factory FolderScan.fromJson(Map<String, dynamic> json) => FolderScan(
+        path: json['path'] as String? ?? '',
+        running: json['running'] as bool? ?? false,
+        failed: json['failed'] as bool? ?? false,
+        stopped: json['stopped'] as bool? ?? false,
+        wholeLibrary: json['whole_library'] as bool? ?? false,
+        newIssues: json['new_issues'] as int? ?? 0,
+      );
+}
+
 /// How a check of every page goes. What it finds is in [ScanStatus.unreadable].
 class PageCheck {
   /// never, running, waiting, stopped or done.
@@ -182,6 +209,22 @@ class ScanStatus {
   /// Null when no series was scanned by itself since the server started.
   final SeriesScan? seriesScan;
 
+  /// The same for one comics folder.
+  final FolderScan? folderScan;
+
+  /// The last scan was stopped by someone.
+  final bool stopped;
+
+  /// When the server scans by itself next; null when it doesn't, or when
+  /// [saysNext] is off.
+  final DateTime? nextScanAt;
+
+  /// A scan is due and starts once this Mac is plugged in.
+  final bool waitsForPower;
+
+  /// Whether this LCS says when the next scan is: older ones don't.
+  final bool saysNext;
+
   /// Whether this LCS can say why a comic isn't listed: older ones can't.
   final bool saysWhy;
 
@@ -205,6 +248,11 @@ class ScanStatus {
     this.skippedFolders = const [],
     this.cloudFolders = const [],
     this.seriesScan,
+    this.folderScan,
+    this.stopped = false,
+    this.nextScanAt,
+    this.waitsForPower = false,
+    this.saysNext = false,
     this.saysWhy = false,
   });
 
@@ -253,6 +301,15 @@ class ScanStatus {
         final Map<String, dynamic> s => SeriesScan.fromJson(s),
         _ => null,
       },
+      folderScan: switch (json['folder_scan']) {
+        final Map<String, dynamic> s => FolderScan.fromJson(s),
+        _ => null,
+      },
+      stopped: json['stopped'] as bool? ?? false,
+      nextScanAt:
+          DateTime.tryParse(json['next_scan_at'] as String? ?? '')?.toLocal(),
+      waitsForPower: json['waits_for_power'] as bool? ?? false,
+      saysNext: json.containsKey('next_scan_at'),
       saysWhy: json.containsKey('skipped_folders'),
     );
   }
