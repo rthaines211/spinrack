@@ -224,9 +224,11 @@ class _Api extends ApiClient {
         tuckedAnnuals: tucked,
         found: found,
         skippedFolders: skipped,
+        cloudFolders: cloud,
         saysWhy: saysWhy);
   }
 
+  List<SkippedFolder> cloud = const [];
   PageCheck? check;
   @override
   Future<PageCheck> pageCheck([String method = 'GET']) async {
@@ -860,6 +862,23 @@ void main() {
       expect(mac.calls, contains('reveal /Users/me/Comics/1'));
       expect(t.takeException(), isNull);
     });
+  });
+
+  testWidgets('comics that are only in a cloud are named, with what to do',
+      (t) async {
+    final s = ScanStatus.fromJson({
+      'cloud_folders': [
+        {'path': '/Users/me/iCloud/Saga', 'comics': 3, 'text': 'Keep them.'}
+      ],
+    });
+    final (mac, _) = await _pump(t, _status(),
+        api: _Api()..cloud = s.cloudFolders);
+    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text("Comics in /Users/me/iCloud/Saga aren't on this Mac"),
+        findsOneWidget);
+    expect(find.text('Keep them.'), findsOneWidget);
+    await t.tap(find.text('Show in Finder').first);
+    expect(mac.calls, contains('reveal /Users/me/iCloud/Saga'));
   });
 
   group('checking every page', () {

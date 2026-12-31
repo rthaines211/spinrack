@@ -9,10 +9,14 @@ import SystemConfiguration
 final class ServerSupervisor {
     nonisolated static let appSupport = FileManager.default
         .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("SpinRack")
+    /// What macOS calls the server, in Activity Monitor and in the firewall's question.
+    nonisolated static let helperName = "LCS Server"
+    /// Its name in LCS 1.3 and before: one of those can still be there after an update.
+    nonisolated static let helperNames = [helperName, "gutter-server"]
     static let shared = ServerSupervisor(
         support: appSupport,
         defaults: .standard,
-        helperURL: Bundle.main.url(forAuxiliaryExecutable: "gutter-server"),
+        helperURL: Bundle.main.url(forAuxiliaryExecutable: helperName),
         keychainService: Keychain.appService)
 
     enum State: String { case stopped, starting, running, scanning, offline }
@@ -47,7 +51,7 @@ final class ServerSupervisor {
     private var scanned = 0, total = 0
     /// When the last scan ended, as the server writes it: only to tell one scan from the next.
     /// One that starts and ends between two polls shows in nothing else.
-    private var lastScan: String?
+    private(set) var lastScan: String?
     private var tuckedAnnuals: Int? // nil until the server says
     private var suggestedPort: Int?
     /// Background folder checks by path; cleared when the folder list changes.
@@ -83,6 +87,15 @@ final class ServerSupervisor {
     private(set) var stoppedAt: Date?
     private var scoped: [URL] = [] // security scope held while the helper runs
     private var poller: Timer?
+    /// Who can see what the server does: nobody while only the menu bar icon is there. Then
+    /// LCS looks less often, and the Mac's processor can rest.
+    enum Viewer { case window, panel }
+    private var viewers: Set<Viewer> = [.window]
+    var isWatched: Bool { !viewers.isEmpty }
+    /// How often the server has stopped by itself, since LCS opened.
+    private var stops = 0
+    /// macOS doesn't show LCS's notifications (Notifier).
+    var notificationsDenied = false { didSet { if notificationsDenied != oldValue { changed() } } }
     private var observers: [() -> Void] = []
     private var polling = false
     private var unanswered = 0
@@ -117,6 +130,8 @@ final class ServerSupervisor {
         var reconnect = 180.0
         var eject = 15.0         // an eject that hasn't happened by then isn't going to
         var poll = 5.0
+        var pollHidden = 30.0    // while nobody sees it
+        var mindHidden = 30.0
         var frozenPolls = 8      // unanswered in a row
         var retry = 1.0          // times `backoff`
         var portRefused = 60.0   // before a port is tried again that looks free and isn't
@@ -166,7 +181,9 @@ final class ServerSupervisor {
          writePassword: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.setPassword($0, service: $1) },
          replaceStored: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.replacePassword($0, service: $1) }) {
         self.drives = drives
-        self.isOldHelper = isOldHelper ?? { Self.isOrphan($0, named: helperURL?.lastPathComponent ?? "") }
+        self.isOldHelper = isOldHelper ?? { pid in
+            (Self.helperNames + [helperURL?.lastPathComponent ?? ""]).contains { Self.isOrphan(pid, named: $0) }
+        }
         self.support = support
         self.defaults = defaults
         self.helperURL = helperURL
@@ -216,6 +233,63 @@ final class ServerSupervisor {
     func observe(_ f: @escaping () -> Void) { observers.append(f) }
     private func changed() { observers.forEach { $0() } }
 
+    // MARK: only the menu bar icon
+
+    /// The window or the panel can be seen, or can't any more. Coming back, everything is
+    /// asked at once.
+    func sees(_ viewer: Viewer, _ on: Bool) {
+        let was = isWatched
+        if on { viewers.insert(viewer) } else { viewers.remove(viewer) }
+        guard isWatched != was else { return }
+        pacePolls()
+        if minder?.isValid == true { startMinding() }
+        if isWatched, proc != nil {
+            Task { await poll() }
+            mind()
+        }
+    }
+
+    /// Fast also until it has answered, and when it doesn't: a crash or a hang is noticed as
+    /// soon as before.
+    private var pollEvery: TimeInterval {
+        isWatched || !hasAnswered || unanswered > 0 ? patience.poll : patience.pollHidden
+    }
+    private var mindEvery: TimeInterval { isWatched ? patience.mind : patience.mindHidden }
+
+    /// macOS wakes up once for several timers when they may be late.
+    private func every(_ seconds: TimeInterval, _ f: @escaping @MainActor (ServerSupervisor) -> Void) -> Timer {
+        let t = Timer.scheduledTimer(withTimeInterval: seconds, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { f(self) } }
+        }
+        if !isWatched { t.tolerance = seconds / 5 }
+        return t
+    }
+
+    private func pacePolls() {
+        guard let poller, poller.isValid, poller.timeInterval != pollEvery else { return }
+        poller.invalidate()
+        self.poller = every(pollEvery) { s in Task { await s.poll() } }
+    }
+
+    // MARK: settings of the Mac's side
+
+    func setNotify(_ key: String, _ on: Bool) {
+        defaults.set(on, forKey: key)
+        changed()
+    }
+
+    nonisolated static let dockKey = "keepDockIcon"
+    func setKeepDockIcon(_ on: Bool) {
+        defaults.set(on, forKey: Self.dockKey)
+        changed()
+    }
+
+    /// What a notification can be about.
+    var noticeFacts: ProblemNotices.Facts {
+        .init(offline: wantRunning ? folders.filter { !$0.online && !ejected.contains($0.path) }.map(\.path) : [],
+              server: problem == .offline ? nil : problem?.rawValue, stops: stops)
+    }
+
     func status() -> [String: Any] {
         [
             "state": state.rawValue,
@@ -244,6 +318,10 @@ final class ServerSupervisor {
                         "denied": c?.denied.map { $0 as Any } ?? NSNull()]
             },
             "announced": announced,
+            "keepDockIcon": defaults.bool(forKey: Self.dockKey),
+            "notifyProblems": Notifier.isOn(Notifier.problemsKey, defaults),
+            "notifyNewComics": Notifier.isOn(Notifier.newComicsKey, defaults),
+            "notificationsDenied": notificationsDenied,
             "lastScan": lastScan.map { $0 as Any } ?? NSNull(),
             "scanned": scanned,
             "total": total,
@@ -961,9 +1039,9 @@ final class ServerSupervisor {
     /// What stays wrong while the server is up.
     private var folderProblem: Problem? { folders.contains { !$0.online } ? .offline : nil }
 
-    /// No inherited GUTTER_* (auth, writeback): only the app's settings apply.
+    /// No inherited GUTTER_* (auth, writeback) or LCS_*: only the app's settings apply.
     func helperEnvironment() -> [String: String] {
-        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GUTTER_") }
+        var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GUTTER_") && !$0.key.hasPrefix("LCS_") }
         env["GUTTER_PASSWORD"] = password ?? ""
         if let k = comicVineKey() { env["GUTTER_COMICVINE_KEY"] = k }
         if let g = guestPassword { env["GUTTER_GUEST_PASSWORD"] = g }
@@ -972,6 +1050,7 @@ final class ServerSupervisor {
         if !moved.isEmpty, let moves = try? JSONSerialization.data(withJSONObject: moved) {
             env["LCS_MOVED"] = String(decoding: moves, as: UTF8.self)
         }
+        if !AppDelegate.underTest, let app = Reopening.app(.main, defaults) { env["LCS_REOPEN"] = app }
         env["LCS_APP"] = "1" // no settings site in the browser: this app has all of it
         return env
     }
@@ -1002,6 +1081,7 @@ final class ServerSupervisor {
         guard wantRunning else { return }
         if Date().timeIntervalSince(startedAt) > 60 { failures = 0 }
         failures += 1
+        stops += 1
         problem = .crash
         guard !gaveUp else {
             detail = "\(why) LCS tried five times and has stopped trying."
@@ -1200,9 +1280,7 @@ final class ServerSupervisor {
 
     private func startMinding() {
         minder?.invalidate()
-        minder = Timer.scheduledTimer(withTimeInterval: patience.mind, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.mind() }
-        }
+        minder = every(mindEvery) { $0.mind() }
     }
 
     /// Now and then: do the shares still answer, and is a lost one back?
@@ -1369,7 +1447,7 @@ final class ServerSupervisor {
     private func volumeUnmounted(_ vol: String) {
         let on = folders.map(\.path).filter { Drives.inside($0, vol) }
         // A share that was fine until now was taken away by someone; a lost one is silent first.
-        for path in on where Date().timeIntervalSince(lastAnswer[path] ?? .distantPast) < patience.askEvery + patience.mind + 2 {
+        for path in on where Date().timeIntervalSince(lastAnswer[path] ?? .distantPast) < patience.askEvery + mindEvery * 1.2 + 2 {
             ejected.insert(path)
         }
         on.forEach { silent.remove($0); probes[$0] = nil; lastAnswer[$0] = nil; badSince[$0] = nil }
@@ -1480,9 +1558,7 @@ final class ServerSupervisor {
 
     private func startPolling() {
         poller?.invalidate()
-        poller = Timer.scheduledTimer(withTimeInterval: patience.poll, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.poll() }
-        }
+        poller = every(pollEvery) { s in Task { await s.poll() } }
         Task { await poll() }
     }
 
@@ -1497,6 +1573,7 @@ final class ServerSupervisor {
         guard let (data, resp) = answer else { return unansweredPoll() }
         unanswered = 0
         hasAnswered = true
+        pacePolls()
         guard (resp as? HTTPURLResponse)?.statusCode == 200,
               let s = try? JSONDecoder().decode(ScanStatus.self, from: data) else { return }
         tuckedAnnuals = s.tucked_annuals
@@ -1541,7 +1618,7 @@ final class ServerSupervisor {
     /// answered yet: an update of a large library takes its time before that.
     private func unansweredPoll() {
         unanswered += 1
-        guard hasAnswered, unanswered >= patience.frozenPolls else { return }
+        guard hasAnswered, unanswered >= patience.frozenPolls else { return pacePolls() }
         note("the server stopped answering; starting it again")
         frozeAt = Date()
         stoppedAt = Date()

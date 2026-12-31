@@ -19,6 +19,7 @@ final class StatusMenu: NSObject {
         model.close = { [weak self] in self?.panel.dismiss() }
         panel.closed = { [weak self] in
             self?.item.button?.highlight(false)
+            self?.supervisor.sees(.panel, false)
             self?.model.closed()
         }
         item.button?.target = self
@@ -103,6 +104,7 @@ final class StatusMenu: NSObject {
         guard let button = item.button else { return }
         // The press that closes an open panel by taking its focus must not open it again.
         if panel.isVisible || Date().timeIntervalSince(panel.closedAt) < 0.2 { return panel.dismiss() }
+        supervisor.sees(.panel, true)
         model.opened()
         panel.show(under: button)
         // After the press: AppKit takes the highlight off as the mouse comes up.

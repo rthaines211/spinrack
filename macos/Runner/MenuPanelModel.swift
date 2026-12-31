@@ -209,6 +209,7 @@ final class MenuPanelModel: ObservableObject {
                 Task { await self.ask() }
             }
         }
+        timer?.tolerance = open ? 0 : Self.askEveryClosed / 5
     }
 
     func ask() async {

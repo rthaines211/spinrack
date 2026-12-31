@@ -131,12 +131,16 @@ class NotListed {
 
   /// The series it is in, or the one that has another file of it.
   final String? seriesId;
-  const NotListed({this.listed = false, required this.text, this.seriesId});
+  /// The comic, when it is listed. Null from an older LCS, and for a folder.
+  final String? comicId;
+  const NotListed(
+      {this.listed = false, required this.text, this.seriesId, this.comicId});
 
   factory NotListed.fromJson(Map<String, dynamic> json) => NotListed(
         listed: json['listed'] as bool? ?? false,
         text: json['text'] as String? ?? '',
         seriesId: json['series_id'] as String?,
+        comicId: json['comic_id'] as String?,
       );
 }
 
@@ -172,6 +176,9 @@ class ScanStatus {
   final ScanFound? found;
   final List<SkippedFolder> skippedFolders;
 
+  /// Folders with comics that a cloud keeps off this Mac, with what to do.
+  final List<SkippedFolder> cloudFolders;
+
   /// Null when no series was scanned by itself since the server started.
   final SeriesScan? seriesScan;
 
@@ -196,6 +203,7 @@ class ScanStatus {
     this.notices = const [],
     this.found,
     this.skippedFolders = const [],
+    this.cloudFolders = const [],
     this.seriesScan,
     this.saysWhy = false,
   });
@@ -239,13 +247,8 @@ class ScanStatus {
         final Map<String, dynamic> f => ScanFound.fromJson(f),
         _ => null,
       },
-      skippedFolders: [
-        for (final f in (json['skipped_folders'] as List? ?? const [])
-            .whereType<Map<String, dynamic>>())
-          SkippedFolder(
-              path: f['path'] as String? ?? '',
-              text: f['text'] as String? ?? ''),
-      ],
+      skippedFolders: _folders(json['skipped_folders']),
+      cloudFolders: _folders(json['cloud_folders']),
       seriesScan: switch (json['series_scan']) {
         final Map<String, dynamic> s => SeriesScan.fromJson(s),
         _ => null,
@@ -253,6 +256,14 @@ class ScanStatus {
       saysWhy: json.containsKey('skipped_folders'),
     );
   }
+
+  static List<SkippedFolder> _folders(Object? list) => [
+        for (final f in (list as List? ?? const [])
+            .whereType<Map<String, dynamic>>())
+          SkippedFolder(
+              path: f['path'] as String? ?? '',
+              text: f['text'] as String? ?? ''),
+      ];
 
   bool get isBusy => isScanning || pipelineRunning;
 
