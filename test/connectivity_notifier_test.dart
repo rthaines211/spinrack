@@ -1,7 +1,13 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
+// ignore: depend_on_referenced_packages
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:comic_reader_app/models/server_source.dart';
@@ -15,6 +21,19 @@ import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/connectivity_state_machine.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
+
+/// Refuses to be read while [locked], as on a locked iPhone.
+class _Keychain extends TestFlutterSecureStoragePlatform {
+  _Keychain(super.data);
+  bool locked = true;
+
+  @override
+  Future<String?> read(
+          {required String key, required Map<String, String> options}) =>
+      locked
+          ? throw PlatformException(code: 'locked')
+          : super.read(key: key, options: options);
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -192,6 +211,58 @@ void main() {
     await settle();
 
     expect(synced, contains('other'));
+  });
+
+  test('a login the locked device kept back: no sync without it, then one '
+      'with it when the app comes to the front', () async {
+    final keychain = _Keychain({'source_cred_default_password': 'pw'});
+    FlutterSecureStoragePlatform.instance = keychain;
+    SharedPreferences.setMockInitialValues({
+      'server_sources': jsonEncode([
+        ServerSource.createDefault(url: 'http://lcs')
+            .copyWith(authType: AuthType.basic, username: 'me')
+            .toJson()
+      ]),
+    });
+    final prefs = await SharedPreferences.getInstance();
+    final logins = <String?>[];
+    final mirrorDb = MirrorDatabase(NativeDatabase.memory());
+    addTearDown(mirrorDb.close);
+    final container = ProviderContainer(overrides: [
+      sharedPrefsProvider.overrideWithValue(prefs),
+      sourceCredentialsProvider
+          .overrideWithValue(await readSourceCredentials(prefs)),
+      apiClientProvider.overrideWith((ref) => ApiClient(
+            baseUrl: 'http://lcs',
+            deviceId: 'test',
+            authHeaders: ref.watch(activeSourceProvider).authHeaders,
+            httpClient: MockClient((r) async {
+              if (r.url.path == '/sync') logins.add(r.headers['Authorization']);
+              return http.Response('{}', 200);
+            }),
+          )),
+      syncQueueProvider.overrideWithValue(queue),
+      mirrorDbProvider.overrideWithValue(mirrorDb),
+    ]);
+    addTearDown(container.dispose);
+    final notifier = container.read(connectivityProvider.notifier);
+    Future<void> settle() async {
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      container.read(syncEngineProvider); // flushes, as the UI does
+      await Future<void>.delayed(const Duration(milliseconds: 30));
+      await notifier.drainInFlightForTesting;
+    }
+    addTearDown(settle);
+
+    await settle();
+    expect(logins, isEmpty);
+
+    keychain.locked = false;
+    notifier.onAppResumed();
+    await settle();
+    expect(logins, isNotEmpty);
+    expect(logins.toSet(), {'Basic ${base64Encode(utf8.encode('me:pw'))}'});
+    expect(keychain.data, {'source_cred_default_password': 'pw'});
   });
 
   test('onAppResumed triggers an immediate check', () async {

@@ -179,7 +179,7 @@ class ServerActions {
   Future<void> setCloudFolder(ServerSource s, CloudFolder folder) async {
     _ref
         .read(sourceListProvider.notifier)
-        .edit(s.id, s.copyWith(catalogPath: folder.encode()));
+        .edit(s.id, s.copyWith(catalogPath: folder.encode()), sameLogin: true);
     _ref.read(activeSourceIdProvider.notifier).select(s.id);
     await syncNow();
   }
@@ -221,7 +221,8 @@ class ServerActions {
       if (s.isDefault) {
         final heir = _ref.read(activeSourceProvider);
         list.edit(heir.id,
-            _identity(heir, id: heir.id, name: heir.name, isDefault: true));
+            _identity(heir, id: heir.id, name: heir.name, isDefault: true),
+            sameLogin: true);
       }
     }
     await _forget(s.id);
