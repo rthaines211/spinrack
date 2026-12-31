@@ -187,25 +187,32 @@ class _MacAboutState extends ConsumerState<_MacAbout> {
   }
 }
 
-/// Opens the folder picker, and says why when a folder can't be added, or that
-/// it was here already.
-Future<void> addComicsFolder(BuildContext context) async {
+/// Opens the folder picker, or takes the folders at [paths], and says why when
+/// one can't be added, or that it was here already. True when all of them are
+/// comics folders now.
+Future<bool> addComicsFolder(BuildContext context, {List<String>? paths}) async {
   final mac = ProviderScope.containerOf(context, listen: false)
       .read(macServerClientProvider);
   try {
-    final now = await mac.addFolder();
-    if (now?.refused case final refused? when context.mounted) {
-      return await tellShop(context, title: refused.title, body: refused.text);
+    final now =
+        await (paths == null ? mac.addFolder() : mac.addFolders(paths));
+    if (now == null) return false; // called off
+    if (now.refused case final refused?) {
+      if (context.mounted) {
+        await tellShop(context, title: refused.title, body: refused.text);
+      }
+      return false;
     }
-    final listed = now?.listed ?? const [];
-    if (listed.isEmpty || !context.mounted) return;
+    final listed = now.listed;
+    if (listed.isEmpty || !context.mounted) return true;
     final offline = [for (final f in listed) if (!f.online) f.path];
     final title = listed.length == 1
         ? 'This folder is already in LCS'
         : 'These folders are already in LCS';
     if (offline.isEmpty) {
-      return await tellShop(context,
+      await tellShop(context,
           title: title, body: [for (final f in listed) f.path].join('\n'));
+      return true;
     }
     if (await confirmShop(context,
         title: title,
@@ -216,12 +223,14 @@ Future<void> addComicsFolder(BuildContext context) async {
         await mac.reconnect(path);
       }
     }
+    return true;
   } on PlatformException catch (e) {
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     final why = e.message ?? '';
     await tellShop(context,
         title: "Couldn't add the folder",
         body: why.isEmpty ? "The Mac didn't say why. Try again." : why);
+    return false;
   }
 }
 

@@ -12,6 +12,7 @@ import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/widgets/drawn_steps.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/shop_parts.dart';
 import 'package:flutter/material.dart';
@@ -548,30 +549,32 @@ void main() {
 
   testWidgets('ComicVine key: set, then remove', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
-    expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
-    await t.tap(inRow('ComicVine API key', find.text('Get a Key')));
+    expect(inRow('ComicVine key', find.text('Not set')), findsOneWidget);
+    await t.tap(inRow('ComicVine key', find.text('Add…')));
+    await t.pumpAndSettle();
+    // Where to find one, as setup shows it.
+    expect(find.byType(VineKeySteps), findsOneWidget);
+    await t.tap(find.text('Open ComicVine'));
     expect(mac.calls, ['open https://comicvine.gamespot.com/api/']);
     mac.calls.clear();
-    await t.tap(inRow('ComicVine API key', find.text('Add…')));
-    await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), ' abc ');
     await t.pump();
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(mac.calls, ['key abc']);
-    expect(inRow('ComicVine API key', find.text('Set')), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
-    await t.tap(inRow('ComicVine API key', find.text('Remove')));
+    expect(inRow('ComicVine key', find.text('Set')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Change…')), findsOneWidget);
+    await t.tap(inRow('ComicVine key', find.text('Remove')));
     await t.pumpAndSettle();
     expect(mac.calls.last, 'key ');
-    expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Not set')), findsOneWidget);
   });
 
   testWidgets('a wrong ComicVine key is refused, and the old one stays',
       (t) async {
     final (mac, _, _) =
         await pump(t, section: SettingsSection.metadata, hasKey: true);
-    await t.tap(inRow('ComicVine API key', find.text('Change…')));
+    await t.tap(inRow('ComicVine key', find.text('Change…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'wrong');
     await t.pump();
@@ -589,7 +592,7 @@ void main() {
 
   testWidgets('cancelling a key check saves nothing', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
-    await t.tap(inRow('ComicVine API key', find.text('Add…')));
+    await t.tap(inRow('ComicVine key', find.text('Add…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'abc');
     await t.pump();
@@ -610,10 +613,10 @@ void main() {
         hasKey: true,
         api: _Api()..lookups = {'problem': 'key', 'total': 3, 'waiting': 3});
     await t.pumpAndSettle();
-    expect(inRow('ComicVine API key', find.text('Refused')), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Set')), findsNothing);
+    expect(inRow('ComicVine key', find.text('Refused')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Set')), findsNothing);
     expect(find.textContaining("ComicVine didn't accept this key"), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Change…')), findsOneWidget);
   });
 
   testWidgets('diagnostics say what they hold before the copy', (t) async {

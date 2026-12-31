@@ -65,7 +65,11 @@ final class ServerChannel {
             if let path = args["path"] as? String { Self.connectInFinder(path, supervisor: supervisor) }
             result(nil)
         case "dismissFroze": supervisor.dismissFroze(); result(nil)
-        case "addFolder": pickFolders(result)
+        case "addFolder": Self.chooseFolders { [weak self] in self?.add($0, result) }
+        case "addFolders":
+            add((args["paths"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }, result)
+        case "takeDrops": takesDrops = args["on"] as? Bool ?? false; result(nil)
+        case "showNetwork": Self.showNetwork(result)
         case "removeFolder":
             if let path = args["path"] as? String { supervisor.removeFolder(path: path) }
             result(nil)
@@ -313,22 +317,47 @@ final class ServerChannel {
         return (title, parts.joined(separator: "\n\n"))
     }
 
-    /// Directories only, several at once. Null when cancelled, else the new status, with the
+    /// Adds `urls`, picked or dropped. Null when there are none, else the new status, with the
     /// folders that were here already as `listed`, and in `refused` what to say when some
     /// couldn't be added.
-    private func pickFolders(_ result: @escaping FlutterResult) {
-        Self.chooseFolders { urls in
-            BroadFolder.ask(urls) { [weak self] urls in
-                guard let self, !urls.isEmpty else { return result(nil) }
-                let picked = self.supervisor.addFolders(urls)
-                result(self.supervisor.status().merging([
-                    "added": picked.added.count,
-                    "listed": picked.listed.map { ["path": $0.path, "online": $0.online] as [String: Any] },
-                    "refused": picked.refused.isEmpty ? NSNull()
-                        : Self.say(picked).map { ["title": $0.title, "text": $0.text] as Any } ?? NSNull(),
-                ]) { a, _ in a })
+    private func add(_ urls: [URL], _ result: @escaping FlutterResult) {
+        BroadFolder.ask(urls) { [weak self] urls in
+            guard let self, !urls.isEmpty else { return result(nil) }
+            let picked = self.supervisor.addFolders(urls)
+            result(self.supervisor.status().merging([
+                "added": picked.added.count,
+                "listed": picked.listed.map { ["path": $0.path, "online": $0.online] as [String: Any] },
+                "refused": picked.refused.isEmpty ? NSNull()
+                    : Self.say(picked).map { ["title": $0.title, "text": $0.text] as Any } ?? NSNull(),
+            ]) { a, _ in a })
+        }
+    }
+
+    /// Whether the page in front takes folders from Finder.
+    private var takesDrops = false
+
+    /// The view that catches folders dropped on `view`; Dart's `FolderDrop` hears of them.
+    func catchDrops(over view: NSView) {
+        let drop = FolderDrop(frame: view.bounds)
+        drop.takes = { [weak self] in self?.takesDrops ?? false }
+        drop.dragging = { [weak self] in self?.channel.invokeMethod("dragging", arguments: $0) }
+        drop.dropped = { [weak self] urls in
+            Asking { FolderDrop.sort(urls) }.then { found in
+                MainActor.assumeIsolated {
+                    self?.channel.invokeMethod("dropped", arguments: ["folders": found.folders, "files": found.files])
+                }
             }
         }
+        view.addSubview(drop)
+    }
+
+    /// Finder's Network window, which lists NASes and other computers. It is an app of its own
+    /// inside Finder. Answers false when this macOS has none: then Finder comes to the front.
+    private static func showNetwork(_ result: @escaping FlutterResult) {
+        let network = "/System/Library/CoreServices/Finder.app/Contents/Applications/Network.app"
+        let found = FileManager.default.fileExists(atPath: network)
+        NSWorkspace.shared.open(URL(fileURLWithPath: found ? network : NSHomeDirectory()))
+        result(found)
     }
 
     private func pickMatchingData(_ result: @escaping FlutterResult) {

@@ -351,7 +351,7 @@ void main() {
       final w = await _panel(t, key: '');
       expect(find.text('Finding its match needs a free key.'), findsOneWidget);
       expect(w.server.did, isEmpty);
-      await t.tap(find.text('Get a Key'));
+      await t.tap(find.text('Open ComicVine'));
       expect(w.mac.opened, ['https://comicvine.gamespot.com/api/']);
 
       await t.enterText(find.byType(TextField), ' abc ');
@@ -784,7 +784,7 @@ void main() {
       await t.tap(find.text('open'));
       await t.pumpAndSettle();
       expect(named, findsOneWidget);
-      expect(find.text('Get a Key'), findsNothing);
+      expect(find.text('Open ComicVine'), findsNothing);
       w.mac.fail = PlatformException(code: 'x', message: 'Not a data file.');
       await t.tap(find.text('Choose Again…'));
       await t.pumpAndSettle();
