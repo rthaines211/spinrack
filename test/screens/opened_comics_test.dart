@@ -169,6 +169,45 @@ void main() {
     await close(t);
   });
 
+  testWidgets('no way back over the next issue, only after it', (t) async {
+    files.lots.add([comic('Saga 001.cbz')]);
+    final c = await pump(t, start: komga);
+    OpenedComics(c).start().ignore();
+    await settle(t, until: shows(find.byType(ReaderScreen)));
+    navigatorKey.currentState!
+        .pushReplacement(MaterialPageRoute<void>(
+            builder: (_) => const Scaffold(body: Text('next issue'))))
+        .ignore();
+    await settle(t, until: shows(find.text('next issue')));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Back to server'), findsNothing);
+    navigatorKey.currentState!.pop();
+    await settle(t, until: shows(find.text('Back to server')));
+    await close(t);
+  });
+
+  testWidgets('a second comic over the first keeps the way back', (t) async {
+    files.lots.add([comic('Saga 001.cbz')]);
+    final c = await pump(t, start: komga);
+    OpenedComics(c).start().ignore();
+    await settle(t, until: shows(find.byType(ReaderScreen)));
+    files.lots.add([comic('Bone 001.cbz')]);
+    await native(t, 'opened');
+    await settle(t,
+        until: () =>
+            find.byType(ReaderScreen).evaluate().length == 1 &&
+            read(t) == 'Bone');
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Back to server'), findsNothing);
+    navigatorKey.currentState!.pop();
+    await settle(t, until: shows(find.text('Back to server')));
+    await t.pump(const Duration(seconds: 1));
+    await t.tap(find.text('Back to server'));
+    await settle(t);
+    expect(c.read(activeSourceProvider).id, 'kom');
+    await close(t);
+  });
+
   testWidgets('after the comic, the way back shows for a while', (t) async {
     files.lots.add([comic('Saga 001.cbz')]);
     final c = await pump(t, start: komga);
