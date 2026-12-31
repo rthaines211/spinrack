@@ -1,5 +1,6 @@
 import 'package:comic_reader_app/services/keep_awake.dart';
 import 'package:flutter_test/flutter_test.dart';
+// ignore: depend_on_referenced_packages
 import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
 
 class FakeWakelock extends WakelockPlusPlatformInterface {
