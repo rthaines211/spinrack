@@ -157,11 +157,18 @@ Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder,
           );
 
 /// A message at the foot of the page. [bad] is something that failed.
-SnackBar noteBar(BuildContext context, String text, {bool bad = false}) {
+SnackBar noteBar(BuildContext context, String text,
+    {bool bad = false, VoidCallback? undo}) {
   final look = lookOn(context);
   final color = bad ? Colors.white : context.scheme.tx;
   return SnackBar(
     behavior: SnackBarBehavior.floating,
+    // One with a button stays until it's closed, unless told not to.
+    duration: Duration(seconds: undo == null ? 4 : 10),
+    persist: false,
+    action: undo == null
+        ? null
+        : SnackBarAction(label: 'Undo', onPressed: undo),
     backgroundColor: look
         ? bad
             ? LookSign.red
