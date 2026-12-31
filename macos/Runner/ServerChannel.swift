@@ -144,13 +144,18 @@ final class ServerChannel {
     private func pickFolders(_ result: @escaping FlutterResult) {
         Self.chooseFolders { [weak self] urls in
             guard let self, !urls.isEmpty else { return result(nil) }
-            do {
-                // ponytail: each folder restarts a running helper; batch if picking many hurts.
-                for url in urls { try self.supervisor.addFolder(url) }
-                result(self.supervisor.status())
-            } catch {
-                result(FlutterError(code: "addFolder", message: error.localizedDescription, details: nil))
+            // One that is refused doesn't keep the others out.
+            var refused: [String] = []
+            // ponytail: each folder restarts a running helper; batch if picking many hurts.
+            for url in urls {
+                do { try self.supervisor.addFolder(url) } catch {
+                    refused.append("\(url.lastPathComponent): \(error.localizedDescription)")
+                }
             }
+            guard refused.isEmpty else {
+                return result(FlutterError(code: "addFolder", message: refused.joined(separator: "\n"), details: nil))
+            }
+            result(self.supervisor.status())
         }
     }
 

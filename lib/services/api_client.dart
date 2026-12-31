@@ -47,6 +47,9 @@ class ApiClient {
   final http.Client _httpClient;
   final RequestOutcomeCallback? onRequestOutcome;
 
+  /// Told each time the server has taken what was read, or unread.
+  final void Function()? onProgressSaved;
+
   /// The source's credentials, sent on every request.
   final Map<String, String> authHeaders;
 
@@ -56,6 +59,7 @@ class ApiClient {
     this.deviceName,
     http.Client? httpClient,
     this.onRequestOutcome,
+    this.onProgressSaved,
     this.authHeaders = const {},
   }) : _httpClient = httpClient ?? http.Client();
 
@@ -339,6 +343,7 @@ class ApiClient {
       body['chapters'] = chapters.map((c) => c.toJson()).toList();
     }
     await _put('/reading/${Uri.encodeComponent(comicId)}', body);
+    onProgressSaved?.call();
   }
 
   Future<ReaderSettings> getSettings() async {
@@ -729,6 +734,7 @@ class ApiClient {
   // Batch reading progress
   Future<void> batchUpdateProgress(List<Map<String, dynamic>> items) async {
     await _put('/reading/batch', {'items': items});
+    onProgressSaved?.call();
   }
 
   Future<void> batchDeleteProgress(List<String> comicIds) async {
@@ -743,6 +749,7 @@ class ApiClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, response.body);
     }
+    onProgressSaved?.call();
   }
 
   Future<void> postReadingSession({

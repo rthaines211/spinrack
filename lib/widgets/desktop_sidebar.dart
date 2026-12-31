@@ -457,8 +457,15 @@ class DesktopSidebar extends ConsumerWidget {
       body: 'Its series stay in your library.',
       action: 'Delete',
     );
-    if (!yes) return;
-    await ref.read(smartFilterNotifierProvider.notifier).delete(list.id);
+    if (!yes || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(smartFilterNotifierProvider.notifier).delete(list.id);
+    } catch (_) {
+      messenger.showSnackBar(
+          const SnackBar(content: Text("Couldn't delete it. Try again.")));
+      return;
+    }
     if (ref.read(librarySmartFilterProvider) == 'smart:${list.id}') {
       ref.read(librarySmartFilterProvider.notifier).clear();
     }
