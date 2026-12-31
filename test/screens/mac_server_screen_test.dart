@@ -733,6 +733,21 @@ void main() {
       expect(find.text('Needs attention'), findsNothing);
     });
 
+    testWidgets('a damaged file: a restart puts the good copy back', (t) async {
+      final api = _Api()
+        ..notices = [
+          const ServerNotice(
+              id: '0',
+              title: "LCS's library file is damaged",
+              text: 'Restart the server.',
+              restartMends: true)
+        ];
+      final (mac, _) = await _pump(t, _status(), api: api);
+      await t.tap(find.text('Restart Server'));
+      expect(mac.calls, contains('restart'));
+      expect(api.calls, isEmpty);
+    });
+
     testWidgets('series to review: opens the Inbox', (t) async {
       final (_, c) = await _pump(t, _status(), review: 12);
       expect(find.text('12 series need a look'), findsOneWidget);

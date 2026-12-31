@@ -16,7 +16,14 @@ class ServerNotice {
 
   /// What happened and where the damaged file is, in the server's own words.
   final String text;
-  const ServerNotice({required this.id, required this.title, this.text = ''});
+
+  /// Damage that is still there: a restart puts the server's good copy back.
+  final bool restartMends;
+  const ServerNotice(
+      {required this.id,
+      required this.title,
+      this.text = '',
+      this.restartMends = false});
 }
 
 /// A folder the last scan couldn't read, and why, in the server's own words.
@@ -225,7 +232,8 @@ class ScanStatus {
             ServerNotice(
                 id: '${n['id']}',
                 title: n['title'] as String? ?? '',
-                text: n['text'] as String? ?? ''),
+                text: n['text'] as String? ?? '',
+                restartMends: n['kind'] == 'library_damage_found'),
       ],
       found: switch (json['found']) {
         final Map<String, dynamic> f => ScanFound.fromJson(f),
