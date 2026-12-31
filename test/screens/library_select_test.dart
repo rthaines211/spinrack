@@ -400,7 +400,9 @@ void main() {
       await click(t, 'Bone', cmd);
       await t.tap(cover('Bone'), buttons: kSecondaryButton);
       await settle(t);
-      expect(find.text('Edit Details…'), findsNothing);
+      expect(find.text('Hide 2 Series'), findsOneWidget);
+      expect(find.text('Edit Details…'), findsOneWidget); // of both at once
+      expect(find.text('Rescan'), findsNothing); // only for one
       await choose(t, 'Queues');
       expect(find.byIcon(Icons.check_rounded), findsNWidgets(3)); // two covers
       await choose(t, 'Next');

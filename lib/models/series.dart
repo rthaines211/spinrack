@@ -254,6 +254,7 @@ class SeriesIssue {
   final String? writer;
   final String? penciller;
   final List<String> characters;
+  final List<String> teams;
   final String? writebackStatus;
   final String? writebackError;
 
@@ -303,6 +304,7 @@ class SeriesIssue {
     this.writer,
     this.penciller,
     this.characters = const [],
+    this.teams = const [],
     this.writebackStatus,
     this.writebackError,
     this.seriesId,
@@ -333,6 +335,7 @@ class SeriesIssue {
         writer: writer,
         penciller: penciller,
         characters: characters,
+        teams: teams,
         writebackStatus: writebackStatus,
         writebackError: writebackError,
         seriesId: seriesId,
@@ -367,6 +370,10 @@ class SeriesIssue {
       characters: [
         for (final c in json['characters'] as List<dynamic>? ?? const [])
           if (c is String) c,
+      ],
+      teams: [
+        for (final t in json['teams'] as List<dynamic>? ?? const [])
+          if (t is String) t,
       ],
       writebackStatus: json['writeback_status'] as String?,
       writebackError: json['writeback_error'] as String?,
