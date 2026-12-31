@@ -90,6 +90,8 @@ final macScanProvider = FutureProvider.autoDispose<ScanStatus?>((ref) async {
       ref.watch(macServerProvider.select((s) => s?.state == 'running'));
   // Again once a scan started from here is done.
   ref.watch(scanStatusProvider.select((s) => s.phase));
+  // And when series come or go: annuals are put in theirs right after a scan.
+  ref.watch(allSeriesProvider.select((all) => all.length));
   final api = ref.watch(apiClientProvider);
   if (!running) return null;
   try {

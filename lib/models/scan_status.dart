@@ -12,6 +12,9 @@ class ScanStatus {
   /// File names of ePUBs the server can't list: their store copy-locked them.
   final List<String> lockedEpubs;
 
+  /// Folders of annuals shown inside another series, so not counted as series.
+  final int tuckedAnnuals;
+
   const ScanStatus({
     this.isScanning = false,
     this.scanned = 0,
@@ -23,6 +26,7 @@ class ScanStatus {
     this.lastScanAt,
     this.pipelineRunning = false,
     this.lockedEpubs = const [],
+    this.tuckedAnnuals = 0,
   });
 
   factory ScanStatus.fromJson(Map<String, dynamic> json) {
@@ -41,6 +45,7 @@ class ScanStatus {
           : null,
       pipelineRunning: json['pipeline_running'] as bool? ?? false,
       lockedEpubs: (json['locked_epubs'] as List?)?.cast<String>() ?? const [],
+      tuckedAnnuals: json['tucked_annuals'] as int? ?? 0,
     );
   }
 
