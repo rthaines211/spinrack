@@ -20,9 +20,11 @@ import 'look_controls.dart';
 
 /// Opens the comic just imported as [fileName], when the Library is what shows
 /// (someone who went on to something else is left there) and its series isn't
-/// locked away. False when it stays in the Library.
+/// locked away. False when it stays in the Library. [onClosed]: once the
+/// person has left the comic.
 Future<bool> _openImported(
-    ProviderContainer container, NavigatorState navigator, String fileName) async {
+    ProviderContainer container, NavigatorState navigator, String fileName,
+    {VoidCallback? onClosed}) async {
   bool atLibrary() =>
       navigator.mounted &&
       !navigator.canPop() &&
@@ -42,8 +44,59 @@ Future<bool> _openImported(
     return false;
   }
   openSeriesIssue(navigator.context, detail, issue,
-      page: issue.status == 'completed' ? 0 : null);
+          page: issue.status == 'completed' ? 0 : null)
+      .then((_) => onClosed?.call())
+      .ignore();
   return true;
+}
+
+/// Imports the comics opened with the app from Files, Mail or a share sheet.
+/// One comic opens, also when it was here before; otherwise it says what
+/// happened, as the import button does. Someone reading from a server gets a
+/// way back to it.
+Future<void> importOpened(
+    ProviderContainer container, NavigatorState navigator) async {
+  final messenger = ScaffoldMessenger.of(navigator.context);
+  final look = container.read(newLookProvider);
+  final before = container.read(activeSourceProvider);
+  final fromServer =
+      before.type != SourceType.local && before.baseUrl.isNotEmpty;
+  final back = fromServer
+      ? SnackBarAction(
+          label: 'Back to server',
+          onPressed: () =>
+              container.read(activeSourceIdProvider.notifier).select(before.id))
+      : null;
+  final ImportReport? report;
+  try {
+    report = await container
+        .read(localImportProvider.notifier)
+        .pickAndImport(intoLocal: true, opened: true);
+  } catch (_) {
+    messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't open that comic.")));
+    return;
+  }
+  if (report == null) return;
+  final only = report.outcomes.length == 1 && report.ended == null
+      ? report.outcomes.single
+      : null;
+  if (only != null &&
+      (only.problem == null ||
+          only.problem == importProblem(LocalImportError.alreadyImported)) &&
+      await _openImported(container, navigator, only.fileName, onClosed: () {
+        if (back == null || !messenger.mounted) return;
+        messenger.showSnackBar(SnackBar(
+            duration: const Duration(seconds: 8),
+            content: const Text('That comic is on this device, apart from '
+                'your server.'),
+            action: back));
+      })) {
+    return;
+  }
+  showImportReport(
+      report, messenger, navigator.mounted ? navigator.context : null,
+      look: look, action: back);
 }
 
 /// "Import comics" for the local source: picks files or a folder in Files,
