@@ -29,14 +29,12 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   @MainActor private func addFolders(_ urls: [URL]) {
-    for url in urls {
-      do { try ServerSupervisor.shared.addFolder(url) } catch { NSAlert(error: error).runModal() }
-    }
+    for url in urls { ServerChannel.addAndSay(url, to: .shared) }
   }
 
   override func applicationWillTerminate(_ notification: Notification) {
     // Quit never leaves the helper holding the port.
-    if !Self.underTest { ServerSupervisor.shared.stop() }
+    if !Self.underTest { ServerSupervisor.shared.stop(quitting: true) }
   }
 
   /// Whether quitting asks first. Only for ⌘Q, the menus and the sidebar: a quit that
