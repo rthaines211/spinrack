@@ -4,6 +4,7 @@
 // a stand-in for the server can't notice.
 //
 // To run: tools/real_server_tests.sh
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Size;
 
@@ -171,6 +172,10 @@ void main() {
     expect(row['current_page'], 1);
     final part = Chapter.fromJson((row['chapters'] as List).single as Map<String, dynamic>);
     expect((part.pageNum, part.title), (1, 'Part one'));
+    // SpinRack sends its bookmarks and doesn't ask for them yet.
+    final sync = jsonDecode((await bytes('/sync?since=0&with=bookmarks')).body) as Map;
+    final marks = (sync['bookmarks'] as Map)[saga3] as List;
+    expect([for (final m in marks) (m['page_num'], m['note'])], [(2, 'The cat')]);
   });
 
   test('PUT and DELETE /reading/batch mark issues read and unread', () async {
@@ -239,11 +244,11 @@ void main() {
 
   test('queues and reading orders come back with the sync', () async {
     await api.putQueue(ReadingQueue(id: 'q-1', name: 'Next up', icon: 'bolt', color: '#112233',
-        position: 0, createdAt: DateTime.now(), updatedAt: DateTime.now(), seriesIds: ['bone', 'akira']));
+        position: 3, createdAt: DateTime.now(), updatedAt: DateTime.now(), seriesIds: ['bone', 'akira']));
     await api.putUserArc('arc-1', 'My order', [saga3, akira]);
     var sync = await api.fetchSync(since: 0);
     final queue = sync.queues.singleWhere((q) => q['id'] == 'q-1');
-    expect(queue['name'], 'Next up');
+    expect((queue['name'], queue['position']), ('Next up', 3));
     expect(queue['series_ids'], ['bone', 'akira']);
     final arc = sync.arcs.singleWhere((a) => a['id'] == 'arc-1');
     expect(arc['name'], 'My order');

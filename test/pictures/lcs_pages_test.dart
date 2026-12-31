@@ -45,6 +45,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart' as sql;
 
 import '../reader/harness.dart';
 import '../screens/mac_first_run_fakes.dart';
@@ -393,7 +394,15 @@ void main() {
       await loader.load();
     }
   });
-  tearDownAll(server.stop);
+  // Closed by hand and at the end. Left to Dart's own cleaning up, SQLite calls
+  // back into it at a moment when that ends the whole test run.
+  final databases = <sql.Database>[];
+  tearDownAll(() async {
+    for (final d in databases) {
+      d.close();
+    }
+    await server.stop();
+  });
 
   setUp(() {
     isMac = true;
@@ -453,7 +462,8 @@ void main() {
               ...saved,
             });
             final prefs = await SharedPreferences.getInstance();
-            final db = MirrorDatabase(NativeDatabase.memory());
+            databases.add(sql.sqlite3.openInMemory());
+            final db = MirrorDatabase(NativeDatabase.opened(databases.last));
             addTearDown(db.close);
             if (!empty) await t.runAsync(() => db.applySync(_library()));
             await t.pumpWidget(ProviderScope(

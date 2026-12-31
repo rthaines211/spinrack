@@ -49,13 +49,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/flutter
       - run: flutter test --no-pub --reporter expanded test/pictures
-      - name: DEBUG
-        if: failure()
-        run: |
-          cd test/pictures/failures
-          for f in inbox_light settings_general_light first_run_light; do
-            echo "B64 $f $(base64 -w0 ${f}_testImage.png)"
-          done
       - name: The pages that changed, before and after
         if: failure()
         uses: actions/upload-artifact@v4
