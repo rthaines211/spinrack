@@ -9,6 +9,54 @@ class UnreadableComic {
   String get name => path.split('/').last;
 }
 
+/// A folder the last scan couldn't read, and why, in the server's own words.
+class SkippedFolder {
+  final String path;
+  final String text;
+  const SkippedFolder({required this.path, required this.text});
+}
+
+/// What the last good scan changed.
+class ScanFound {
+  final int newSeries;
+
+  /// The ones in new series too.
+  final int newIssues;
+  final int removedSeries;
+  final int removedIssues;
+  const ScanFound({
+    this.newSeries = 0,
+    this.newIssues = 0,
+    this.removedSeries = 0,
+    this.removedIssues = 0,
+  });
+
+  factory ScanFound.fromJson(Map<String, dynamic> json) => ScanFound(
+        newSeries: json['new_series'] as int? ?? 0,
+        newIssues: json['new_issues'] as int? ?? 0,
+        removedSeries: json['removed_series'] as int? ?? 0,
+        removedIssues: json['removed_issues'] as int? ?? 0,
+      );
+}
+
+/// Whether a file or folder is in the library, and if not, why.
+class NotListed {
+  final bool listed;
+
+  /// The server's own sentence.
+  final String text;
+
+  /// The series it is in, or the one that has another file of it.
+  final String? seriesId;
+  const NotListed({this.listed = false, required this.text, this.seriesId});
+
+  factory NotListed.fromJson(Map<String, dynamic> json) => NotListed(
+        listed: json['listed'] as bool? ?? false,
+        text: json['text'] as String? ?? '',
+        seriesId: json['series_id'] as String?,
+      );
+}
+
 class ScanStatus {
   final bool isScanning;
   final int scanned;
@@ -31,6 +79,14 @@ class ScanStatus {
   /// Folders of annuals shown inside another series, so not counted as series.
   final int tuckedAnnuals;
 
+  /// Null until a scan has gone well since the server started, and from an
+  /// LCS from before it counted.
+  final ScanFound? found;
+  final List<SkippedFolder> skippedFolders;
+
+  /// Whether this LCS can say why a comic isn't listed: older ones can't.
+  final bool saysWhy;
+
   const ScanStatus({
     this.isScanning = false,
     this.scanned = 0,
@@ -45,6 +101,9 @@ class ScanStatus {
     this.unreadable,
     this.unreadableCount = 0,
     this.tuckedAnnuals = 0,
+    this.found,
+    this.skippedFolders = const [],
+    this.saysWhy = false,
   });
 
   factory ScanStatus.fromJson(Map<String, dynamic> json) {
@@ -71,6 +130,18 @@ class ScanStatus {
           .toList(),
       unreadableCount: json['unreadable_comic_count'] as int? ?? 0,
       tuckedAnnuals: json['tucked_annuals'] as int? ?? 0,
+      found: switch (json['found']) {
+        final Map<String, dynamic> f => ScanFound.fromJson(f),
+        _ => null,
+      },
+      skippedFolders: [
+        for (final f in (json['skipped_folders'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>())
+          SkippedFolder(
+              path: f['path'] as String? ?? '',
+              text: f['text'] as String? ?? ''),
+      ],
+      saysWhy: json.containsKey('skipped_folders'),
     );
   }
 

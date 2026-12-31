@@ -47,6 +47,7 @@ final class ServerChannel {
                 result(FlutterError(code: "setLaunchAtLogin", message: error.localizedDescription, details: nil))
             }
         case "chooseMatchingData": pickMatchingData(result)
+        case "chooseComic": pickComic(result)
         case "clearMatchingData":
             do { try supervisor.setMatchingData(nil); result(nil) } catch { result(Self.matchingError(error)) }
         case "copyDiagnostics":
@@ -167,6 +168,19 @@ final class ServerChannel {
                     result(Self.matchingError(error))
                 }
             }
+        }
+    }
+
+    /// Any file, not only comics: the server says what's wrong with the others.
+    private func pickComic(_ result: @escaping FlutterResult) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose the comic, or the folder, that isn't in your library."
+        panel.begin { response in
+            MainActor.assumeIsolated { result(response == .OK ? panel.url?.path : nil) }
         }
     }
 

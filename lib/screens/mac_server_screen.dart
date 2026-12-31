@@ -16,6 +16,7 @@ import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
+import '../widgets/scan_report.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/shelf_grid.dart';
 import '../widgets/shop_dialog.dart';
@@ -78,6 +79,8 @@ class MacServerScreen extends ConsumerWidget {
     final problems = s == null
         ? const <ServerProblem>[]
         : serverProblems(s, ref.watch(reviewCountProvider));
+    final skipped =
+        ref.watch(macScanProvider).value?.skippedFolders ?? const [];
     return Scaffold(
       backgroundColor: c.bg,
       body: Align(
@@ -97,9 +100,9 @@ class MacServerScreen extends ConsumerWidget {
                   )
                 else ...[
                   _Sign(status: s, width: width),
-                  if (problems.isNotEmpty) ...[
+                  if (problems.isNotEmpty || skipped.isNotEmpty) ...[
                     const SizedBox(height: 20),
-                    _NeedsAttention(problems),
+                    _NeedsAttention(problems, skipped: skipped),
                   ],
                   const SizedBox(height: 20),
                   _pair(width, _Connect(status: s), _Folders(folders: s.folders)),
@@ -321,25 +324,41 @@ class _ChainPainter extends CustomPainter {
 
 class _NeedsAttention extends StatelessWidget {
   final List<ServerProblem> problems;
-  const _NeedsAttention(this.problems);
+
+  /// Folders the last scan couldn't read.
+  final List<SkippedFolder> skipped;
+  const _NeedsAttention(this.problems, {required this.skipped});
 
   @override
-  Widget build(BuildContext context) => ShopCard(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const ShopHeading('Needs attention'),
-            const SizedBox(height: 6),
-            for (final (i, p) in problems.indexed) ...[
-              if (i > 0) const _Rule(),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                child: ServerProblemRow(problem: p),
-              ),
-            ],
+  Widget build(BuildContext context) {
+    final more = skipped.length - maxSkippedShown;
+    final rows = [
+      for (final p in problems) ServerProblemRow(problem: p),
+      for (final f in skipped.take(maxSkippedShown)) SkippedFolderRow(f),
+      if (more > 0)
+        Text(
+            more == 1
+                ? 'It skipped 1 more folder.'
+                : 'It skipped $more more folders.',
+            style: TextStyle(fontSize: 12, color: context.scheme.t2)),
+    ];
+    return ShopCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ShopHeading('Needs attention'),
+          const SizedBox(height: 6),
+          for (final (i, row) in rows.indexed) ...[
+            if (i > 0) const _Rule(),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: row,
+            ),
           ],
-        ),
-      );
+        ],
+      ),
+    );
+  }
 }
 
 class _Rule extends ConsumerWidget {
@@ -582,6 +601,12 @@ class _Folders extends ConsumerWidget {
             _FolderRow(folder: f),
             const _Rule(),
           ],
+          if (status?.found case final found?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(scanFoundLine(found),
+                  style: TextStyle(fontSize: 12, color: c.t2)),
+            ),
           if (tucked > 0)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -611,10 +636,19 @@ class _Folders extends ConsumerWidget {
                   style: TextStyle(fontSize: 12, color: c.t2)),
             ),
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ShopButton('Add Folder…',
-                onPressed: () => ref.read(macServerClientProvider).addFolder()),
+          Wrap(
+            spacing: 14,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ShopButton('Add Folder…',
+                  onPressed: () =>
+                      ref.read(macServerClientProvider).addFolder()),
+              if (status?.saysWhy ?? false)
+                ShopLink("Why isn't a comic here?",
+                    tooltip: 'Choose a comic or a folder to find out',
+                    onTap: () => askWhyNotListed(context, ref)),
+            ],
           ),
         ],
       ),
@@ -656,6 +690,9 @@ class _FolderRow extends ConsumerWidget {
     // 0 says nothing: a folder reached by another path counts none.
     final n = ref.watch(
         allSeriesProvider.select((all) => seriesInFolder(all, f.path)));
+    final canSay =
+        ref.watch(macScanProvider.select((s) => s.value?.saysWhy ?? false));
+    final empty = canSay && f.online && (f.hasComics == false || n == 0);
     final state = [
       if (n > 0) '$n series',
       if (f.hasComics == false) 'no comics found',
@@ -682,8 +719,14 @@ class _FolderRow extends ConsumerWidget {
                     style: TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
               ),
-              Text(state[0].toUpperCase() + state.substring(1),
-                  style: TextStyle(fontSize: 12, color: c.t2)),
+              Wrap(spacing: 8, children: [
+                Text(state[0].toUpperCase() + state.substring(1),
+                    style: TextStyle(fontSize: 12, color: c.t2)),
+                if (empty)
+                  ShopLink('Why?',
+                      tooltip: 'Why no series from this folder are listed',
+                      onTap: () => showWhyNotListed(context, f.path)),
+              ]),
             ],
           ),
         ),

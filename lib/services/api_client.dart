@@ -497,6 +497,13 @@ class ApiClient {
     return ScanStatus.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Why the file or folder at [path], on the server's computer, isn't in the
+  /// library. A folder can take the server some seconds.
+  Future<NotListed> whyNotListed(String path) async {
+    final data = await _get('/library/why?path=${Uri.encodeQueryComponent(path)}');
+    return NotListed.fromJson(data as Map<String, dynamic>);
+  }
+
   /// Renames a comic file on disk. Returns the new comic ID and filename.
   Future<Map<String, String>> renameComic(String comicId, String newName) async {
     _validateRenameName(newName);
