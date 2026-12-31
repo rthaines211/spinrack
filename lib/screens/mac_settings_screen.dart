@@ -320,7 +320,11 @@ class _Section extends ConsumerWidget {
           note: 'Every connected device needs the new password before it can '
               'read again. The server restarts.',
           action: 'Change Password',
-          check: (v) => v.trim().isEmpty ? 'Enter a password.' : null);
+          check: (v) => v.trim().isEmpty
+              ? 'Enter a password.'
+              : v == s?.guestPassword
+                  ? "That's the guest password. Use another."
+                  : null);
       if (v == null || v == s?.password || !context.mounted) return;
       final saved = await _run(context, () => mac.setPassword(v),
           failed: "Your Mac's keychain didn't save the new password. The old "
@@ -328,6 +332,25 @@ class _Section extends ConsumerWidget {
       if (saved && context.mounted) {
         await showScanCode(context, changed: 'password');
       }
+    }
+
+    Future<void> changeGuests() async {
+      final v = await _ask(context,
+          title: 'Guest password',
+          note: 'A guest types it in SpinRack instead of yours. Guests read '
+              "everything and can't rename, match or delete, or change your "
+              "reading lists. They don't see what you've read. The server "
+              'restarts.',
+          action: 'Save',
+          initial: s?.guestPassword ?? '',
+          check: (v) => v.trim().isEmpty
+              ? 'Enter a password.'
+              : v == s?.password
+                  ? 'Use another than your own, or guests can change everything.'
+                  : null);
+      if (v == null || v == s?.guestPassword || !context.mounted) return;
+      await _run(context, () => mac.setGuestPassword(v),
+          failed: "Couldn't save the guest password. Try again.");
     }
 
     Future<void> changePort() async {
@@ -442,6 +465,21 @@ class _Section extends ConsumerWidget {
           _Row(label: 'Password', trailing: [
             ShopButton('Change…', onPressed: s == null ? null : changePassword),
           ]),
+          _Row(
+            label: 'Guest password',
+            sub: 'For people you lend your comics to: it reads and changes '
+                'nothing.',
+            trailing: [
+              _Value(s?.guestPassword == null ? 'Off' : 'On'),
+              ShopButton(s?.guestPassword == null ? 'Set…' : 'Change…',
+                  onPressed: s == null ? null : changeGuests),
+              if (s?.guestPassword != null)
+                ShopButton('Turn Off',
+                    onPressed: () => _run(
+                        context, () => mac.setGuestPassword(''),
+                        failed: "Couldn't turn it off. Try again.")),
+            ],
+          ),
           _Row(label: 'Port', trailing: [
             if (s != null) _Value('${s.port}'),
             ShopButton('Change…', onPressed: s == null ? null : changePort),
@@ -602,6 +640,7 @@ class _Section extends ConsumerWidget {
           ],
         ],
       SettingsSection.advanced => [
+          const BackupRow(),
           _Row(label: 'Server log', trailing: [
             ShopButton('Show Logs', onPressed: () => _run(context, mac.showLogs)),
           ]),
@@ -686,6 +725,112 @@ class _ScheduleRow extends ConsumerWidget {
       },
     );
   }
+}
+
+/// Back Up Now and Restore…, with what came of it under them.
+class BackupRow extends ConsumerStatefulWidget {
+  const BackupRow({super.key});
+
+  @override
+  ConsumerState<BackupRow> createState() => _BackupRowState();
+}
+
+class _BackupRowState extends ConsumerState<BackupRow> {
+  String? _said;
+  bool _busy = false;
+
+  Future<void> _do(Future<String?> Function(MacServer) work) async {
+    setState(() {
+      _busy = true;
+      _said = null;
+    });
+    String? said;
+    try {
+      said = await work(ref.read(macServerClientProvider));
+    } catch (e) {
+      debugPrint('mac settings: $e');
+      said = (e is PlatformException ? e.message : null) ??
+          "That didn't work. Try again.";
+    }
+    if (mounted) {
+      setState(() {
+        _busy = false;
+        _said = said;
+      });
+    }
+  }
+
+  Future<void> _restore() async {
+    final keep = await askRestore(context);
+    if (keep == null || !mounted) return;
+    await _do((mac) => mac.restoreBackup(keepPlaces: keep));
+  }
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        liveRegion: _said != null,
+        child: _Row(
+          label: 'Library backup',
+          sub: _said ??
+              'Matches, lists and reading places. Not the comics. LCS also '
+                  'keeps a copy of the last seven nights on this disk.',
+          trailing: [
+            ShopButton('Back Up Now…',
+                onPressed: _busy ? null : () => _do((mac) => mac.backUp())),
+            ShopButton('Restore…', onPressed: _busy ? null : _restore),
+          ],
+        ),
+      );
+}
+
+/// Says what restoring does. Null on Cancel, else whether reading places newer
+/// than the backup's stay.
+Future<bool?> askRestore(BuildContext context) => showDialog<bool>(
+    context: context, builder: (_) => const _RestoreDialog());
+
+class _RestoreDialog extends StatefulWidget {
+  const _RestoreDialog();
+
+  @override
+  State<_RestoreDialog> createState() => _RestoreDialogState();
+}
+
+class _RestoreDialogState extends State<_RestoreDialog> {
+  bool _keep = true;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        backgroundColor: context.scheme.s1,
+        title: const Text('Restore a backup?'),
+        content: SizedBox(
+          width: 360,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                  'Matches and lists go back to how they were in the backup. '
+                  'LCS keeps the library you have now, so you can go back to '
+                  "it. Your comics aren't touched. The server restarts.",
+                  style: TextStyle(fontSize: 13, color: context.scheme.t2)),
+              const SizedBox(height: 12),
+              _Check(
+                label: 'Keep newer reading places',
+                value: _keep,
+                onChanged: (v) => setState(() => _keep = v),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(context, _keep),
+              child: const Text('Choose Backup…')),
+        ],
+      );
 }
 
 /// A form row: a label on the left, its controls and a line about them on the
