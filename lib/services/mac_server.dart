@@ -320,6 +320,10 @@ class MacReadingServer {
 /// `inbox`, `series` with its [id], or `scan`, a scan started there.
 typedef MacPlaceAsked = ({String place, String? id});
 
+/// Something dragged from Finder: [over] the window now, or, with [folders] or
+/// [files], dropped on it.
+typedef MacDrag = ({bool over, List<String> folders, List<String> files});
+
 /// The `app.spinrack/server` channel to `ServerChannel.swift`.
 class MacServer {
   MacServer([this._channel = const MethodChannel('app.spinrack/server')]) {
@@ -330,6 +334,14 @@ class MacServer {
         final m = call.arguments as Map;
         final a = (place: m['place'] as String, id: m['id'] as String?);
         _asked.hasListener ? _asked.add(a) : _early = a;
+      } else if (call.method == 'dragging') {
+        _drags.add((over: call.arguments as bool, folders: const [], files: const []));
+      } else if (call.method == 'dropped') {
+        final m = call.arguments as Map;
+        List<String> paths(String key) =>
+            [for (final p in m[key] as List? ?? const []) p as String];
+        _drags.add(
+            (over: false, folders: paths('folders'), files: paths('files')));
       }
     });
   }
@@ -349,6 +361,16 @@ class MacServer {
   /// What the menu bar panel opens in the window.
   Stream<MacPlaceAsked> get asked => _asked.stream;
 
+  final _drags = StreamController<MacDrag>.broadcast();
+
+  /// Files and folders dragged over the window, and dropped on it, while
+  /// [takeDrops] is on.
+  Stream<MacDrag> get drags => _drags.stream;
+
+  /// Whether the page in front does something with a dropped folder; Finder
+  /// shows it beside the pointer.
+  Future<void> takeDrops(bool on) => _channel.invokeMethod('takeDrops', {'on': on});
+
   /// Every status the Swift side pushes (state, folders, scan progress).
   Stream<MacServerStatus> get changes => _changes.stream;
 
@@ -357,6 +379,7 @@ class MacServer {
     _channel.setMethodCallHandler(null);
     _changes.close();
     _asked.close();
+    _drags.close();
   }
 
   Future<MacServerStatus> status() async =>
@@ -367,6 +390,18 @@ class MacServer {
     final m = await _channel.invokeMethod('addFolder');
     return m == null ? null : MacServerStatus.fromMap(m as Map);
   }
+
+  /// Adds folders without a picker, as [addFolder] does with the picked ones:
+  /// dropped ones, or the sample's.
+  Future<MacServerStatus?> addFolders(List<String> paths) async {
+    final m = await _channel.invokeMethod('addFolders', {'paths': paths});
+    return m == null ? null : MacServerStatus.fromMap(m as Map);
+  }
+
+  /// Opens Finder's Network window, where a NAS and other computers are listed.
+  /// False when macOS has none; Finder is in front then.
+  Future<bool> showNetwork() async =>
+      await _channel.invokeMethod<bool>('showNetwork') ?? false;
 
   Future<void> start() => _channel.invokeMethod('start');
   Future<void> stop() => _channel.invokeMethod('stop');

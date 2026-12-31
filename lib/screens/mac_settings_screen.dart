@@ -12,6 +12,7 @@ import '../config/string_utils.dart';
 import '../models/reader_settings.dart';
 import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
+import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_data_file_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -24,7 +25,6 @@ import '../services/reading_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/mac_actions.dart' show diagnosticsHold;
-import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
@@ -487,6 +487,19 @@ class _Section extends ConsumerWidget {
                     ref.read(accentProvider.notifier).selectPreset(e.key),
               ),
           ]),
+          _Row(
+              label: 'Setup',
+              sub: 'Goes through the first steps again. Your folders, password '
+                  'and library stay as they are.',
+              trailing: [
+                ShopButton('Run Setup Again', onPressed: () {
+                  final setup = ref.read(macFirstRunProvider.notifier);
+                  // Setup takes the window's place, under every box.
+                  Navigator.of(context, rootNavigator: true)
+                      .popUntil((r) => r.isFirst);
+                  setup.runAgain();
+                }),
+              ]),
         ],
       SettingsSection.server => [
           _Row(label: 'Password', trailing: [
@@ -530,7 +543,7 @@ class _Section extends ConsumerWidget {
         ],
       SettingsSection.metadata => [
           _Row(
-            label: 'ComicVine API key',
+            label: 'ComicVine key',
             sub: refused
                 ? "ComicVine didn't accept this key, so new series aren't "
                     'looked up. Change it to go on.'
@@ -544,9 +557,6 @@ class _Section extends ConsumerWidget {
                   : hasKey
                       ? 'Set'
                       : 'Not set'),
-              if (!hasKey)
-                ShopButton('Get a Key',
-                    onPressed: () => mac.openUrl(comicVineKeyUrl)),
               ShopButton(hasKey ? 'Change…' : 'Add…',
                   onPressed: () => showShopDialog<void>(context,
                       overWindow: true,

@@ -23,6 +23,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     serverChannel = ServerChannel(messenger: flutterViewController.engine.binaryMessenger, supervisor: .shared)
+    serverChannel?.catchDrops(over: flutterViewController.view)
     // Guided view: the iOS Core ML panel model, same `app.comic_reader/panels` channel.
     panelBridge = PanelBridge(messenger: flutterViewController.engine.binaryMessenger)
 

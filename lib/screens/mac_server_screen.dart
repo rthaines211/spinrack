@@ -19,6 +19,7 @@ import '../widgets/connect_device.dart';
 import '../widgets/desktop_series_detail.dart' show openSeriesIssue;
 import '../widgets/mac_actions.dart';
 import '../widgets/page_check.dart';
+import '../widgets/folder_drop.dart';
 import '../widgets/scan_report.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/server_problem.dart';
@@ -49,7 +50,7 @@ class MacServerScreen extends ConsumerWidget {
     ];
     return Scaffold(
       backgroundColor: c.bg,
-      body: Align(
+      body: FolderDrop(child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1040),
@@ -80,7 +81,7 @@ class MacServerScreen extends ConsumerWidget {
             );
           }),
         ),
-      ),
+      )),
     );
   }
 

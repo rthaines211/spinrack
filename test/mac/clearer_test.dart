@@ -20,6 +20,7 @@ import 'package:comic_reader_app/screens/mac_first_run_screen.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/services/mirror/cover_syncer.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
+import 'package:comic_reader_app/widgets/drawn_steps.dart';
 import 'package:comic_reader_app/widgets/mac_filter_panel.dart';
 import 'package:comic_reader_app/widgets/mac_licenses.dart';
 import 'package:comic_reader_app/widgets/look_theme.dart' show noteBar;
@@ -475,6 +476,7 @@ void main() {
                   })
               ])),
           syncEngineProvider.overrideWithValue(null),
+          allSeriesProvider.overrideWithValue(const []),
           coversDirProvider.overrideWithValue(null),
           issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
           activeSourceProvider.overrideWithValue(const ServerSource(
@@ -511,12 +513,44 @@ void main() {
           expect(find.byType(ShopHeading), findsWidgets);
           await everyWordReads(t);
           await picture(t, 'first-run-${step.index + 1}-$name');
+          if (step == MacFirstRunStep.ipad) {
+            // The scan code's page, at the window's smallest.
+            t.view.physicalSize = const Size(960, 640) * 2;
+            await t.tap(find.text('Yes, connect it'));
+            await t.pump();
+            await t.pump();
+            await everyWordReads(t);
+            await picture(t, 'first-run-code-$name');
+          }
           await t.pumpWidget(const SizedBox());
           await t.pump(const Duration(seconds: 12));
         });
       }
     }
   });
+
+  for (final MapEntry(key: theme, value: name) in themes.entries) {
+    testWidgets('$name: the drawn steps fit a narrow card', (t) async {
+      final mac = FakeMacServer(macStatus());
+      await pump(
+          t,
+          Scaffold(
+              body: Center(
+                  child: SizedBox(
+                      width: 350,
+                      child: Column(children: [
+                        ShopCard(child: ScanSteps(onUpdate: () {})),
+                        const SizedBox(height: 20),
+                        const ShopCard(child: VineKeySteps(field: SizedBox())),
+                      ])))),
+          theme: theme,
+          extra: [macServerClientProvider.overrideWithValue(mac)]);
+      expect(t.takeException(), isNull);
+      // Their colors are checked in setup: here the pictures are made smaller,
+      // which that check can't measure.
+      await picture(t, 'steps-narrow-$name');
+    });
+  }
 
   group('Filter panel', () {
     for (final MapEntry(key: theme, value: name) in themes.entries) {
