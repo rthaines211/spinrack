@@ -24,6 +24,9 @@ class ComicInfo {
   /// The book itself says its pages turn right to left (an ePUB can).
   final bool rightToLeft;
 
+  /// Why LCS found no pages in it ([problemIn]).
+  final String? problem;
+
   const ComicInfo({
     required this.title,
     this.series,
@@ -35,6 +38,7 @@ class ComicInfo {
     required this.pageCount,
     this.chapters = const [],
     this.rightToLeft = false,
+    this.problem,
   });
 
   factory ComicInfo.fromJson(Map<String, dynamic> json) {
@@ -51,6 +55,19 @@ class ComicInfo {
           .map((e) => ComicInfoChapter.fromJson(e as Map<String, dynamic>))
           .toList(),
       rightToLeft: json['reading_direction'] == 'rtl',
+      problem: problemIn(json),
     );
+  }
+
+  /// Why a comic won't open, from LCS's answer about it: a sentence for the
+  /// reader. Only one with a `code` is that; an older server's `error` alone is
+  /// for its log. Which code it is doesn't matter here, so a new one is fine.
+  static String? problemIn(Object? json) {
+    if (json
+        case {'error': final String error, 'code': final String code}
+        when error.trim().isNotEmpty && code.isNotEmpty) {
+      return error.trim();
+    }
+    return null;
   }
 }

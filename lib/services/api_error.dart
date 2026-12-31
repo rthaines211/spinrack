@@ -5,6 +5,7 @@ import 'dart:io';
 import '../config/flavor.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
+import '../models/comic_info.dart';
 import 'api_client.dart';
 
 /// The server's own words for [e] when it sent any, else that it can't be
@@ -16,6 +17,16 @@ String apiErrorText(Object e) {
     if (j is Map && j['error'] is String) return j['error'] as String;
   } catch (_) {}
   return e.message;
+}
+
+/// LCS's own sentence on why a comic won't open, null when [e] has none.
+String? comicProblem(Object e) {
+  if (e is! ApiException) return null;
+  try {
+    return ComicInfo.problemIn(jsonDecode(e.message));
+  } on FormatException {
+    return null;
+  }
 }
 
 /// Whether [host] is an address in someone's home: a private IP, a `.local`

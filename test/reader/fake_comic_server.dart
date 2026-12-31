@@ -39,6 +39,10 @@ class FakeComicServer {
   /// Served at /comics/{id}/manifest.
   List<Size> manifest = const [];
 
+  /// LCS's answer about a comic that won't open: /info fails with it, or, for
+  /// one with no pages, answers with it.
+  Map<String, dynamic>? infoError;
+
   /// What /info says of the comic's own direction ('rtl' for a manga ePUB).
   String? bookDirection;
   /// comicId -> page -> sidecar JSON for GET /comics/{id}/pages/{n}/bubbles.
@@ -143,8 +147,13 @@ class FakeComicServer {
       });
     } else if (infoMatch != null) {
       final pages = comics[Uri.decodeComponent(infoMatch.group(1)!)];
-      if (pages == null) return _notFound(req);
+      if (pages == null) {
+        if (infoError == null) return _notFound(req);
+        req.response.statusCode = 500;
+        return _json(req, infoError!);
+      }
       _json(req, {
+        if (pages.isEmpty) ...?infoError,
         'title': 'Test Comic',
         'page_count': pages.length,
         'chapters': <dynamic>[],

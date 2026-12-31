@@ -8,6 +8,7 @@ import '../models/comic_info.dart';
 import '../models/bookmark.dart';
 import '../models/chapter.dart';
 import '../models/series.dart';
+import '../config/platform.dart';
 import '../config/source_urls.dart';
 import '../config/string_utils.dart';
 import '../models/server_source.dart';
@@ -20,6 +21,7 @@ import '../services/local_pages.dart';
 import '../services/opds_client.dart' show isOpdsFileComic;
 import 'download_provider.dart' show downloadManagerProvider;
 import '../services/api_client.dart';
+import '../services/api_error.dart';
 import '../services/app_logger.dart';
 import 'providers.dart';
 import 'cache_providers.dart';
@@ -47,6 +49,9 @@ class ReaderState {
   final String comicId;
   final String comicPath;
   final ComicInfo? info;
+
+  /// Why the server couldn't open it, in its own words, when it said.
+  final String? problem;
   final int currentPage;
   final List<Bookmark> bookmarks;
   final List<Chapter> chapters;
@@ -62,6 +67,7 @@ class ReaderState {
     required this.comicId,
     required this.comicPath,
     this.info,
+    this.problem,
     this.currentPage = 0,
     this.bookmarks = const [],
     this.chapters = const [],
@@ -101,6 +107,7 @@ class ReaderState {
       comicId: comicId ?? this.comicId,
       comicPath: comicPath ?? this.comicPath,
       info: info ?? this.info,
+      problem: problem,
       currentPage: currentPage ?? this.currentPage,
       bookmarks: bookmarks ?? this.bookmarks,
       chapters: chapters ?? this.chapters,
@@ -223,7 +230,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         : isOpdsFileComic(comicId) && source.type == SourceType.opds;
 
     ComicInfo? info;
-    String? infoSource;
+    String? infoSource, problem;
     if (cloud && !fileComic) {
       // Here already: no need to ask the cloud about it.
       final docs = await ref.read(docsDirProvider.future);
@@ -280,7 +287,15 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         info = await _client.getComicInfo(comicId)
             .timeout(const Duration(seconds: 5));
         infoSource = 'network';
+        // Nothing to read there, so a copy on the device gets its turn.
+        if (!isMac && info.pageCount == 0 && info.problem != null) {
+          problem = info.problem;
+          info = null;
+        }
       } catch (e) {
+        if (!isMac && source.type == SourceType.custom) {
+          problem = comicProblem(e);
+        }
         AppLogger.instance.reader(
           level: LogLevel.warn,
           message: 'getComicInfo failed',
@@ -362,6 +377,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       comicId: comicId,
       comicPath: comicPath,
       info: info,
+      problem: info == null ? problem : null,
       chapters: loadedChapters,
       bookmarks: await _mirrorDb.bookmarksFor(comicId),
       seriesIssues: resolvedIssues,
