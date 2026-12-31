@@ -28,6 +28,7 @@ import '../widgets/end_card_page.dart';
 import '../widgets/jump_back_chip.dart';
 import '../services/review_prompt.dart';
 import '../services/api_client.dart';
+import '../widgets/guided_zoom_preview.dart';
 import '../widgets/page_reader.dart';
 import '../widgets/scroll_reader.dart';
 import '../widgets/spread_reader.dart';
@@ -275,6 +276,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   late ReadingSessionTracker _sessionTracker;
   late ReaderScreenController _screenController;
+  late final ZoomSampleSource _zoomSamples;
 
   late String _comicId;
   late String _comicPath;
@@ -422,6 +424,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _privateComics = ref.read(privateComicsProvider);
     if (_private) _privateComics.onScreen.value++;
     _places = ref.read(lockedPlacesProvider)..enter(this, () => _seriesId);
+    _zoomSamples = ref.read(zoomSampleProvider)..ask = _zoomSample;
     // Openers that only know the file (Read home, Files) leave these out:
     // the comic's folder is its series.
     final folder = seriesFromComicPath(_comicPath);
@@ -659,6 +662,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     SleepTimer.instance.detach(this);
     _bedtimeSnooze?.cancel();
     _places.leave(this);
+    // A successor reader set its own in initState; keep it.
+    if (_zoomSamples.ask == _zoomSample) _zoomSamples.ask = null;
     if (_private) _privateComics.onScreen.value--;
 
     // Use captured values — ref is invalid after unmount
@@ -1365,11 +1370,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   /// The decoded page behind [provider] (an image-cache hit for the page on screen).
   /// The decoded page for on-device panels: the provider the page view built,
-  /// else the network page under the prefetcher's cache key. Null for a
-  /// downloaded page the view hasn't built yet ([onPageProvider] retries it).
+  /// else its file, or the network page under the prefetcher's cache key.
   Future<ui.Image?> _pageImageFor(int page) async {
+    final dir = _localPagesPath;
+    final file = dir == null ? null : localPageFile(dir, page);
     final provider = _pageProviders[page] ??
-        (_localPagesPath == null ? CachedNetworkImageProvider(ref.read(apiClientProvider).pageUrl(_comicId, page)) : null);
+        (dir == null
+            ? CachedNetworkImageProvider(ref.read(apiClientProvider).pageUrl(_comicId, page))
+            : file == null ? null : FileImage(file));
     if (provider == null) return null;
     try {
       return await _wholePageImage(provider).timeout(const Duration(seconds: 10));
@@ -1377,6 +1385,43 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       debugPrint('panels: page $page image unavailable: $e');
       return null;
     }
+  }
+
+  /// The page being read, for the Pro page's picture of guided zoom; else the
+  /// one before it, or the one before that (a splash or an ad has no panels to
+  /// step through). Never a later one: that would give the story away. Null
+  /// keeps the drawing. So does private reading: panels found here are saved.
+  Future<ZoomSample?> _zoomSample() async {
+    final repo = _bubbleRepo;
+    if (_private || repo == null) return null;
+    final comic = _comicId;
+    final reader = await ref.read(readerProvider(_readerKey).future);
+    final last = (reader.info?.pageCount ?? 0) - 1;
+    final now = math.min(reader.currentPage, last);
+    for (var page = now; page >= 0 && page > now - 3; page--) {
+      if (!mounted || _comicId != comic) return null;
+      var pb = _serverBubbles ? await repo.forPage(comic, page) : null;
+      if (pb == null || pb.panels.length < 2) {
+        pb = await repo.detectedPanels(comic, page, () => _pageImageFor(page));
+      }
+      if (!mounted || pb == null) return null;
+      // Two pages in one picture are too small here to make out.
+      if (pb.panels.length < 2 || pb.width > pb.height) continue;
+      final image = await _pageImageFor(page);
+      if (image == null) return null;
+      if (!mounted) {
+        image.dispose();
+        return null;
+      }
+      final settings =
+          ref.read(settingsProvider).value ?? const ReaderSettings();
+      return ZoomSample.of(image, [
+        for (final r in _panelsOf(pb, settings))
+          Rect.fromLTRB(r.left / pb.width, r.top / pb.height,
+              r.right / pb.width, r.bottom / pb.height),
+      ]);
+    }
+    return null;
   }
 
   /// The page as it comes from the server or the disk, for what is stored per
