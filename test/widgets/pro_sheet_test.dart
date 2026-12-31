@@ -259,7 +259,7 @@ void _tests() {
       await t.tap(find.text('go'));
       await t.pumpAndSettle();
       double top(String text) => t.getTopLeft(find.text(text)).dy;
-      expect(top('Face ID locks'), lessThan(top('Guided zoom')));
+      expect(top('Locked series'), lessThan(top('Guided zoom')));
       expect(top('Guided zoom'),
           lessThan(t.getTopLeft(find.byType(GuidedZoomPreview)).dy));
     });
