@@ -59,6 +59,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   late final _fields = Listenable.merge([_urlCtrl, _userCtrl, _passCtrl, _keyCtrl]);
   var _type = SourceType.komga;
   bool _useKey = false;
+  // OPDS: every PDF and ePUB, not only the comics.
+  bool _allBooks = false;
   bool _probing = false;
   String? _error;
   // Gutter server only: set once a candidate answered 401, so the server
@@ -90,6 +92,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     _passCtrl.text = s.password ?? '';
     _keyCtrl.text = s.apiKey ?? '';
     _useKey = _komga && s.authType == AuthType.apiKey;
+    _allBooks = s.allBooks;
     if (!_komga && s.authType == AuthType.basic) _authUrl = s.baseUrl;
   }
 
@@ -171,6 +174,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         type: _type,
         baseUrl: u.origin,
         catalogPath: '${u.path}${u.hasQuery ? '?${u.query}' : ''}',
+        allBooks: _allBooks,
         authType: user.isEmpty ? AuthType.none : AuthType.basic,
         username: user.isEmpty ? null : user,
         password: user.isEmpty ? null : _passCtrl.text,
@@ -423,6 +427,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               : !_komga && _authUrl != null
                   ? _userLabel
                   : null,
+          allBooks: _opds ? _allBooks : null,
+          onAllBooks: (on) => setState(() => _allBooks = on),
           onKey: () => setState(
               () => _komga ? _useKey = !_useKey : _askUser = !_askUser),
           onScan: !_komga && canScanServerCode ? _scan : null,
@@ -581,6 +587,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                 'OPDS user from its settings.',
                                 style: TextStyle(
                                     color: context.scheme.t2, fontSize: 13)),
+                          ),
+                        if (_opds)
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            title: Text(allBooksTitle),
+                            subtitle: const Text(allBooksNote),
+                            value: _allBooks,
+                            activeThumbColor: accent,
+                            onChanged: (on) => setState(() => _allBooks = on),
                           ),
                         if (_komga && !_opds)
                           Align(

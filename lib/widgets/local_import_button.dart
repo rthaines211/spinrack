@@ -10,7 +10,7 @@ import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/new_look_provider.dart';
-import '../services/local_import.dart' show LocalImportError, importedComicId;
+import '../services/local_import.dart' show LocalImportError, sampleComicId;
 import '../models/server_source.dart';
 import '../providers/source_provider.dart';
 import 'desktop_series_detail.dart' show openSeriesIssue;
@@ -18,17 +18,16 @@ import 'focus_tap.dart';
 import 'import_sheet.dart';
 import 'look_controls.dart';
 
-/// Opens the comic just imported as [fileName], when the Library is what shows
+/// Opens the comic just imported, when the Library is what shows
 /// (someone who went on to something else is left there) and its series isn't
 /// locked away. False when it stays in the Library.
 Future<bool> _openImported(
-    ProviderContainer container, NavigatorState navigator, String fileName) async {
+    ProviderContainer container, NavigatorState navigator, String comicId) async {
   bool atLibrary() =>
       navigator.mounted &&
       !navigator.canPop() &&
       container.read(navigationProvider) == NavDestination.library;
   if (!atLibrary()) return false;
-  final comicId = importedComicId(fileName);
   final db = container.read(mirrorDbProvider);
   final seriesId = await db.seriesIdForComic(comicId);
   if (seriesId == null) return false;
@@ -108,12 +107,12 @@ class LocalImportButton extends ConsumerWidget {
     // way back is what matters, so that stays there.
     if (!fromServer &&
         report.outcomes.length == 1 &&
-        report.imported == 1 &&
+        report.comicId != null &&
         report.alreadyHere == 0 &&
         report.ended == null &&
         report.unread.isEmpty &&
         await _openImported(
-            container, navigator, report.outcomes.single.fileName)) {
+            container, navigator, report.comicId!)) {
       return;
     }
     showImportReport(
@@ -278,7 +277,7 @@ class SampleComicButton extends ConsumerWidget {
       messenger.showSnackBar(
           const SnackBar(content: Text('Could not add the sample comic.')));
     } else if (outcomes.isNotEmpty) {
-      await _openImported(container, navigator, outcomes.single.fileName);
+      await _openImported(container, navigator, sampleComicId);
     }
   }
 

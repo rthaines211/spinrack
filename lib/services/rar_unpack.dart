@@ -1,5 +1,5 @@
+import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:koni_archive/io.dart';
@@ -13,16 +13,15 @@ import 'package:koni_rar/src/rar5_container.dart'
     show Rar5FileHeader, Rar5Toc;
 import 'package:path/path.dart' as p;
 
+import 'comic_info_xml.dart';
 import 'local_import.dart';
-
-/// ponytail: koni_archive keeps every page of a *solid* RAR in memory until
-/// the archive closes, so solid files get a lower ceiling than the 4 GB of
-/// [maxUnpackedBytes]. Raise it if iPads with more memory need it.
-const maxSolidRarBytes = 512 * 1024 * 1024;
+import 'rar_solid.dart';
 
 /// koni_archive sets aside a page's whole declared size, and the dictionary
 /// it declares (up to 4 GB), before it decodes a byte. So both are checked
-/// first. Real pages are a few MB, and WinRAR's usual dictionary is 32 MB.
+/// first. Real pages are a few MB, and WinRAR's usual dictionary is 32 MB. A
+/// solid RAR ([unpackSolidRar]) takes no more: its dictionary, one page, and
+/// that page as it was packed.
 const maxRarPageBytes = 128 * 1024 * 1024;
 const maxRarDictionaryBytes = 256 * 1024 * 1024;
 
@@ -108,30 +107,16 @@ bool _over(Iterable<int> sizes, int max) {
   return false;
 }
 
-/// Whether koni can't read a run of solid files in [headers]: in a RAR5 it
-/// gives up where the run gets longer than its dictionary (at least 128 KB).
-bool _solidTooLong(Iterable<Rar5FileHeader> headers) {
-  var total = 0, dictionary = 0x20000;
-  for (final h in headers) {
-    if (h.version == 29) return false; // RAR4: koni makes room for the run
-    if (!h.solid) (total, dictionary) = (0, 0x20000);
-    total += h.unpackedSize;
-    dictionary = max(dictionary, h.windowSize);
-    if (h.solid && total > dictionary) return true;
-  }
-  return false;
-}
-
-/// [unpackCbzSync] for a RAR: the same pages, names, record and exceptions.
-/// Pages are streamed to disk one at a time, counted against [maxBytes] as
-/// they arrive. Refused before anything is decoded: a solid file whose entries
-/// total more than [maxSolidBytes], a page over [maxPageBytes], a dictionary
-/// over [maxDictionaryBytes]. On failure [pagesDir] is left for the caller to
+/// [unpackCbzSync] for a RAR: the same pages, names, record and exceptions,
+/// and its ComicInfo.xml in the record's `info`. Pages are written to disk one
+/// at a time, counted against [maxBytes] as they arrive. Refused before
+/// anything is decoded: a page over [maxPageBytes], a dictionary over
+/// [maxDictionaryBytes], and in a solid file any entry over [maxPageBytes],
+/// because the ones between the pages are decoded too. On failure [pagesDir] is left for the caller to
 /// delete. Run it off the UI isolate.
 Future<UnpackedComic> unpackRar(
     String path, String pagesDir,
     {int maxBytes = maxUnpackedBytes,
-    int maxSolidBytes = maxSolidRarBytes,
     int maxPageBytes = maxRarPageBytes,
     int maxDictionaryBytes = maxRarDictionaryBytes,
     String? fileName}) async {
@@ -152,54 +137,70 @@ Future<UnpackedComic> unpackRar(
     final files = archive.entries.where((e) => e.isFile).toList();
     // First: encrypted.rar has no images, and must not say "no pages".
     if (files.any((e) => e.isEncrypted)) fail(LocalImportError.encrypted);
-    // Whether koni decodes a file as solid is up to that file's own flag; the
-    // archive's flag, in the main header, can say something else.
-    final solid = headers.any((h) => h.solid);
-    // Every entry of a solid file is decoded, the skipped ones too (links
-    // included, so count all of them, not only files).
-    if (solid &&
-        (_over(headers.map((h) => h.unpackedSize), maxSolidBytes) ||
-            _over(headers.map((h) => h.dataSize), maxSolidBytes))) {
-      fail(LocalImportError.tooLarge);
-    }
     final pages = [
       for (final (i, e) in archive.entries.indexed)
         if (e.isFile && !e.pathEscapedRoot && isPageEntry(e.path))
           (at: i, entry: e, header: headers[i]),
     ]..sort((a, b) => compareNatural(a.entry.path, b.entry.path));
     if (pages.isEmpty) fail(LocalImportError.noImages);
-    if (_over(pages.map((f) => f.header.unpackedSize), maxBytes) ||
-        // The packed size too: koni reads a page's packed bytes in one go.
-        pages.any((f) =>
-            f.header.unpackedSize > maxPageBytes ||
-            f.header.dataSize > maxPageBytes) ||
-        (solid ? headers : pages.map((f) => f.header))
-            .any((h) => h.windowSize > maxDictionaryBytes)) {
+    final infoAt = archive.entries.indexWhere((e) =>
+        e.isFile && e.uncompressedSize <= maxComicInfoBytes && isComicInfo(e.path));
+    // Whether a file goes on from the one before it is up to that file's own
+    // flag; the archive's flag, in the main header, can say something else.
+    final solid = headers.any((h) => h.solid);
+    final decoded = solid ? headers : [for (final f in pages) f.header];
+    if (_over(decoded.map((h) => h.unpackedSize), maxBytes) ||
+        // The packed size too: a page's packed bytes are read in one go.
+        decoded.any((h) =>
+            h.unpackedSize > maxPageBytes ||
+            h.dataSize > maxPageBytes ||
+            h.windowSize > maxDictionaryBytes)) {
       fail(LocalImportError.tooLarge);
-    }
-    if (_solidTooLong(headers.take(pages.map((f) => f.at).reduce(max) + 1))) {
-      fail(LocalImportError.unsupported);
     }
 
     Directory(pagesDir).createSync(recursive: true);
     String dest(int i) => p.join(pagesDir,
         '${pageFileName(i)}${p.extension(pages[i].entry.path).toLowerCase()}');
-    final order = [for (var i = 0; i < pages.length; i++) i];
-    // Last one first in a solid file: koni then decodes the run once and has
-    // the rest ready. Going forward it starts over for every page.
-    if (solid) order.sort((a, b) => pages[b].at.compareTo(pages[a].at));
+    var info = const <String, dynamic>{};
+    void readInfo(List<int> bytes) =>
+        info = parseComicInfo(utf8.decode(bytes, allowMalformed: true));
     var size = 0;
-    for (final i in order) {
-      final out = File(dest(i)).openSync(mode: FileMode.writeOnly);
-      try {
-        await for (final chunk in archive.openRead(pages[i].entry)) {
-          size += chunk.length;
-          // A size the file lied about.
-          if (size > maxBytes) fail(LocalImportError.tooLarge);
-          out.writeFromSync(chunk);
+    void count(int bytes) {
+      size += bytes;
+      // A size the file lied about.
+      if (size > maxBytes) fail(LocalImportError.tooLarge);
+    }
+
+    if (solid) {
+      final numbers = {for (final (i, f) in pages.indexed) f.at: i};
+      unpackSolidRar(path, headers,
+          wanted: (at) => at == infoAt || numbers.containsKey(at),
+          onFile: (at, bytes) {
+            if (at == infoAt) return readInfo(bytes);
+            count(bytes.length);
+            File(dest(numbers[at]!)).writeAsBytesSync(bytes);
+          });
+    } else {
+      if (infoAt >= 0) {
+        try {
+          readInfo([
+            await for (final chunk in archive.openRead(archive.entries[infoAt]))
+              ...chunk
+          ]);
+        } on ArchiveException {
+          // The pages matter; what a file says about itself is extra.
         }
-      } finally {
-        out.closeSync();
+      }
+      for (final (i, page) in pages.indexed) {
+        final out = File(dest(i)).openSync(mode: FileMode.writeOnly);
+        try {
+          await for (final chunk in archive.openRead(page.entry)) {
+            count(chunk.length);
+            out.writeFromSync(chunk);
+          }
+        } finally {
+          out.closeSync();
+        }
       }
     }
     return (
@@ -207,7 +208,7 @@ Future<UnpackedComic> unpackRar(
       size: size,
       firstPage: dest(0),
       epub: null,
-      info: const <String, dynamic>{},
+      info: info,
     );
   } on ArchiveException catch (e) {
     fail(archiveProblem(e)); // FileSystemException goes through: a full disk isn't the file's fault

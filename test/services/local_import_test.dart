@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:crypto/crypto.dart' show sha1;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -241,6 +242,119 @@ void main() {
         .existsSync(), false);
   });
 
+  test('every kind of picture is a page', () {
+    for (final ext in [
+      'jpg', 'jpeg', 'png', 'webp', 'gif', //
+      'bmp', 'heic', 'heif', 'avif', 'jxl', 'AVIF',
+    ]) {
+      expect(isPageEntry('a/1.$ext'), true, reason: ext);
+    }
+    for (final ext in ['txt', 'xml', 'tif', 'psd', 'db']) {
+      expect(isPageEntry('a/1.$ext'), false, reason: ext);
+    }
+  });
+
+  List<int> info(String series, [String? number]) => utf8.encode(
+      '<ComicInfo><Series>$series</Series>'
+      '${number == null ? '' : '<Number>$number</Number>'}</ComicInfo>');
+  Future<ImportedComic> import(String path) =>
+      importCbz(cbzPath: path, docsDir: docs, sourceId: 'local');
+  File metadata(String comicId) =>
+      File(p.join(docs, 'downloads', 'local', comicId, 'metadata.json'));
+  Map<String, dynamic> readMetadata(String comicId) =>
+      jsonDecode(metadata(comicId).readAsStringSync()) as Map<String, dynamic>;
+
+  /// Leaves the comic as SpinRack 1.3 and older wrote it.
+  void age(String comicId) {
+    final comic = readMetadata(comicId)
+      ..remove('file_size')
+      ..remove('filed_by');
+    metadata(comicId).writeAsStringSync(jsonEncode(comic));
+  }
+
+  group('filed by what the comic says', () {
+    test('its own series and number come before the file name', () async {
+      final a = await import(writeZip(tmp, 'scan_0381.cbz',
+          {'1.jpg': [1], 'ComicInfo.xml': info('Night Watch', '007')}));
+      expect((a.seriesName, a.number), ('Night Watch', '7'));
+      final b = await import(writeZip(tmp, 'night watch 008.cbz', {'1.jpg': [2]}));
+      expect(b.seriesId, a.seriesId, reason: 'one series, both ways');
+      final c = await import(File('test/fixtures/rar/solid_comic_5.cbr')
+          .copySync(p.join(tmp.path, 'whatever.cbr'))
+          .path);
+      expect((c.seriesId, c.number), (a.seriesId, '7'));
+    });
+
+    test('what it leaves out comes from the file name', () async {
+      final a = await import(writeZip(tmp, 'x 012.cbz',
+          {'1.jpg': [1], 'ComicInfo.xml': info('Night Watch')}));
+      expect((a.seriesName, a.number), ('Night Watch', '12'));
+      final b = await import(writeZip(tmp, 'Saga 004.cbz', {
+        '1.jpg': [1],
+        'ComicInfo.xml': utf8.encode('<ComicInfo><Number>0</Number></ComicInfo>'),
+      }));
+      expect((b.seriesName, b.number), ('Saga', '0'));
+    });
+
+    test('a series on the shelf since 1.3 keeps getting its new issues',
+        () async {
+      final old = await import(writeZip(tmp, 'Batman 001.cbz', {'1.jpg': [1]}));
+      age(old.comicId);
+      final before = metadata(old.comicId).readAsStringSync();
+      final next = await import(writeZip(tmp, 'Batman 002.cbz',
+          {'1.jpg': [2], 'ComicInfo.xml': info('Batman (2016)', '2')}));
+      expect((next.seriesId, next.seriesName), (old.seriesId, 'Batman'));
+      expect(metadata(old.comicId).readAsStringSync(), before);
+      // And a third, now that a new comic is on that shelf too.
+      final third = await import(writeZip(tmp, 'Batman 003.cbz',
+          {'1.jpg': [3], 'ComicInfo.xml': info('Batman (2016)', '3')}));
+      expect(third.seriesId, old.seriesId);
+    });
+  });
+
+  group('two comics with one file name', () {
+    String inFolder(String folder, List<int> page) => writeZip(
+        Directory(p.join(tmp.path, folder))..createSync(),
+        'Chapter 1.cbz',
+        {'1.jpg': page});
+
+    test('both import, once each', () async {
+      final a = inFolder('a', [1]), b = inFolder('b', [1, 2, 3, 4, 5, 6, 7]);
+      final first = await import(a), second = await import(b);
+      expect(first.comicId, importedComicId('Chapter 1.cbz'),
+          reason: 'an id never changes: reading places hang on it');
+      expect(second.comicId, isNot(first.comicId));
+      expect(await errorOf(a), LocalImportError.alreadyImported);
+      expect(await errorOf(b), LocalImportError.alreadyImported);
+      for (final path in [a, b]) {
+        expect(
+            findImported(docs, 'local', 'Chapter 1.cbz',
+                size: File(path).lengthSync()),
+            path == a ? first.comicId : second.comicId);
+      }
+      expect(findImported(docs, 'local', 'Chapter 1.cbz', size: 1), isNull);
+    });
+
+    test('a comic from 1.3 is known again, and another one is not it',
+        () async {
+      final a = inFolder('a', [1]), b = inFolder('b', [1, 2, 3, 4, 5, 6, 7]);
+      final old = await import(a);
+      age(old.comicId);
+      final size = File(a).lengthSync();
+      // Its size wasn't kept: a folder goes by the name and fetches nothing,
+      // a file picked by hand is looked into.
+      expect(findImported(docs, 'local', 'Chapter 1.cbz', size: size), isNull);
+      expect(
+          findImported(docs, 'local', 'Chapter 1.cbz',
+              size: size, byName: true),
+          old.comicId);
+      expect((await import(b)).comicId, isNot(old.comicId));
+      expect(await errorOf(a), LocalImportError.alreadyImported);
+      expect(readMetadata(old.comicId)['file_size'], size);
+      expect(isDownloadComplete(p.dirname(metadata(old.comicId).path)), true);
+    });
+  });
+
   group('PDF', () {
     String comicDir(String name) =>
         p.join(docs, 'downloads', 'local', localId('c', name));
@@ -358,7 +472,8 @@ void main() {
           cbzPath: rar('synthetic_comic.cbr', as: 'Saga 001.cbr'),
           docsDir: docs,
           sourceId: 'local');
-      expect((got.seriesName, got.number, got.pageCount), ('Saga', '1', 3));
+      // Its ComicInfo.xml says so.
+      expect((got.seriesName, got.number, got.pageCount), ('Synthetic', '1', 3));
       final dir = comicDir('Saga 001');
       expect(isDownloadComplete(dir), true);
       final pages = Directory(p.join(dir, 'pages'))
@@ -388,12 +503,16 @@ void main() {
       expect(got.pageCount, 3);
     });
 
-    test('the same comic as CBZ then CBR is already imported', () async {
-      await importCbz(
-          cbzPath: writeZip(tmp, 'Saga 001.cbz', {'1.jpg': [1]}),
-          docsDir: docs,
-          sourceId: 'local');
-      expect(await errorOf(rar('synthetic_comic.cbr', as: 'Saga 001.cbr')),
+    test('the same comic as CBR then CBZ is already imported', () async {
+      final cbr = rar('synthetic_comic.cbr', as: 'Saga 001.cbr');
+      final pages = p.join(tmp.path, 'pages');
+      await unpackRar(cbr, pages);
+      await importCbz(cbzPath: cbr, docsDir: docs, sourceId: 'local');
+      expect(
+          await errorOf(writeZip(tmp, 'Saga 001.cbz', {
+            for (final f in Directory(pages).listSync().whereType<File>())
+              p.basename(f.path): f.readAsBytesSync(),
+          })),
           LocalImportError.alreadyImported);
     });
 
@@ -428,17 +547,6 @@ void main() {
       expect(Directory(comicDir('Big 001')).existsSync(), false);
     });
 
-    test('a solid RAR over its limit is refused before anything is unpacked',
-        () async {
-      final dir = p.join(tmp.path, 'pages');
-      await expectLater(
-          unpackRar(rar('best_solid.rar'), dir, maxSolidBytes: 1),
-          throwsA(isA<LocalImportException>()
-              .having((e) => e.error, 'error', LocalImportError.tooLarge)));
-      expect(Directory(dir).existsSync(), false);
-      expect(maxSolidRarBytes, 512 * 1024 * 1024);
-    });
-
     /// A copy of fixture [name] with the bytes from [at] on replaced by
     /// [bytes]. Header checksums stay wrong: koni doesn't check them.
     String patched(String name, Map<int, List<int>> at, {String? as}) {
@@ -456,14 +564,16 @@ void main() {
     // in two bytes of seven bits: method 3, not solid, a 128 KB dictionary).
     const compressionInfo = [0x8f, 0x1de, 0x2ca];
 
-    test('a file marked solid counts as solid when its archive is not',
+    test('in a solid RAR a file between the pages may not be too big either',
         () async {
       final dir = p.join(tmp.path, 'pages');
+      // Also when only the files say that they are solid, not the archive.
       for (final path in [
-        patched('solid_rar4.rar', {10: [0]}), // main header, flags
-        patched('best_solid.rar', {16: [0]}), // main header, archive flags
+        rar('solid_comic_5.cbr'),
+        patched('solid_comic_4.cbr', {10: [0]}), // main header, flags
       ]) {
-        await expectLater(unpackRar(path, dir, maxSolidBytes: 1),
+        // notes.txt comes first, and is bigger than every page but one.
+        await expectLater(unpackRar(path, dir, maxPageBytes: 1000),
             failsWith(LocalImportError.tooLarge));
       }
       expect(Directory(dir).existsSync(), false);
@@ -502,9 +612,6 @@ void main() {
             for (final at in compressionInfo.skip(1)) at: [0xc0, 0x03],
           },
           as: 'solid.cbr');
-      // The solid limit applies, so the patch did make it solid.
-      await expectLater(unpackRar(path, solid, maxSolidBytes: 1),
-          failsWith(LocalImportError.tooLarge));
       final got = await unpackRar(path, solid);
       expect((got.pageCount, got.firstPage), (3, p.join(solid, '001.png')));
       for (final f in ['001.png', '002.png', '003.png']) {
@@ -527,14 +634,46 @@ void main() {
       final parts = asPages('solid_rar4.rar', [for (var i = 0; i < 5; i++) 'part$i']);
       final got4 = await unpackRar(patched('solid_rar4.rar', parts), dir4);
       expect((got4.pageCount, got4.size), (5, 3384 + 3445 + 3341 + 3305 + 3401));
+    });
 
-      // A run longer than its 1 MB dictionary: koni would call it damaged.
-      final long = patched('best_solid.rar', {
-        ...hello,
-        0x24: [0xff, 0xff, 0x7f], // the first file's size: 2 MB
+    // Made by solid_comic's own `rar`: LZ and PPMd RAR4, and RAR5. Page 10 is
+    // page 1 again, so most of it is copied from far back.
+    for (final name in [
+      'solid_comic_4.cbr',
+      'solid_comic_4_ppmd.cbr',
+      'solid_comic_5.cbr',
+    ]) {
+      test('$name: every page to the byte, and what it says about itself',
+          () async {
+        final dir = p.join(tmp.path, 'pages');
+        final got = await unpackRar(rar(name), dir);
+        expect(got.pageCount, 6);
+        expect([
+          for (final f in Directory(dir).listSync().whereType<File>().toList()
+            ..sort((a, b) => a.path.compareTo(b.path)))
+            '${p.basename(f.path)} ${sha1.convert(f.readAsBytesSync())}'
+        ], [
+          '001.jpg bdf590ec7a60c417ed06a38d62c2b63eed36f61a',
+          '002.jpg b16e01afc99af8c9b29d8cf8a7064fd2ea1ceba0',
+          '003.jpg 6888818eafc7dc2109eac6a3a20cfe27e5e269f5',
+          '004.jpg 203d799c30bfc53047ae4f5ab868b3736fe04793',
+          '005.bmp d589bac35cd8971c2717023badbe77ee0240458b',
+          '006.jpg bdf590ec7a60c417ed06a38d62c2b63eed36f61a',
+        ]);
+        expect((got.info['series'], got.info['number']), ('Night Watch', '7'));
       });
-      await expectLater(unpackRar(long, p.join(tmp.path, 'long')),
-          failsWith(LocalImportError.unsupported));
+    }
+
+    test('a damaged solid CBR says so and leaves nothing behind', () async {
+      final data = File('test/fixtures/rar/solid_comic_5.cbr').readAsBytesSync();
+      final cut = p.join(tmp.path, 'Cut 001.cbr');
+      File(cut).writeAsBytesSync(data.sublist(0, data.length * 2 ~/ 3));
+      expect(await errorOf(cut), LocalImportError.notAZip);
+      final mid = data.length ~/ 2;
+      final bad = patched('solid_comic_5.cbr',
+          {mid: List.filled(64, 0xa5)}, as: 'Bad 001.cbr');
+      expect(await errorOf(bad), LocalImportError.notAZip);
+      expect(Directory(comicDir('Bad 001')).existsSync(), false);
     });
 
     test('a RAR4 whose size leads back to its own header ends', () async {

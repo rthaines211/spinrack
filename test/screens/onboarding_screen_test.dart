@@ -670,6 +670,41 @@ void main() {
       expect(c.read(activeSourceProvider).baseUrl, isEmpty);
     });
 
+    testWidgets('every PDF and ePUB is a choice, off until it is made, and is '
+        'saved', (t) async {
+      final c = await pumpOpds(t);
+      final all = find.byType(SwitchListTile);
+      expect(find.text('Show all PDFs and ePUBs'), findsOneWidget);
+      expect(t.widget<SwitchListTile>(all).value, isFalse);
+      await t.tap(find.text('Komga'));
+      await t.pump();
+      expect(all, findsNothing, reason: 'only a catalog mixes in other books');
+      await t.tap(find.text('OPDS'));
+      await t.pump();
+      await t.ensureVisible(all);
+      await t.tap(all);
+      await t.enterText(_url, 'https://books.example.com/opds');
+      await t.pump();
+      await t.ensureVisible(find.text('Connect'));
+      await t.tap(find.text('Connect'));
+      await t.pump();
+      expect(c.read(activeSourceProvider).allBooks, isTrue);
+    });
+
+    testWidgets('edit mode keeps that choice', (t) async {
+      await _pump(t, (_, _) async => 200,
+          initial: const ServerSource(
+              id: 'o',
+              name: 'OPDS',
+              type: SourceType.opds,
+              baseUrl: 'https://books.example.com',
+              catalogPath: '/opds',
+              allBooks: true,
+              authType: AuthType.none),
+          onConnected: (_) async {});
+      expect(t.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isTrue);
+    });
+
     testWidgets('edit mode prefills the whole catalog address', (t) async {
       await _pump(t, (_, _) async => 200,
           initial: const ServerSource(

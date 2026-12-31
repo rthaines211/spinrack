@@ -9,8 +9,9 @@ import 'local_import.dart';
 import 'rar_unpack.dart' show archiveProblem;
 
 /// ponytail: koni_archive unpacks a whole block of a 7z into memory to read
-/// one page of it, and a CB7 is usually a single block. Same ceiling as a
-/// solid RAR's (`maxSolidRarBytes`), for the same reason.
+/// one page of it, and a CB7 is usually a single block. So a CB7
+/// has a lower ceiling than the 4 GB of [maxUnpackedBytes]; raise it if iPads
+/// with more memory need it.
 const maxSevenZipBlockBytes = 512 * 1024 * 1024;
 
 const _sevenZipSignature = [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]; // 7z¼¯'\x1c
@@ -86,7 +87,7 @@ Future<UnpackedComic> unpackSevenZipOrTar(String path, String pagesDir,
     final comicInfo = files
         .where((e) =>
             e.uncompressedSize <= maxComicInfoBytes &&
-            p.posix.basename(e.path).toLowerCase() == 'comicinfo.xml')
+            isComicInfo(e.path))
         .firstOrNull;
     var info = const <String, dynamic>{};
     var size = 0;

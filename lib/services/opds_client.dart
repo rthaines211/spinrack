@@ -3,6 +3,7 @@ import 'dart:math';
 
 import 'package:xml/xml.dart';
 
+import '../config/platform.dart';
 import '../models/bookmark.dart';
 import '../models/chapter.dart';
 import '../models/comic_info.dart';
@@ -21,17 +22,42 @@ const _pseNs = 'http://vaemendis.net/opds-pse/ns';
 const _pseStream = 'http://vaemendis.net/opds-pse/stream';
 const _acquisition = 'http://opds-spec.org/acquisition';
 
-/// Comic files SpinRack can open from a download link: CBZ only (the app
-/// unpacks zips; CBR, CB7, PDF and EPUB need decoders it doesn't have).
-const _cbzTypes = {'application/vnd.comicbook+zip', 'application/x-cbz'};
-const _otherComicTypes = {
-  'application/vnd.comicbook-rar',
-  'application/x-cbr',
-  'application/x-cb7',
-  'application/x-cbt',
-  'application/pdf',
-  'application/epub+zip',
+/// The kinds of file SpinRack opens from a download link. A comic can come as
+/// several: the first of these is taken, a PDF's pages being drawn anew and an
+/// ePUB being refused when it has no pictures.
+enum OpdsFile {
+  cbz({'application/vnd.comicbook+zip', 'application/x-cbz'}),
+  cbr({'application/vnd.comicbook-rar', 'application/x-cbr'}),
+  cb7({'application/x-cb7'}),
+  cbt({'application/x-cbt'}),
+  pdf({'application/pdf'}),
+  epub({'application/epub+zip'});
+
+  const OpdsFile(this._types);
+  final Set<String> _types;
+
+  /// Not made for comics: most of a catalog's are novels.
+  bool get isBook => this == pdf || this == epub;
+}
+
+/// Types that don't say which kind of comic file it is.
+const _plainTypes = {
+  '',
+  'application/octet-stream',
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/vnd.rar',
+  'application/x-rar',
+  'application/x-rar-compressed',
+  'application/x-7z-compressed',
+  'application/x-tar',
 };
+
+/// A category that says a book is a comic.
+final _comicWords = RegExp(
+    r'\b(comics?|manga|manhwa|manhua|webtoons?|graphic novels?|'
+    r'bandes? dessin[ée]es?)\b',
+    caseSensitive: false);
 
 /// One `<link>` of an OPDS feed or entry. [count] is OPDS-PSE's `pse:count`
 /// (any prefix: Kavita writes `p5:count`).
@@ -52,22 +78,17 @@ class OpdsLink {
     return dot < 0 || dot < path.lastIndexOf('/') ? '' : path.substring(dot + 1);
   }
 
-  /// A download link to a CBZ: by type, or (for servers that send a generic
-  /// type) by the file's extension or the link's format title.
-  bool get isCbz {
+  /// The kind of comic file or book it is: by type, or (for servers that send
+  /// a generic type) by the file's extension or the link's format title. Null
+  /// for what SpinRack can't open.
+  OpdsFile? get file {
     final t = type.split(';').first.trim().toLowerCase();
-    if (_cbzTypes.contains(t)) return true;
-    if (t.isNotEmpty && t != 'application/zip' && t != 'application/octet-stream') {
-      return false;
+    for (final f in OpdsFile.values) {
+      if (f._types.contains(t)) return f;
     }
-    return _ext == 'cbz' || title.trim().toLowerCase() == 'cbz';
-  }
-
-  /// A comic or book file SpinRack can't open (CBR, CB7, PDF, EPUB).
-  bool get isOtherBookFile {
-    final t = type.split(';').first.trim().toLowerCase();
-    return _otherComicTypes.contains(t) ||
-        const {'cbr', 'cb7', 'cbt', 'pdf', 'epub'}.contains(_ext);
+    if (!_plainTypes.contains(t)) return null;
+    final names = OpdsFile.values.asNameMap();
+    return names[_ext] ?? names[title.trim().toLowerCase()];
   }
 }
 
@@ -81,8 +102,11 @@ class OpdsEntry {
 
   /// `<content>`'s text (Calibre-Web writes the series there).
   final String content;
+
+  /// Whether one of its `<category>`s says it is a comic.
+  final bool isComic;
   const OpdsEntry(this.id, this.title, this.updated, this.links,
-      [this.content = '']);
+      [this.content = '', this.isComic = false]);
 
   String? _href(String rel) =>
       links.where((l) => l.rel == rel).firstOrNull?.href;
@@ -93,11 +117,21 @@ class OpdsEntry {
   String? get image => _href('http://opds-spec.org/image');
   bool get downloadable => links.any((l) => l.rel.startsWith(_acquisition));
 
-  /// The download link of the book's CBZ, if it has one (Calibre-Web,
-  /// BookOrbit, COPS: catalogs that serve whole files, not pages).
-  OpdsLink? get cbz => links
-      .where((l) => l.rel.startsWith(_acquisition) && l.isCbz)
-      .firstOrNull;
+  /// The link to download the book by, if it has a file SpinRack opens
+  /// (Calibre-Web, BookOrbit, COPS: catalogs that serve whole files, not
+  /// pages). A PDF or an ePUB counts when the catalog says it is a comic, or
+  /// always with [allBooks]; a PDF only where there is an engine to draw it
+  /// ([pdf]).
+  OpdsLink? download({bool allBooks = false, bool pdf = true}) {
+    for (final kind in OpdsFile.values) {
+      if (kind.isBook && !isComic && !allBooks) continue;
+      if (kind == OpdsFile.pdf && !pdf) continue;
+      for (final l in links) {
+        if (l.rel.startsWith(_acquisition) && l.file == kind) return l;
+      }
+    }
+    return null;
+  }
 
   /// The series this book belongs to, by what the server says: BookOrbit's
   /// `sort/series` link ("Saga #3"), or Calibre-Web's "SERIES: Saga [3.00]"
@@ -190,6 +224,8 @@ OpdsFeed parseOpdsFeed(String xml) {
           _text(e, 'updated'),
           _links(e),
           _text(e, 'content') ?? '',
+          _atom(e, 'category').any((c) => _comicWords.hasMatch(
+              '${c.getAttribute('term')} ${c.getAttribute('label')}')),
         ),
     ],
     _links(feed),
@@ -321,7 +357,16 @@ class OpdsClient extends ApiClient with LocalReaderData {
     super.authHeaders,
     this.sessions,
     this.maxFeeds = 2000,
-  });
+    this.allBooks = false,
+    bool? drawsPdf,
+  }) : drawsPdf = drawsPdf ?? (!isAndroid && !isMac);
+
+  /// Lists every PDF and ePUB, not only those the catalog calls comics
+  /// ([ServerSource.allBooks]).
+  final bool allBooks;
+
+  /// Whether this device can open a PDF: iPhone and iPad (`PdfPages`).
+  final bool drawsPdf;
 
   final String catalogPath;
 
@@ -419,8 +464,10 @@ class OpdsClient extends ApiClient with LocalReaderData {
           }
           final count = stream?.count ?? 0;
           if (stream == null || count <= 0) {
-            final cbz = stream == null ? e.cbz : null;
-            final file = cbz == null ? null : _local(cbz.href, v.path);
+            final link = stream == null
+                ? e.download(allBooks: allBooks, pdf: drawsPdf)
+                : null;
+            final file = link == null ? null : _local(link.href, v.path);
             if (file == null) {
               if (e.downloadable) unstreamable++;
               continue;
@@ -486,8 +533,8 @@ class OpdsClient extends ApiClient with LocalReaderData {
         level: LogLevel.warn,
         message: 'OPDS crawl incomplete',
         context: {
-          // Books with neither page streaming (OPDS-PSE) nor a CBZ to
-          // download (CBR, PDF, EPUB…): left out.
+          // Books with neither page streaming (OPDS-PSE) nor a file to
+          // download that is a comic: left out.
           'unreadableBooks': unstreamable,
           if (queue.isNotEmpty) 'feedsNotRead': queue.length,
         },

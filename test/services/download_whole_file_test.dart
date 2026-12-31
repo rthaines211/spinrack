@@ -8,6 +8,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 
+import 'local_import_test.dart' show FakePdfPages;
+
 import 'package:comic_reader_app/models/download_item.dart';
 import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/services/page_fetcher.dart'
@@ -119,6 +121,32 @@ void main() {
     expect(item.status, DownloadStatus.failed);
     expect(item.error, "This file isn't a comic");
     expect(Directory(comicDir('c1')).existsSync(), isFalse);
+    m.dispose();
+  });
+
+  // What an OPDS catalog may give besides a CBZ.
+  for (final (name, body, pages) in [
+    ('a CBR', 'rar/synthetic_comic.cbr', 3),
+    ('a solid CBR', 'rar/solid_comic_5.cbr', 6),
+  ]) {
+    test('$name is unpacked', () async {
+      final m = DownloadManager(
+          baseDir: tempDir.path,
+          httpClient: fileClient(File('test/fixtures/$body').readAsBytesSync()));
+      enqueue(m);
+      await pumpUntil(() => m.isDownloaded('c1', 'src1'));
+      expect(metadata('c1')['page_count'], pages);
+      m.dispose();
+    });
+  }
+
+  test('a PDF is drawn', () async {
+    final m = DownloadManager(
+        baseDir: tempDir.path,
+        httpClient: fileClient(utf8.encode('%PDF-1.7\nrest')),
+        pdf: const FakePdfPages(4));
+    await fetch(m);
+    expect(metadata('c1')['page_count'], 4);
     m.dispose();
   });
 

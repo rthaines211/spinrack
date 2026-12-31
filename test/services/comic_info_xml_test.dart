@@ -14,6 +14,8 @@ void main() {
   <Genre>Mystery, Sea</Genre><Characters>Moth, Lamp</Characters>
 </ComicInfo>'''),
         {
+          'series': 'Moth Season',
+          'number': '1',
           'title': 'The Lamp',
           'summary': 'A moth finds a lamp & stays.',
           'writer': 'Ines Calder, Tomas Reyk',

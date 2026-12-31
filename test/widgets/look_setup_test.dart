@@ -244,6 +244,23 @@ void main() {
     });
   }
 
+  testWidgets('an OPDS catalog can show every PDF and ePUB', (t) async {
+    ServerSource? found;
+    await _pump(
+        t,
+        OnboardingScreen(
+            probe: (_) async => 200, onConnected: (s) async => found = s));
+    expect(find.text('Show all PDFs and ePUBs'), findsNothing);
+    await t.tap(find.text('OPDS'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField).at(0), 'https://books.home/opds');
+    await t.tap(find.text('Show all PDFs and ePUBs'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(found!.allBooks, isTrue);
+  });
+
   testWidgets('the form scans the code in LCS, for LCS only', (t) async {
     ServerSource? got;
     await _pump(

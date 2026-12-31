@@ -59,7 +59,8 @@ typedef ImportedComic = ({
 
 /// A comic's pages written as pictures; [epub] is what an ePUB says about
 /// itself, null for every other kind of file. [info] is the ComicInfo.xml of a
-/// 7z or a TAR, read as they unpack; a CBZ's is read apart ([readComicInfo]).
+/// RAR, a 7z or a TAR, read as they unpack; a CBZ's is read apart
+/// ([readComicInfo]).
 typedef UnpackedComic = ({
   int pageCount,
   int size,
@@ -122,7 +123,12 @@ String localId(String prefix, String name) {
 /// DownloadManager writes it.
 String pageFileName(int index) => (index + 1).toString().padLeft(3, '0');
 
-const _imageExts = {'.jpg', '.jpeg', '.png', '.webp', '.gif'};
+/// Flutter draws all but the last four itself. iOS draws those for it: HEIC
+/// always, AVIF from 16 and JPEG XL from 17, the lowest this app runs on.
+const _imageExts = {
+  '.jpg', '.jpeg', '.png', '.webp', '.gif', //
+  '.bmp', '.heic', '.heif', '.avif', '.jxl',
+};
 
 /// Whether a zip entry is a comic page. The name is untrusted: an absolute
 /// path or a `..` segment is refused, as are `__MACOSX`, dotfiles and
@@ -138,22 +144,58 @@ bool isPageEntry(String entryName) {
   return _imageExts.contains(p.extension(parts.last).toLowerCase());
 }
 
-/// The id the comic in [fileName] gets.
-/// ponytail: it is the file name, so a different file with the same name
-/// counts as already imported.
+/// The id the comic in [fileName] gets, unless another comic has it already
+/// (see [_idBySize]).
 String importedComicId(String fileName) =>
     localId('c', p.basenameWithoutExtension(fileName));
+
+/// The id of a comic whose file is called what another comic's was: "Chapter
+/// 1.cbz" can be of any series. Its [size] in bytes tells them apart.
+String _idBySize(String fileName, int size) =>
+    localId('c', '${p.basenameWithoutExtension(fileName)}\n$size');
 
 /// The bundled sample comic's file name, which its series, number and id come
 /// from: Pepper&Carrot, #1.
 const sampleComicFile = 'Pepper&Carrot 001.cbz';
 final sampleComicId = importedComicId(sampleComicFile);
 
-/// Whether a comic called [fileName] is in the local source already, so it
-/// needn't be fetched to find that out.
-bool isImported(String docsDir, String sourceId, String fileName) =>
-    isDownloadComplete(
-        p.join(docsDir, 'downloads', sourceId, importedComicId(fileName)));
+/// The id of the comic in the local source that came from the file called
+/// [fileName], of [size] bytes; null when there is none. So a file needn't be
+/// fetched to find that out. Up to 1.3 an import didn't keep its file's size,
+/// and a cloud doesn't always give one: with [byName] the name is then enough,
+/// else the answer is null and only [importCbz] can tell.
+String? findImported(String docsDir, String sourceId, String fileName,
+    {int? size, bool byName = false}) {
+  String dir(String id) => p.join(docsDir, 'downloads', sourceId, id);
+  final id = importedComicId(fileName);
+  if (size != null) {
+    final other = _idBySize(fileName, size);
+    if (isDownloadComplete(dir(other))) return other;
+  }
+  final comic = _readMetadata(dir(id));
+  if (comic == null) return null;
+  final had = comic['file_size'];
+  return (size == null || had == null ? byName : had == size) ? id : null;
+}
+
+/// The metadata.json in [comicDir]; empty when it can't be read, null when
+/// there is none.
+Map<String, dynamic>? _readMetadata(String comicDir) {
+  final file = File(p.join(comicDir, 'metadata.json'));
+  if (!file.existsSync()) return null;
+  try {
+    return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+  } catch (_) {
+    return {};
+  }
+}
+
+/// Atomic: metadata.json is what says that a comic is complete.
+void _writeMetadata(String comicDir, Map<String, dynamic> comic) {
+  final tmp = File(p.join(comicDir, 'metadata.json.tmp'));
+  tmp.writeAsStringSync(jsonEncode(comic), flush: true);
+  tmp.renameSync(p.join(comicDir, 'metadata.json'));
+}
 
 /// Brings the CBZ, CBR, CB7, CBT, PDF or comic ePUB at [cbzPath] (its first bytes decide which, not
 /// its extension) into the downloads layout
@@ -166,8 +208,9 @@ bool isImported(String docsDir, String sourceId, String fileName) =>
 /// DownloadManager.enqueue or the Pro gate. [extra] (JSON values) goes into
 /// `metadata.json` beside the import's own keys, which win on a clash: the
 /// free shelf keeps a book's publisher and scan credits there. What the comic's
-/// own ComicInfo.xml says goes in as `info` (see [readComicInfo]; not a CBR's), or else what
-/// an ePUB says; an ePUB that names its series is filed under it.
+/// own ComicInfo.xml says goes in as `info` (see [readComicInfo]), or else what
+/// an ePUB says. A comic is filed under the series and number it gives itself
+/// there, and by its file name when it gives none (see [_filedUnder]).
 Future<ImportedComic> importCbz({
   required String cbzPath,
   required String docsDir,
@@ -180,7 +223,8 @@ Future<ImportedComic> importCbz({
     // and [_importFile] must still get to say "already imported".
     File(cbzPath).existsSync() && isPdf(_head(cbzPath, 1024))
         ? _importFile(cbzPath, docsDir, sourceId, extra,
-            (pagesDir) => drawPdf(cbzPath, pagesDir, pdf, onPage: onPage))
+            (pagesDir) => drawPdf(cbzPath, pagesDir, pdf, onPage: onPage),
+            drawn: true)
         : _importArchive(cbzPath, docsDir, sourceId, extra);
 
 /// On its own, so the closure sent to the isolate doesn't share a scope with
@@ -194,12 +238,11 @@ Future<ImportedComic> _importArchive(String cbzPath, String docsDir,
 Future<ImportedComic> importCbzFile(
         String cbzPath, String docsDir, String sourceId,
         {int maxBytes = maxUnpackedBytes, Map<String, dynamic>? extra}) =>
-    _importFile(cbzPath, docsDir, sourceId, {
-      ...?extra,
-      if (_isZip(_head(cbzPath)))
-        if (readComicInfo(cbzPath) case final info when info.isNotEmpty)
-          'info': info,
-    }, (pagesDir) => unpackArchive(cbzPath, pagesDir, maxBytes: maxBytes));
+    _importFile(cbzPath, docsDir, sourceId, extra,
+        (pagesDir) => unpackArchive(cbzPath, pagesDir, maxBytes: maxBytes),
+        comicInfo: File(cbzPath).existsSync() && _isZip(_head(cbzPath))
+            ? readComicInfo(cbzPath)
+            : null);
 
 /// Unpacks the pages of the CBZ, ePUB, CBR, CB7 or CBT at [path] into
 /// [pagesDir], going by its first bytes and not its name. Shared by [importCbz]
@@ -221,20 +264,36 @@ bool _isZip(List<int> head) =>
     head.length > 1 && head[0] == 0x50 && head[1] == 0x4b;
 
 /// The import around [toPages], which writes the page pictures into the
-/// directory it is given.
+/// directory it is given ([drawn] from a PDF, so not the same to the byte each
+/// time). [comicInfo] is a CBZ's ComicInfo.xml.
 Future<ImportedComic> _importFile(
     String cbzPath,
     String docsDir,
     String sourceId,
     Map<String, dynamic>? extra,
-    Future<UnpackedComic> Function(String pagesDir) toPages) async {
+    Future<UnpackedComic> Function(String pagesDir) toPages,
+    {Map<String, dynamic>? comicInfo,
+    bool drawn = false}) async {
   final fileName = p.basename(cbzPath);
   Never fail(LocalImportError e) => throw LocalImportException(e, fileName);
 
   final comicName = p.basenameWithoutExtension(fileName);
-  final comicId = importedComicId(fileName);
-  final comicDir = p.join(docsDir, 'downloads', sourceId, comicId);
-  if (isDownloadComplete(comicDir)) fail(LocalImportError.alreadyImported);
+  String dirOf(String id) => p.join(docsDir, 'downloads', sourceId, id);
+  var comicId = importedComicId(fileName);
+  // Another comic from a file of this name, or this one.
+  final namesake = _readMetadata(dirOf(comicId));
+  final file = File(cbzPath);
+  // The same pick twice in one batch: the first import deleted the copy.
+  if (namesake != null && !file.existsSync()) {
+    fail(LocalImportError.alreadyImported);
+  }
+  final fileSize = file.lengthSync();
+  if (findImported(docsDir, sourceId, fileName, size: fileSize) != null) {
+    fail(LocalImportError.alreadyImported);
+  }
+  final namesakeId = comicId;
+  if (namesake != null) comicId = _idBySize(fileName, fileSize);
+  final comicDir = dirOf(comicId);
 
   final dir = Directory(comicDir);
   // A leftover from an import that was killed partway.
@@ -243,7 +302,25 @@ Future<ImportedComic> _importFile(
     final unpacked = await toPages(p.join(comicDir, 'pages'));
     final size = unpacked.size;
     final epub = unpacked.epub;
-    final parsed = _filedUnder(fileName, epub);
+    if (namesake != null &&
+        namesake['page_count'] == unpacked.pageCount &&
+        (namesake['size_bytes'] == size ||
+            // Apple's PDF engine can draw a page a little differently after
+            // an update of iOS.
+            drawn && namesake['file_size'] == null)) {
+      // The same pages: imported before sizes were kept, or in another kind of
+      // file.
+      if (namesake['file_size'] == null && namesake.isNotEmpty) {
+        _writeMetadata(
+            dirOf(namesakeId), {...namesake, 'file_size': fileSize});
+      }
+      fail(LocalImportError.alreadyImported);
+    }
+    final info = {...?epub?.info, ...unpacked.info, ...?comicInfo};
+    final parsed = _filedUnder(fileName, epub, info,
+        // Not next to another comic of the same name: it's of another series.
+        hasShelf: (series) =>
+            namesake == null && _hasOldShelf(docsDir, sourceId, series));
     final seriesId = localId('s', parsed.series);
 
     // ponytail: the first issue imported gives the series its cover, not
@@ -254,26 +331,25 @@ Future<ImportedComic> _importFile(
       File(unpacked.firstPage).copySync(cover.path);
     }
 
-    // metadata.json marks the comic complete, so it goes last, atomically.
-    final tmp = File(p.join(comicDir, 'metadata.json.tmp'));
-    tmp.writeAsStringSync(
-        jsonEncode({
-          if (epub != null && epub.info.isNotEmpty) 'info': epub.info,
-          if (unpacked.info.isNotEmpty) 'info': unpacked.info,
-          ...?extra,
-          if (epub?.rightToLeft ?? false) 'reading_direction': 'rtl',
-          'comic_id': comicId,
-          'source_id': sourceId,
-          'series_id': seriesId,
-          'series_name': parsed.series,
-          'comic_name': comicName,
-          'number': parsed.number,
-          'page_count': unpacked.pageCount,
-          'downloaded_at': DateTime.now().toUtc().toIso8601String(),
-          'size_bytes': size,
-        }),
-        flush: true);
-    tmp.renameSync(p.join(comicDir, 'metadata.json'));
+    // metadata.json marks the comic complete, so it goes last.
+    _writeMetadata(comicDir, {
+      if (info.isNotEmpty) 'info': info,
+      ...?extra,
+      if (epub?.rightToLeft ?? false) 'reading_direction': 'rtl',
+      'comic_id': comicId,
+      'source_id': sourceId,
+      'series_id': seriesId,
+      'series_name': parsed.series,
+      'filed_by': parsed.series == parseComicFileName(fileName).series
+          ? 'name'
+          : 'comic',
+      'comic_name': comicName,
+      'number': parsed.number,
+      'page_count': unpacked.pageCount,
+      'downloaded_at': DateTime.now().toUtc().toIso8601String(),
+      'size_bytes': size,
+      'file_size': fileSize,
+    });
     return (
       comicId: comicId,
       seriesId: seriesId,
@@ -292,21 +368,53 @@ Future<ImportedComic> _importFile(
   }
 }
 
-/// The series and number of the comic in [fileName]. Shops name ePUBs after a
-/// web address or an ISBN, so what the book itself says comes first.
+/// The series and number of the comic in [fileName]. What the comic itself
+/// says comes first: shops name ePUBs after a web address or an ISBN, and
+/// "Chapter 1.cbz" could be of any series. [info] is its ComicInfo.xml.
+///
+/// Up to 1.3 only an ePUB was asked. So when the series the file name gives has
+/// a shelf from then ([hasShelf]), the comic joins it, and the shelf isn't
+/// split over a series that its files call something else.
 ({String series, String? number}) _filedUnder(
-    String fileName, EpubDetails? epub) {
+    String fileName, EpubDetails? epub, Map<String, dynamic> info,
+    {required bool Function(String series) hasShelf}) {
   final named = parseComicFileName(fileName);
   final series = epub?.series;
   if (series != null) {
     return (series: series, number: epub!.number ?? named.number);
   }
+  final infoSeries = info['series'] as String?;
+  final number =
+      (info['number'] as String?)?.replaceFirst(RegExp(r'^0+(?=\d)'), '') ??
+          named.number;
+  if (infoSeries != null) {
+    return (
+      series: hasShelf(named.series) ? named.series : infoSeries,
+      number: number
+    );
+  }
   final title = epub?.title;
   // "9781974700523.epub" says nothing; its title does.
   if (title == null || named.series.contains(RegExp(r'\p{L}', unicode: true))) {
-    return named;
+    return (series: named.series, number: number);
   }
   return parseComicFileName('$title.epub');
+}
+
+/// Whether a comic that 1.3 or older imported is on [series]' shelf: one with
+/// no `filed_by`.
+bool _hasOldShelf(String docsDir, String sourceId, String series) {
+  final id = localId('s', series);
+  // Every series with a comic has a cover; most names have none, and then
+  // there is nothing to look through.
+  if (!File(p.join(docsDir, 'covers', sourceId, '$id.jpg')).existsSync()) {
+    return false;
+  }
+  return Directory(p.join(docsDir, 'downloads', sourceId))
+      .listSync()
+      .map((d) => _readMetadata(d.path))
+      .any((c) =>
+          c != null && c['series_id'] == id && !c.containsKey('filed_by'));
 }
 
 /// A file's first bytes, as many as there are up to [n].
