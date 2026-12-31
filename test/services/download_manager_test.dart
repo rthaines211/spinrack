@@ -651,6 +651,79 @@ void main() {
     });
   });
 
+  group('a server at a new address', () {
+    test('queued, running and failed downloads go on there', () async {
+      final hosts = <String>[];
+      var broken = true;
+      final manager = DownloadManager(
+          baseDir: tempDir.path,
+          httpClient: MockClient((req) async {
+            hosts.add(req.url.host);
+            if (req.url.host == 'old') {
+              // Fails the first comic, then goes quiet, as a gone Mac does.
+              if (broken) return http.Response('', 404);
+              return Completer<http.Response>().future;
+            }
+            return req.url.path.endsWith('/info')
+                ? http.Response(jsonEncode({'page_count': 2}), 200)
+                : http.Response.bytes([1], 200);
+          }));
+      void add(String id, {String source = 'src1'}) => manager.enqueue(
+          comicId: id,
+          sourceId: source,
+          seriesId: 's',
+          seriesName: 'S',
+          comicName: id,
+          comicUrl: 'http://old:8081/comics/$id',
+          headers: const {});
+      add('failed');
+      await pumpUntil(() => manager.currentState.completed.isNotEmpty);
+      broken = false;
+      add('running');
+      add('queued');
+      await pumpUntil(() => hosts.length == 3);
+
+      manager.moveSource('src1', 'http://old:8081', 'http://new:9000');
+      expect(journal().readAsStringSync(), isNot(contains('//old')));
+      hosts.clear();
+      await pumpUntil(() => manager.currentState.queue.isEmpty);
+      expect(manager.isDownloaded('running', 'src1'), isTrue);
+      expect(manager.isDownloaded('queued', 'src1'), isTrue);
+
+      manager.retry('failed', 'src1');
+      await pumpUntil(() => manager.isDownloaded('failed', 'src1'));
+      expect(hosts.toSet(), {'new'});
+      manager.dispose();
+    });
+
+    test('pages already fetched stay, and other servers are left alone',
+        () async {
+      final fetcher = FakeFetcher();
+      final manager = DownloadManager(
+          baseDir: tempDir.path, httpClient: comicClient(), fetcher: fetcher);
+      enqueueTestItem(manager, comicId: 'c1');
+      enqueueTestItem(manager, comicId: 'c2', sourceId: 'src2');
+      await pumpUntil(() => fetcher.started.length == 2);
+      final page = File(p.join(comicDir('c1'), 'pages', '001'))
+        ..writeAsBytesSync([7]);
+
+      manager.moveSource('src1', 'http://localhost', 'http://new:9000');
+      await pumpUntil(() => fetcher.started.length == 3);
+      expect(fetcher.cancelled, hasLength(1));
+      expect(fetcher.started.values.last.first.url,
+          'http://new:9000/comics/c1/pages/0');
+      expect(page.readAsBytesSync(), [7]);
+      fetcher.done(fetcher.started.keys.last).complete();
+      await pumpUntil(() => manager.isDownloaded('c1', 'src1'));
+
+      // Its next one can still be cancelled.
+      manager.cancel('c2', 'src2');
+      await pumpUntil(() => manager.currentState.queue.isEmpty);
+      expect(manager.isDownloaded('c2', 'src2'), isFalse);
+      manager.dispose();
+    });
+  });
+
   group('local imports', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('dm_adopt'));

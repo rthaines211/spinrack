@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:comic_reader_app/config/flavor.dart';
+import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/reader_settings.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
@@ -82,6 +83,19 @@ void main() {
 
     final next = await make(online: true).read(settingsProvider.future);
     expect(next.pageSound, isFalse);
+  });
+
+  test('store: Bubbles saved by 1.2 is Panels; the owner\'s own build and the '
+      'Mac keep it', () async {
+    server = {'zoom_mode': 'bubbles'};
+    addTearDown(() => isStore = isMac = false);
+    Future<String> zoom() async =>
+        (await make(online: true).read(settingsProvider.future)).zoomMode;
+    expect(await zoom(), 'bubbles');
+    isStore = true;
+    expect(await zoom(), 'panels');
+    isMac = true;
+    expect(await zoom(), 'bubbles');
   });
 
   test('offline launch uses the last settings seen online', () async {

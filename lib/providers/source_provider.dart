@@ -62,6 +62,10 @@ typedef SourceCredentials = ({String? password, String? apiKey, String? catalogP
 /// [SourceListNotifier.build] returns complete sources synchronously, and the
 /// launch drain, download-journal restore, first cover sweep and first scan
 /// poll all send real auth.
+///
+/// A source whose secrets couldn't be read has no entry: iOS keeps the
+/// keychain shut while the device is locked, and can start the app then.
+/// [SourceListNotifier] keeps what is saved for it and reads it again later.
 Future<Map<String, SourceCredentials>> readSourceCredentials(
     SharedPreferences prefs) async {
   final raw = prefs.getString(_sourcesKey);
@@ -70,21 +74,31 @@ Future<Map<String, SourceCredentials>> readSourceCredentials(
   try {
     for (final e in jsonDecode(raw) as List<dynamic>) {
       final id = (e as Map<String, dynamic>)['id'] as String;
-      creds[id] = (
-        password:
-            await _secureStorage.read(key: '$_credentialPrefix${id}_password'),
-        apiKey:
-            await _secureStorage.read(key: '$_credentialPrefix${id}_apiKey'),
-        catalogPath: await _secureStorage.read(
-            key: '$_credentialPrefix${id}_catalogPath'),
-      );
+      final read = await _readSecrets(id);
+      if (read != null) creds[id] = read;
     }
   } catch (e) {
-    // A locked or broken keychain must not stop the app launching; the
-    // sources just start without secrets (the server answers 401).
     debugPrint('readSourceCredentials failed: $e');
   }
   return creds;
+}
+
+/// One source's secrets, or null when the keychain won't give them now. (One
+/// that was never saved is a null inside the record.) A locked or broken
+/// keychain must not stop the app launching.
+Future<SourceCredentials?> _readSecrets(String id) async {
+  try {
+    return (
+      password:
+          await _secureStorage.read(key: '$_credentialPrefix${id}_password'),
+      apiKey: await _secureStorage.read(key: '$_credentialPrefix${id}_apiKey'),
+      catalogPath:
+          await _secureStorage.read(key: '$_credentialPrefix${id}_catalogPath'),
+    );
+  } catch (e) {
+    debugPrint('reading the login of $id failed: $e');
+    return null;
+  }
 }
 
 /// Overridden in main() with [readSourceCredentials]; empty by default (tests,
@@ -92,8 +106,45 @@ Future<Map<String, SourceCredentials>> readSourceCredentials(
 final sourceCredentialsProvider =
     Provider<Map<String, SourceCredentials>>((ref) => const {});
 
+/// The ids of sources whose saved secrets couldn't be read yet. Kept by
+/// [SourceListNotifier].
+final unreadLoginsProvider = Provider<Set<String>>((ref) => {});
+
+/// [s] has a login or a catalog path that is saved but not read yet, so its
+/// server can't be asked for anything.
+bool isWaitingForLogin(Set<String> unread, ServerSource s) =>
+    unread.contains(s.id) &&
+    (s.authType != AuthType.none ||
+        s.type == SourceType.opds ||
+        s.type.isCloud);
+
 class SourceListNotifier extends Notifier<List<ServerSource>> {
   SharedPreferences get _prefs => ref.read(sharedPrefsProvider);
+
+  /// A secret these lack here may still be in the keychain, so [_persist]
+  /// doesn't delete it.
+  Set<String> get _unread => ref.read(unreadLoginsProvider);
+
+  /// Reads what the keychain refused at launch. Called at launch and whenever
+  /// the app comes to the front, because the device is unlocked then.
+  Future<void> readMissingLogins() async {
+    for (final id in _unread.toList()) {
+      final read = await _readSecrets(id);
+      // Someone can have signed in, or removed it, while this was reading.
+      if (!ref.mounted) return;
+      if (read == null || !_unread.remove(id)) continue;
+      state = [
+        for (final s in state)
+          s.id == id
+              ? s.copyWith(
+                  password: s.password ?? read.password,
+                  apiKey: s.apiKey ?? read.apiKey,
+                  catalogPath: s.catalogPath ?? read.catalogPath,
+                )
+              : s,
+      ];
+    }
+  }
 
   @override
   List<ServerSource> build() {
@@ -103,10 +154,16 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
           .map((e) => ServerSource.fromJson(e as Map<String, dynamic>))
           .toList();
       if (list.isNotEmpty) {
-        final sources = _withCredentials(list);
         final own = isMac
-            ? findMacOwnSource(sources, _prefs.getString(macOwnSourcePref))
+            ? findMacOwnSource(list, _prefs.getString(macOwnSourcePref))
             : null;
+        final creds = ref.read(sourceCredentialsProvider);
+        // Not the Mac's own source: its login comes from the server.
+        _unread.addAll([
+          for (final s in list)
+            if (!creds.containsKey(s.id) && s.id != own?.id) s.id,
+        ]);
+        final sources = _withCredentials(list);
         // MacServerNotifier fills its login in once the server is up.
         return own == null
             ? sources
@@ -160,7 +217,11 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
     _persist(state);
   }
 
-  void edit(String id, ServerSource updated) {
+  /// [updated] is the whole source: a secret it lacks is removed. With
+  /// [sameLogin], for a change that isn't about the login, one that couldn't be
+  /// read stays saved.
+  void edit(String id, ServerSource updated, {bool sameLogin = false}) {
+    if (!sameLogin) _unread.remove(id);
     state = [
       for (final s in state)
         if (s.id == id) updated else s,
@@ -169,6 +230,7 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
   }
 
   void remove(String id) {
+    _unread.remove(id);
     state = state.where((s) => s.id != id).toList();
     _persist(state);
     _secureStorage.delete(key: '$_credentialPrefix${id}_password');
@@ -180,6 +242,7 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
   /// Makes [server] (type, URL, credentials) the default source, keeping its
   /// id so the mirror and downloads stay put. Used by onboarding.
   void setDefaultServer(ServerSource server) {
+    _defaultLoginIsNew();
     state = [
       for (final s in state)
         if (s.isDefault)
@@ -204,6 +267,7 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
   /// Sets (or, when empty, clears) the default server's API key. The server
   /// requires it to register this device for push notifications.
   void updateDefaultApiKey(String key) {
+    _defaultLoginIsNew();
     state = [
       for (final s in state)
         if (s.isDefault)
@@ -225,6 +289,7 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
   /// Sets the default server's Basic credentials (the password goes to secure
   /// storage via [_persist]).
   void updateDefaultBasicAuth(String username, String password) {
+    _defaultLoginIsNew();
     state = [
       for (final s in state)
         if (s.isDefault)
@@ -244,6 +309,9 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
     _persist(state);
   }
 
+  void _defaultLoginIsNew() => _unread
+      .removeAll([for (final s in state) if (s.isDefault) s.id]);
+
   void _persist(List<ServerSource> sources) {
     _prefs.setString(
       _sourcesKey,
@@ -251,23 +319,18 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
     );
     // Persist credentials in secure storage
     for (final s in sources) {
-      if (s.password != null) {
-        _secureStorage.write(
-            key: '$_credentialPrefix${s.id}_password', value: s.password!);
-      } else {
-        _secureStorage.delete(key: '$_credentialPrefix${s.id}_password');
-      }
-      if (s.apiKey != null) {
-        _secureStorage.write(
-            key: '$_credentialPrefix${s.id}_apiKey', value: s.apiKey!);
-      } else {
-        _secureStorage.delete(key: '$_credentialPrefix${s.id}_apiKey');
-      }
-      if (s.catalogPath != null) {
-        _secureStorage.write(
-            key: '$_credentialPrefix${s.id}_catalogPath', value: s.catalogPath!);
-      } else {
-        _secureStorage.delete(key: '$_credentialPrefix${s.id}_catalogPath');
+      final secrets = {
+        'password': s.password,
+        'apiKey': s.apiKey,
+        'catalogPath': s.catalogPath,
+      };
+      for (final MapEntry(key: name, :value) in secrets.entries) {
+        final key = '$_credentialPrefix${s.id}_$name';
+        if (value != null) {
+          _secureStorage.write(key: key, value: value);
+        } else if (!_unread.contains(s.id)) {
+          _secureStorage.delete(key: key);
+        }
       }
     }
   }

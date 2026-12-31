@@ -60,12 +60,65 @@ void _tests() {
     await t.ensureVisible(_restore);
     await t.tap(_restore);
     await t.pump();
-    expect(store.restores, 1);
+    expect(store.restores, 2, reason: 'one at launch, one for the tap');
     store.controller.add([purchase(PurchaseStatus.restored)]);
     await t.pumpAndSettle();
     expect(_restore, findsNothing);
     await t.pump(const Duration(seconds: 6)); // let the restore check finish
     expect(find.text('No purchase to restore.'), findsNothing);
+    expect(store.syncs, 0, reason: 'found without asking for a sign-in');
+  });
+
+  testWidgets('Restore asks the App Store before it says there is nothing',
+      (t) async {
+    isStore = true;
+    final store = await pumpHost(t, (c, _) => showProSheet(c));
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(_restore);
+    await t.tap(_restore);
+    await t.pump(const Duration(milliseconds: 1100));
+    expect(store.syncs, 1);
+    await t.pump(const Duration(seconds: 3));
+    expect(find.text('No purchase to restore.'), findsOneWidget);
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('no connection: says so, and Try again gets the price', (t) async {
+    isStore = true;
+    final store = await pumpHost(t, (c, _) => showProSheet(c));
+    store.offline = true;
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(find.textContaining(r'$12.99'), findsNothing);
+    store.offline = false;
+    await t.ensureVisible(find.text('Try again'));
+    await t.tap(find.text('Try again'));
+    await t.pumpAndSettle();
+    expect(find.textContaining(r'$12.99'), findsOneWidget);
+    // Lost again between the price and the tap.
+    store.offline = true;
+    await t.tap(find.textContaining(r'$12.99'));
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining("Couldn't reach the App Store"), findsOneWidget);
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('Ask to Buy: says it waits, then unlocks when approved', (t) async {
+    isStore = true;
+    final store = await pumpHost(t, (c, _) => showProSheet(c));
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(find.text(proWaiting), findsNothing);
+    store.controller.add([purchase(PurchaseStatus.pending)]);
+    await t.pumpAndSettle();
+    expect(find.text(proWaiting), findsOneWidget);
+    store.controller.add([purchase(PurchaseStatus.purchased, pending: true)]);
+    await t.pumpAndSettle();
+    expect(find.text('SpinRack Pro is unlocked.'), findsOneWidget);
+    expect(_restore, findsNothing);
+    expect(find.text('go'), findsOneWidget);
   });
 
   testWidgets('requirePro: personal build passes without a sheet', (t) async {
@@ -206,9 +259,16 @@ void _tests() {
       await t.tap(find.text('go'));
       await t.pumpAndSettle();
       double top(String text) => t.getTopLeft(find.text(text)).dy;
-      expect(top('Face ID locks'), lessThan(top('Guided zoom')));
+      expect(top('Locked series'), lessThan(top('Guided zoom')));
       expect(top('Guided zoom'),
           lessThan(t.getTopLeft(find.byType(GuidedZoomPreview)).dy));
+    });
+
+    testWidgets('it says what stays free', (t) async {
+      await pumpHost(t, (c, _) => showProSheet(c));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Always free: reading'), findsOneWidget);
     });
 
     testWidgets('an iPhone shows the price terms without scrolling', (t) async {

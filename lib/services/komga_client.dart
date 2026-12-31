@@ -178,6 +178,10 @@ mixin LocalReaderData on ApiClient {
   /// Where reading sessions go; stats come from here.
   LocalSessionStore? get sessions;
 
+  /// These probes read the answer, so a web page isn't taken for the server.
+  @override
+  Future<bool> answersItself() async => await probeStatus() == 200;
+
   /// settingsProvider falls back to its local cache.
   @override
   Future<ReaderSettings> getSettings() =>

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:drift/drift.dart' show driftRuntimeOptions;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
@@ -9,8 +10,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/platform.dart';
@@ -192,7 +195,22 @@ Future<void> choose(WidgetTester t, String what,
 }
 
 void main() {
-  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  // Where the image cache keeps its files. Without it a cover that starts to
+  // load fails the test it's in, when no earlier one has opened the cache.
+  late Directory imageCache;
+  setUpAll(() {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    imageCache = Directory.systemTemp.createTempSync('local_source_cache');
+    TestWidgetsFlutterBinding.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => imageCache.path,
+    );
+  });
+  tearDownAll(() => imageCache.deleteSync(recursive: true));
   setUp(() async {
     await AppLogger.init(logDirFactory: () async => null);
     tmp = Directory.systemTemp.createTempSync('local_source');
@@ -299,6 +317,28 @@ void main() {
     expect(meta['number'], '1');
     final series = await c.read(mirrorDbProvider).watchLibrary().first;
     expect(series.map((s) => s.series.name), ['Pepper&Carrot']);
+  });
+
+  test('the sample is sharp from cover to last page, and keeps its credit', () {
+    final zip = ZipDecoder()
+        .decodeBytes(File(sampleComicAsset).readAsBytesSync());
+    final pages = [
+      for (final f in zip.files)
+        if (f.name.endsWith('.jpg')) f,
+    ];
+    expect(pages.map((f) => f.name),
+        ['000.jpg', '001.jpg', '002.jpg', '003.jpg']);
+    for (final f in pages) {
+      final page = img.decodeJpg(f.content)!;
+      expect(page.width, greaterThanOrEqualTo(1200), reason: f.name);
+      // No strip: every page is as tall as a page.
+      expect(page.height, greaterThan(page.width), reason: f.name);
+    }
+    final info = utf8.decode(
+        zip.files.singleWhere((f) => f.name == 'ComicInfo.xml').content);
+    expect(info, contains('<PageCount>4</PageCount>'));
+    expect(info, contains('by David Revoy, www.peppercarrot.com'));
+    expect(info, contains('https://creativecommons.org/licenses/by/4.0/'));
   });
 
   test('every import problem has its own message', () {
@@ -1077,6 +1117,8 @@ void main() {
               c.read(downloadManagerProvider)!.currentState.completed.isEmpty);
       expect(dir.parent.existsSync(), false);
       expect(c.read(downloadManagerProvider)!.currentState.completed, isEmpty);
+      // The cover's cache tidies up 10 s after its first use.
+      await t.pump(const Duration(seconds: 11));
     });
 
     testWidgets('the series header can leave out the Download action',

@@ -163,7 +163,17 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
 
   @override
   Future<ReaderState> build() async {
-    _client = ref.watch(apiClientProvider);
+    // Listened to, not watched: LCS restarting its server takes the login away
+    // and gives it back, and building this again opens the comic at page 0.
+    final sourceId = ref.read(activeSourceProvider).id;
+    _client = ref.read(apiClientProvider);
+    ref.listen(apiClientProvider, (_, client) {
+      // Another server has nothing to do with this comic.
+      if (ref.read(activeSourceProvider).id != sourceId) return;
+      _client = client;
+      // Nothing open yet to keep: try again.
+      if ((state.value?.info?.pageCount ?? 0) == 0) ref.invalidateSelf();
+    });
     _syncQueue = ref.read(syncQueueProvider);
     _mirrorDb = ref.read(mirrorDbProvider);
     _breadcrumbs = ref.read(appBreadcrumbsProvider.notifier);
@@ -233,7 +243,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
           AppLogger.instance.reader(
             level: LogLevel.warn,
             message: 'cloud comic failed to open',
-            context: {'comicId': comicId, 'error': e.toString()},
+            context: {'comicId': _logId, 'error': e.toString()},
           );
           throw ReaderOpenException(cloudProblemText(
               e is CloudException ? e.problem : CloudProblem.network,
@@ -258,7 +268,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         AppLogger.instance.reader(
           level: LogLevel.warn,
           message: 'comic file download failed',
-          context: {'comicId': comicId, 'error': e.toString()},
+          context: {'comicId': _logId, 'error': e.toString()},
         );
         throw ReaderOpenException(
             'Couldn\'t download this comic. ${e.toString().replaceFirst('Exception: ', '')}');
@@ -274,7 +284,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         AppLogger.instance.reader(
           level: LogLevel.warn,
           message: 'getComicInfo failed',
-          context: {'comicId': comicId, 'error': e.toString()},
+          context: {'comicId': _logId, 'error': e.toString()},
         );
       }
     }
@@ -305,7 +315,6 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       final docsDir = ref.read(docsDirProvider).value ??
           // Its file just landed: worth waiting for the path.
           (fileComic ? await ref.read(docsDirProvider.future) : null);
-      final sourceId = ref.read(activeSourceProvider).id;
       if (docsDir != null) {
         final comicDir = '$docsDir/downloads/$sourceId/$comicId';
         if (isDownloadComplete(comicDir)) {
@@ -332,16 +341,15 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       level: pageCount == 0 ? LogLevel.warn : LogLevel.info,
       message: pageCount == 0 ? 'reader has no pages' : 'reader info loaded',
       context: {
-        'comicId': comicId,
+        'comicId': _logId,
         'pageCount': pageCount,
         'source': infoSource ?? 'none',
         'online': isOnline,
       },
     );
 
-    // The breadcrumbs land in the crash log: a private comic has no id there.
     ref.read(appBreadcrumbsProvider.notifier).readerOpened(
-      comicId: _privacy.covers(comicId) ? 'private' : comicId,
+      comicId: _logId,
       totalPages: pageCount,
       initialPage: 0,
     );
@@ -361,6 +369,10 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       fromFile: fileComic,
     );
   }
+
+  /// What the log and the breadcrumbs, which land in it, call this comic: one
+  /// read privately has no id there.
+  String get _logId => _privacy.covers(comicId) ? 'private' : comicId;
 
   ReaderState get _current => state.value ??
       ReaderState(
@@ -384,7 +396,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     state = AsyncData(
         current.copyWith(currentPage: clamped, isOnLastPage: onLastPage));
     ref.read(appBreadcrumbsProvider.notifier).readerPageTurn(
-      comicId: _privacy.covers(comicId) ? 'private' : comicId,
+      comicId: _logId,
       page: clamped,
     );
     _scheduleSave();

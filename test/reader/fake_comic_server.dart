@@ -50,14 +50,22 @@ class FakeComicServer {
   Duration settingsDelay = Duration.zero;
   final _pngCache = <String, Uint8List>{};
 
-  String get url => 'http://127.0.0.1:${_server!.port}';
+  String get url => 'http://127.0.0.1:$_port';
+  int _port = 0;
 
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _port = _server!.port;
     _server!.listen(_handle);
   }
 
   Future<void> stop() async => _server?.close(force: true);
+
+  /// Answers again on the same port after [stop], as a restarted server does.
+  Future<void> startAgain() async {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, _port);
+    _server!.listen(_handle);
+  }
 
   List<RecordedRequest> requestsWhere(bool Function(RecordedRequest) test) =>
       requests.where(test).toList();

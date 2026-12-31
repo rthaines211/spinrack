@@ -333,7 +333,7 @@ class _NeedsAttention extends StatelessWidget {
               if (i > 0) const _Rule(),
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 9),
-                child: _ProblemRow(problem: p),
+                child: ServerProblemRow(problem: p),
               ),
             ],
           ],
@@ -349,9 +349,13 @@ class _Rule extends ConsumerWidget {
       height: 1, thickness: 1, color: ShopColors.watch(ref, context).hair);
 }
 
-class _ProblemRow extends ConsumerWidget {
+/// What is wrong and the button that helps. First run shows it too, with
+/// [tryAgain]: there is no Restart beside it there.
+class ServerProblemRow extends ConsumerWidget {
   final ServerProblem problem;
-  const _ProblemRow({required this.problem});
+  final bool tryAgain;
+  const ServerProblemRow(
+      {super.key, required this.problem, this.tryAgain = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -403,6 +407,12 @@ class _ProblemRow extends ConsumerWidget {
       ),
       const SizedBox(width: 12),
       ShopButton(label, onPressed: onPressed),
+      if (tryAgain &&
+          (p.kind == ServerProblemKind.crash ||
+              p.kind == ServerProblemKind.other)) ...[
+        const SizedBox(width: 8),
+        ShopButton('Try Again', onPressed: mac.restart),
+      ],
     ]);
   }
 }

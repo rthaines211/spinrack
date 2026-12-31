@@ -289,7 +289,7 @@ void main() {
     expect(find.text(r'Unlock for $12.99'), findsOneWidget);
     await t.tap(find.text('Restore purchases'));
     await t.pump();
-    expect(_store.restores, 1);
+    expect(_store.restores, 2, reason: 'one at launch, one for the tap');
     _store.controller.add([purchase(PurchaseStatus.restored)]);
     await t.pumpAndSettle();
     expect(find.byType(LookProPage), findsNothing);
@@ -329,6 +329,12 @@ void main() {
     await t.enterText(find.byType(TextField), 'a/b');
     await t.pump();
     expect(find.text(r'Name cannot contain / or \'), findsOneWidget);
+    await t.tap(find.text('Save'));
+    await t.pump();
+    expect(_api.sent, isEmpty);
+    await t.enterText(find.byType(TextField), '.Moth 001');
+    await t.pump();
+    expect(find.text('Name cannot start with a dot'), findsOneWidget);
     await t.tap(find.text('Save'));
     await t.pump();
     expect(_api.sent, isEmpty);

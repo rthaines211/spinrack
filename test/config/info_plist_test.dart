@@ -18,6 +18,8 @@ void main() {
           contains(RegExp('<key>UTTypeIdentifier</key>\\s*'
               '<string>${RegExp.escape(type)}</string>')));
     }
+    // Another comic app can give a CBZ a name of its own; it is still a zip.
+    expect(opens, contains('<string>public.zip-archive</string>'));
     // Read where they are: with false, iOS would leave a second copy of each.
     expect(plist,
         contains(RegExp(r'<key>LSSupportsOpeningDocumentsInPlace</key>\s*<true/>')));

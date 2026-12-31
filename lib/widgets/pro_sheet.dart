@@ -4,6 +4,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_theme.dart';
+import '../config/cloud_keys.dart';
 import '../config/flavor.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
@@ -23,31 +24,57 @@ import 'look_theme.dart';
 /// (Gutter servers aside); Android has none yet.
 bool get _showsZoom => onDevicePanels;
 
-List<(IconData, String)> get _features => [
-  (Icons.download_for_offline_outlined, 'Offline downloads'),
-  // Android has no on-device panel model yet: panels need a Gutter server.
-  (Icons.center_focus_strong_outlined, onDevicePanels
-      ? 'Guided zoom: panels and spreads'
-      : 'Guided zoom: spreads, and panels on LCS'),
-  (Icons.menu_book_outlined, 'Page curl'),
-  (Icons.dns_outlined, 'More than one server'),
-  (Icons.insights_outlined, 'Reading stats'),
-  if (canLockSeries)
-    (Icons.lock_outline, 'Locked series and private reading'),
-  if (hasWidgets) (Icons.widgets_outlined, 'Home and Lock Screen widgets'),
+/// What Pro unlocks, in the order both looks and the App Store description
+/// (`fastlane/metadata/en-US/description.txt`) list it.
+enum ProFeature { zoom, downloads, locks, private, widgets, curl, servers, stats }
+
+/// One name per feature, in the app and on the App Store
+/// (`test/pro_names_test.dart` compares the two).
+String proFeatureName(ProFeature feature) => switch (feature) {
+  ProFeature.zoom => 'Guided zoom',
+  ProFeature.downloads => 'Offline downloads',
+  ProFeature.locks => 'Locked series',
+  ProFeature.private => 'Private reading',
+  ProFeature.widgets => 'Home Screen and Lock Screen widgets',
+  ProFeature.curl => 'Page curl',
+  ProFeature.servers => cloudTypes.isEmpty
+      ? 'More than one server'
+      : 'More than one server or cloud drive',
+  ProFeature.stats => 'Reading stats',
+};
+
+/// What Pro unlocks on this device.
+List<ProFeature> get proFeatures => [
+  for (final f in ProFeature.values)
+    if (switch (f) {
+      ProFeature.locks || ProFeature.private => canLockSeries,
+      ProFeature.widgets => hasWidgets,
+      _ => true,
+    })
+      f,
 ];
 
-/// What Pro unlocks, in the order its page lists them.
-enum ProFeature { zoom, locks, private, widgets, downloads, stats, curl, servers }
+IconData _icon(ProFeature feature) => switch (feature) {
+  ProFeature.zoom => Icons.center_focus_strong_outlined,
+  ProFeature.downloads => Icons.download_for_offline_outlined,
+  ProFeature.locks => Icons.lock_outline,
+  ProFeature.private => Icons.visibility_off_outlined,
+  ProFeature.widgets => Icons.widgets_outlined,
+  ProFeature.curl => Icons.menu_book_outlined,
+  ProFeature.servers => Icons.dns_outlined,
+  ProFeature.stats => Icons.insights_outlined,
+};
 
 /// "Pro" beside what a tap would sell, so that the Pro page is no surprise.
 /// Nothing once Pro is unlocked.
 class ProTag extends ConsumerWidget {
-  const ProTag({super.key});
+  /// Longer where only one of the choices is Pro ("Curl is Pro").
+  final String text;
+  const ProTag({super.key, this.text = 'Pro'});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
-      ref.watch(proProvider) ? const SizedBox.shrink() : const LookTag('Pro');
+      ref.watch(proProvider) ? const SizedBox.shrink() : LookTag(text);
 }
 
 /// True when Pro is unlocked; otherwise opens the paywall and returns false.
@@ -57,6 +84,10 @@ bool requirePro(BuildContext context, WidgetRef ref,
   showProSheet(context, reason: reason, feature: feature);
   return false;
 }
+
+/// Ask to Buy: the purchase is with a parent now.
+const proWaiting =
+    'Waiting for approval. Pro then unlocks by itself.';
 
 const freeDownloadsUsed =
     'Your $freeDownloads free downloads are used. Downloads are part of Pro.';
@@ -152,8 +183,16 @@ class ProSheet extends ConsumerStatefulWidget {
 }
 
 class _ProSheetState extends ConsumerState<ProSheet> {
-  late final Future<ProductDetails?> _product =
+  late Future<ProductDetails?> _product =
       ref.read(proProvider.notifier).product;
+
+  /// A purchase or a restore is on its way: a second tap waits for it.
+  bool _busy = false;
+
+  /// The price didn't come (no connection): ask again.
+  void _retry() => setState(() {
+        _product = ref.read(proProvider.notifier).product;
+      });
 
   @override
   void initState() {
@@ -169,35 +208,45 @@ class _ProSheetState extends ConsumerState<ProSheet> {
       messenger.showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _buy() async {
+    if (_busy) return;
+    _busy = true;
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(proProvider.notifier).buy();
+    } on StoreUnreachable {
+      _say(messenger,
+          "Couldn't reach $storeName. Check your connection and try again.");
     } catch (_) {
       _say(messenger, "Couldn't start the purchase. Try Restore Purchases.");
+    } finally {
+      _busy = false;
     }
   }
 
-  /// StoreKit sends nothing when there's nothing to restore, so give it a
-  /// few seconds and say so.
   Future<void> _restore() async {
+    if (_busy) return;
+    _busy = true;
+    // The sheet may close (unlocked) before this ends.
     final messenger = ScaffoldMessenger.of(context);
-    // The sheet may close (unlocked) before the wait ends.
-    final container = ProviderScope.containerOf(context);
     try {
-      await container.read(proProvider.notifier).restore();
+      if (!await ref.read(proProvider.notifier).restoreFromStore()) {
+        _say(messenger, 'No purchase to restore.');
+      }
     } catch (_) {
-      _say(messenger, "Couldn't reach $storeName. Try again later.");
-      return;
+      // No connection, or the sign-in was closed.
+      _say(messenger, "Couldn't check with $storeName. Try again.");
+    } finally {
+      _busy = false;
     }
-    await Future<void>.delayed(const Duration(seconds: 5));
-    if (container.read(proProvider)) return;
-    _say(messenger, 'No purchase to restore.');
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen(proProvider, (_, pro) {
-      if (pro && mounted) Navigator.of(context).pop();
+      if (!pro || !mounted) return;
+      _say(ScaffoldMessenger.of(context), 'SpinRack Pro is unlocked.');
+      // Already on its way out: a pop would close the page under it.
+      if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
     });
     if (ref.watch(newLookProvider)) {
       return LookProPage(
@@ -205,6 +254,7 @@ class _ProSheetState extends ConsumerState<ProSheet> {
         feature: widget.feature,
         product: _product,
         onBuy: _buy,
+        onRetry: _retry,
         onRestore: _restore,
       );
     }
@@ -228,14 +278,20 @@ class _ProSheetState extends ConsumerState<ProSheet> {
               GuidedZoomPreview(accent: accent),
             ],
             const SizedBox(height: 16),
-            for (final (icon, label) in _features)
+            for (final f in proFeatures)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(icon, color: accent),
-                title: Text(label),
+                leading: Icon(_icon(f), color: accent),
+                // Android has no on-device panel model yet: panels need a
+                // Gutter server.
+                title: Text(f == ProFeature.zoom
+                    ? '${proFeatureName(f)}: ${onDevicePanels ? 'panels and spreads' : 'spreads, and panels on LCS'}'
+                    : proFeatureName(f)),
               ),
             const SizedBox(height: 8),
-            Text('One purchase, every future version. No subscription.',
+            Text(ref.watch(proWaitingProvider)
+                    ? proWaiting
+                    : 'One purchase, every future version. No subscription.',
                 style: TextStyle(color: context.scheme.t2)),
             const SizedBox(height: 16),
             FutureBuilder(
@@ -243,17 +299,23 @@ class _ProSheetState extends ConsumerState<ProSheet> {
               builder: (context, snap) {
                 final product = snap.data;
                 final pro = ref.watch(proProvider);
+                final failed = product == null &&
+                    snap.connectionState == ConnectionState.done;
                 return FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: accent),
-                  onPressed: pro || product == null
+                  onPressed: pro
                       ? null
-                      : _buy,
+                      : product != null
+                          ? _buy
+                          : failed
+                              ? _retry
+                              : null,
                   child: Text(pro
                       ? 'Unlocked'
                       : product != null
                           ? 'Unlock for ${product.price}'
-                          : snap.connectionState == ConnectionState.done
-                              ? 'Unavailable'
+                          : failed
+                              ? 'Try again'
                               : 'Loading…'),
                 );
               },

@@ -21,10 +21,13 @@
 			<string>Default</string>
 			<key>LSItemContentTypes</key>
 			<!-- Ours, then the names other comic apps give the same files: with one
-			     of them installed, iOS may know a comic only by its name. -->
+			     of them installed, iOS may know a comic only by its name. Plain zips
+			     (below) catch the names that aren't here. -->
 			<array>
 				<string>com.ryanhaines.gutter.cbz</string>
 				<string>com.ryanhaines.gutter.cbr</string>
+				<string>vnd.comicbook-zip</string>
+				<string>vnd.comicbook-rar</string>
 				<string>public.cbz-archive</string>
 				<string>public.cbr-archive</string>
 				<string>com.yacreader.yacreader.cbz</string>
@@ -40,7 +43,7 @@
 		</dict>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>PDF or ePUB comic</string>
+			<string>PDF, ePUB or zipped comic</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -49,6 +52,7 @@
 			<array>
 				<string>com.adobe.pdf</string>
 				<string>org.idpf.epub-container</string>
+				<string>public.zip-archive</string>
 			</array>
 		</dict>
 	</array>

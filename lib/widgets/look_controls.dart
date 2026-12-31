@@ -286,15 +286,18 @@ class LookPlainButton extends StatelessWidget {
   /// Null while it can't be used.
   final VoidCallback? onTap;
 
+  /// A word in a tag after the label ("Pro").
+  final String? tag;
+
   const LookPlainButton(this.label,
-      {super.key, this.icon, required this.onTap});
+      {super.key, this.icon, this.tag, required this.onTap});
 
   @override
   Widget build(BuildContext context) => Semantics(
         container: true,
         button: true,
         enabled: onTap != null,
-        label: label,
+        label: [label, ?tag].join(', '),
         excludeSemantics: true,
         onTap: onTap,
         child: FocusTap(
@@ -331,6 +334,10 @@ class LookPlainButton extends StatelessWidget {
                           fontWeight: FontWeight.w700,
                           color: context.scheme.tx)),
                 ),
+                if (tag case final tag?) ...[
+                  const SizedBox(width: 10),
+                  LookTag(tag),
+                ],
               ],
             ),
           ),
@@ -1008,7 +1015,10 @@ class LookPick<T> extends StatelessWidget {
 class LookSetting extends StatelessWidget {
   final String title;
   final Widget child;
-  const LookSetting(this.title, {super.key, required this.child});
+
+  /// After the title ("Pro").
+  final Widget? tag;
+  const LookSetting(this.title, {super.key, this.tag, required this.child});
 
   @override
   Widget build(BuildContext context) => Container(
@@ -1018,18 +1028,29 @@ class LookSetting extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(title,
-                style: TextStyle(
-                    fontSize: 16.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w600,
-                    color: context.scheme.tx)),
+            lookTagged(
+                tag,
+                Text(title,
+                    style: TextStyle(
+                        fontSize: 16.5,
+                        height: 1.25,
+                        fontWeight: FontWeight.w600,
+                        color: context.scheme.tx))),
             const SizedBox(height: 7),
             child,
           ],
         ),
       );
 }
+
+/// [text], with [tag] after it when there is one.
+Widget lookTagged(Widget? tag, Widget text) => tag == null
+    ? text
+    : Wrap(
+        spacing: 8,
+        runSpacing: 4,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [text, tag]);
 
 /// A line under a heading, as ink.
 class LookRule extends StatelessWidget {
