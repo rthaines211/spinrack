@@ -93,7 +93,7 @@ class PageCheck {
   /// never, running, waiting, stopped or done.
   final String state;
 
-  /// scan or reading, while [state] is waiting.
+  /// scan, reading or quiet_hours, while [state] is waiting.
   final String? waitingFor;
   final int checked;
   final int total;

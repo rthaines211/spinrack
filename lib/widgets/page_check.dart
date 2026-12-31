@@ -80,9 +80,11 @@ String? pageCheckLine(PageCheck c) {
     case 'running':
       return 'Checking every page: $far.';
     case 'waiting':
-      return c.waitingFor == 'scan'
-          ? 'The page check goes on after the scan: $far.'
-          : 'The page check goes on when nobody is reading: $far.';
+      return switch (c.waitingFor) {
+        'scan' => 'The page check goes on after the scan: $far.',
+        'quiet_hours' => 'The page check goes on after the quiet hours: $far.',
+        _ => 'The page check goes on when nobody is reading: $far.',
+      };
     case 'stopped':
       return 'The page check stopped at $far.';
     case 'done':
