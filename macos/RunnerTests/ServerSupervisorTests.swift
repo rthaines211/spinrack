@@ -500,7 +500,7 @@ final class ServerSupervisorTests: XCTestCase {
         s.boot()
         XCTAssertTrue(s.replacePassword())
         XCTAssertEqual(s.status()["password"] as? String, stored.last)
-        XCTAssertEqual(stored.last?.count, 16)
+        XCTAssertEqual(stored.last?.split(separator: "-").count, 4)
         XCTAssertNotNil(s.helperPID)
         XCTAssertFalse(s.replacePassword(), "it can be read: devices would be locked out for nothing")
         XCTAssertEqual(stored.count, 1)
