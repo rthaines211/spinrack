@@ -56,11 +56,13 @@ import '../providers/download_provider.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/scan_status_provider.dart';
+import '../services/api_error.dart';
 import '../services/device_lock.dart' show canLockSeries;
 import '../widgets/scan_banner.dart';
 import '../widgets/sync_progress_view.dart';
 import '../widgets/creator_search_rows.dart';
 import '../widgets/desktop_series_detail.dart';
+import '../widgets/look_help.dart';
 import '../widgets/look_motion.dart';
 import '../widgets/series_lock.dart';
 import '../widgets/series_shelves.dart';
@@ -1282,7 +1284,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       return SliverToBoxAdapter(
         child: LookMessage(
           title: "Couldn't load your library",
-          line: '$err',
+          line: loadProblem(err),
           actions: [
             LookButton(
                 label: 'Try again',
@@ -1498,8 +1500,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     } else if (ref.watch(isLocalSourceProvider)) {
       message = LookMessage(
         title: 'Add your first comic',
-        line: 'Import CBZ, CBR, PDF or ePUB files to read them on this '
-            '${LayoutBreakpoint.deviceNoun}.',
+        line: 'Pick a CBZ, CBR, PDF or ePUB file you have, on this '
+            '${LayoutBreakpoint.deviceNoun} or in a cloud drive. It is copied '
+            'here, so you can read it without a connection.',
         actions: [
           if (!isMac) ...[
             const LocalImportButton(),
@@ -1511,6 +1514,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                           settings: const RouteSettings(name: '/free-classics'),
                           builder: (_) => const FreeShelfScreen()))),
           ],
+          _howTo(),
         ],
       );
     } else {
@@ -1523,11 +1527,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 ? 'There are no CBZ, CBR, PDF or ePUB files in this folder. Add '
                     'some, then pull down to refresh, or choose another '
                     'folder in More, then Servers.'
-                : 'Add comics to your server, then pull down to refresh.',
+                : 'Your server answered, but it has no comics this login '
+                    'can see. Add some there, then pull down to refresh.',
+        actions: [_howTo()],
       );
     }
     return SliverToBoxAdapter(child: message);
   }
+
+  Widget _howTo() => Align(
+      alignment: Alignment.centerLeft,
+      child: LookPlainButton('How to add comics',
+          onTap: () => showAddComicsGuide(context)));
 
   Future<void> _markSeriesAsRead(WidgetRef ref, Series series) =>
       _setSeriesRead(ref, series, read: true);

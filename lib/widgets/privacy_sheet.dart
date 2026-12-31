@@ -18,6 +18,9 @@ const privacyPolicyText =
     'lock a series or open a locked one. SpinRack only learns whether it was '
     'you. Your locks, and the page you left a comic you read privately, stay '
     'on your device.\n\n'
+    "Send feedback in Settings opens a form or an email with SpinRack's "
+    'version, your device and iOS version, and the kind of library you use '
+    'filled in. It shows them first, and nothing is sent until you send it.\n\n'
     'Questions or problems: open an issue at '
     'https://github.com/rthaines211/spinrack/issues';
 

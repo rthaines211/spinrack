@@ -14,6 +14,7 @@ import '../providers/new_look_provider.dart';
 import '../widgets/cloud_button.dart';
 import '../widgets/local_import_button.dart';
 import '../widgets/look_setup.dart';
+import '../services/api_error.dart';
 import '../services/kavita_client.dart';
 import '../services/server_code_scanner.dart';
 import '../widgets/spinrack_mark.dart';
@@ -283,11 +284,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     String? loginRefused;
     // Something answered over https, so http isn't what's wrong.
     var answered = false;
+    // What the last one to answer said.
+    int? said;
     for (final c in candidates) {
       final source = await _withKavitaKey(_candidate(c));
       if (source == null) continue;
       final status = await (widget.probe ?? _defaultProbe)(source);
-      if (status != null) answered = true;
+      if (status != null) {
+        answered = true;
+        said = status;
+      }
       if (_ok(status)) {
         found = source;
         break;
@@ -333,10 +339,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 "the OPDS catalog address from your server's settings, and "
                 'your login if it has one.'
             : _komga
-            ? "Couldn't sign in to ${_type.label} at ${candidates.first}. "
-                'Check the address and your login.'
+            ? _loginProblem(candidates.first, said)
             : "Couldn't reach a server at ${candidates.first}. "
                 'Check the address and that the server is running.';
+        if (said == null) {
+          _error = '$_error${localNetworkHint(candidates.first)}';
+        }
         if (http != null) {
           _error = '$_error Many servers at home use http, not https.'
               '${_sendsLogin ? ' Over http your login is sent '
@@ -344,6 +352,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         }
       });
     }
+  }
+
+  /// Komga or Kavita: [said] tells a wrong password from a wrong address.
+  /// Null when nothing answered, or Kavita took no login (it doesn't say why).
+  String _loginProblem(String url, int? said) {
+    final name = _type.label;
+    return switch (said) {
+      401 || 403 => "Couldn't sign in to $name at $url. It answered, but "
+          "didn't accept that ${_useKey ? 'API key' : 'username and password'}. "
+          'Type ${_useKey ? 'it' : 'them'} again.',
+      final code? when code >= 500 =>
+        '$name at $url answered with an error ($code). Try again in a minute, '
+            'or restart the server.',
+      _? => "Something answered at $url, but it isn't $name. Check the "
+          'address and its port.',
+      null => "Couldn't sign in to $name at $url. Check the address and your "
+          'login.',
+    };
   }
 
   bool get _sendsLogin => !_opds || _userCtrl.text.trim().isNotEmpty;

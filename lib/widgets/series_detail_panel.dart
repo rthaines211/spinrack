@@ -20,6 +20,7 @@ import '../providers/mirror_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../screens/reader_screen.dart';
 import '../screens/series_detail_screen.dart';
+import '../services/api_error.dart';
 import '../services/device_lock.dart';
 import '../services/issue_gaps.dart';
 import '../services/reading_order.dart';
@@ -221,7 +222,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
                   onTap: widget.onClose ?? () => Navigator.maybePop(context)),
               LookMessage(
                 title: "Couldn't open this series",
-                line: '$err',
+                line: loadProblem(err),
                 actions: [
                   LookButton(
                       label: 'Try again',

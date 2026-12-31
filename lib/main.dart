@@ -29,6 +29,7 @@ import 'config/flavor.dart';
 import 'config/platform.dart';
 import 'services/purchase_intent_service.dart';
 import 'services/push_service.dart';
+import 'services/whats_new.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -141,6 +142,12 @@ void main() async {
       WidgetSync(container).start();
       WidgetLinks(container).start();
     });
+  }
+
+  // What's new, once after an update.
+  if (!isMac) {
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => WhatsNew(container).start().ignore());
   }
 
   // After the first frame so a cold-start tap can push onto a live navigator.
