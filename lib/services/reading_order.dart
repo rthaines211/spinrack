@@ -1,8 +1,12 @@
 import '../models/series.dart';
 
 /// What to call an annual: "Annual 3", "2024 Annual", or just "Annual".
+/// LCS lists specials here too, which are called what they are: "Giant-Size 1",
+/// "80-Page Giant 1", "Special 1".
 String annualNameOf(String fileName, String? number) {
   final n = (number ?? '').trim();
+  final special = _specialKind(fileName);
+  if (special != null) return n.isEmpty ? special : '$special $n';
   final year = RegExp(r'\b((?:19|20)\d\d) annual\b', caseSensitive: false)
       .firstMatch(fileName)
       ?.group(1);
@@ -13,6 +17,27 @@ String annualNameOf(String fileName, String? number) {
 }
 
 final _annual = RegExp(r'\bannual\b', caseSensitive: false);
+
+final _giant = RegExp(
+    r'\b(?:(giant|king)[- ]?sized?|(\d{2,3})[- ]page(?:[- ]super)?[- ](giant|spectacular)s?)\b',
+    caseSensitive: false);
+
+// Right before the number or the end: "Superman 2 - The Special Day" isn't one.
+final _special =
+    RegExp(r'\bspecials?\s*(?:#?\d|\(|\.\w+$|$)', caseSensitive: false);
+
+/// "Giant-Size", "80-Page Giant" or "Special", or null for an annual. LCS says
+/// which comics are either (withoutKind in its server/annuals.go).
+String? _specialKind(String fileName) {
+  final name = fileName.split('/').last;
+  if (_annual.hasMatch(name)) return null;
+  final m = _giant.firstMatch(name);
+  if (m == null) return _special.hasMatch(name) ? 'Special' : null;
+  String capital(String s) => s[0].toUpperCase() + s.substring(1).toLowerCase();
+  return m[1] != null
+      ? '${capital(m[1]!)}-Size'
+      : '${m[2]}-Page ${capital(m[3]!)}';
+}
 
 /// Whether a file's own name says it is an annual.
 bool isAnnualFile(String fileName) => _annual.hasMatch(fileName.split('/').last);
@@ -49,7 +74,7 @@ List<SeriesIssue> groupAnnuals(List<SeriesIssue> issues) {
   String name(int k) {
     final year = _yearMonth(annuals[k].coverDate).split('-').first;
     return names.where((n) => n == names[k]).length > 1 && year.isNotEmpty
-        ? '$year Annual'
+        ? '$year ${_specialKind(annuals[k].name) ?? 'Annual'}'
         : names[k];
   }
 

@@ -3,12 +3,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/shop_colors.dart';
 import '../models/review_item.dart';
+import '../providers/mac_data_file_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/review_provider.dart';
 import '../services/api_client.dart';
 import '../services/api_error.dart';
+import 'data_file_problem.dart';
 import 'match_key_form.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -95,6 +97,9 @@ class _MatchPanel extends ConsumerStatefulWidget {
 class _MatchPanelState extends ConsumerState<_MatchPanel> {
   SeriesMatch? _now;
   String? _error;
+
+  /// The server has nothing to match with: ask for a key, or say what's wrong
+  /// with the matching data file.
   bool _askKey = false;
 
   @override
@@ -111,10 +116,17 @@ class _MatchPanelState extends ConsumerState<_MatchPanel> {
           await ref.read(apiClientProvider).fetchSeriesMatch(widget.seriesId);
       if (mounted) setState(() => _now = m);
     } catch (e) {
+      final nothing = e is ApiException && e.statusCode == 412;
+      if (nothing && mounted) {
+        try {
+          await ref.read(macDataFileProvider.future);
+        } catch (_) {
+          // Then it's about the key.
+        }
+      }
       if (!mounted) return;
       setState(() {
-        // 412: this server has nothing to match with.
-        if (e is ApiException && e.statusCode == 412) {
+        if (nothing) {
           _askKey = true;
         } else {
           _error = apiErrorText(e);
@@ -138,6 +150,19 @@ class _MatchPanelState extends ConsumerState<_MatchPanel> {
   Widget build(BuildContext context) {
     final c = ShopColors.watch(ref, context);
     final now = _now;
+    final badFile = _askKey ? ref.watch(macDataFileProvider).value : null;
+    // Another file, or none any more.
+    ref.listen(macDataFileProvider, (_, next) {
+      if (_askKey &&
+          !next.isLoading &&
+          next.hasValue &&
+          next.value == null &&
+          ref.read(macMatchingProvider) &&
+          (ref.read(macServerProvider)?.isUp ?? false)) {
+        setState(() => _askKey = false);
+        _load();
+      }
+    });
     return SizedBox(
       height: _askKey ? null : 560,
       child: Padding(
@@ -154,7 +179,9 @@ class _MatchPanelState extends ConsumerState<_MatchPanel> {
                       ShopHeading(widget.name),
                       const SizedBox(height: 4),
                       Text(
-                          _askKey
+                          badFile != null
+                              ? "LCS can't look for its match."
+                              : _askKey
                               ? 'Finding its match needs a free key.'
                               : now == null
                                   ? ''
@@ -166,7 +193,9 @@ class _MatchPanelState extends ConsumerState<_MatchPanel> {
               ShopButton('Close', onPressed: () => Navigator.pop(context)),
             ]),
             const SizedBox(height: 14),
-            if (_askKey)
+            if (badFile != null)
+              DataFileProblem(badFile)
+            else if (_askKey)
               MatchKeyForm(
                 query: matchQuery(widget.name),
                 onDone: () {

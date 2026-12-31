@@ -21,6 +21,11 @@ class SyncResponse {
   /// from every other kind of server.
   final String? serverId;
 
+  /// The usual spelling of publishers LCS has under another one:
+  /// `{'VIZ Media': 'Viz'}`. It sends the series with the name they had,
+  /// because an older SpinRack locks by that.
+  final Map<String, String> publisherNames;
+
   const SyncResponse({
     required this.serverTime,
     required this.series,
@@ -34,11 +39,15 @@ class SyncResponse {
     this.serverHasQueues = true,
     this.complete = true,
     this.serverId,
+    this.publisherNames = const {},
   });
 
   factory SyncResponse.fromJson(Map<String, dynamic> json) {
     return SyncResponse(
       serverId: json['server_id'] as String?,
+      publisherNames:
+          (json['publisher_names'] as Map<String, dynamic>? ?? const {})
+              .cast<String, String>(),
       serverTime: json['server_time'] as int? ?? 0,
       series: (json['series'] as List<dynamic>? ?? [])
           .cast<Map<String, dynamic>>(),

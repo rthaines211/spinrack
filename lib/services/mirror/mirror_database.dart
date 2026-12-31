@@ -300,6 +300,19 @@ class MirrorDatabase extends _$MirrorDatabase {
             protectedSeriesIds: protectedSeriesIds);
       }
 
+      // Every series, not only the changed ones: the names can come from a
+      // server that was updated since the last sync.
+      if (resp.publisherNames.isNotEmpty) {
+        await customUpdate(
+          "UPDATE series_rows SET payload = json_set(payload, '\$.publisher', "
+          "(SELECT value FROM json_each(?1) WHERE key = json_extract(payload, '\$.publisher'))) "
+          "WHERE json_extract(payload, '\$.publisher') IN (SELECT key FROM json_each(?1))",
+          variables: [Variable.withString(jsonEncode(resp.publisherNames))],
+          updates: {seriesRows},
+          updateKind: UpdateKind.update,
+        );
+      }
+
       final restored = await _restored();
       for (final p in resp.progress) {
         final comicId = p['comic_id'] as String;
