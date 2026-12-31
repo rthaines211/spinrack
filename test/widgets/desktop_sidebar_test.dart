@@ -53,6 +53,9 @@ class _FakeMac extends MacServerNotifier {
         matchingData: '/cv.db',
       );
 
+  void become(Map<String, Object?> now) =>
+      state = MacServerStatus.fromMap(now);
+
   void turnMatchingOff() =>
       state = MacServerStatus.fromMap({'state': 'running'});
 }
@@ -295,7 +298,7 @@ void main() {
     expect(
         find.descendant(
             of: find.byType(DesktopSidebar),
-            matching: find.bySemanticsLabel(RegExp(r'Server\s+running'))),
+            matching: find.bySemanticsLabel('Server, running')),
         findsOneWidget);
     h.dispose();
   });
@@ -545,13 +548,89 @@ void main() {
       ('Inbox', NavDestination.review),
       ('Server', NavDestination.server),
     ]) {
-      await t.tap(find.byTooltip(label));
+      await t.tap(find.byTooltip(
+          label == 'Series' ? 'Series (hold for its views)' : label));
       await t.pump();
       expect(c.read(navigationProvider), dest);
     }
     for (final label in ['Connect iPad', 'Settings', 'About LCS', 'Quit LCS…']) {
       expect(find.byTooltip(label), findsOneWidget, reason: label);
     }
+  });
+
+  shellTest('every row is one phrase, with its count in words', (t) async {
+    final h = t.ensureSemantics();
+    await pump(t);
+    final side = find.byType(DesktopSidebar);
+    for (final says in [
+      'Inbox, 12 series waiting',
+      'Series, 5 series',
+      'Unread, 2 series',
+      'Read, 1 series',
+      'Favourites, collection, 3 series',
+      'Unread Marvel, smart list',
+    ]) {
+      expect(find.descendant(of: side, matching: find.bySemanticsLabel(says)),
+          findsOneWidget,
+          reason: says);
+    }
+    h.dispose();
+  });
+
+  shellTest('the server mark has a shape of its own for each state', (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    final mac = c.read(macServerProvider.notifier) as _FakeMac;
+    final triangle = find.descendant(
+        of: find.byType(DesktopSidebar),
+        matching: find.byIcon(Icons.warning_rounded));
+    final ring = find.descendant(
+        of: find.byType(DesktopSidebar),
+        matching: find.byWidgetPredicate((w) =>
+            w is Container &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).shape == BoxShape.circle &&
+            (w.decoration as BoxDecoration).border != null));
+    expect((triangle.evaluate().length, ring.evaluate().length), (0, 0));
+    mac.become({'state': 'stopped'});
+    await t.pump();
+    expect((triangle.evaluate().length, ring.evaluate().length), (0, 1));
+    mac.become({'state': 'stopped', 'problem': 'crash'});
+    await t.pump();
+    expect((triangle.evaluate().length, ring.evaluate().length), (1, 0));
+  });
+
+  shellTest('the rail: Series has a menu of its views, collections and lists',
+      (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    c.read(sidebarVisibleProvider.notifier).toggle();
+    await slide(t);
+    final series = find.byTooltip('Series (hold for its views)');
+    // Held, from another page.
+    await t.longPress(series);
+    await t.pumpAndSettle();
+    for (final name in [
+      'All Series', 'In Progress', 'Unread', 'Read', //
+      'Favourites', 'Unread Marvel',
+    ]) {
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
+    await t.tap(find.text('Unread'));
+    await t.pumpAndSettle();
+    expect(c.read(navigationProvider), NavDestination.library);
+    expect(c.read(libraryFilterProvider).status, 'unread');
+    // Clicked while Series shows.
+    await t.tap(series);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Favourites').last);
+    await t.pumpAndSettle();
+    expect(c.read(activeCollectionProvider), 7);
+    await t.tap(series);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Unread Marvel').last);
+    await t.pumpAndSettle();
+    expect(c.read(librarySmartFilterProvider), 'smart:4');
   });
 
   shellTest('a narrow window has the rail, with no way to widen it', (t) async {

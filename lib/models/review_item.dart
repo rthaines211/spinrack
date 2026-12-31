@@ -185,6 +185,10 @@ class DetailSources {
   final List<String> typed;
   final Map<String, List<String>> typedIssues;
 
+  /// How big each comic's file is, in bytes, by its id. Empty from an older
+  /// LCS.
+  final Map<String, int> sizes;
+
   /// A match has other details to go back to; else the comic files do.
   bool get isMatched => url.isNotEmpty;
 
@@ -198,30 +202,37 @@ class DetailSources {
           for (final MapEntry(:key, :value)
               in (j['issues'] as Map<String, dynamic>? ?? const {}).entries)
             key: [...(value as List).cast<String>()],
+        },
+        sizes = {
+          for (final MapEntry(:key, :value)
+              in (j['sizes'] as Map<String, dynamic>? ?? const {}).entries)
+            key: (value as num).toInt(),
         };
 
-  /// "Missing 7, 12 and 13", with runs as "3–6"; empty when nothing is.
-  String get missingLine {
-    if (missing.isEmpty) return '';
-    final parts = <String>[];
-    var shown = 0;
-    for (var i = 0; i < missing.length && parts.length < 6;) {
-      var j = i;
-      while (j + 1 < missing.length && missing[j + 1] == missing[j] + 1) {
-        j++;
-      }
-      if (j - i >= 2) {
-        parts.add('${missing[i]}–${missing[j]}');
-      } else {
-        j = i;
-        parts.add('${missing[i]}');
-      }
-      shown += j - i + 1;
-      i = j + 1;
+  String get missingLine => missingLineOf(missing);
+}
+
+/// "Missing 7, 12 and 13", with runs as "3–6"; empty when nothing is.
+String missingLineOf(List<int> missing) {
+  if (missing.isEmpty) return '';
+  final parts = <String>[];
+  var shown = 0;
+  for (var i = 0; i < missing.length && parts.length < 6;) {
+    var j = i;
+    while (j + 1 < missing.length && missing[j + 1] == missing[j] + 1) {
+      j++;
     }
-    if (shown < missing.length) parts.add('${missing.length - shown} more');
-    return 'Missing ${parts.length == 1 ? parts.single : '${parts.take(parts.length - 1).join(', ')} and ${parts.last}'}';
+    if (j - i >= 2) {
+      parts.add('${missing[i]}–${missing[j]}');
+    } else {
+      j = i;
+      parts.add('${missing[i]}');
+    }
+    shown += j - i + 1;
+    i = j + 1;
   }
+  if (shown < missing.length) parts.add('${missing.length - shown} more');
+  return 'Missing ${parts.length == 1 ? parts.single : '${parts.take(parts.length - 1).join(', ')} and ${parts.last}'}';
 }
 
 /// Who [url] belongs to, for the credit under a match's details.

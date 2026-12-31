@@ -630,6 +630,7 @@ class _FolderRow extends ConsumerWidget {
       body: 'Its series leave the library on this Mac and on your '
           "devices. Your files aren't touched.\n\n${folder.path}",
       action: 'Remove',
+      danger: true,
     );
     if (yes) await mac.removeFolder(folder.path);
   }

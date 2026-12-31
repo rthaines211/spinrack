@@ -28,16 +28,23 @@ import 'mac_smart_list_editor.dart';
 import 'mark_with_undo.dart';
 import 'series_drag.dart';
 import 'series_menu.dart';
+import 'series_shelves.dart' show seriesViewTitle;
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
-/// The Server row's dot: green while serving, amber when something needs
-/// fixing, grey when stopped.
+bool _needsFixing(MacServerStatus s) =>
+    s.problem != null ||
+    s.folders.any((f) => !f.online) ||
+    (!s.isUp && s.detail.isNotEmpty);
+
+/// What VoiceOver says of the Server row beside its name.
+String _serverWords(MacServerStatus s) =>
+    [s.state, if (_needsFixing(s)) 'needs attention'].join(', ');
+
+/// The Server row's mark: green while serving, amber when something needs
+/// fixing, grey when stopped. [_ServerMark] gives each a shape too.
 Color macServerColor(MacServerStatus s) {
-  final needsFixing = s.problem != null ||
-      s.folders.any((f) => !f.online) ||
-      (!s.isUp && s.detail.isNotEmpty);
-  return needsFixing
+  return _needsFixing(s)
       ? AppTheme.amber
       : s.isUp
           ? AppTheme.green
@@ -285,9 +292,11 @@ class DesktopSidebar extends ConsumerWidget {
       go();
     }
 
+    String seriesCount(int n) => n == 1 ? '1 series' : '$n series';
     Widget view(IconData icon, String label, String value, int count) => _Row(
           icon: icon,
           label: label,
+          says: seriesCount(count),
           selected: plain && status == value,
           count: count,
           onTap: () => tap(() => showSeries(ref, status: value)),
@@ -354,6 +363,10 @@ class DesktopSidebar extends ConsumerWidget {
               label: 'Inbox',
               selected: current == NavDestination.review,
               count: ref.watch(reviewCountProvider),
+              says: switch (ref.watch(reviewCountProvider)) {
+                0 => 'nothing waiting',
+                final n => '${seriesCount(n)} waiting',
+              },
               onTap: () => tap(() => ref
                   .read(navigationProvider.notifier)
                   .go(NavDestination.review)),
@@ -381,6 +394,8 @@ class DesktopSidebar extends ConsumerWidget {
                   selected: inSeries && smart == 'all' && collection == k.id,
                   // As the shelves show it: a series can be gone from here.
                   count: k.seriesIds.where(known.contains).length,
+                  says: 'collection, '
+                      '${seriesCount(k.seriesIds.where(known.contains).length)}',
                   lit: over.isNotEmpty,
                   onTap: () => tap(() => showSeries(ref, collection: k.id)),
                   dimmed: !listsLive,
@@ -398,6 +413,7 @@ class DesktopSidebar extends ConsumerWidget {
               _Row(
                 dot: parseListColor(f.color) ?? accent,
                 label: f.name,
+                says: 'smart list',
                 selected: inSeries && smart == 'smart:${f.id}',
                 onTap: () => tap(() => showSeries(ref, smartList: f.id)),
                 dimmed: !listsLive,
@@ -449,6 +465,7 @@ class DesktopSidebar extends ConsumerWidget {
       title: 'Delete “${list.name}”?',
       body: 'Its series stay in your library.',
       action: 'Delete',
+      danger: true,
     );
     if (!yes || !context.mounted) return;
     final gone = await _delete(
@@ -474,6 +491,7 @@ class DesktopSidebar extends ConsumerWidget {
       title: 'Delete “${list.name}”?',
       body: 'Its series stay in your library.',
       action: 'Delete',
+      danger: true,
     );
     if (!yes || !context.mounted) return;
     final lists = ref.read(smartFilterNotifierProvider.notifier);
@@ -530,7 +548,10 @@ class _Row extends ConsumerWidget {
   /// Shown at the end unless it's 0.
   final int count;
 
-  /// The Server row's dot; null shows none.
+  /// What VoiceOver says after [label], in the same breath: "12 series waiting".
+  final String? says;
+
+  /// The Server row's mark; null shows none.
   final MacServerStatus? status;
   final VoidCallback onTap;
   final void Function(Offset at)? onMenu;
@@ -542,6 +563,7 @@ class _Row extends ConsumerWidget {
     this.dimmed = false,
     this.lit = false,
     this.count = 0,
+    this.says,
     this.status,
     required this.onTap,
     this.onMenu,
@@ -557,7 +579,16 @@ class _Row extends ConsumerWidget {
       onMenu: onMenu,
       child: Semantics(
         container: true,
+        button: true,
         selected: selected,
+        label: [
+          label,
+          if (status case final st?) _serverWords(st),
+          ?says,
+          if (dimmed) 'as last known',
+        ].join(', '),
+        excludeSemantics: true,
+        onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.only(bottom: 2),
           child: InkWell(
@@ -595,11 +626,7 @@ class _Row extends ConsumerWidget {
                           fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                           color: ink)),
                 ),
-                if (status case final st?)
-                  Semantics(
-                    label: st.state,
-                    child: _Dot(macServerColor(st)),
-                  ),
+                if (status case final st?) _ServerMark(st),
                 if (count > 0)
                   Text('$count',
                       style: const TextStyle(
@@ -610,6 +637,29 @@ class _Row extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// How the server is, by shape as well as color: a full dot while it serves, a
+/// warning triangle when something needs fixing, an empty ring when stopped.
+class _ServerMark extends StatelessWidget {
+  final MacServerStatus status;
+  const _ServerMark(this.status);
+
+  @override
+  Widget build(BuildContext context) {
+    final color = macServerColor(status);
+    return _needsFixing(status)
+        ? Icon(Icons.warning_rounded, size: 14, color: color)
+        : status.isUp
+            ? _Dot(color)
+            : Container(
+                width: 9,
+                height: 9,
+                decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: color, width: 1.8)),
+              );
   }
 }
 
@@ -670,6 +720,12 @@ class _SideIcon extends ConsumerWidget {
   /// Whether a number of things wait there.
   final int count;
   final VoidCallback? onTap;
+
+  /// It has a menu, which holding it or a right-click opens too.
+  final void Function(Offset at)? onMenu;
+
+  /// What VoiceOver says after the name.
+  final String? says;
   const _SideIcon({
     required this.icon,
     required this.label,
@@ -681,23 +737,34 @@ class _SideIcon extends ConsumerWidget {
     this.flip = false,
     this.status,
     this.count = 0,
+    this.onMenu,
+    this.says,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
     final ink = selected ? c.sideAccent : ShopColors.onSideDim;
-    final dot = switch (status) {
-      final s? => macServerColor(s),
-      null => count > 0 ? c.sideAccent : null,
+    final mark = switch (status) {
+      final s? => _ServerMark(s),
+      null => count > 0 ? _Dot(c.sideAccent) : null,
     };
     final says = [
       label,
-      if (status case final s?) s.state,
-      if (count > 0) '$count',
+      if (status case final s?) _serverWords(s),
+      ?this.says,
     ].join(', ');
-    return Tooltip(
-      message: shortcut == null ? label : '$label ($shortcut)',
+    void menu() {
+      final box = context.findRenderObject()! as RenderBox;
+      onMenu!(box.localToGlobal(box.size.topRight(const Offset(6, 0))));
+    }
+
+    final icon = Tooltip(
+      message: shortcut != null
+          ? '$label ($shortcut)'
+          : onMenu != null
+              ? '$label (hold for its views)'
+              : label,
       waitDuration: const Duration(milliseconds: 500),
       excludeFromSemantics: true,
       child: Semantics(
@@ -710,6 +777,7 @@ class _SideIcon extends ConsumerWidget {
         onTap: onTap,
         child: InkWell(
           onTap: onTap,
+          onLongPress: onMenu == null ? null : menu,
           borderRadius: BorderRadius.circular(8),
           hoverColor: Colors.white.withValues(alpha: 0.05),
           focusColor: c.sideAccent.withValues(alpha: 0.35),
@@ -722,17 +790,60 @@ class _SideIcon extends ConsumerWidget {
             child: Stack(alignment: Alignment.center, children: [
               Transform.flip(
                 flipX: flip,
-                child: Icon(icon,
+                child: Icon(this.icon,
                     size: size,
                     color: onTap == null ? ink.withValues(alpha: 0.35) : ink),
               ),
-              if (dot != null) Positioned(top: 5, right: 7, child: _Dot(dot)),
+              if (mark != null) Positioned(top: 4, right: 5, child: mark),
+              if (onMenu != null)
+                Positioned(
+                  right: 1,
+                  child: Icon(Icons.arrow_right_rounded, size: 14, color: ink),
+                ),
             ]),
           ),
         ),
       ),
     );
+    return onMenu == null
+        ? icon
+        : ShopMenuTarget(name: label, onMenu: (_) => menu(), child: icon);
   }
+}
+
+/// The views of Series, the collections and the smart lists, at [at]: what the
+/// whole sidebar lists under Series.
+Future<void> _viewsMenu(BuildContext context, WidgetRef ref, Offset at) async {
+  final features = ref.read(libraryFeaturesProvider);
+  final collections = features
+      ? ref.read(collectionsProvider).value ?? const <Collection>[]
+      : const <Collection>[];
+  final smartLists = features
+      ? ref.read(smartFilterListProvider).value ?? const <SmartFilter>[]
+      : const <SmartFilter>[];
+  final inSeries = ref.read(navigationProvider) == NavDestination.library;
+  final smart = ref.read(librarySmartFilterProvider);
+  final collection = ref.read(activeCollectionProvider);
+  final status = ref.read(libraryFilterProvider).status;
+  final plain = inSeries && smart == 'all' && collection == null;
+  final go = await showShopMenu<VoidCallback>(context, at, [
+    for (final (label, value) in const [
+      ('All Series', 'all'),
+      ('In Progress', 'in_progress'),
+      ('Unread', 'unread'),
+      ('Read', 'completed'),
+    ])
+      ShopMenuItem(() => showSeries(ref, status: value), label,
+          checked: plain && status == value),
+    for (final (i, k) in collections.indexed)
+      ShopMenuItem(() => showSeries(ref, collection: k.id), k.name,
+          divided: i == 0,
+          checked: inSeries && smart == 'all' && collection == k.id),
+    for (final (i, f) in smartLists.indexed)
+      ShopMenuItem(() => showSeries(ref, smartList: f.id), f.name,
+          divided: i == 0, checked: inSeries && smart == 'smart:${f.id}'),
+  ]);
+  if (context.mounted) go?.call();
 }
 
 /// The sidebar made small, when it's hidden or the window is narrow: the same
@@ -750,10 +861,20 @@ class DesktopRail extends ConsumerWidget {
       ...ref.watch(hiddenDestinationsProvider),
       if (!online) ...onlineOnlyDestinations,
     };
+    if (ref.watch(libraryFeaturesProvider)) {
+      // Here in time for the menu: with the sidebar hidden since LCS opened,
+      // nothing else has asked for them.
+      ref
+        ..watch(collectionsProvider)
+        ..watch(smartFilterListProvider);
+    }
     const box = Size(44, 38);
     Widget place(NavDestination dest, IconData icon, String label,
             VoidCallback go,
-            {MacServerStatus? status, int count = 0}) =>
+            {MacServerStatus? status,
+            int count = 0,
+            String? says,
+            void Function(Offset at)? onMenu}) =>
         hidden.contains(dest)
             ? const SizedBox.shrink()
             : Padding(
@@ -765,6 +886,8 @@ class DesktopRail extends ConsumerWidget {
                   selected: current == dest,
                   status: status,
                   count: count,
+                  says: says,
+                  onMenu: onMenu,
                   onTap: () {
                     HapticFeedback.selectionClick();
                     go();
@@ -788,9 +911,30 @@ class DesktopRail extends ConsumerWidget {
             status: ref.watch(macServerProvider)),
         place(NavDestination.review, Icons.inbox_outlined, 'Inbox',
             () => nav.go(NavDestination.review),
-            count: ref.watch(reviewCountProvider)),
-        place(NavDestination.library, Icons.auto_stories_outlined, 'Series',
-            () => showSeries(ref)),
+            count: ref.watch(reviewCountProvider),
+            says: switch (ref.watch(reviewCountProvider)) {
+              0 => null,
+              1 => '1 series waiting',
+              final n => '$n series waiting',
+            }),
+        // A click goes to Series; there already, it opens the menu of views.
+        Builder(
+          builder: (icon) => place(NavDestination.library,
+              Icons.auto_stories_outlined, 'Series', () {
+            if (current == NavDestination.library &&
+                ref.read(desktopSeriesProvider) == null) {
+              final box = icon.findRenderObject()! as RenderBox;
+              _viewsMenu(context, ref,
+                  box.localToGlobal(box.size.topRight(const Offset(6, 0))));
+            } else {
+              showSeries(ref);
+            }
+          },
+              says: current == NavDestination.library
+                  ? 'showing ${seriesViewTitle(ref)}'
+                  : null,
+              onMenu: (at) => _viewsMenu(context, ref, at)),
+        ),
         const Spacer(),
         for (final f in _foot(context, ref))
           Padding(

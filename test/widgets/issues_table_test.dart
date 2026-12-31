@@ -38,7 +38,7 @@ class _Reveals extends FakeMacServer {
   _Reveals() : super(macStatus());
   final revealed = <String>[];
   @override
-  Future<void> revealInFinder(String path) async => revealed.add(path);
+  Future<void> revealAllInFinder(List<String> paths) async => revealed.addAll(paths);
 }
 
 final _marked = <(String, bool)>[];
@@ -242,7 +242,8 @@ void main() {
     await t.pump();
     await ctrl(t, () => t.sendKeyEvent(LogicalKeyboardKey.enter));
     expect(find.text('Mark as Read'), findsOneWidget);
-    // The menu goes by the arrow keys too: Mark as Read is first here.
+    // The menu goes by the arrow keys too: Mark as Read comes after Preview.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await t.pump();
     await t.sendKeyEvent(LogicalKeyboardKey.enter);
