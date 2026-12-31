@@ -58,6 +58,10 @@ bool requirePro(BuildContext context, WidgetRef ref,
   return false;
 }
 
+/// Ask to Buy: the purchase is with a parent now.
+const proWaiting =
+    'Waiting for approval. Pro then unlocks by itself.';
+
 const freeDownloadsUsed =
     'Your $freeDownloads free downloads are used. Downloads are part of Pro.';
 
@@ -152,8 +156,16 @@ class ProSheet extends ConsumerStatefulWidget {
 }
 
 class _ProSheetState extends ConsumerState<ProSheet> {
-  late final Future<ProductDetails?> _product =
+  late Future<ProductDetails?> _product =
       ref.read(proProvider.notifier).product;
+
+  /// A purchase or a restore is on its way: a second tap waits for it.
+  bool _busy = false;
+
+  /// The price didn't come (no connection): ask again.
+  void _retry() => setState(() {
+        _product = ref.read(proProvider.notifier).product;
+      });
 
   @override
   void initState() {
@@ -169,35 +181,45 @@ class _ProSheetState extends ConsumerState<ProSheet> {
       messenger.showSnackBar(SnackBar(content: Text(text)));
 
   Future<void> _buy() async {
+    if (_busy) return;
+    _busy = true;
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(proProvider.notifier).buy();
+    } on StoreUnreachable {
+      _say(messenger,
+          "Couldn't reach $storeName. Check your connection and try again.");
     } catch (_) {
       _say(messenger, "Couldn't start the purchase. Try Restore Purchases.");
+    } finally {
+      _busy = false;
     }
   }
 
-  /// StoreKit sends nothing when there's nothing to restore, so give it a
-  /// few seconds and say so.
   Future<void> _restore() async {
+    if (_busy) return;
+    _busy = true;
+    // The sheet may close (unlocked) before this ends.
     final messenger = ScaffoldMessenger.of(context);
-    // The sheet may close (unlocked) before the wait ends.
-    final container = ProviderScope.containerOf(context);
     try {
-      await container.read(proProvider.notifier).restore();
+      if (!await ref.read(proProvider.notifier).restoreFromStore()) {
+        _say(messenger, 'No purchase to restore.');
+      }
     } catch (_) {
-      _say(messenger, "Couldn't reach $storeName. Try again later.");
-      return;
+      // No connection, or the sign-in was closed.
+      _say(messenger, "Couldn't check with $storeName. Try again.");
+    } finally {
+      _busy = false;
     }
-    await Future<void>.delayed(const Duration(seconds: 5));
-    if (container.read(proProvider)) return;
-    _say(messenger, 'No purchase to restore.');
   }
 
   @override
   Widget build(BuildContext context) {
     ref.listen(proProvider, (_, pro) {
-      if (pro && mounted) Navigator.of(context).pop();
+      if (!pro || !mounted) return;
+      _say(ScaffoldMessenger.of(context), 'SpinRack Pro is unlocked.');
+      // Already on its way out: a pop would close the page under it.
+      if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
     });
     if (ref.watch(newLookProvider)) {
       return LookProPage(
@@ -205,6 +227,7 @@ class _ProSheetState extends ConsumerState<ProSheet> {
         feature: widget.feature,
         product: _product,
         onBuy: _buy,
+        onRetry: _retry,
         onRestore: _restore,
       );
     }
@@ -235,7 +258,9 @@ class _ProSheetState extends ConsumerState<ProSheet> {
                 title: Text(label),
               ),
             const SizedBox(height: 8),
-            Text('One purchase, every future version. No subscription.',
+            Text(ref.watch(proWaitingProvider)
+                    ? proWaiting
+                    : 'One purchase, every future version. No subscription.',
                 style: TextStyle(color: context.scheme.t2)),
             const SizedBox(height: 16),
             FutureBuilder(
@@ -243,17 +268,23 @@ class _ProSheetState extends ConsumerState<ProSheet> {
               builder: (context, snap) {
                 final product = snap.data;
                 final pro = ref.watch(proProvider);
+                final failed = product == null &&
+                    snap.connectionState == ConnectionState.done;
                 return FilledButton(
                   style: FilledButton.styleFrom(backgroundColor: accent),
-                  onPressed: pro || product == null
+                  onPressed: pro
                       ? null
-                      : _buy,
+                      : product != null
+                          ? _buy
+                          : failed
+                              ? _retry
+                              : null,
                   child: Text(pro
                       ? 'Unlocked'
                       : product != null
                           ? 'Unlock for ${product.price}'
-                          : snap.connectionState == ConnectionState.done
-                              ? 'Unavailable'
+                          : failed
+                              ? 'Try again'
                               : 'Loading…'),
                 );
               },
