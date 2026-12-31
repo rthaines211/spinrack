@@ -41,6 +41,11 @@ class FakeComicServer {
   /// Served at /comics/{id}/manifest.
   List<Size> manifest = const [];
 
+  /// The manifest says pages can be had at `?zoom=2`: then they are twice as
+  /// large, as LCS draws a PDF's.
+  bool larger = false;
+  final largerAsked = <int>[];
+
   /// What /info says of the comic's own direction ('rtl' for a manga ePUB).
   String? bookDirection;
   /// comicId -> page -> sidecar JSON for GET /comics/{id}/pages/{n}/bubbles.
@@ -154,7 +159,8 @@ class FakeComicServer {
       _json(req, {
         'pages': [
           for (final s in manifest) {'width': s.width, 'height': s.height}
-        ]
+        ],
+        if (larger) 'zoom': 2,
       });
     } else if (infoMatch != null) {
       final pages = comics[Uri.decodeComponent(infoMatch.group(1)!)];
@@ -175,7 +181,11 @@ class FakeComicServer {
       }
       if (pages == null || n >= pages.length) return _notFound(req);
       req.response.headers.contentType = ContentType('image', 'png');
-      req.response.add(_png(pages[n]));
+      final spec = pages[n];
+      final zoom = larger && req.uri.queryParameters['zoom'] == '2';
+      if (zoom) largerAsked.add(n);
+      req.response.add(_png(
+          zoom ? PageSpec(spec.width * 2, spec.height * 2) : spec));
       await req.response.close();
     } else if (RegExp(r'^/reading/[^/]+$').hasMatch(path) &&
         req.method == 'PUT') {

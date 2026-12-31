@@ -406,6 +406,10 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
           shortcut: bookmarkKey,
           onSelectedIntent: onPage ? const BookmarkIntent() : null,
         ),
+        PlatformMenuItem(
+          label: 'Rotate Page',
+          onSelectedIntent: onPage ? const RotatePageIntent() : null,
+        ),
       ]),
       PlatformMenuItemGroup(members: [
         PlatformMenuItem(

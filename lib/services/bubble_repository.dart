@@ -68,10 +68,13 @@ class BubbleRepository {
   /// Panels for a page with no sidecar, from the on-device model: the mirror's
   /// cached boxes, else detected on [image] (which this disposes) and cached,
   /// "none found" included. Null when the model can't run here.
-  Future<PageBubbles?> detectedPanels(String comicId, int page, Future<ui.Image?> Function() image) async {
+  /// [turns]: the page was turned, so boxes found on it another way don't fit.
+  Future<PageBubbles?> detectedPanels(String comicId, int page, Future<ui.Image?> Function() image,
+      {int turns = 0}) async {
+    final model = turns == 0 ? panelModel : '$panelModel-turned-$turns';
     final db = mirror;
     if (db == null) return null;
-    var row = await db.panelsFor(comicId, page, panelModel);
+    var row = await db.panelsFor(comicId, page, model);
     if (row == null) {
       final img = await image();
       if (img == null) return null;
@@ -81,7 +84,7 @@ class BubbleRepository {
         row = PanelRow(
           comicId: comicId,
           page: page,
-          model: panelModel,
+          model: model,
           width: img.width,
           height: img.height,
           panels: jsonEncode([for (final r in panels) [r.left, r.top, r.right, r.bottom]]),

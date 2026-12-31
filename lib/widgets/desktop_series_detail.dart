@@ -22,6 +22,7 @@ import '../providers/providers.dart';
 import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../screens/reader_screen.dart';
+import '../screens/series_detail_screen.dart' show SeriesDetailScreen;
 import '../services/api_error.dart';
 import '../services/issue_gaps.dart';
 import '../services/mirror/library_view.dart' show splitCreators;
@@ -39,6 +40,7 @@ import 'same_number.dart';
 import 'say_found.dart';
 import 'series_menu.dart';
 import 'series_shelves.dart' show placeName;
+import 'series_over_reader.dart';
 import 'shelf_grid.dart';
 import 'shop_parts.dart';
 
@@ -51,9 +53,13 @@ Future<void> openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIs
       ProviderScope.containerOf(context, listen: false)
           .read(macFoldersProvider));
   if (folder != null) return tellOffline(context, folder);
+  final nav = Navigator.of(context);
+  final over = SeriesOverReader.of(context);
+  // The comic this page is over: it is still there, at its page.
+  if (over?.comicId == issue.id && page == null) return nav.pop();
   final run = detail.inReadingOrder;
   final i = run.indexWhere((r) => r.id == issue.id);
-  await Navigator.of(context).push(readerRoute<void>(
+  final route = readerRoute<void>(
     context,
     comicId: issue.id,
     builder: (_) => ReaderScreen(
@@ -65,7 +71,14 @@ Future<void> openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIs
       seriesId: detail.id,
       seriesName: detail.name,
     ),
-  ));
+  );
+  if (over == null) {
+    await nav.push(route);
+  } else {
+    // Not a second reader on top of the first.
+    nav.pop(SeriesDetailScreen.replacedResult);
+    await nav.pushReplacement(route);
+  }
 }
 
 /// The issue Read opens: in progress first, else the first unread, else
@@ -98,7 +111,11 @@ String seriesYears(SeriesDetail d) {
 class DesktopSeriesDetail extends ConsumerWidget {
   final String seriesId;
   final VoidCallback onBack;
-  const DesktopSeriesDetail({super.key, required this.seriesId, required this.onBack});
+
+  /// The comic this page was opened over, which [onBack] goes back to.
+  final String? backTo;
+  const DesktopSeriesDetail(
+      {super.key, required this.seriesId, required this.onBack, this.backTo});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -107,9 +124,11 @@ class DesktopSeriesDetail extends ConsumerWidget {
     ref.watch(macHistoryProvider); // for backTo
     final history = ref.read(macHistoryProvider.notifier);
     final from = history.backTo;
-    final back = from == null ? 'Series' : placeName(ref, from);
+    final back =
+        backTo ?? (from == null ? 'Series' : placeName(ref, from));
     // Another page or another series, not the shelves under this one.
-    final away = from != null &&
+    final away = backTo == null &&
+        from != null &&
         (from.dest != NavDestination.library ||
             from.series != null ||
             shelvesOf(from) != shelvesOf(ref.watch(macPlaceProvider)));
@@ -270,7 +289,10 @@ class _FindState extends ConsumerState<_Find> {
         Expanded(
           child: ShopField(
             controller: _words,
-            focusNode: ref.watch(seriesFindFocusProvider),
+            // That one is the page's under the comic.
+            focusNode: SeriesOverReader.of(context) == null
+                ? ref.watch(seriesFindFocusProvider)
+                : null,
             hint: 'Find an issue',
             icon: Icons.search_rounded,
             onChanged: ref.read(seriesFindProvider.notifier).set,

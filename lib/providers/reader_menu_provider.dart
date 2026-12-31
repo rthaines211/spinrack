@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Mac: the open comic as the menu bar needs it: what is dimmed and what has a
@@ -41,3 +41,27 @@ class ReaderMenuNotifier extends ValueNotifier<ReaderMenu?> {
 
 // Never disposed: a closing reader leaves it after the app itself may be gone.
 final readerMenuProvider = Provider((ref) => ReaderMenuNotifier());
+
+/// Mac: the open comic's name for the window, and the color around its pages
+/// for the window's title bar. Kept while something is over the comic.
+class ReaderWindowNotifier
+    extends ValueNotifier<({String title, Color background})?> {
+  ReaderWindowNotifier() : super(null);
+
+  Object? _reader;
+
+  void show(Object reader, ({String title, Color background}) window) {
+    _reader = reader;
+    value = window;
+  }
+
+  /// [reader] closed. The next issue's may have taken over already.
+  void leave(Object reader) {
+    if (_reader != reader) return;
+    _reader = null;
+    value = null;
+  }
+}
+
+// Never disposed, as [readerMenuProvider].
+final readerWindowProvider = Provider((ref) => ReaderWindowNotifier());
