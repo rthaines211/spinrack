@@ -4,6 +4,35 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../config/flavor.dart';
+
+/// Addresses in a log line without what opens a server: the key in Kavita's
+/// catalog address (`/api/opds/<key>`), one in a query, and a login before the
+/// host. The person can share the log.
+String withoutSecrets(String text) => text
+    .replaceAllMapped(_keyInPath, (m) => '${m[1]}…')
+    .replaceAllMapped(_keyInQuery, (m) => '${m[1]}…')
+    .replaceAllMapped(_login, (m) => '${m[1]}…@');
+final _keyInPath = RegExp(r'(/api/opds/)[^/?#\s"]+', caseSensitive: false);
+final _keyInQuery = RegExp(
+    r'([?&](?:api_?key|key|token|access_token|password)=)[^&#\s"]+',
+    caseSensitive: false);
+final _login = RegExp(r'(https?://)[^/@\s"]+@', caseSensitive: false);
+
+/// Where the log file goes, below [docs]: nowhere in the App Store's builds.
+/// They have no page that shows it, it names servers and comics (those read
+/// privately too), and it would be in the device's backups. One an older
+/// version left goes.
+Future<Directory?> logHome(Directory docs) async {
+  if (!isStore) return docs;
+  try {
+    await Directory('${docs.path}/logs').delete(recursive: true);
+  } on FileSystemException {
+    // There was none.
+  }
+  return null;
+}
+
 enum LogLevel { debug, info, warn, error }
 enum LogCategory { http, connectivity, reader, sync, memory, lifecycle, error }
 
@@ -167,8 +196,11 @@ class AppLogger {
       timestamp: DateTime.now(),
       level: level,
       category: category,
-      message: message,
-      context: context,
+      message: withoutSecrets(message),
+      context: {
+        for (final MapEntry(:key, :value) in context.entries)
+          key: value is String ? withoutSecrets(value) : value,
+      },
     ));
   }
 
