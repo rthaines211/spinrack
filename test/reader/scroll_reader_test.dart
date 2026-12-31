@@ -2,6 +2,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/widgets/end_card.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/widgets/filmstrip_scrubber.dart';
 import 'package:comic_reader_app/widgets/scroll_reader.dart';
@@ -158,5 +159,57 @@ void main() {
     expect(find.byKey(const Key('endcard.next')), findsOneWidget,
         reason: 'end card virtual page must render at list end');
     await disposeReader(tester);
+  });
+
+  group('finished, then scrolled back up a little', () {
+    const issues = [
+      SeriesIssue(id: 'c1', name: 'Issue 1', coverUrl: '', status: 'reading'),
+      SeriesIssue(id: 'c2', name: 'Issue 2', coverUrl: '', status: 'unread'),
+    ];
+
+    Future<ReaderHarness> toTheEndAndBack(
+        WidgetTester tester, double back) async {
+      server.comics['c2'] = List.filled(3, portraitPage);
+      final h = await pumpReader(tester,
+          server: server,
+          tempDir: env,
+          initialPage: 11,
+          seriesIssues: issues,
+          currentIssueIndex: 0);
+      await settleImages(tester);
+      final list = tester.state<ScrollableState>(find.descendant(
+          of: find.byType(ScrollReader), matching: find.byType(Scrollable)));
+      list.position.jumpTo(list.position.maxScrollExtent);
+      await settleImages(tester);
+      expect(h.stateOf(tester).currentPage, 12);
+      list.position.jumpTo(list.position.maxScrollExtent - back);
+      await settleImages(tester);
+      await tester.pump(const Duration(seconds: 3)); // the save
+      await settleImages(tester, rounds: 5);
+      return h;
+    }
+
+    Future<int?> saved(WidgetTester tester, ReaderHarness h) async =>
+        (await tester.runAsync(() => h.mirrorDb.progressForComic('c1')))
+            ?.currentPage;
+
+    testWidgets('it stays finished', (tester) async {
+      final h = await toTheEndAndBack(tester, 40);
+      final at = await saved(tester, h);
+      await disposeReader(tester);
+      expect(at, 12);
+    });
+
+    testWidgets('further back, Next still finishes it', (tester) async {
+      final h = await toTheEndAndBack(tester, 330);
+      expect(await saved(tester, h), 11);
+      tester.widget<EndCard>(find.byType(EndCard)).onNext();
+      await settleImages(tester);
+      await tester.pump(const Duration(seconds: 3));
+      await settleImages(tester, rounds: 5);
+      final at = await saved(tester, h);
+      await disposeReader(tester);
+      expect(at, 12);
+    });
   });
 }
