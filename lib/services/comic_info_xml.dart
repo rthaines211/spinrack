@@ -5,7 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
 /// The most a ComicInfo.xml may be. Real ones are a few kilobytes.
-const _maxBytes = 1024 * 1024;
+const maxComicInfoBytes = 1024 * 1024;
 
 const _roles = {
   'Writer': 'writer',
@@ -31,7 +31,7 @@ Map<String, dynamic> readComicInfo(String path) {
         .files
         .where((f) =>
             f.isFile &&
-            f.size <= _maxBytes &&
+            f.size <= maxComicInfoBytes &&
             p.posix.basename(f.name).toLowerCase() == 'comicinfo.xml')
         .firstOrNull;
     final bytes = entry?.readBytes();

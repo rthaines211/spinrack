@@ -6,6 +6,7 @@ import 'package:archive/archive_io.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:path/path.dart' as p;
 
+import 'archive_unpack.dart';
 import 'comic_info_xml.dart';
 import 'download_manager.dart' show isDownloadComplete;
 import 'epub.dart';
@@ -57,12 +58,14 @@ typedef ImportedComic = ({
 });
 
 /// A comic's pages written as pictures; [epub] is what an ePUB says about
-/// itself, null for every other kind of file.
+/// itself, null for every other kind of file. [info] is the ComicInfo.xml of a
+/// 7z or a TAR, read as they unpack; a CBZ's is read apart ([readComicInfo]).
 typedef UnpackedComic = ({
   int pageCount,
   int size,
   String firstPage,
   EpubDetails? epub,
+  Map<String, dynamic> info,
 });
 
 /// Series name and issue number from a comic's file name: bracketed groups
@@ -152,7 +155,7 @@ bool isImported(String docsDir, String sourceId, String fileName) =>
     isDownloadComplete(
         p.join(docsDir, 'downloads', sourceId, importedComicId(fileName)));
 
-/// Brings the CBZ, CBR, PDF or comic ePUB at [cbzPath] (its first bytes decide which, not
+/// Brings the CBZ, CBR, CB7, CBT, PDF or comic ePUB at [cbzPath] (its first bytes decide which, not
 /// its extension) into the downloads layout
 /// (`<docsDir>/downloads/<sourceId>/<comicId>/pages/<n>.<ext>`, then
 /// `metadata.json` last), so the reader opens it like any downloaded comic.
@@ -162,8 +165,8 @@ bool isImported(String docsDir, String sourceId, String fileName) =>
 /// [LocalImportException]. Free: never goes through
 /// DownloadManager.enqueue or the Pro gate. [extra] (JSON values) goes into
 /// `metadata.json` beside the import's own keys, which win on a clash: the
-/// free shelf keeps a book's publisher and scan credits there. What a CBZ's
-/// own ComicInfo.xml says goes in as `info` (see [readComicInfo]), or else what
+/// free shelf keeps a book's publisher and scan credits there. What the comic's
+/// own ComicInfo.xml says goes in as `info` (see [readComicInfo]; not a CBR's), or else what
 /// an ePUB says; an ePUB that names its series is filed under it.
 Future<ImportedComic> importCbz({
   required String cbzPath,
@@ -193,17 +196,29 @@ Future<ImportedComic> importCbzFile(
         {int maxBytes = maxUnpackedBytes, Map<String, dynamic>? extra}) =>
     _importFile(cbzPath, docsDir, sourceId, {
       ...?extra,
-      if (!isRar(_head(cbzPath)))
+      if (_isZip(_head(cbzPath)))
         if (readComicInfo(cbzPath) case final info when info.isNotEmpty)
           'info': info,
-    }, (pagesDir) async {
-      final fileName = p.basename(cbzPath);
-      return isRar(_head(cbzPath))
-          ? await unpackRar(cbzPath, pagesDir,
-              maxBytes: maxBytes, fileName: fileName)
-          : unpackCbzSync(cbzPath, pagesDir,
-              maxBytes: maxBytes, fileName: fileName);
-    });
+    }, (pagesDir) => unpackArchive(cbzPath, pagesDir, maxBytes: maxBytes));
+
+/// Unpacks the pages of the CBZ, ePUB, CBR, CB7 or CBT at [path] into
+/// [pagesDir], going by its first bytes and not its name. Shared by [importCbz]
+/// and whole-file downloads. Run it off the UI isolate.
+Future<UnpackedComic> unpackArchive(String path, String pagesDir,
+    {int maxBytes = maxUnpackedBytes, String? fileName}) async {
+  final head = _head(path, 512);
+  if (isRar(head)) {
+    return unpackRar(path, pagesDir, maxBytes: maxBytes, fileName: fileName);
+  }
+  if (!_isZip(head) && (isSevenZip(head) || isTar(head))) {
+    return unpackSevenZipOrTar(path, pagesDir,
+        maxBytes: maxBytes, fileName: fileName);
+  }
+  return unpackCbzSync(path, pagesDir, maxBytes: maxBytes, fileName: fileName);
+}
+
+bool _isZip(List<int> head) =>
+    head.length > 1 && head[0] == 0x50 && head[1] == 0x4b;
 
 /// The import around [toPages], which writes the page pictures into the
 /// directory it is given.
@@ -244,6 +259,7 @@ Future<ImportedComic> _importFile(
     tmp.writeAsStringSync(
         jsonEncode({
           if (epub != null && epub.info.isNotEmpty) 'info': epub.info,
+          if (unpacked.info.isNotEmpty) 'info': unpacked.info,
           ...?extra,
           if (epub?.rightToLeft ?? false) 'reading_direction': 'rtl',
           'comic_id': comicId,
@@ -304,12 +320,14 @@ List<int> _head(String path, [int n = 8]) {
 }
 
 /// Whether a file whose first bytes are [head] is a PDF. The mark may come
-/// after some junk, as PDF readers allow, but a zip that starts with a PDF
-/// is still a zip.
+/// after some junk, as PDF readers allow, but an archive that starts with a PDF
+/// is still an archive.
 bool isPdf(List<int> head) {
   final start = latin1.decode(head);
   return !start.startsWith('PK') &&
       !isRar(head) &&
+      !isSevenZip(head) &&
+      !isTar(head) &&
       start.contains('%PDF-');
 }
 
@@ -335,7 +353,7 @@ Future<UnpackedComic> drawPdf(
       if (size > maxBytes) fail(LocalImportError.tooLarge);
       onPage?.call(i + 1, count);
     }
-    return (pageCount: count, size: size, firstPage: page(0), epub: null);
+    return (pageCount: count, size: size, firstPage: page(0), epub: null, info: const <String, dynamic>{});
   } on PlatformException catch (e) {
     final error = pdfImportError(e);
     if (error == null) rethrow;
@@ -345,8 +363,7 @@ Future<UnpackedComic> drawPdf(
 
 /// Unpacks the page images of the CBZ at [cbzPath] into [pagesDir] as
 /// `<n>.<ext>` (the names a download has), in natural name order, or in the
-/// book's own order when the zip is an ePUB. Shared by [importCbz] and
-/// whole-file downloads. Throws [LocalImportException]
+/// book's own order when the zip is an ePUB. Throws [LocalImportException]
 /// (named [fileName]) for a file that isn't a zip, has no images, or would
 /// unpack past [maxBytes]; on any failure [pagesDir] is left for the caller
 /// to delete. Synchronous: run it in an isolate.
@@ -425,7 +442,8 @@ UnpackedComic unpackCbzSync(
       pageCount: pages.length,
       size: size,
       firstPage: first!,
-      epub: book?.details
+      epub: book?.details,
+      info: const <String, dynamic>{},
     );
   } finally {
     input.closeSync();
