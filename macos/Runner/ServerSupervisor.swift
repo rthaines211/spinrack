@@ -31,7 +31,7 @@ final class ServerSupervisor {
     var helperPID: pid_t? { proc?.processIdentifier }
 
     private let defaults: UserDefaults
-    private let helperURL: URL?
+    let helperURL: URL?
     private let keychainService: String
     private static let bookmarksKey = "folderBookmarks"
 
@@ -48,7 +48,9 @@ final class ServerSupervisor {
     private var checkGeneration = 0
 
     private var proc: Process?
-    private var wantRunning = false
+    private(set) var wantRunning = false
+    /// A backup is being put back: the server can't start meanwhile (LibraryBackup.swift).
+    var restoring = false
     private var failures = 0
     private var startedAt = Date()
     private var scoped: [URL] = [] // security scope held while the helper runs
@@ -119,6 +121,7 @@ final class ServerSupervisor {
             "port": port,
             "activePort": activePort ?? port,
             "password": password ?? "",
+            "guestPassword": guestPassword ?? "",
             "urls": urls,
             "folders": folders.map { f -> [String: Any] in
                 let c = checks[f.path]
@@ -214,6 +217,23 @@ final class ServerSupervisor {
         return true
     }
 
+    /// What guests sign in with: it reads and changes nothing. nil when there are none.
+    private(set) lazy var guestPassword: String? =
+        Keychain.password(service: keychainService, account: Keychain.guestAccount).flatMap { $0.isEmpty ? nil : $0 }
+
+    /// Empty turns it off. False if the keychain refused; nothing changes then.
+    @discardableResult
+    func setGuestPassword(_ s: String) -> Bool {
+        guard s.isEmpty || s != password else { return false } // guests could change everything
+        guard Keychain.setPassword(s, service: keychainService, account: Keychain.guestAccount) else {
+            note("could not save the guest password to the keychain")
+            return false
+        }
+        guestPassword = s.isEmpty ? nil : s
+        settingChanged()
+        return true
+    }
+
     func hasComicVineKey() -> Bool { comicVineKey() != nil }
 
     private func comicVineKey() -> String? {
@@ -222,7 +242,7 @@ final class ServerSupervisor {
 
     // MARK: matching data
 
-    private var configURL: URL { support.appendingPathComponent("config.yaml") }
+    var configURL: URL { support.appendingPathComponent("config.yaml") }
     private static let matchingKey = "localcv_db_path"
 
     /// The server's own setting in config.yaml, so a path added by hand counts too.
@@ -277,7 +297,7 @@ final class ServerSupervisor {
         lines += log.split(separator: "\n").suffix(200).map(String.init)
         let config = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         let reading = Keychain.readSilently(service: keychainService, account: Keychain.readingAccount).password
-        let secrets = [password, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
+        let secrets = [password, guestPassword, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
         return Self.redact(lines.joined(separator: "\n"), secrets: secrets)
     }
 
@@ -360,7 +380,7 @@ final class ServerSupervisor {
 
     private func launch() {
         defer { changed() }
-        guard proc == nil, wantRunning else { return }
+        guard proc == nil, wantRunning, !restoring else { return }
         suggestedPort = nil
         if problem != .crash { problem = nil }
         let resolved = resolveFolders()
@@ -465,6 +485,8 @@ final class ServerSupervisor {
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GUTTER_") }
         env["GUTTER_PASSWORD"] = password ?? ""
         if let k = comicVineKey() { env["GUTTER_COMICVINE_KEY"] = k }
+        if let g = guestPassword { env["GUTTER_GUEST_PASSWORD"] = g }
+        env["LCS_APP"] = "1" // no settings site in the browser: this app has all of it
         return env
     }
 
@@ -721,14 +743,14 @@ final class ServerSupervisor {
     }
 
     /// helper.log gets the helper's stdout/stderr plus "[app]" lifecycle lines.
-    private func openLog() throws -> FileHandle {
+    func openLog() throws -> FileHandle {
         // O_APPEND: the helper and the app both write here; plain offsets would clobber each other.
         let fd = open(logURL.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
-    private func note(_ s: String) {
+    func note(_ s: String) {
         guard let h = try? openLog() else { return }
         h.write(Data("\(Date().ISO8601Format()) [app] \(s)\n".utf8))
         try? h.close()

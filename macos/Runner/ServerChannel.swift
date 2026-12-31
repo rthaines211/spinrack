@@ -39,6 +39,14 @@ final class ServerChannel {
         case "setPassword":
             if let pw = args["password"] as? String { supervisor.setPassword(pw) }
             result(nil)
+        case "setGuestPassword":
+            result(supervisor.setGuestPassword(args["password"] as? String ?? "")
+                ? nil
+                : FlutterError(code: "keychain", message: "could not save the guest password", details: nil))
+        case "backUp": answer(result, "backUp") { try await $0.backUpWithPanel() }
+        case "restoreBackup":
+            let keep = args["keepPlaces"] as? Bool ?? true
+            answer(result, "restoreBackup") { try await $0.restoreWithPanel(keepPlaces: keep) }
         case "setLaunchAtLogin":
             do {
                 try supervisor.setLaunchAtLogin(args["on"] as? Bool ?? false)
@@ -100,6 +108,16 @@ final class ServerChannel {
             }
             result(nil)
         default: result(FlutterMethodNotImplemented)
+        }
+    }
+
+    /// Runs `work` and answers with what it says, or with a FlutterError that says why not.
+    private func answer(_ result: @escaping FlutterResult, _ code: String,
+                        _ work: @escaping @MainActor (ServerSupervisor) async throws -> String?) {
+        Task { @MainActor [supervisor] in
+            do { result(try await work(supervisor)) } catch {
+                result(FlutterError(code: code, message: error.localizedDescription, details: nil))
+            }
         }
     }
 

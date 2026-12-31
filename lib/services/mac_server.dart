@@ -29,6 +29,9 @@ class MacServerStatus {
   /// hasn't started).
   final int port;
   final String password;
+
+  /// The password that only reads, for guests; null when there is none.
+  final String? guestPassword;
   final List<String> urls;
   final List<MacFolder> folders;
   final int scanned, total;
@@ -47,6 +50,7 @@ class MacServerStatus {
     required this.detail,
     required this.port,
     required this.password,
+    this.guestPassword,
     required this.urls,
     required this.folders,
     required this.scanned,
@@ -62,6 +66,10 @@ class MacServerStatus {
         detail: m['detail'] as String? ?? '',
         port: (m['activePort'] ?? m['port']) as int? ?? 8081,
         password: m['password'] as String? ?? '',
+        guestPassword: switch (m['guestPassword']) {
+          final String p when p.isNotEmpty => p,
+          _ => null,
+        },
         urls: [for (final u in m['urls'] as List? ?? const []) u as String],
         folders: [
           for (final f in m['folders'] as List? ?? const [])
@@ -162,6 +170,22 @@ class MacServer {
       _channel.invokeMethod('setPort', {'port': port});
   Future<void> setPassword(String password) =>
       _channel.invokeMethod('setPassword', {'password': password});
+
+  /// The password that only reads; empty turns it off. Throws when it couldn't
+  /// be saved.
+  Future<void> setGuestPassword(String password) =>
+      _channel.invokeMethod('setGuestPassword', {'password': password});
+
+  /// Asks where in a file panel and saves a backup of the library there. What
+  /// happened, in words; null on Cancel. Throws a [PlatformException] with the
+  /// reason in words.
+  Future<String?> backUp() => _channel.invokeMethod<String>('backUp');
+
+  /// Asks which backup in a file panel and puts it in the library's place, which
+  /// the server keeps. [keepPlaces]: reading places newer than the backup's
+  /// stay. Answers as [backUp] does.
+  Future<String?> restoreBackup({required bool keepPlaces}) => _channel
+      .invokeMethod<String>('restoreBackup', {'keepPlaces': keepPlaces});
 
   Future<void> setLaunchAtLogin(bool on) =>
       _channel.invokeMethod('setLaunchAtLogin', {'on': on});
