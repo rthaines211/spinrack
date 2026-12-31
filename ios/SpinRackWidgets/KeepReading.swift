@@ -6,7 +6,7 @@ import WidgetKit
 struct KeepReadingWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "KeepReading", provider: SnapshotProvider(daily: false)) { entry in
-      KeepReadingView(entry: entry)
+      KeepReadingView(entry: entry).leftToRight()
     }
     .configurationDisplayName("Keep reading")
     .description("Your comic and your page. A tap opens it right there.")
@@ -207,7 +207,7 @@ struct KeepReadingView: View {
             .padding(5.5 * k)
             .widgetAccentable()
           VStack(spacing: -1) {
-            Text("\(reading.page)").font(Letters.font(28 * k)).minimumScaleFactor(0.6).lineLimit(1)
+            Text(verbatim: "\(reading.page)").font(Letters.font(28 * k)).minimumScaleFactor(0.6).lineLimit(1)
             Text("page").font(.system(size: 9.5 * k, weight: .semibold)).opacity(0.85)
           }
           .padding(.horizontal, 13 * k)

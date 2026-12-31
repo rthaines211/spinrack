@@ -21,12 +21,13 @@ DateTime _addDays(DateTime d, int days) =>
 StatsSummary computeLocalStats(
     List<LocalSession> sessions, Map<String, Series> library, DateTime now) {
   final today = _date(now);
+  final tomorrow = _addDays(today, 1);
   final weekStart = _addDays(today, 1 - today.weekday);
   final monthStart = DateTime(today.year, today.month);
 
   PeriodStats period(bool Function(LocalSession) keep,
       {int issuesFinished = 0, int seriesCompleted = 0}) {
-    final picked = sessions.where(keep);
+    final picked = sessions.where(keep).toList();
     return PeriodStats(
       pagesRead: picked.fold(0, (n, s) => n + s.pagesRead),
       issuesFinished: issuesFinished,
@@ -97,8 +98,11 @@ StatsSummary computeLocalStats(
 
   return StatsSummary(
     allTime: allTime,
-    thisWeek: period((s) => !s.startedAt.isBefore(weekStart)),
-    thisMonth: period((s) => !s.startedAt.isBefore(monthStart)),
+    // Not after today: read while the clock was wrong.
+    thisWeek: period((s) =>
+        !s.startedAt.isBefore(weekStart) && s.startedAt.isBefore(tomorrow)),
+    thisMonth: period((s) =>
+        !s.startedAt.isBefore(monthStart) && s.startedAt.isBefore(tomorrow)),
     pagesPerDay: [
       for (var i = 29; i >= 0; i--)
         DailyPages(
