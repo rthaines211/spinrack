@@ -26,12 +26,16 @@ abstract final class Clouds {
   static CloudTokenStore tokens = const CloudTokenStore();
   static final _open = <String, CloudPages>{};
 
-  static CloudOAuth oauth(SourceType type) {
+  /// [pick] and [account] are for a cloud where comics are picked
+  /// ([SourceType.picksComics]).
+  static CloudOAuth oauth(SourceType type,
+      {bool pick = true, String? account}) {
     final key = cloudKeys[type] ?? '';
     return switch (type) {
       SourceType.dropbox => DropboxDrive.oauthFor(key),
       SourceType.oneDrive => OneDriveDrive.oauthFor(key),
-      SourceType.googleDrive => GoogleDrive.oauthFor(key),
+      SourceType.googleDrive =>
+        GoogleDrive.oauthFor(key, pick: pick, account: account),
       _ => throw ArgumentError(type),
     };
   }

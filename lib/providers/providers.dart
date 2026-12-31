@@ -94,6 +94,7 @@ ApiClient clientFor(ServerSource source,
           indexPath: docsDir == null
               ? null
               : '$docsDir/cache/${source.id}/cloud.json',
+          picked: source.type.picksComics,
         ),
       SourceType.custom => ApiClient(
           baseUrl: source.baseUrl,

@@ -27,6 +27,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
 import 'fake_cloud.dart';
+import 'fake_google.dart';
 
 /// A page a widget can really draw: [shade] tells pages apart.
 Uint8List pagePng(int shade, {int width = 65, int height = 100}) {
@@ -100,6 +101,8 @@ Future<CloudEnv> cloudEnv(
   if (folder != null) {
     box.refresh = 'refresh0';
     tokens.kept['cloud1'] = 'refresh0';
+    // No folders there: what is in this one was picked.
+    if (box is FakeGoogle) box.pickedFolder = folder;
     sources.insert(
       0,
       ServerSource.cloud(
@@ -107,7 +110,9 @@ Future<CloudEnv> cloudEnv(
         type: box.type,
         account: box.email,
         isDefault: true,
-        folder: CloudFolder(id: box.folderId(folder), path: folder).encode(),
+        folder: box.type.picksComics
+            ? const CloudFolder(id: '', path: '').encode()
+            : CloudFolder(id: box.folderId(folder), path: folder).encode(),
       ),
     );
   }

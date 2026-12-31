@@ -32,44 +32,71 @@ sign-ins stop until it is approved.
 
 ## OneDrive
 
-Free to use, and no review for personal accounts, but the sign-up asks for a
-phone and a card to check who you are. Work accounts mostly need their
-company's admin to allow the app.
+Rules read on 31 December 2026. Free. Personal accounts have no review and no
+published limit on people. New work and school sign-ins mostly stop at "needs
+admin approval": Microsoft treats a new app from an unverified publisher as
+risky, and verifying takes a partner account. Comics are mostly in personal
+OneDrives, so leave that.
 
-1. Sign up for Azure at <https://azure.microsoft.com/free>, then open **App
-   registrations** at <https://entra.microsoft.com> and press **New registration**.
-2. Name it `SpinRack` and choose **Accounts in any organizational directory and
-   personal Microsoft accounts**. Leave the redirect URI empty.
-3. **Authentication** → **Add a platform** → **iOS / macOS**, bundle id
+1. Sign up at <https://azure.microsoft.com/free>. Microsoft wants a phone and a
+   card, may hold $1 for a moment, and charges nothing for an app registration.
+   Needed because since June 2024 an app has to belong to a directory, which
+   the sign-up makes.
+2. At <https://entra.microsoft.com> open **Entra ID** → **App registrations** →
+   **New registration**. Name it `SpinRack`, choose **Any Entra ID Tenant +
+   Personal Microsoft accounts**, leave the redirect URI empty, press **Register**.
+3. **Authentication** → add the platform **iOS / macOS**, bundle id
    `com.ryanhaines.gutter`. It shows `msauth.com.ryanhaines.gutter://auth`,
    which every build of SpinRack uses.
 4. **API permissions** → **Microsoft Graph** → **Delegated**: `Files.Read`
-   (`User.Read` is already there).
+   (`User.Read` is already there). Nothing that writes, and not `Files.Read.All`:
+   folders other people shared stay out.
 5. Copy the **Application (client) ID** into `Makefile.local`:
    `ONEDRIVE_CLIENT_ID = <the id>`
 
-Microsoft changes how downloads are addressed on 1 April 2027. SpinRack takes
-both answers (`OneDriveDrive._ask`), the new one only against the stand-in: try
-it after that day.
+From 1 April 2027 Microsoft stops handing out download addresses that need no
+sign-in. SpinRack takes both answers (`OneDriveDrive._ask`), the new one tried
+only against the stand-in: open a comic from a real OneDrive after that day.
 
 ## Google Drive
 
-Free at this size, but reading a whole Drive is a "restricted" permission.
-Until Google approves the app: a warning page at every new sign-in, and at most
-100 people ever. Google says about 6 weeks, with a video and a verified domain;
-some apps have been sent to a paid yearly security check.
+Rules read on 31 December 2026. Free. SpinRack asks for `drive.file`: it can
+open only the comics a person picks on Google's own page. That permission is
+"non-sensitive", so there is no security check, no warning page and no limit of
+100 people.
 
-1. Make a project at <https://console.cloud.google.com> and turn on the
-   **Google Drive API**.
-2. **Google Auth Platform**: audience **External**, name `SpinRack`; under
-   **Data access** add `.../auth/drive.readonly`; under **Audience** add your
-   own address as a test user. While it is in **Testing**, sign-ins last 7 days;
-   **Publish app** ends that, and the warning page stays.
+Reading a whole Drive (`drive.readonly`) is "restricted". Google keeps it for
+backup, productivity and reporting apps, a comic reader is not on that list, and
+an app that has it may need a paid security check every year. Don't add it.
+
+What a person notices: they choose comics, not a folder (a picked folder comes
+without its files), and come back to pick new ones. A file called only `001.cbz`
+has no folder to name its series.
+
+1. Make a project at <https://console.cloud.google.com>. Turn on the **Google
+   Drive API** and the **Google Picker API**.
+2. **Google Auth Platform**: audience **External**, name `SpinRack`, home page
+   and privacy page on `getgutter.app`. Under **Data access** add only
+   `.../auth/drive.file`.
 3. **Clients** → **Create client** → **iOS**, bundle id `com.ryanhaines.gutter`.
-4. Copy the client ID into `Makefile.local`: `GOOGLE_CLIENT_ID = <the id>`
+   Copy the client ID into `Makefile.local`: `GOOGLE_CLIENT_ID = <the id>`
+4. Under **Audience**, add your own address as a test user and try a build.
+   While the app is in **Testing**, sign-ins last 7 days.
+5. Before the App Store: prove `getgutter.app` is yours in Google Search
+   Console, press **Verify branding**, then **Publish app**. Without that check
+   people see the web address where the name and logo should be.
+
+**Try first with a real account**, because only Google can answer these:
+
+- An iOS client may open the picking page (`trigger_onepick`). Google's guide
+  neither says so nor rules it out.
+- What was picked shows in the library, also on a second device.
+- A CBZ and a CBR can be ticked on that page.
+- After Sign out on one device, whether the other must sign in again.
 
 ## Trying a build
 
 On the iPad: More, Servers, **Open Dropbox** (or **Open a cloud drive**, with
 more than one). Sign in on the cloud's own page, open
-the folder the comics are in and press **Use this folder**.
+the folder the comics are in and press **Use this folder**. In Google Drive, pick
+the comics on Google's page instead.

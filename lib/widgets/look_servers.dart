@@ -194,13 +194,21 @@ class _ServerCard extends ConsumerWidget {
             if (_cloud) ...[
               // The folders are the active source's.
               if (active)
-                LookRow('Browse folders', icon: Icons.folder_open_rounded,
+                LookRow(
+                    source.type.picksComics
+                        ? 'Browse comics'
+                        : 'Browse folders', icon: Icons.folder_open_rounded,
                     onTap: () {
                   Navigator.pop(sheet);
                   CloudBrowsePage.open(context);
                 }),
-              LookRow('Choose another folder',
-                  icon: Icons.drive_file_move_outline, onTap: () {
+              LookRow(
+                  source.type.picksComics
+                      ? 'Pick more comics'
+                      : 'Choose another folder',
+                  icon: source.type.picksComics
+                      ? Icons.library_add_outlined
+                      : Icons.drive_file_move_outline, onTap: () {
                 Navigator.pop(sheet);
                 onFolder();
               }),
@@ -233,6 +241,7 @@ class _ServerCard extends ConsumerWidget {
 
   /// A cloud's library folder, by name.
   String get _folder {
+    if (source.type.picksComics) return 'Comics you picked';
     final f = CloudFolder.decode(source.catalogPath);
     return f == null || f.isWhole ? 'Everything' : f.name;
   }
