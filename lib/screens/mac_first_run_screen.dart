@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_theme.dart';
@@ -19,11 +20,13 @@ import '../providers/source_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
+import '../widgets/get_spinrack.dart';
 import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
 import '../widgets/mac_actions.dart';
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/server_problem.dart';
+import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
 /// The Mac's first launch: comics folders, the first scan, pairing an iPad,
@@ -285,6 +288,8 @@ class _FolderRowState extends State<_FolderRow> {
                       'drive, or open the share in Finder, then try again.',
                       style: TextStyle(fontSize: 12, color: s.t2)),
                 )
+              else if (folder.loose)
+                _Loose(folder: folder)
               else if (folder.hasComics == false)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
@@ -309,6 +314,47 @@ class _FolderRowState extends State<_FolderRow> {
           icon: Icon(Icons.close, size: 16, color: s.t3),
           onPressed: widget.onRemove,
         ),
+      ]),
+    );
+  }
+}
+
+/// A folder with comics and no folders in it: often one series, picked where
+/// the library was meant.
+class _Loose extends ConsumerWidget {
+  final MacFolder folder;
+  const _Loose({required this.folder});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final above = folder.above;
+    final small = TextStyle(fontSize: 12, height: 1.35, color: context.scheme.t2);
+    final name = above?.split('/').last;
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(
+            name == null
+                ? 'Only comics in here, no folders. $appName sorts them into '
+                    'series by their names.'
+                : 'Only comics in here, no folders. Is this just one of your '
+                    'series? Then use the folder around it.',
+            style: small),
+        if (name != null) ...[
+          const SizedBox(height: 8),
+          ShopButton('Use “$name” Instead', onPressed: () async {
+            try {
+              await ref
+                  .read(macServerClientProvider)
+                  .useFolderAbove(folder.path);
+            } on PlatformException catch (e) {
+              if (!context.mounted) return;
+              await tellShop(context,
+                  title: "Couldn't add the folder",
+                  body: e.message ?? "The Mac didn't say why. Try again.");
+            }
+          }),
+        ],
       ]),
     );
   }
@@ -483,6 +529,9 @@ class _IpadStepState extends ConsumerState<_IpadStep> {
   /// from an earlier setup may not get in any more.
   final _since = clock.now().subtract(const Duration(minutes: 5));
 
+  /// Whether they have SpinRack; null until they say.
+  bool? _hasApp;
+
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(macServerProvider);
@@ -490,10 +539,17 @@ class _IpadStepState extends ConsumerState<_IpadStep> {
         .watch(connectedDevicesProvider)
         ?.where((d) => d.lastSeen.isAfter(_since))
         .firstOrNull;
+    final hasApp = device != null ? true : _hasApp;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        if (device == null)
+        if (hasApp == null)
+          const FirstRunHeading('Read on your iPad',
+              'SpinRack is the app that reads these comics on an iPad or iPhone.')
+        else if (!hasApp)
+          const FirstRunHeading('Get SpinRack',
+              "It's free. Once it's on your device, you connect it here.")
+        else if (device == null)
           const FirstRunHeading('Read on your iPad', scanCodeSteps)
         else
           FirstRunHeading(
@@ -503,15 +559,74 @@ class _IpadStepState extends ConsumerState<_IpadStep> {
                   'device.'),
         Expanded(
           child: SingleChildScrollView(
-            child: s == null
-                ? const SizedBox.shrink()
-                : ConnectDevice(status: s, steps: device != null),
+            child: switch (hasApp) {
+              null => _HaveSpinRack(
+                  onAnswer: (has) => setState(() => _hasApp = has)),
+              false => GetSpinRack(
+                  back: 'I Have It Now',
+                  onBack: () => setState(() => _hasApp = true)),
+              true when s != null =>
+                ConnectDevice(status: s, steps: device != null),
+              _ => const SizedBox.shrink(),
+            },
           ),
         ),
         const SizedBox(height: 12),
         _continue(widget.accent, widget.onContinue),
       ],
     );
+  }
+}
+
+/// "Do you have SpinRack?", as two cards. Both ways end at the scan code.
+class _HaveSpinRack extends ConsumerWidget {
+  final ValueChanged<bool> onAnswer;
+  const _HaveSpinRack({required this.onAnswer});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.scheme;
+    Widget card(IconData icon, String title, String line, bool answer) =>
+        Expanded(
+          child: OutlinedButton(
+            onPressed: () => onAnswer(answer),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: s.s1,
+              foregroundColor: s.tx,
+              side: BorderSide(color: s.t3),
+              padding: const EdgeInsets.all(20),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(AppTheme.r12)),
+            ),
+            child: Column(children: [
+              Icon(icon, size: 40, color: s.tx),
+              const SizedBox(height: 12),
+              Text(title,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.w600, color: s.tx)),
+              const SizedBox(height: 4),
+              Text(line,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: s.t2)),
+            ]),
+          ),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Do you have it yet?',
+          style: TextStyle(
+              fontSize: 16, fontWeight: FontWeight.w600, color: s.tx)),
+      const SizedBox(height: 12),
+      IntrinsicHeight(
+        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          card(Icons.qr_code_2_rounded, 'Yes, connect it',
+              'Shows your scan code', true),
+          const SizedBox(width: 14),
+          card(Icons.tablet_mac_rounded, 'Not yet', 'Shows where to get it',
+              false),
+        ]),
+      ),
+    ]);
   }
 }
 

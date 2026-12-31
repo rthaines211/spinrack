@@ -95,6 +95,10 @@ class MacServerScreen extends ConsumerWidget {
 
 /// The sign's word and line for a server state.
 (String, String) _signText(MacServerStatus s) => switch (s.state) {
+      'running' when s.address == null => (
+          'Open',
+          "Only this Mac can read: it isn't on a network."
+        ),
       'running' => ('Open', 'Your devices can read from this Mac.'),
       'scanning' => (
           'Open',

@@ -87,6 +87,9 @@ class FakeMacServer extends MacServer {
   Future<void> start() async => calls.add('start');
 
   @override
+  Future<void> useFolderAbove(String path) async => calls.add('above $path');
+
+  @override
   Future<void> restart() async => calls.add('restart');
 
   @override
