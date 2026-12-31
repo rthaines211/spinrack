@@ -70,6 +70,11 @@ typedef UnpackedComic = ({
 /// Series name and issue number from a comic's file name: bracketed groups
 /// and underscores go, and a trailing number (`#3`, `003`, `v2`, `Vol. 2`)
 /// is the issue. "Saga (2012) 003 (digital).cbz" → Saga, 3.
+///
+/// Don't change what this answers: a cloud's and an OPDS catalog's series ids
+/// come from it on every sync, and locks, reading direction and queues are kept
+/// by series id. A locked series would come back unlocked under a new one.
+/// Imports, which keep their series in `metadata.json`, use [parseImportName].
 ({String series, String? number}) parseComicFileName(String fileName) {
   final name = p
       .basenameWithoutExtension(fileName)
@@ -90,6 +95,58 @@ typedef UnpackedComic = ({
   final series = m[1]!.replaceAll(RegExp(r'[\s\-,]+$'), '');
   if (series.isEmpty) return (series: name, number: null);
   return (series: series, number: m[2]!.replaceFirst(RegExp(r'^0+(?=\d)'), ''));
+}
+
+/// [parseComicFileName] for a comic being imported, which knows more kinds of
+/// names. A story's title after the number goes too, when the number can't be
+/// part of the name (`003`, `#3`, `v3`, but not `66`), and so does "of 6".
+({String series, String? number}) parseImportName(String fileName) {
+  final name = p
+      .basenameWithoutExtension(fileName)
+      // Marks for right-to-left text, which don't show.
+      .replaceAll(RegExp('[\u200e\u200f\u202a-\u202e\u2066-\u2069]'), '')
+      .replaceAll('_', ' ')
+      .replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]|\{[^}]*\}'), ' ')
+      .replaceAll(RegExp(r'(?<=\d) of \d+(?=\s|$)', caseSensitive: false), ' ')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  // Digit for digit, so a match in one is at the same place in the other.
+  final plain = name.replaceAllMapped(_otherDigits, (m) => _plainDigit(m[0]!));
+  final m = RegExp(
+              r'^(.*?\S)\s*(?:#|\s(?:v|vol\.?|volume)\s*|\s)(\d{1,4}(?:\.\d+)?)$',
+              caseSensitive: false)
+          .firstMatch(plain) ??
+      RegExp(
+              r'^(.*?\S)\s*(?:#|\s(?:v|vol\.?|volume)\s*|\s(?=0\d))'
+              r'(\d{1,4}(?:\.\d+)?)\s+[-–—]\s+\S',
+              caseSensitive: false)
+          .firstMatch(plain) ??
+      // "Saga-003", "Saga.003", "Saga T03", "Saga c003".
+      RegExp(r'^(.*?[^\s\d])(?:[-.]|\s[tc])(0\d{1,3})$', caseSensitive: false)
+          .firstMatch(plain) ??
+      RegExp(r'^(.*?\S)\s*第\s*(\d{1,4})\s*[巻卷話话集]$').firstMatch(plain);
+  if (m == null) {
+    return (
+      series: name.isEmpty ? p.basenameWithoutExtension(fileName) : name,
+      number: null
+    );
+  }
+  final series = name
+      .substring(0, m[1]!.length)
+      .replaceAll(RegExp(r'[\s\-–—,]+$'), '');
+  if (series.isEmpty) return (series: name, number: null);
+  return (series: series, number: m[2]!.replaceFirst(RegExp(r'^0+(?=\d)'), ''));
+}
+
+/// Arabic, Persian, Hindi and full-width digits.
+final _otherDigits = RegExp('[\u0660-\u0669\u06f0-\u06f9\u0966-\u096f\uff10-\uff19]');
+
+String _plainDigit(String c) {
+  final at = c.codeUnitAt(0);
+  for (final zero in const [0xff10, 0x0966, 0x06f0, 0x0660]) {
+    if (at >= zero) return '${at - zero}';
+  }
+  return c;
 }
 
 /// Text order with runs of digits compared as numbers ("page2" < "page10"),
@@ -282,7 +339,7 @@ Future<ImportedComic> _importFile(
 /// web address or an ISBN, so what the book itself says comes first.
 ({String series, String? number}) _filedUnder(
     String fileName, EpubDetails? epub) {
-  final named = parseComicFileName(fileName);
+  final named = parseImportName(fileName);
   final series = epub?.series;
   if (series != null) {
     return (series: series, number: epub!.number ?? named.number);
@@ -292,7 +349,7 @@ Future<ImportedComic> _importFile(
   if (title == null || named.series.contains(RegExp(r'\p{L}', unicode: true))) {
     return named;
   }
-  return parseComicFileName('$title.epub');
+  return parseImportName('$title.epub');
 }
 
 /// A file's first bytes, as many as there are up to [n].

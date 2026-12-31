@@ -59,7 +59,7 @@ void main() {
   });
   tearDown(() => tmp.deleteSync(recursive: true));
 
-  group('parseComicFileName', () {
+  group('parseImportName', () {
     final cases = {
       'Saga 003.cbz': ('Saga', '3'),
       'Saga (2012) 003 (digital) [group].cbz': ('Saga', '3'),
@@ -72,13 +72,58 @@ void main() {
       '2000 AD.cbz': ('2000 AD', null),
       'Watchmen.cbz': ('Watchmen', null),
       '001.cbz': ('001', null),
+      // A story's title after the number.
+      'Saga 001 - The Beginning (2012).cbz': ('Saga', '1'),
+      'Saga #12 - The End.cbz': ('Saga', '12'),
+      'Saga v01 #003 - Three.cbz': ('Saga v01', '3'),
+      'Saga Vol. 2 - Two.cbz': ('Saga', '2'),
+      'Saga – 001 – One.cbz': ('Saga', '1'),
+      'Saga – 001.cbz': ('Saga', '1'),
+      // The number may be the name's own.
+      'Batman 66 - The Lost Episode.cbz': ('Batman 66 - The Lost Episode', null),
+      'Blade Runner 2049 - Art.cbz': ('Blade Runner 2049 - Art', null),
+      'Star Wars 001 - Dark Times 002.cbz': ('Star Wars 001 - Dark Times', '2'),
+      '001 - Saga.cbz': ('001 - Saga', null),
+      'Saga #1 of 6.cbz': ('Saga', '1'),
+      'Saga 01 of 06 (2012).cbz': ('Saga', '1'),
+      'Saga-001.cbz': ('Saga', '1'),
+      'Saga.001.cbz': ('Saga', '1'),
+      'Saga T01.cbz': ('Saga', '1'),
+      'Saga c012.cbz': ('Saga', '12'),
+      'Batman 2016-06-05.cbz': ('Batman 2016-06-05', null),
+      'Catch-22.cbz': ('Catch-22', null),
+      'Saga 001 {2012}.cbz': ('Saga', '1'),
+      // Other digits, and marks for right-to-left text.
+      'ساغا ٠٠٣.cbz': ('ساغا', '3'),
+      'गाथा ०१२.cbz': ('गाथा', '12'),
+      'Saga ００３.cbz': ('Saga', '3'),
+      'シリーズ２ 003.cbz': ('シリーズ２', '3'),
+      'ワンピース 第01巻.cbz': ('ワンピース', '1'),
+      '\u202bساغا 003\u202c.cbz': ('ساغا', '3'),
     };
     cases.forEach((file, want) {
       test(file, () {
-        final got = parseComicFileName(file);
+        final got = parseImportName(file);
         expect((got.series, got.number), want);
       });
     });
+  });
+
+  test('an odd name imports into its series', () async {
+    final zip = writeZip(tmp, 'Saga-003.cbz', {'1.jpg': [1]});
+    final got = await importCbz(cbzPath: zip, docsDir: docs, sourceId: 'local');
+    expect((got.seriesName, got.number), ('Saga', '3'));
+  });
+
+  // Clouds and OPDS make series ids from these on every sync.
+  test('parseComicFileName answers as it did in 1.3', () {
+    for (final name in [
+      'Saga-003', 'Saga.003', 'Saga T03', 'Saga 003 - Title', 'Saga #3 of',
+      'Saga ００３', 'ワンピース 第01巻', //
+    ]) {
+      final got = parseComicFileName('$name.cbz');
+      expect((got.series, got.number), (name, null));
+    }
   });
 
   test('compareNatural orders digit runs as numbers', () {

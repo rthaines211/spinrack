@@ -1,6 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/services/local_import.dart' show localId;
+import 'package:comic_reader_app/services/series_locks.dart';
 import 'package:comic_reader_app/config/source_urls.dart';
 import 'package:comic_reader_app/models/download_item.dart';
 import 'package:comic_reader_app/models/server_source.dart';
@@ -51,6 +54,19 @@ Future<void> _until(bool Function() done) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('a series locked in 1.3 stays locked, however its file is named', () {
+    const names = ['Saga-003', 'Saga T03', 'Saga 003 - Title', 'ワンピース 第01巻'];
+    // The ids 1.3 saved with the locks.
+    final locks = SeriesLocks(ids: {for (final n in names) localId('s', n)});
+    final series = cloudSeries([
+      for (final n in names) _f('Comics/$n.cbz'),
+    ], const CloudFolder(id: 'x', path: '/Comics'));
+    expect(series, hasLength(names.length));
+    for (final s in series) {
+      expect(locks.covers(Series.fromJson(s)), isTrue, reason: '${s['name']}');
+    }
+  });
 
   test('an id is safe in a path and gives the file back', () {
     for (final name in ['a.cbz', 'a.CBR', 'a.pdf', 'a.epub']) {
