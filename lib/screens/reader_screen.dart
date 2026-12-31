@@ -17,6 +17,7 @@ import '../providers/stats_provider.dart';
 import '../models/reader_settings.dart';
 import '../services/page_sound.dart';
 import '../models/series.dart';
+import '../widgets/close_early.dart';
 import '../widgets/cover_flight_route.dart';
 import '../config/reading_estimate.dart';
 import '../providers/reading_pace_provider.dart';
@@ -253,6 +254,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   Animation<Matrix4>? _panTween;
   final Map<int, (int, int)> _imageDimensions = {};
   final Set<int> _readyPages = {};
+
+  /// A page has been on screen. Until then [CloseEarly] is over the reader.
+  bool _opened = false;
+  void _pageShown() {
+    if (_opened) return;
+    _opened = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) setState(() {});
+    });
+  }
   bool? _lastPortrait;
   String? _lastReadingDirection;
   String? _lastReadingMode;
@@ -677,7 +688,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _downloadManagerCapture?.discardTemporary(_comicId, _sourceIdCapture);
 
     final currentPage = _lastReaderStateCapture?.currentPage ?? _startPage;
-    _sessionTracker.endSessionWithPage(currentPage);
+    // Waiting for a comic that never opened isn't reading.
+    if (_lastReaderStateCapture != null) {
+      _sessionTracker.endSessionWithPage(currentPage);
+    }
     _pageController.dispose();
     _spreadController?.dispose();
     _panController.dispose();
@@ -953,7 +967,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     // Always mark page as ready so it becomes visible even if transforms failed
     setState(() => _readyPages.add(page));
-    if (isCurrent) CoverReveal.of(context)?.ready();
+    if (isCurrent) {
+      _pageShown();
+      CoverReveal.of(context)?.ready();
+    }
 
     _checkOnboarding();
   }
@@ -1975,6 +1992,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       cleanup: _cleanup(settings),
       onPagePart: _onPagePart,
       onImageLoaded: (p, w, h) {
+        _pageShown();
         CoverReveal.of(context)?.ready();
         _checkOnboarding();
         final size = Size(w.toDouble(), h.toDouble());
@@ -3064,16 +3082,19 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       if (fetching) CoverReveal.of(context)?.ready();
       return Scaffold(
         backgroundColor: Colors.black,
-        body: Center(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            LookChrome(builder: (_) => const CircularProgressIndicator()),
-            if (fetching) ...[
-              const SizedBox(height: 16),
-              const Text('Downloading this comic…',
-                  style: TextStyle(color: Colors.white70, fontSize: 16)),
-            ],
-          ]),
-        ),
+        body: Stack(children: [
+          Center(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              LookChrome(builder: (_) => const CircularProgressIndicator()),
+              if (fetching) ...[
+                const SizedBox(height: 16),
+                const Text('Downloading this comic…',
+                    style: TextStyle(color: Colors.white70, fontSize: 16)),
+              ],
+            ]),
+          ),
+          const CloseEarly(),
+        ]),
       );
     }
     // Scroll mode has no first-page signal; its own placeholders show.
@@ -3085,9 +3106,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       // the panel ends above it on its own.
       resizeToAvoidBottomInset: false,
       body: readerAsync.when(
-        loading: () => Center(
-            child: LookChrome(
-                builder: (_) => const CircularProgressIndicator())),
+        loading: _opening,
         // Store users get plain words; personal builds keep the raw error.
         error: (e, _) => _deadEnd(context, e is ReaderOpenException
             ? e.message
@@ -3105,9 +3124,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               _relookedForPages = true;
               _checkLocalDownload();
             }
-            return Center(
-                child: LookChrome(
-                    builder: (_) => const CircularProgressIndicator()));
+            return _opening();
           }
           if (pageCount == 0) {
             final online = ref.watch(connectivityProvider);
@@ -3131,6 +3148,13 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       ),
     );
   }
+
+  Widget _opening() => Stack(children: [
+        Center(
+            child: LookChrome(
+                builder: (_) => const CircularProgressIndicator())),
+        const CloseEarly(),
+      ]);
 
   /// A reader that can't show pages never strands you: why, and a way out.
   Widget _deadEnd(BuildContext context, String message, {bool retry = false}) {
@@ -3427,6 +3451,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                   : _startPage,
               pageAspect: _knownPageAspect(readerState.currentPage),
               cleanup: cleanup,
+              onPageShown: _pageShown,
               onPageChanged: (page) {
                 _scrollReported = true;
                 ref.read(readerProvider(_readerKey).notifier).goToPage(page);
@@ -3814,6 +3839,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             ),
           ),
         ),
+
+        // The first page is still on its way, and nothing else says how to leave.
+        if (!_opened && !_showToolbar && readerState.currentPage < pageCount)
+          const CloseEarly(),
 
         // One-handed controls, over everything: they own the screen until a
         // button or the dimmed page is tapped.

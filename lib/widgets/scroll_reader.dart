@@ -25,6 +25,9 @@ class ScrollReader extends StatefulWidget {
   /// Called when the page covering the top of the view changes.
   final ValueChanged<int>? onPageChanged;
 
+  /// A page's picture is on screen. Called while building, and more than once.
+  final VoidCallback? onPageShown;
+
   /// If > 0 and no external scrollController is supplied, the list opens
   /// with this page at the top.
   final int initialPage;
@@ -45,6 +48,7 @@ class ScrollReader extends StatefulWidget {
     this.localPagesPath,
     this.endCardBuilder,
     this.onPageChanged,
+    this.onPageShown,
     this.initialPage = 0,
     this.pageAspect = 2 / 3,
     this.cleanup,
@@ -184,6 +188,10 @@ class ScrollReaderState extends State<ScrollReader> {
                     httpHeaders: imageHeadersOf(context, widget.pageUrlBuilder(index)),
                     fit: BoxFit.fitWidth,
                     width: double.infinity,
+                    imageBuilder: (_, image) => _shown(Image(
+                        image: image,
+                        fit: BoxFit.fitWidth,
+                        width: double.infinity)),
                     placeholder: (_, _) => AspectRatio(
                       aspectRatio: widget.pageAspect,
                       child: const Center(child: CircularProgressIndicator()),
@@ -221,6 +229,11 @@ class ScrollReaderState extends State<ScrollReader> {
     return _page(FileImage(pageFile));
   }
 
+  Widget _shown(Widget page) {
+    widget.onPageShown?.call();
+    return page;
+  }
+
   ImageProvider _networkPage(int index) {
     final url = widget.pageUrlBuilder(index);
     return CachedNetworkImageProvider(url, headers: imageHeadersOf(context, url));
@@ -238,7 +251,7 @@ class ScrollReaderState extends State<ScrollReader> {
         width: double.infinity,
         gaplessPlayback: true,
         frameBuilder: (_, child, frame, _) => frame != null
-            ? child
+            ? _shown(child)
             : AspectRatio(
                 aspectRatio: widget.pageAspect,
                 child: const Center(child: CircularProgressIndicator()),
