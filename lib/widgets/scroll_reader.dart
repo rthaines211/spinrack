@@ -275,8 +275,14 @@ class ScrollReaderState extends State<ScrollReader> {
 
   void _checkPageChanged() {
     if (widget.onPageChanged == null) return;
-    final page = _pageAtTop();
-    if (page == null || page >= widget.pageCount) return;
+    // At the bottom it's the end page, or the last one without an end page,
+    // whatever is still at the top.
+    final atEnd = _effectiveController.hasClients &&
+        _effectiveController.position.extentAfter < 1;
+    final last =
+        widget.endCardBuilder != null ? widget.pageCount : widget.pageCount - 1;
+    final page = atEnd ? last : _pageAtTop();
+    if (page == null) return;
     if (page != _lastReportedPage) {
       _lastReportedPage = page;
       widget.onPageChanged!(page);

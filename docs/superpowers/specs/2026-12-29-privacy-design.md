@@ -49,7 +49,7 @@ The page says so where the rule would be. What the rules matched is saved, so a 
 - Started from an issue's menu, from More in the reader, or for every comic in Settings.
 - Not kept: history, reading time, stats, the finished mark, queue moves, the remote's copy of the page. Nothing is sent to the server or waits to be.
 - Kept: the page, on the device. A comic left part way opens privately again.
-- Turned on in the middle of a comic, it takes back what this sitting saved: the comic returns to the page it had, or leaves Read.
+- Turned on in the middle of a comic, it takes back what this sitting saved: the comic returns to the page it had and its old spot on Read, or leaves Read. Reading time already recorded in this sitting (leaving the app records it) is taken back too, where sessions are kept on the device; LCS has no way to delete one.
 - A bookmark set while reading privately is kept on the device, because someone asked for it.
 
 ## What it doesn't do

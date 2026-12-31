@@ -203,6 +203,10 @@ mixin LocalReaderData on ApiClient {
     ));
   }
 
+  @override
+  Future<void> takeBackSession(String comicId, DateTime startedAt) async =>
+      sessions?.remove(comicId, startedAt);
+
   /// Without series names; the Stats screen adds them from the mirror.
   @override
   Future<StatsSummary> fetchStatsSummary() async =>

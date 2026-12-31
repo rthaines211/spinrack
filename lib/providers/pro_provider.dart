@@ -148,18 +148,8 @@ bool takeCurlTrialOffer(SharedPreferences prefs) {
   return true;
 }
 
-/// The trial offer for leaving finished issue [comicId], or null. One per
-/// exit: the zoom offer first, then curl; the one not shown waits.
-String? trialExitOffer(SharedPreferences prefs, String comicId,
-    {required bool zoomOn, required bool curlOn}) {
-  final due = trialOfferDue(prefs, comicId, zoomOn: zoomOn, curlOn: curlOn);
-  if (due == zoomTrialLast) takeZoomTrialOffer(prefs);
-  if (due == curlTrialLast) takeCurlTrialOffer(prefs);
-  return due;
-}
-
-/// What [trialExitOffer] would say, without using it up: the end page can be
-/// built before it is on screen.
+/// The trial offer finished issue [comicId] is due, or null. Marks nothing as
+/// shown: [trialExitOffer] does.
 String? trialOfferDue(SharedPreferences prefs, String comicId,
     {required bool zoomOn, required bool curlOn}) {
   if (zoomOn &&
@@ -173,6 +163,16 @@ String? trialOfferDue(SharedPreferences prefs, String comicId,
     return curlTrialLast;
   }
   return null;
+}
+
+/// The trial offer for leaving finished issue [comicId], or null. One per
+/// exit: the zoom offer first, then curl; the one not shown waits.
+String? trialExitOffer(SharedPreferences prefs, String comicId,
+    {required bool zoomOn, required bool curlOn}) {
+  final due = trialOfferDue(prefs, comicId, zoomOn: zoomOn, curlOn: curlOn);
+  if (due == zoomTrialLast) takeZoomTrialOffer(prefs);
+  if (due == curlTrialLast) takeCurlTrialOffer(prefs);
+  return due;
 }
 
 /// How many server downloads work without Pro.

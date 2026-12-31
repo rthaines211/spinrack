@@ -103,6 +103,10 @@ bool requireProDownloads(
   }
 }
 
+/// Finished issues before the general Pro offer: one after the first rating
+/// ask, so the two don't land on the same issue.
+const finishOfferAfter = 3;
+
 const _finishOfferKey = 'pro_offer_after_finish_shown';
 
 /// Once, without Pro: true on a finished-issue exit from the 3rd finish on,
@@ -110,7 +114,7 @@ const _finishOfferKey = 'pro_offer_after_finish_shown';
 bool takeFinishOffer(SharedPreferences prefs, {required bool pro}) {
   if (!isStore || pro) return false;
   if (prefs.getBool(_finishOfferKey) ?? false) return false;
-  if (ReviewPrompt.finishedCount(prefs) < ReviewPrompt.threshold) return false;
+  if (ReviewPrompt.finishedCount(prefs) < finishOfferAfter) return false;
   prefs.setBool(_finishOfferKey, true);
   return true;
 }

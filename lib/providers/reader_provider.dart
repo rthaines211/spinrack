@@ -138,7 +138,11 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
   ({String comicId, int currentPage, int totalPages})? _pendingSave;
 
   /// Where this comic stood before it was opened: what going private puts back.
-  ({int currentPage, int totalPages})? _before;
+  ({int currentPage, int totalPages, String updatedAt})? _before;
+  bool _knowsBefore = false;
+
+  /// The saves under way.
+  Future<void> _saving = Future.value();
 
   /// While set, progress saves write this page instead of the current one:
   /// an undoable jump isn't "where I'm reading" until the reader reads on.
@@ -185,8 +189,16 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       }
     });
 
-    if (await _mirrorDb.progressForComic(comicId) case final row?) {
-      _before = (currentPage: row.currentPage, totalPages: row.totalPages);
+    // Once: when this is built again, the row is this sitting's own.
+    if (!_knowsBefore) {
+      if (await _mirrorDb.progressForComic(comicId) case final row?) {
+        _before = (
+          currentPage: row.currentPage,
+          totalPages: row.totalPages,
+          updatedAt: row.updatedAt
+        );
+      }
+      _knowsBefore = true;
     }
 
     late final source = ref.read(activeSourceProvider);
@@ -488,7 +500,13 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     _saveTimer = Timer(const Duration(seconds: 2), _saveProgress);
   }
 
-  Future<void> _saveProgress() async {
+  Future<void> _saveProgress() {
+    final save = _save();
+    _saving = Future.wait([_saving, save]).then((_) {}, onError: (_) {});
+    return save;
+  }
+
+  Future<void> _save() async {
     // Prefer live state (includes bookmarks). Reading state throws if the
     // provider is disposed (the onDispose flush path) — fall back to the
     // snapshot captured in _scheduleSave, which has no bookmarks.
@@ -613,15 +631,20 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     _privacy.set(comicId, on);
     if (!on) _privacy.forgetPlace(comicId);
     await _saveProgress();
-    if (on) await _takeBack();
+    if (!on) return;
+    // A save still on its way would reach the server after what takes it back.
+    await _saving;
+    await _takeBack();
   }
 
   Future<void> _takeBack() async {
     final now = await _mirrorDb.progressForComic(comicId);
     final before = _before;
+    final bookmarks = ref.mounted ? state.value?.bookmarks : null;
     if (now == null ||
         (now.currentPage == before?.currentPage &&
-            now.totalPages == before?.totalPages)) {
+            now.totalPages == before?.totalPages &&
+            now.updatedAt == before?.updatedAt)) {
       return;
     }
     if (before == null) {
@@ -636,15 +659,17 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       }
       return;
     }
-    await _mirrorDb.saveProgressLocal(
+    await _mirrorDb.restoreProgressLocal(
         comicId: comicId,
         currentPage: before.currentPage,
-        totalPages: before.totalPages);
+        totalPages: before.totalPages,
+        updatedAt: before.updatedAt);
     try {
       await _client.updateProgress(
           comicId: comicId,
           currentPage: before.currentPage,
-          totalPages: before.totalPages);
+          totalPages: before.totalPages,
+          bookmarks: bookmarks);
     } catch (_) {
       await _syncQueue?.enqueue({
         'type': 'progress',
