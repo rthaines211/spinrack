@@ -295,6 +295,7 @@ class MirrorDatabase extends _$MirrorDatabase {
             protectedSeriesIds: protectedSeriesIds);
       }
 
+      final restored = await _restored();
       for (final p in resp.progress) {
         final comicId = p['comic_id'] as String;
         if (protectedComicIds.contains(comicId)) continue;
@@ -302,18 +303,28 @@ class MirrorDatabase extends _$MirrorDatabase {
         final chapters = p.containsKey('chapters')
             ? Value(jsonEncode(p['chapters'] ?? []))
             : const Value<String>.absent();
+        final page = p['current_page'] as int? ?? 0;
+        final pages = p['total_pages'] as int? ?? 0;
+        var updatedAt = p['updated_at'] as String? ?? '';
+        if (restored[comicId] case (final was, final of, final at)) {
+          if (was == page && of == pages) {
+            updatedAt = at;
+          } else {
+            await _forgetRestored(comicId);
+          }
+        }
         await into(progressRows).insert(
           ProgressRowsCompanion.insert(
             comicId: comicId,
-            currentPage: p['current_page'] as int? ?? 0,
-            totalPages: p['total_pages'] as int? ?? 0,
-            updatedAt: p['updated_at'] as String? ?? '',
+            currentPage: page,
+            totalPages: pages,
+            updatedAt: updatedAt,
             chapters: chapters.present ? chapters : const Value('[]'),
           ),
           onConflict: DoUpdate((_) => ProgressRowsCompanion(
-                currentPage: Value(p['current_page'] as int? ?? 0),
-                totalPages: Value(p['total_pages'] as int? ?? 0),
-                updatedAt: Value(p['updated_at'] as String? ?? ''),
+                currentPage: Value(page),
+                totalPages: Value(pages),
+                updatedAt: Value(updatedAt),
                 chapters: chapters,
               )),
         );
@@ -544,11 +555,55 @@ class MirrorDatabase extends _$MirrorDatabase {
     required int totalPages,
     List<Map<String, dynamic>>? chapters,
   }) =>
+      transaction(() async {
+        await _forgetRestored(comicId);
+        await _saveProgress(
+            comicId, currentPage, totalPages, serverTimestamp(DateTime.now()),
+            chapters: chapters);
+      });
+
+  static String _restoredKey(String comicId) => 'restored_$comicId';
+
+  /// Puts a comic back where it was, and when: its place on Read too. The
+  /// server dates the page by when it is told, so [applySync] keeps this date
+  /// for as long as the server has this page.
+  Future<void> restoreProgressLocal({
+    required String comicId,
+    required int currentPage,
+    required int totalPages,
+    required String updatedAt,
+  }) =>
+      transaction(() async {
+        await setSyncState(_restoredKey(comicId),
+            jsonEncode([currentPage, totalPages, updatedAt]));
+        await _saveProgress(comicId, currentPage, totalPages, updatedAt);
+      });
+
+  /// What [restoreProgressLocal] put back, by comic.
+  Future<Map<String, (int page, int pages, String at)>> _restored() async {
+    final prefix = _restoredKey('');
+    final rows = await (select(syncState)
+          ..where((t) => t.key.substr(1, prefix.length).equals(prefix)))
+        .get();
+    return {
+      for (final r in rows)
+        if (jsonDecode(r.value) case [final int page, final int pages, final String at])
+          r.key.substring(prefix.length): (page, pages, at),
+    };
+  }
+
+  Future<void> _forgetRestored(String comicId) =>
+      (delete(syncState)..where((t) => t.key.equals(_restoredKey(comicId))))
+          .go();
+
+  Future<void> _saveProgress(
+          String comicId, int currentPage, int totalPages, String updatedAt,
+          {List<Map<String, dynamic>>? chapters}) =>
       into(progressRows).insertOnConflictUpdate(ProgressRowsCompanion.insert(
         comicId: comicId,
         currentPage: currentPage,
         totalPages: totalPages,
-        updatedAt: serverTimestamp(DateTime.now()),
+        updatedAt: updatedAt,
         chapters: chapters == null
             ? const Value.absent()
             : Value(jsonEncode(chapters)),
@@ -608,7 +663,13 @@ class MirrorDatabase extends _$MirrorDatabase {
   }
 
   /// Current progress + decoded chapters for [comicId], or null if no row.
-  Future<({int currentPage, int totalPages, List<Map<String, dynamic>> chapters})?>
+  Future<
+          ({
+            int currentPage,
+            int totalPages,
+            String updatedAt,
+            List<Map<String, dynamic>> chapters
+          })?>
       progressForComic(String comicId) async {
     final row = await (select(progressRows)
           ..where((t) => t.comicId.equals(comicId)))
@@ -621,6 +682,7 @@ class MirrorDatabase extends _$MirrorDatabase {
     return (
       currentPage: row.currentPage,
       totalPages: row.totalPages,
+      updatedAt: row.updatedAt,
       chapters: chapters,
     );
   }

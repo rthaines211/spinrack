@@ -130,6 +130,10 @@ Borders? findBorders(
 double _scaleFor(double total, double allowed) =>
     total <= 0 ? 0 : (allowed / total).clamp(0.0, 1.0);
 
+/// A mark this long either way, on the small copy, is printed: a page number
+/// of one digit. Dust is smaller.
+const _mark = 3;
+
 /// Lines of flat border on one side; [pure] when they are exact white or black.
 typedef _Side = ({int lines, bool pure});
 
@@ -181,18 +185,36 @@ _Side _side(
 
   final (r, g, b) = color(from, 3);
   if (!_isBorderColor(r, g, b)) return (lines: 0, pure: false);
+  // For each spot along the line, how many lines a mark there has gone on for.
+  var before = Uint8List(length), depth = Uint8List(length);
   var i = from;
   for (; i < lines; i++) {
-    var off = 0;
+    var off = 0, run = 0, start = -1;
     var p = first + i * inward;
     for (var j = 0; j < length; j++, p += along) {
       if ((px[p] - r).abs() > near ||
           (px[p + 1] - g).abs() > near ||
           (px[p + 2] - b).abs() > near) {
         off++;
+        run++;
+        var d = before[j];
+        if (j > 0) d = math.max(d, before[j - 1]);
+        if (j + 1 < length) d = math.max(d, before[j + 1]);
+        depth[j] = math.min(d + 1, 255);
+        if (run >= _mark || depth[j] >= _mark) {
+          start = math.max(start, depth[j]);
+        }
+      } else {
+        run = 0;
+        depth[j] = 0;
       }
     }
+    if (start > 0) {
+      i = math.max(from, i - start + 1); // where the mark begins
+      break;
+    }
     if (off > 0.012 * length) break;
+    (before, depth) = (depth, before);
   }
   if (i <= from + 1) return (lines: 0, pure: false);
   final exact = (r >= 250 && g >= 250 && b >= 250) || (r <= 6 && g <= 6 && b <= 6);

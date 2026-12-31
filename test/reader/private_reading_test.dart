@@ -13,6 +13,9 @@ import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/widgets/pro_sheet.dart';
 import 'package:comic_reader_app/widgets/reader_toolbar.dart';
+import 'package:comic_reader_app/models/sync_response.dart';
+import 'package:comic_reader_app/services/mirror/mirror_database.dart';
+import 'package:drift/native.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -253,6 +256,49 @@ void main() {
           4);
       expect(privacyOf(t, h).places, isEmpty);
       expect(h.stateOf(t).currentPage, 4);
+      await close(t);
+    });
+
+    testWidgets('one begun before keeps its spot on Read, after a sync too',
+        (t) async {
+      final db = MirrorDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      SyncResponse sync(String c1At) => SyncResponse(
+            serverTime: 1,
+            series: const [],
+            progress: [
+              for (final (id, at) in [('c1', c1At), ('c2', '2026-12-02T00:00:00Z')])
+                {
+                  'comic_id': id,
+                  'current_page': 1,
+                  'total_pages': 6,
+                  'updated_at': at,
+                },
+            ],
+            seriesIds: const [],
+            progressIds: const ['c1', 'c2'],
+            arcs: const [],
+            arcIds: const [],
+          );
+      Future<List<String>> read() async => [
+            for (final p
+                in (await t.runAsync(() => db.watchReadingList().first))!)
+              '${p.comicId} ${p.currentPage}',
+          ];
+      await t.runAsync(() => db.applySync(sync('2026-12-01T00:00:00Z')));
+      final h = await pumpReader(t,
+          server: server, tempDir: env, mirrorDb: db, initialPage: 1);
+      await settlePage(t);
+      await go(t, h, 4);
+      expect(await read(), ['c1 4', 'c2 1']);
+      await turn(t, 'Read privately');
+      expect(await read(), ['c2 1', 'c1 1']);
+      // The server dates the page by when it was put back.
+      await t.runAsync(() => db.applySync(sync('2026-12-30T00:00:00Z')));
+      expect(await read(), ['c2 1', 'c1 1']);
+      // Read openly again, it moves up like any other.
+      await turn(t, 'Stop reading privately');
+      expect(await read(), ['c1 4', 'c2 1']);
       await close(t);
     });
 
