@@ -116,7 +116,7 @@ class SyncEngine {
     final since =
         int.tryParse(await db.getSyncState('last_server_time') ?? '') ?? 0;
     _report((p) => p.next(stage: SyncStage.fetching, initial: since == 0));
-    final resp = await client.fetchSync(
+    var resp = await client.fetchSync(
         since: since,
         onSeries: (done, total) =>
             _report((p) => p.next(seriesDone: done, seriesTotal: total)));
@@ -128,6 +128,15 @@ class SyncEngine {
         protectedComicIds: pending,
         protectedQueueIds: pendingQueues,
         protectedSeriesIds: pendingSeries);
+    final digests = resp.digests;
+    if (digests != null && digests != await db.idDigests()) {
+      // Something is gone from the server, or missing here.
+      resp = await client.fetchSyncWithIds(since: since);
+      await db.applySync(resp,
+          protectedComicIds: pending,
+          protectedQueueIds: pendingQueues,
+          protectedSeriesIds: pendingSeries);
+    }
     await db.setSyncState('last_server_time', resp.serverTime.toString());
     _lastPull = DateTime.now();
     _report((p) => p.next(seriesDone: p.seriesTotal));

@@ -447,6 +447,22 @@ class MirrorDatabase extends _$MirrorDatabase {
     });
   }
 
+  /// What the mirror has, to compare with [SyncResponse.digests].
+  Future<IdDigests> idDigests() async {
+    Future<String> of(TableInfo<Table, Object?> table,
+        GeneratedColumn<String> column) async {
+      final rows = await (selectOnly(table)..addColumns([column])).get();
+      return idDigest([for (final r in rows) r.read(column)!]);
+    }
+
+    return (
+      series: await of(seriesRows, seriesRows.id),
+      progress: await of(progressRows, progressRows.comicId),
+      queues: await of(queueRows, queueRows.id),
+      arcs: await of(arcRows, arcRows.id),
+    );
+  }
+
   /// Deletes the rows of [table] whose [column] isn't one of [ids]. The ids go
   /// as one JSON value: `isNotIn` binds each on its own, and SQLite takes at
   /// most 32,766, so a bigger library failed every sync and stayed empty.
