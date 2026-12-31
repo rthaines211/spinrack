@@ -38,6 +38,8 @@ import '../screens/rename_templates_screen.dart';
 import '../screens/servers_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/stats_screen.dart';
+import '../services/widgets/widget_links.dart' show widgetsArePro;
+import '../services/widgets/widget_store.dart' show hasWidgets;
 import '../services/device_lock.dart';
 import '../services/review_prompt.dart';
 import 'focus_tap.dart';
@@ -351,6 +353,17 @@ class LookSettingsPage extends ConsumerWidget {
         ]),
       if (canReadPrivately)
         const LookGroup('Privacy', children: [PrivacyRows()]),
+      if (hasWidgets)
+        LookGroup('Widgets', children: [
+          LookRow('Home and Lock Screen widgets',
+              subtitle: 'Your comic, your week, your streak and what is new',
+              trailing:
+                  ref.watch(proProvider) ? const _Next() : const ProTag(),
+              onTap: () => ref.read(proProvider)
+                  ? showLookSheet<void>(context, (_) => const _WidgetsSheet())
+                  : showProSheet(context,
+                      reason: widgetsArePro, feature: ProFeature.widgets)),
+        ]),
       LookGroup('About', children: [
         if (isStore)
           LookRow('SpinRack Pro',
@@ -402,6 +415,35 @@ class LookSettingsPage extends ConsumerWidget {
   }
 }
 
+/// How to put a widget on the Home Screen or the Lock Screen: iOS lets only
+/// the person do it.
+class _WidgetsSheet extends StatelessWidget {
+  const _WidgetsSheet();
+
+  @override
+  Widget build(BuildContext context) => LookSheet(
+        title: 'Add a widget',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (where, how) in const [
+              (
+                'Home Screen',
+                'Touch and hold an empty spot, tap Edit, then Add Widget '
+                    '(on iOS 17, tap the + instead). Search for SpinRack.'
+              ),
+              (
+                'Lock Screen',
+                'Touch and hold it, tap Customize, pick the Lock Screen, '
+                    'then tap the space for widgets.'
+              ),
+            ])
+              LookRow(where, subtitle: how, onTap: null),
+          ],
+        ),
+      );
+}
+
 /// Locked series and private reading, in Settings of either look.
 class PrivacyRows extends ConsumerWidget {
   const PrivacyRows({super.key});
@@ -419,7 +461,9 @@ class PrivacyRows extends ConsumerWidget {
         if (canLockSeries)
           LookRow('Locked series',
               subtitle: 'Hidden until you unlock them with $name',
-              trailing: _Next(locked == 0 ? null : '$locked'),
+              trailing: locked == 0 && !ref.watch(proProvider)
+                  ? const ProTag()
+                  : _Next(locked == 0 ? null : '$locked'),
               onTap: () => _push(
                   context, const LockedSeriesScreen(), '/locked-series')),
         LookSwitchRow('Read everything privately',
@@ -428,8 +472,10 @@ class PrivacyRows extends ConsumerWidget {
                 '${LayoutBreakpoint.deviceNoun}.'
                 '${opds ? ' A Kavita catalog still counts the pages it '
                     'sends.' : ''}',
+            tag: reading.always ? null : const ProTag(),
             value: reading.always, onChanged: (on) {
-          if (on && !requirePro(context, ref, reason: privateReadingIsPro)) {
+          if (on && !requirePro(context, ref,
+                reason: privateReadingIsPro, feature: ProFeature.private)) {
             return;
           }
           ref.read(privateReadingProvider.notifier).setAlways(on);

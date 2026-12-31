@@ -3,6 +3,7 @@ import '../config/scheme.dart';
 import 'liquid_glass.dart';
 import 'look_controls.dart';
 import 'look_theme.dart';
+import 'pro_sheet.dart' show ProTag;
 
 /// One More-menu entry: icon, label, action.
 typedef MoreItem = (IconData, String, VoidCallback);
@@ -99,7 +100,11 @@ class ReaderMoreMenu extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (final (icon, label, onTap) in items)
-            LookRow(label, icon: icon, onTap: () {
+            LookRow(label,
+                icon: icon,
+                trailing: !private && onTap == onPrivate
+                    ? const ProTag()
+                    : null, onTap: () {
               Navigator.of(context).pop();
               onTap();
             }),

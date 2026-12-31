@@ -235,7 +235,7 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byType(ProSheet), findsOneWidget);
-      expect(find.text(locksArePro), findsWidgets);
+      expect(find.text(locksArePro('Face ID')), findsWidgets);
       expect(lock.asked, isEmpty);
       await done(t);
     });

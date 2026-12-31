@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:comic_reader_app/services/local_import.dart' show sampleComicId;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -161,6 +162,33 @@ void main() {
       expect(claimZoomTrial(p, 'x'), isFalse);
       expect(zoomTrialCovers(p, 'x'), isTrue);
       expect(zoomTrialComics(p), ['old', 'x']);
+    });
+
+    test('the sample comic starts with zoom on and uses no free issue', () async {
+      SharedPreferences.setMockInitialValues({});
+      final p = await SharedPreferences.getInstance();
+      expect(claimZoomTrial(p, sampleComicId), isTrue);
+      expect(claimZoomTrial(p, sampleComicId), isFalse); // off stays off
+      expect(zoomTrialCovers(p, sampleComicId), isTrue);
+      expect(zoomTrialComics(p), isEmpty);
+      // Turned off in the sample: the next comic doesn't turn it on again.
+      expect(claimZoomTrial(p, 'a'), isFalse);
+      for (final id in ['a', 'b', 'c']) {
+        expect(zoomTrialCovers(p, id), isTrue);
+      }
+      expect(zoomTrialCovers(p, 'd'), isFalse);
+      expect(zoomTrialCovers(p, sampleComicId), isTrue);
+      expect(isLastZoomTrialIssue(p, sampleComicId), isFalse);
+    });
+
+    test('a sample counted by 1.2 gives its free issue back', () async {
+      SharedPreferences.setMockInitialValues({
+        zoomTrialKey: [sampleComicId, 'a', 'b'],
+      });
+      final p = await SharedPreferences.getInstance();
+      expect(claimZoomTrial(p, 'c'), isFalse);
+      expect(zoomTrialCovers(p, 'c'), isTrue);
+      expect(zoomTrialComics(p), ['a', 'b', 'c']);
     });
 
     test('claim only starts the trial; inZoomTrial claims nothing', () async {

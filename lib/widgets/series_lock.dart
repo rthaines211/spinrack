@@ -16,8 +16,10 @@ import 'look_motion.dart';
 import 'look_parts.dart';
 import 'pro_sheet.dart';
 
-const locksArePro = 'Locking series is part of Pro.';
-const privateReadingIsPro = 'Private reading is part of Pro.';
+/// [unlock] is "Face ID", "Touch ID" or "your passcode".
+String locksArePro(String unlock, {bool one = false}) =>
+    'Hide ${one ? 'this series' : 'series'} behind $unlock with Pro.';
+const privateReadingIsPro = 'Read without saving history or stats, with Pro.';
 
 String get _device => LayoutBreakpoint.deviceNoun;
 
@@ -42,8 +44,13 @@ Future<bool> openLocks(BuildContext context, WidgetRef ref) async {
 /// Whether a first lock can be made: Pro, and a device that can ask who is
 /// there. Asks once, so nobody locks series away behind a Face ID that
 /// doesn't work.
-Future<bool> readyToLock(BuildContext context, WidgetRef ref) async {
-  if (!requirePro(context, ref, reason: locksArePro)) return false;
+Future<bool> readyToLock(BuildContext context, WidgetRef ref,
+    {bool one = false}) async {
+  final unlock = ref.read(unlockNameProvider).value ?? 'Face ID';
+  if (!requirePro(context, ref,
+      reason: locksArePro(unlock, one: one), feature: ProFeature.locks)) {
+    return false;
+  }
   if (!ref.read(seriesLocksProvider).isEmpty) return true;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final result = await ref
@@ -63,7 +70,7 @@ Future<void> setSeriesLock(BuildContext context, WidgetRef ref, Series series,
   final messenger = ScaffoldMessenger.maybeOf(context);
   // The menu, and the tile it came from, can be gone once this is done.
   final container = ProviderScope.containerOf(context, listen: false);
-  if (locked && !await readyToLock(context, ref)) return;
+  if (locked && !await readyToLock(context, ref, one: true)) return;
   HapticFeedback.mediumImpact();
   container.read(seriesLocksProvider.notifier).setLocked(series, locked);
   if (!locked) {
@@ -117,6 +124,7 @@ class SeriesLockRow extends ConsumerWidget {
         final rule? => 'Locked by your rule for ${rule.name}',
         null => null,
       },
+      trailing: locked ? null : const ProTag(),
       onTap: () =>
           then(() => setSeriesLock(page, pageRef, series, locked: !locked)),
     );

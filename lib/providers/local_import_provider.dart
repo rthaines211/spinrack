@@ -247,8 +247,8 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
   /// imported: the import says so and the Library still opens.
   Future<List<ImportOutcome>> importSample() async {
     if (state != null) return const [];
-    // The temp copy's name is what the import parses: Pepper&Carrot, #1.
-    const name = 'Pepper&Carrot 001.cbz';
+    // The temp copy's name is what the import parses.
+    const name = sampleComicFile;
     final report = await _import([
       (
         name: name,
