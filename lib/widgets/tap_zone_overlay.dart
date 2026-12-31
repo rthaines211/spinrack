@@ -36,6 +36,9 @@ class TapZoneOverlay extends StatefulWidget {
   final void Function(Offset positionInOverlay)? onLongPress;
   final VoidCallback? onTwoFingerTap;
 
+  /// Whether a tap at this place on the screen is for a button on the page.
+  final bool Function(Offset global)? isButton;
+
   /// The page on screen (from 0) and how many there are, for VoiceOver.
   final int page;
   final int pageCount;
@@ -61,6 +64,7 @@ class TapZoneOverlay extends StatefulWidget {
     this.onDoubleTap,
     this.onLongPress,
     this.onTwoFingerTap,
+    this.isButton,
     required this.page,
     required this.pageCount,
     required this.onStep,
@@ -153,6 +157,7 @@ class _TapZoneOverlayState extends State<TapZoneOverlay> {
           onDoubleTap: widget.onDoubleTap,
           onLongPress: widget.onLongPress,
           onTwoFingerTap: widget.onTwoFingerTap,
+          isButton: widget.isButton,
         );
       },
     );
@@ -165,7 +170,8 @@ class _TapZone extends StatefulWidget {
   final void Function(Offset positionInZone)? onLongPress;
   final void Function(Offset delta, double velocityY)? onSwipe;
   final VoidCallback? onTwoFingerTap;
-  const _TapZone({this.onTap, this.onSwipe, this.onDoubleTap, this.onLongPress, this.onTwoFingerTap});
+  final bool Function(Offset global)? isButton;
+  const _TapZone({this.onTap, this.onSwipe, this.onDoubleTap, this.onLongPress, this.onTwoFingerTap, this.isButton});
 
   @override
   State<_TapZone> createState() => _TapZoneState();
@@ -276,6 +282,7 @@ class _TapZoneState extends State<_TapZone> {
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {
+        if (widget.isButton?.call(e.position) ?? false) return;
         _touchDown(e);
         if (_pointer != null) {
           _multiTouch = true;

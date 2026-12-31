@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -74,6 +74,21 @@ String issueStatusLabel(SeriesIssue i) => switch (i.status) {
       _ => 'Unread',
     };
 
+/// What VoiceOver says of [i]'s row: "#3, The Hunt, file Saga 003.cbz, 24 pages,
+/// Unread, selected". The words say what is selected too, whatever the row's
+/// role makes of it.
+String issueRowSentence(SeriesIssue i, {required bool selected}) => [
+      if (i.isNumbered) i.displayName,
+      if (i.title?.isNotEmpty ?? false) i.title,
+      'file ${i.name}',
+      if (i.coverDate?.isNotEmpty ?? false) 'cover date ${i.coverDate}',
+      if (issuePages(i) case final n?) n == 1 ? '1 page' : '$n pages',
+      issueStatusLabel(i),
+      if (i.writebackStatus == 'error')
+        i.writebackError ?? 'its details could not be written to the file',
+      if (selected) 'selected',
+    ].join(', ');
+
 /// Where [issue]'s file is. A series can keep comics in folders inside its own
 /// ("Naruto/Volume 1"), which only the id knows: on a Gutter server it is the
 /// file's path from the library folder ("Naruto/Volume 1/Ch 1.cbz").
@@ -101,6 +116,7 @@ Future<void> showIssuesMenu(
     required String seriesId,
     required String folderPath,
     SeriesDetail? detail,
+    VoidCallback? onOpen,
     IssueMarker mark = markIssues}) async {
   final queues = ref.read(queuesProvider).value ?? const [];
   final local =
@@ -112,6 +128,7 @@ Future<void> showIssuesMenu(
       ref.read(connectivityProvider);
   final own = detail == null ? null : annualSeriesOf(detail, clicked);
   final choice = await showShopMenu<String>(context, at, [
+    if (onOpen != null) const ShopMenuItem('open', 'Open'),
     const ShopMenuItem('read', 'Mark as Read'),
     const ShopMenuItem('unread', 'Mark as Unread'),
     // Queues hold series, not issues.
@@ -127,6 +144,8 @@ Future<void> showIssuesMenu(
   ]);
   if (!context.mounted) return;
   switch (choice) {
+    case 'open':
+      onOpen!();
     case 'read' || 'unread':
       await mark(context, issues, read: choice == 'read');
     case 'queue':
@@ -149,7 +168,8 @@ Future<void> showIssuesMenu(
 }
 
 /// The desktop Issues table: sortable columns, Finder-style multi-select,
-/// a right-click menu, double-click or Return to read. The title and the
+/// a right-click menu, double-click or Return to read. The arrow keys move the
+/// selection (with ⇧ they stretch it) and ⌃Return opens its menu. The title and the
 /// narrower columns drop out as the pane narrows; the file never does.
 class IssuesTable extends ConsumerStatefulWidget {
   final String seriesId;
@@ -185,6 +205,12 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
   late List<SeriesIssue> _rows;
   final _sel = TableSelection();
   final _focus = FocusNode(debugLabel: 'issues table');
+  final _scroll = ScrollController();
+  final _list = GlobalKey();
+  static const _rowHeight = 32.0;
+
+  /// The row the arrow keys go on from.
+  int? _at;
 
   @override
   void initState() {
@@ -201,6 +227,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
   @override
   void dispose() {
     _focus.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -210,11 +237,14 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
   /// Re-sorts and reselects the same issues by id.
   void _resort() {
     final ids = _selected.map((i) => i.id).toSet();
+    final at = _at == null || _at! >= _rows.length ? null : _rows[_at!].id;
     _rows = sortIssues(widget.issues, _sort, _ascending);
     _sel.clear();
     for (var k = 0; k < _rows.length; k++) {
       if (ids.contains(_rows[k].id)) _sel.toggle(k);
     }
+    final now = _rows.indexWhere((i) => i.id == at);
+    _at = now < 0 ? null : now;
   }
 
   void _sortBy(IssueSort s) => setState(() {
@@ -227,6 +257,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
     _focus.requestFocus();
     final keys = HardwareKeyboard.instance;
     setState(() {
+      _at = row;
       if (keys.isShiftPressed) {
         _sel.extend(row);
       } else if (keys.isMetaPressed) {
@@ -237,18 +268,75 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
     });
   }
 
+  /// VoiceOver's press: as a click, whatever keys are held for VoiceOver.
+  void _select(int row) {
+    _focus.requestFocus();
+    setState(() {
+      _at = row;
+      _sel.click(row);
+    });
+  }
+
+  /// Selects [row], or as far as it when [stretch]ing, and shows it.
+  void _moveTo(int row, {bool stretch = false}) {
+    if (_rows.isEmpty) return;
+    final k = row.clamp(0, _rows.length - 1);
+    _focus.requestFocus();
+    setState(() {
+      _at = k;
+      stretch ? _sel.extend(k) : _sel.click(k);
+    });
+    if (_scroll.hasClients) {
+      final p = _scroll.position, top = k * _rowHeight;
+      if (top < p.pixels) {
+        p.jumpTo(top);
+      } else if (top + _rowHeight > p.pixels + p.viewportDimension) {
+        p.jumpTo(top + _rowHeight - p.viewportDimension);
+      }
+    }
+    // The keyboard's focus stays on the table, so nothing else would say it.
+    if (SemanticsBinding.instance.semanticsEnabled) {
+      SemanticsService.sendAnnouncement(
+          View.of(context),
+          issueRowSentence(_rows[k], selected: _sel.selected.contains(k)),
+          Directionality.of(context));
+    }
+  }
+
+  void _step(int by, {bool stretch = false}) {
+    final at = _at;
+    _moveTo(at == null ? (by > 0 ? 0 : _rows.length - 1) : at + by,
+        stretch: stretch);
+  }
+
+  /// The menu of what is selected, beside the row the keys are on.
+  void _keyMenu() {
+    final row = _at != null && _sel.selected.contains(_at)
+        ? _at
+        : _sel.selected.firstOrNull;
+    final list = _list.currentContext?.findRenderObject() as RenderBox?;
+    if (row == null || row >= _rows.length || list == null) return;
+    final y = (row + 0.5) * _rowHeight - _scroll.offset;
+    _menu(row, list.localToGlobal(Offset(60, y.clamp(0, list.size.height))));
+  }
+
   void _open() {
     final first = _selected.firstOrNull;
     if (first != null) widget.onOpen?.call(first);
   }
 
   Future<void> _menu(int row, Offset at) async {
-    if (!_sel.selected.contains(row)) setState(() => _sel.click(row));
+    _focus.requestFocus();
+    setState(() {
+      _at = row;
+      if (!_sel.selected.contains(row)) _sel.click(row);
+    });
     await showIssuesMenu(context, ref, at, _selected,
         clicked: _rows[row],
         seriesId: widget.seriesId,
         folderPath: widget.folderPath,
         detail: widget.detail,
+        onOpen: widget.onOpen == null ? null : _open,
         mark: widget.markIssueOverride);
   }
 
@@ -267,23 +355,33 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
 
     Widget header(String label, IssueSort sort, {int flex = 0, double? width}) {
       final active = _sort == sort;
-      final child = InkWell(
+      final child = Semantics(
+        container: true,
+        button: true,
+        label: [
+          sort == IssueSort.number ? 'Number' : label,
+          if (active) _ascending ? 'sorted ascending' : 'sorted descending',
+        ].join(', '),
+        excludeSemantics: true,
         onTap: () => _sortBy(sort),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Row(children: [
-            Flexible(
-              child: Text(label,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: active ? s.tx : s.t3)),
-            ),
-            if (active)
-              Icon(_ascending ? Icons.arrow_upward : Icons.arrow_downward,
-                  size: 12, color: s.t2),
-          ]),
+        child: InkWell(
+          onTap: () => _sortBy(sort),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Row(children: [
+              Flexible(
+                child: Text(label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: active ? s.tx : s.t3)),
+              ),
+              if (active)
+                Icon(_ascending ? Icons.arrow_upward : Icons.arrow_downward,
+                    size: 12, color: s.t2),
+            ]),
+          ),
         ),
       );
       return flex > 0 ? Expanded(flex: flex, child: child) : SizedBox(width: width, child: child);
@@ -292,112 +390,141 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
     Widget row(int k) {
       final i = _rows[k];
       final selected = _sel.selected.contains(k);
-      return Listener(
-        onPointerDown: (e) {
-          if (e.buttons == kSecondaryMouseButton) {
-            _menu(k, e.position);
-          } else {
-            _press(k);
-          }
-        },
-        child: GestureDetector(
-          onDoubleTap: () => widget.onOpen?.call(i),
-          child: Container(
-            key: ValueKey('issue-row-${i.id}'),
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            color: selected
-                ? accent.withValues(alpha: 0.22)
-                : k.isOdd
-                    ? s.s1
-                    : Colors.transparent,
-            child: Row(children: [
-              SizedBox(
-                  width: 48,
-                  child: Text(
-                      i.annual ? 'A${i.number ?? ''}' : i.number ?? '',
-                      semanticsLabel: i.annual ? i.displayName : null,
-                      maxLines: 1,
-                      style: cell())),
-              if (titles)
-                Expanded(
-                  flex: 2,
-                  child: Text(i.title ?? i.displayName,
-                      overflow: TextOverflow.ellipsis, style: cell()),
-                ),
-              Expanded(
-                flex: 3,
+      return ShopMenuTarget(
+        name: i.isNumbered ? i.displayName : i.name,
+        onMenu: (at) => _menu(k, at),
+        child: Semantics(
+          container: true,
+          button: true,
+          selected: selected,
+          label: issueRowSentence(i, selected: selected),
+          excludeSemantics: true,
+          onTap: () => _select(k),
+          child: Listener(
+            onPointerDown: (e) {
+              if (!isMenuClick(e)) _press(k);
+            },
+            child: GestureDetector(
+              onDoubleTap: () => widget.onOpen?.call(i),
+              child: Container(
+                key: ValueKey('issue-row-${i.id}'),
+                height: 32,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                color: selected
+                    ? accent.withValues(alpha: 0.22)
+                    : k.isOdd
+                        ? s.s1
+                        : Colors.transparent,
                 child: Row(children: [
-                  Flexible(
-                    child: Text(i.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: cell(titles ? s.t2 : s.tx)),
-                  ),
-                  if (i.writebackStatus != null)
-                    Tooltip(
-                      message: i.writebackError ?? '',
-                      child: WritebackBadge(issue: i),
+                  SizedBox(
+                      width: 48,
+                      child: Text(
+                          i.annual ? 'A${i.number ?? ''}' : i.number ?? '',
+                          maxLines: 1,
+                          style: cell())),
+                  if (titles)
+                    Expanded(
+                      flex: 2,
+                      child: Text(i.title ?? i.displayName,
+                          overflow: TextOverflow.ellipsis, style: cell()),
                     ),
-                  const SizedBox(width: 12),
+                  Expanded(
+                    flex: 3,
+                    child: Row(children: [
+                      Flexible(
+                        child: Text(i.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: cell(titles ? s.t2 : s.tx)),
+                      ),
+                      if (i.writebackStatus != null)
+                        Tooltip(
+                          message: i.writebackError ?? '',
+                          child: WritebackBadge(issue: i),
+                        ),
+                      const SizedBox(width: 12),
+                    ]),
+                  ),
+                  if (dates)
+                    SizedBox(
+                        width: 100,
+                        child: Text(i.coverDate ?? '',
+                            maxLines: 1, style: cell(s.t2))),
+                  if (pages)
+                    SizedBox(
+                        width: 70,
+                        child: Text('${issuePages(i) ?? ''}', style: cell(s.t2))),
+                  SizedBox(
+                      width: 110,
+                      child: Text(issueStatusLabel(i),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: cell(s.t2))),
                 ]),
               ),
-              if (dates)
-                SizedBox(
-                    width: 100,
-                    child: Text(i.coverDate ?? '',
-                        maxLines: 1, style: cell(s.t2))),
-              if (pages)
-                SizedBox(
-                    width: 70,
-                    child: Text('${issuePages(i) ?? ''}', style: cell(s.t2))),
-              SizedBox(
-                  width: 110,
-                  child: Text(issueStatusLabel(i),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: cell(s.t2))),
-            ]),
+            ),
           ),
         ),
       );
     }
 
-    return Shortcuts(
-      shortcuts: const {
-        SingleActivator(LogicalKeyboardKey.keyA, meta: true):
-            SelectAllTextIntent(SelectionChangedCause.keyboard),
-        SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-      },
-      child: Actions(
-        actions: {
-          // The Edit menu's Select All sends this too.
-          SelectAllTextIntent: CallbackAction<SelectAllTextIntent>(
-              onInvoke: (_) => setState(() => _sel.all(_rows.length))),
-          ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => _open()),
+    return CallbackShortcuts(
+      bindings: {
+        for (final stretch in const [false, true]) ...{
+          SingleActivator(LogicalKeyboardKey.arrowDown, shift: stretch): () =>
+              _step(1, stretch: stretch),
+          SingleActivator(LogicalKeyboardKey.arrowUp, shift: stretch): () =>
+              _step(-1, stretch: stretch),
+          SingleActivator(LogicalKeyboardKey.home, shift: stretch): () =>
+              _moveTo(0, stretch: stretch),
+          SingleActivator(LogicalKeyboardKey.end, shift: stretch): () =>
+              _moveTo(_rows.length - 1, stretch: stretch),
         },
-        child: Focus(
-          focusNode: _focus,
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(children: [
-                header('#', IssueSort.number, width: 48),
-                if (titles) header('Title', IssueSort.title, flex: 2),
-                header('File', IssueSort.file, flex: 3),
-                if (dates) header('Cover date', IssueSort.date, width: 100),
-                if (pages) header('Pages', IssueSort.pages, width: 70),
-                header('Status', IssueSort.status, width: 110),
-              ]),
-            ),
-            Container(height: 0.5, color: s.hair),
-            Expanded(
-              child: ListView.builder(
-                itemCount: _rows.length,
-                itemBuilder: (_, k) => row(k),
+        for (final k in menuKeys) k: _keyMenu,
+      },
+      child: Shortcuts(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.keyA, meta: true):
+              SelectAllTextIntent(SelectionChangedCause.keyboard),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        },
+        child: Actions(
+          actions: {
+            // The Edit menu's Select All sends this too.
+            SelectAllTextIntent: CallbackAction<SelectAllTextIntent>(
+                onInvoke: (_) => setState(() => _sel.all(_rows.length))),
+            ActivateIntent: CallbackAction<ActivateIntent>(onInvoke: (_) => _open()),
+          },
+          child: Focus(
+            focusNode: _focus,
+            // Reached with Tab, it shows where it is.
+            onFocusChange: (_) {
+              if (_focus.hasPrimaryFocus && _sel.selected.isEmpty) _moveTo(0);
+            },
+            child: Column(children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Row(children: [
+                  header('#', IssueSort.number, width: 48),
+                  if (titles) header('Title', IssueSort.title, flex: 2),
+                  header('File', IssueSort.file, flex: 3),
+                  if (dates) header('Cover date', IssueSort.date, width: 100),
+                  if (pages) header('Pages', IssueSort.pages, width: 70),
+                  header('Status', IssueSort.status, width: 110),
+                ]),
               ),
-            ),
-          ]),
+              Container(height: 0.5, color: s.hair),
+              Expanded(
+                child: ListView.builder(
+                  key: _list,
+                  controller: _scroll,
+                  itemExtent: _rowHeight,
+                  itemCount: _rows.length,
+                  itemBuilder: (_, k) => row(k),
+                ),
+              ),
+            ]),
+          ),
         ),
       ),
     );

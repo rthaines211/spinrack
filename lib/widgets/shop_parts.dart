@@ -1,4 +1,7 @@
+import 'dart:math' as math;
+
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -363,6 +366,89 @@ Future<T?> showShopMenu<T>(
   );
 }
 
+/// Whether a press asks for a menu: a right-click, or a click with Control held,
+/// which Flutter's Mac window sends as a plain click.
+bool isMenuClick(PointerDownEvent e) =>
+    e.buttons == kSecondaryButton ||
+    (e.buttons == kPrimaryButton &&
+        HardwareKeyboard.instance.isControlPressed);
+
+/// The keys that open the menu of what has focus: ⌃Return is macOS's own, the
+/// others are on keyboards made for a PC.
+const menuKeys = [
+  SingleActivator(LogicalKeyboardKey.enter, control: true),
+  SingleActivator(LogicalKeyboardKey.numpadEnter, control: true),
+  SingleActivator(LogicalKeyboardKey.f10, shift: true),
+  SingleActivator(LogicalKeyboardKey.contextMenu),
+];
+
+/// Every way to ask for the menu of [child]: a right-click, Control-click, the
+/// [menuKeys] while it has focus, and for VoiceOver a button of its own, "Menu
+/// for [name]". That is a button, not a custom action or a long press, because
+/// Flutter's Mac window tells VoiceOver of nothing but buttons to press.
+class ShopMenuTarget extends StatelessWidget {
+  final String name;
+
+  /// Opens the menu at a place on the screen; null: there is none.
+  final void Function(Offset at)? onMenu;
+  final Widget child;
+  const ShopMenuTarget(
+      {super.key, required this.name, required this.onMenu, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final onMenu = this.onMenu;
+    if (onMenu == null) return child;
+    void open() {
+      final box = context.findRenderObject()! as RenderBox;
+      onMenu(box.localToGlobal(
+          Offset(math.min(24, box.size.width / 2), box.size.height / 2)));
+    }
+
+    return CallbackShortcuts(
+      bindings: {for (final k in menuKeys) k: open},
+      child: RawGestureDetector(
+        behavior: HitTestBehavior.opaque,
+        gestures: {
+          _MenuClick: GestureRecognizerFactoryWithHandlers<_MenuClick>(
+              _MenuClick.new, (r) => r.onMenu = onMenu),
+        },
+        child: Stack(fit: StackFit.passthrough, children: [
+          child,
+          Positioned(
+            right: 0,
+            bottom: 0,
+            width: 24,
+            height: 24,
+            child: Semantics(
+              container: true,
+              button: true,
+              label: 'Menu for $name',
+              onTap: open,
+            ),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Takes an [isMenuClick] at once, as Mac menus open on the press, and before
+/// anything inside gets it as a click.
+class _MenuClick extends EagerGestureRecognizer {
+  void Function(Offset at)? onMenu;
+
+  @override
+  bool isPointerAllowed(PointerDownEvent event) =>
+      isMenuClick(event) && super.isPointerAllowed(event);
+
+  @override
+  void addAllowedPointer(PointerDownEvent event) {
+    super.addAllowedPointer(event);
+    onMenu?.call(event.position);
+  }
+}
+
 /// How many covers about [target] wide fit side by side in [width], and the
 /// width that makes them fill it.
 ({int count, double cover}) shelfFit(double width,
@@ -385,8 +471,8 @@ abstract final class ShelfPlank {
 const shelfInset = 18.0;
 
 /// A comic on a `ShelfGrid`, which gives it its size: its cover, and a label with [title] and [line] on the
-/// shelf's edge ([title] null: no label). Click or Return opens it; a
-/// right-click asks for its menu.
+/// shelf's edge ([title] null: no label). Click or Return opens it;
+/// [ShopMenuTarget] has the ways to its menu.
 class ShelfItem extends ConsumerStatefulWidget {
   final Widget cover;
   final String? title, line;
@@ -476,7 +562,8 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
           const SizedBox(height: ShelfPlank.height),
       ],
     );
-    return Semantics(
+    final item = Semantics(
+      container: true,
       button: true,
       label: w.semanticLabel,
       onTap: w.onOpen,
@@ -496,14 +583,13 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: w.onOpen,
-            onSecondaryTapUp: w.onMenu == null
-                ? null
-                : (TapUpDetails d) => w.onMenu!(d.globalPosition),
             child: body,
           ),
         ),
       ),
     );
+    return ShopMenuTarget(
+        name: w.title ?? w.semanticLabel, onMenu: w.onMenu, child: item);
   }
 }
 
