@@ -57,12 +57,118 @@ final sidebarVisibleProvider =
 
 const desktopSidebarWidth = 196.0;
 
-/// How wide the ink at the window's left is, sidebar or rail; `MacTitleBar`
-/// paints the title bar above it to match.
+/// How wide the ink at the window's left is, sidebar or rail, once it has
+/// stopped moving ([macInkWidth]).
 double macSidebarWidth(BuildContext context, WidgetRef ref) =>
     LayoutBreakpoint.isDesktop(context) && ref.watch(sidebarVisibleProvider)
         ? desktopSidebarWidth
         : DesktopRail.width;
+
+/// How wide the ink is right now: between the two while one turns into the
+/// other. Null when it isn't on screen.
+final macInkWidth = ValueNotifier<double?>(null);
+
+/// The ink at the Mac window's left: the sidebar, or the slim rail when it is
+/// hidden or the window is narrow. One slides and fades into the other.
+class DesktopSide extends ConsumerStatefulWidget {
+  const DesktopSide({super.key});
+
+  static const slide = Duration(milliseconds: 220);
+
+  @override
+  ConsumerState<DesktopSide> createState() => _DesktopSideState();
+}
+
+class _DesktopSideState extends ConsumerState<DesktopSide>
+    with SingleTickerProviderStateMixin {
+  late final _open = AnimationController(vsync: this, duration: DesktopSide.slide)
+    ..addListener(_tick);
+  late final _eased = CurvedAnimation(
+      parent: _open, curve: Curves.easeInOutCubic);
+  bool? _wide;
+
+  double get _width =>
+      DesktopRail.width + (desktopSidebarWidth - DesktopRail.width) * _eased.value;
+
+  void _tick() {
+    setState(() {});
+    macInkWidth.value = _width;
+  }
+
+  void _show(bool wide) {
+    if (_wide == wide) return;
+    final first = _wide == null;
+    _wide = wide;
+    if (first || MediaQuery.disableAnimationsOf(context)) {
+      // Not while building: the title bar listens.
+      _open.removeListener(_tick);
+      _open.value = wide ? 1 : 0;
+      _open.addListener(_tick);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) macInkWidth.value = _width;
+      });
+    } else {
+      wide ? _open.forward() : _open.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _open.dispose();
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => macInkWidth.value = null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide =
+        ref.watch(sidebarVisibleProvider) && LayoutBreakpoint.isDesktop(context);
+    _show(wide);
+    final still = _open.value == 0 || _open.value == 1;
+    Widget layer(Widget child, double width, bool on, double opacity) =>
+        Positioned(
+          key: ValueKey(width),
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: width,
+          child: ExcludeFocus(
+            excluding: !on,
+            child: ExcludeSemantics(
+              excluding: !on,
+              child: IgnorePointer(
+                ignoring: !on,
+                child: Opacity(
+                  opacity: opacity,
+                  child:
+                      Material(type: MaterialType.transparency, child: child),
+                ),
+              ),
+            ),
+          ),
+        );
+    // The first half fades one out, the second the other in: labels and icons
+    // never show through each other.
+    final t = _eased.value;
+    return SizedBox(
+      width: _width,
+      child: Material(
+        color: ShopColors.watch(ref, context).side,
+        child: ClipRect(
+          child: Stack(children: [
+            if (!still || !wide)
+              layer(const DesktopRail(), DesktopRail.width, !wide,
+                  (1 - 2 * t).clamp(0, 1)),
+            if (!still || wide)
+              layer(const DesktopSidebar(), desktopSidebarWidth, wide,
+                  (2 * t - 1).clamp(0, 1)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
 
 /// Opens the smart list editor, on [existing] or a new one.
 Future<void> editSmartList(BuildContext context, [SmartFilter? existing]) =>

@@ -21,6 +21,7 @@ import 'facet_picker_sheet.dart';
 import 'mac_actions.dart';
 import 'match_picker.dart';
 import 'series_action_sheet.dart' show setSeriesReadState;
+import 'shelf_grid.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 import 'sort_picker_sheet.dart';
@@ -293,37 +294,24 @@ class SeriesShelves extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SliverPadding(
         padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
-        sliver: SliverLayoutBuilder(builder: (context, box) {
-          final fit = shelfFit(box.crossAxisExtent - 2 * shelfInset);
-          return SliverList.builder(
-            itemCount: (series.length / fit.count).ceil(),
-            itemBuilder: (_, row) => Padding(
-              padding: const EdgeInsets.only(bottom: 22),
-              child: Shelf(cover: fit.cover, items: [
-                for (final s
-                    in series.skip(row * fit.count).take(fit.count))
-                  SeriesOnShelf(
-                      key: ValueKey('series-${s.id}'),
-                      series: s,
-                      focusNode: focusNodeFor?.call(s.id),
-                      width: fit.cover),
-              ]),
-            ),
-          );
-        }),
+        sliver: ShelfGrid(
+          itemCount: series.length,
+          itemBuilder: (_, i) => SeriesOnShelf(
+              key: ValueKey('series-${series[i].id}'),
+              series: series[i],
+              focusNode: focusNodeFor?.call(series[i].id)),
+        ),
       );
 }
 
 /// One series standing on a shelf. [labelled] hangs its name on the edge.
 class SeriesOnShelf extends ConsumerWidget {
   final Series series;
-  final double width;
   final bool labelled;
   final FocusNode? focusNode;
   const SeriesOnShelf({
     super.key,
     required this.series,
-    required this.width,
     this.focusNode,
     this.labelled = true,
   });
@@ -335,7 +323,6 @@ class SeriesOnShelf extends ConsumerWidget {
     final line = seriesShelfLine(series);
     return ShelfItem(
       focusNode: focusNode,
-      width: width,
       title: labelled ? series.name : null,
       line: line,
       semanticLabel: labelled ? '${series.name}, $line' : series.name,
@@ -354,7 +341,6 @@ class SeriesOnShelf extends ConsumerWidget {
           completed: series.isCompleted,
           unread: series.isUnread),
       cover: ShelfCover(
-        width: width,
         file: covers == null
             ? null
             : FileImage(File(p.join(covers, '${series.id}.jpg'))),

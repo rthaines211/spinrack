@@ -206,7 +206,7 @@ class AppShell extends ConsumerWidget {
       body: Row(
         children: [
           if (isMac)
-            const DesktopRail()
+            const DesktopSide()
           else
             look ? const LookRail() : IconRail(accent: accent),
           Container(width: look || isMac ? 0 : 0.5, color: context.scheme.hair),
@@ -219,12 +219,11 @@ class AppShell extends ConsumerWidget {
   Widget _buildDesktop(BuildContext context, WidgetRef ref) {
     // Same three slots as _buildTablet, so the screens' Expanded keeps its
     // index (and every screen its state) across a resize or a sidebar toggle.
-    final visible = ref.watch(sidebarVisibleProvider);
     return Scaffold(
       backgroundColor: context.scheme.bg,
       body: Row(
         children: [
-          visible ? const DesktopSidebar() : const DesktopRail(),
+          const DesktopSide(),
           const SizedBox.shrink(),
           Expanded(child: _screens(context, ref)),
         ],

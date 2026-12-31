@@ -38,11 +38,13 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
   void initState() {
     super.initState();
     MacTitleBar.page.addListener(_changed);
+    macInkWidth.addListener(_changed);
   }
 
   @override
   void dispose() {
     MacTitleBar.page.removeListener(_changed);
+    macInkWidth.removeListener(_changed);
     super.dispose();
   }
 
@@ -63,7 +65,9 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
     final c = ShopColors.watch(ref, context);
     final rest = page == '/reader' ? Colors.black : context.scheme.bg;
     final bar = <String, Object>{
-      'split': sidebar ? macSidebarWidth(context, ref) : 0.0,
+      // Along with the sidebar while it slides.
+      'split':
+          sidebar ? macInkWidth.value ?? macSidebarWidth(context, ref) : 0.0,
       'left': c.side.toARGB32(),
       'right': rest.toARGB32(),
       'dark': page == '/reader' || context.scheme.dark,

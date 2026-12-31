@@ -368,71 +368,19 @@ Future<T?> showShopMenu<T>(
 /// Height of a cover slot: a US comic's 0.65 proportion.
 double shelfCoverHeight(double width) => width / 0.65;
 
-/// The wooden shelf: covers stand on it, labels hang from its edge.
-class ShelfPlank extends ConsumerWidget {
-  static const height = 12.0;
-  const ShelfPlank({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = ShopColors.watch(ref, context);
-    return Container(
-      height: height,
-      decoration: BoxDecoration(
-        color: c.plankEdge,
-        borderRadius: BorderRadius.circular(2),
-      ),
-      alignment: Alignment.topCenter,
-      child: Container(
-        height: 9,
-        decoration: BoxDecoration(
-          color: c.plank,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
-        ),
-      ),
-    );
-  }
+/// The wooden shelf covers stand on; `ShelfGrid` draws it. Labels hang from its
+/// edge, [top] of its [height] being the board.
+abstract final class ShelfPlank {
+  static const height = 12.0, top = 9.0;
 }
 
 /// How far a shelf reaches past its first and last cover.
 const shelfInset = 18.0;
 
-/// One shelf of [items], each [cover] wide.
-class Shelf extends StatelessWidget {
-  final double cover;
-  final double gap;
-  final List<Widget> items;
-  const Shelf(
-      {super.key, required this.cover, this.gap = 22, required this.items});
-
-  @override
-  Widget build(BuildContext context) => Stack(children: [
-        Positioned(
-          left: 0,
-          right: 0,
-          top: shelfCoverHeight(cover),
-          child: const ShelfPlank(),
-        ),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: shelfInset),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (final (i, item) in items.indexed) ...[
-                if (i > 0) SizedBox(width: gap),
-                SizedBox(width: cover, child: item),
-              ],
-            ],
-          ),
-        ),
-      ]);
-}
-
-/// A comic on a [Shelf]: its cover, and a label with [title] and [line] on the
+/// A comic on a `ShelfGrid`, which gives it its size: its cover, and a label with [title] and [line] on the
 /// shelf's edge ([title] null: no label). Click or Return opens it; a
 /// right-click asks for its menu.
 class ShelfItem extends ConsumerStatefulWidget {
-  final double width;
   final Widget cover;
   final String? title, line;
   final String semanticLabel;
@@ -442,7 +390,6 @@ class ShelfItem extends ConsumerStatefulWidget {
   const ShelfItem({
     super.key,
     this.focusNode,
-    required this.width,
     required this.cover,
     required this.semanticLabel,
     required this.onOpen,
@@ -450,6 +397,17 @@ class ShelfItem extends ConsumerStatefulWidget {
     this.line,
     this.onMenu,
   });
+
+  static const labelGap = 7.0;
+  static const _titleSize = 11.5, _lineSize = 11.0, _lineHeight = 1.3;
+
+  /// The label's: its padding and border, and two lines of text.
+  static double labelHeight(BuildContext context) {
+    final text = MediaQuery.textScalerOf(context);
+    return 12 +
+        ((text.scale(_titleSize) + text.scale(_lineSize)) * _lineHeight)
+            .ceilToDouble();
+  }
 
   @override
   ConsumerState<ShelfItem> createState() => _ShelfItemState();
@@ -465,19 +423,21 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
     final ring = _focused ? c.accent : null;
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
       children: [
-        DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: BoxDecoration(
-            border: ring == null ? null : Border.all(color: ring, width: 3),
-            borderRadius: BorderRadius.circular(3),
+        Expanded(
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: ring == null ? null : Border.all(color: ring, width: 3),
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: w.cover,
           ),
-          child: SizedBox(height: shelfCoverHeight(w.width), child: w.cover),
         ),
         if (w.title case final title?) ...[
-          const SizedBox(height: 7),
+          const SizedBox(height: ShelfItem.labelGap),
           Container(
+            height: ShelfItem.labelHeight(context),
             padding: const EdgeInsets.fromLTRB(6, 4, 6, 5),
             decoration: BoxDecoration(
               color: c.strip,
@@ -491,14 +451,17 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.3,
+                        fontSize: ShelfItem._titleSize,
+                        height: ShelfItem._lineHeight,
                         fontWeight: FontWeight.w600,
                         color: c.tx)),
                 Text(w.line ?? '',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 11, height: 1.3, color: c.t2)),
+                    style: TextStyle(
+                        fontSize: ShelfItem._lineSize,
+                        height: ShelfItem._lineHeight,
+                        color: c.t2)),
               ],
             ),
           ),
@@ -538,25 +501,34 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
 }
 
 /// A whole cover, standing on the bottom of its slot: never cropped. Shows
-/// [file] when it's there, else [url].
+/// [file] when it's there, else [url]. As wide as its slot without a [width].
 class ShelfCover extends ConsumerWidget {
-  final double width;
+  final double? width;
   final ImageProvider? file;
   final String url;
-  const ShelfCover({super.key, required this.width, this.file, required this.url});
+  const ShelfCover({super.key, this.width, this.file, required this.url});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
-    final blank = Container(
+    final width = this.width ?? double.infinity;
+    final blank = SizedBox(
       width: width,
-      height: shelfCoverHeight(width),
-      decoration: BoxDecoration(
-        color: c.well,
-        borderRadius: BorderRadius.circular(2),
-        border: Border.all(color: c.hair),
+      child: AspectRatio(
+        aspectRatio: 1 / shelfCoverHeight(1),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: c.well,
+            borderRadius: BorderRadius.circular(2),
+            border: Border.all(color: c.hair),
+          ),
+          child: FractionallySizedBox(
+            widthFactor: 0.25,
+            child: FittedBox(
+                child: Icon(Icons.auto_stories_rounded, color: c.t2)),
+          ),
+        ),
       ),
-      child: Icon(Icons.auto_stories_rounded, size: width / 4, color: c.t2),
     );
     Widget image(ImageProvider provider, Widget fallback) => Image(
           // The same decode width as elsewhere, so CoverSyncer's eviction of a

@@ -22,6 +22,7 @@ import 'cover_flight_route.dart';
 import 'issues_table.dart';
 import 'match_picker.dart';
 import 'series_shelves.dart';
+import 'shelf_grid.dart';
 import 'shop_parts.dart';
 
 /// Opens [issue] in the reader with the rest of [detail] as its run.
@@ -558,49 +559,33 @@ class _IssuesState extends ConsumerState<_Issues> {
 }
 
 /// The issues standing on shelves, in the order the server lists them.
-class _IssueShelves extends ConsumerWidget {
+class _IssueShelves extends StatelessWidget {
   final SeriesDetail detail;
   final List<SeriesIssue> issues;
   const _IssueShelves({super.key, required this.detail, required this.issues});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => LayoutBuilder(
-        builder: (context, box) {
-          const gap = 20.0;
-          final fit =
-              shelfFit(box.maxWidth - 24 - 2 * shelfInset, target: 98, gap: gap);
-          final rows = [
-            for (var k = 0; k < issues.length; k += fit.count)
-              issues.skip(k).take(fit.count).toList(),
-          ];
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(0, 4, 24, 28),
-            itemCount: rows.length,
-            itemBuilder: (_, row) => Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Shelf(cover: fit.cover, gap: gap, items: [
-                for (final i in rows[row])
-                  _IssueOnShelf(
-                      key: ValueKey('issue-${i.id}'),
-                      detail: detail,
-                      issue: i,
-                      width: fit.cover),
-              ]),
-            ),
-          );
-        },
-      );
+  Widget build(BuildContext context) => CustomScrollView(slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(0, 4, 24, 28),
+          sliver: ShelfGrid(
+            target: 98,
+            gap: 20,
+            rowGap: 18,
+            itemCount: issues.length,
+            itemBuilder: (_, i) => _IssueOnShelf(
+                key: ValueKey('issue-${issues[i].id}'),
+                detail: detail,
+                issue: issues[i]),
+          ),
+        ),
+      ]);
 }
 
 class _IssueOnShelf extends ConsumerWidget {
   final SeriesDetail detail;
   final SeriesIssue issue;
-  final double width;
-  const _IssueOnShelf(
-      {super.key,
-      required this.detail,
-      required this.issue,
-      required this.width});
+  const _IssueOnShelf({super.key, required this.detail, required this.issue});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -608,7 +593,6 @@ class _IssueOnShelf extends ConsumerWidget {
     final status = issueStatusLabel(issue);
     final title = issue.enrichedDisplayTitle ?? issue.displayName;
     return ShelfItem(
-      width: width,
       title: title,
       line: status,
       semanticLabel: '$title, $status',
@@ -622,7 +606,7 @@ class _IssueOnShelf extends ConsumerWidget {
         comicId: issue.id,
         imageUrl: cover,
         radius: 2,
-        child: ShelfCover(width: width, url: cover),
+        child: ShelfCover(url: cover),
       ),
     );
   }

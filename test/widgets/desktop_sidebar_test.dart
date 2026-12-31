@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:comic_reader_app/config/layout_breakpoint.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/collection.dart';
 import 'package:comic_reader_app/models/series.dart';
@@ -106,7 +107,10 @@ Widget _host(SharedPreferences prefs,
             )
           ]),
     ],
-    child: const MaterialApp(home: AppShell()),
+    child: MaterialApp(
+      builder: (_, child) => MacWindowClass(child: child!), // as in app.dart
+      home: const AppShell(),
+    ),
   );
 }
 
@@ -337,19 +341,64 @@ void main() {
     expect(row('Unread Marvel'), findsOneWidget);
   });
 
+  /// Lets the sidebar finish turning into the rail, or back.
+  Future<void> slide(WidgetTester t) async {
+    await t.pump();
+    await t.pump(DesktopSide.slide);
+    await t.pump();
+  }
+
   shellTest('resizing keeps destination', (t) async {
     await pump(t, nav: NavDestination.library);
     expect(find.byType(DesktopSidebar), findsOneWidget);
     t.view.physicalSize = const Size(800, 800);
-    await t.pump();
+    await slide(t);
     expect(find.byType(DesktopRail), findsOneWidget);
     expect(find.byType(DesktopSidebar), findsNothing);
     final c = ProviderScope.containerOf(t.element(find.byType(DesktopRail)));
     expect(c.read(navigationProvider), NavDestination.library);
     t.view.physicalSize = const Size(1280, 800);
-    await t.pump();
+    await slide(t);
     expect(find.byType(DesktopSidebar), findsOneWidget);
     expect(c.read(navigationProvider), NavDestination.library);
+  });
+
+  shellTest('dragging the window wider builds none of its pages again',
+      (t) async {
+    await pump(t, nav: NavDestination.library);
+    final built = <String>[];
+    debugOnRebuildDirtyWidget =
+        (e, _) => built.add(e.widget.runtimeType.toString());
+    addTearDown(() => debugOnRebuildDirtyWidget = null);
+    for (var w = 1281.0; w <= 1290; w++) {
+      t.view.physicalSize = Size(w, 800);
+      await t.pump();
+    }
+    debugOnRebuildDirtyWidget = null;
+    for (final page in [
+      'AppShell', 'DesktopSidebar', 'DesktopSide', 'LibraryScreen',
+      'MacServerScreen', 'SeriesToolbar', 'SeriesOnShelf', 'ShelfItem',
+    ]) {
+      expect(built, isNot(contains(page)));
+    }
+  });
+
+  shellTest('the sidebar slides, and the page fills in beside it', (t) async {
+    await pump(t, nav: NavDestination.library);
+    double page() => t.getTopLeft(find.byType(IndexedStack).first).dx;
+    expect(page(), desktopSidebarWidth);
+    await t.tap(find.byTooltip('Hide Sidebar (⌃⌘S)'));
+    await t.pump();
+    var last = page();
+    expect(last, desktopSidebarWidth);
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 40));
+      expect(page(), allOf(lessThan(last), greaterThan(DesktopRail.width)));
+      expect(macInkWidth.value, page()); // the title bar goes along
+      last = page();
+    }
+    await slide(t);
+    expect(page(), DesktopRail.width);
   });
 
   shellTest('toggle hides the sidebar and keeps the destination', (t) async {
@@ -357,7 +406,7 @@ void main() {
     final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
     expect(c.read(sidebarVisibleProvider), isTrue);
     c.read(sidebarVisibleProvider.notifier).toggle();
-    await t.pump();
+    await slide(t);
     expect(find.byType(DesktopSidebar), findsNothing);
     expect(find.byType(DesktopRail), findsOneWidget);
     expect(c.read(navigationProvider), NavDestination.library);
@@ -365,7 +414,7 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('mac_sidebar'), isFalse);
     await t.tap(find.byTooltip('Show Sidebar (⌃⌘S)'));
-    await t.pump();
+    await slide(t);
     expect(find.byType(DesktopSidebar), findsOneWidget);
   });
 
@@ -373,7 +422,7 @@ void main() {
     await pump(t);
     final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
     await t.tap(find.byTooltip('Hide Sidebar (⌃⌘S)'));
-    await t.pump();
+    await slide(t);
     for (final (label, dest) in [
       ('Series', NavDestination.library),
       ('Inbox', NavDestination.review),
@@ -391,7 +440,7 @@ void main() {
   shellTest('a narrow window has the rail, with no way to widen it', (t) async {
     await pump(t);
     t.view.physicalSize = const Size(800, 640);
-    await t.pump();
+    await slide(t);
     expect(find.byType(DesktopRail), findsOneWidget);
     expect(find.byTooltip('Show Sidebar (⌃⌘S)'), findsNothing);
     expect(find.byTooltip('Hide Sidebar (⌃⌘S)'), findsNothing);
@@ -403,17 +452,17 @@ void main() {
     await pump(t);
     final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
     c.read(sidebarVisibleProvider.notifier).toggle();
-    await t.pump();
+    await slide(t);
     final before = t.element(find.byType(IndexedStack).first);
     final screenBefore = t.state(find.byType(LibraryScreen, skipOffstage: false));
     t.view.physicalSize = const Size(800, 800);
-    await t.pump();
+    await slide(t);
     expect(find.byType(DesktopRail), findsOneWidget);
     expect(t.element(find.byType(IndexedStack).first), same(before));
     expect(t.state(find.byType(LibraryScreen, skipOffstage: false)),
         same(screenBefore));
     t.view.physicalSize = const Size(1280, 800);
-    await t.pump();
+    await slide(t);
     expect(t.element(find.byType(IndexedStack).first), same(before));
   });
 

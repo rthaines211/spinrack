@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +16,7 @@ import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/series_shelves.dart';
+import '../widgets/shelf_grid.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
@@ -585,14 +588,26 @@ class _JustIn extends ConsumerWidget {
         const SizedBox(height: 18),
         const ShopHeading('Just in'),
         const SizedBox(height: 10),
-        Shelf(cover: fit.cover, gap: 14, items: [
-          for (final s in series.take(fit.count))
-            SeriesOnShelf(
-                key: ValueKey('just-in-${s.id}'),
-                series: s,
-                width: fit.cover,
-                labelled: false),
-        ]),
+        // One shelf of them: it doesn't scroll by itself.
+        CustomScrollView(
+          shrinkWrap: true,
+          primary: false,
+          physics: const NeverScrollableScrollPhysics(),
+          clipBehavior: Clip.none,
+          slivers: [
+            ShelfGrid(
+              target: 72,
+              gap: 14,
+              rowGap: 0,
+              labelled: false,
+              itemCount: math.min(fit.count, series.length),
+              itemBuilder: (_, i) => SeriesOnShelf(
+                  key: ValueKey('just-in-${series[i].id}'),
+                  series: series[i],
+                  labelled: false),
+            ),
+          ],
+        ),
       ],
     );
   }
