@@ -14,6 +14,7 @@ MacServerStatus macStatus({
   String detail = '',
   String? problem,
   int? suggestedPort,
+  bool loginNeedsApproval = false,
 }) =>
     MacServerStatus(
       state: state,
@@ -25,6 +26,7 @@ MacServerStatus macStatus({
       scanned: scanned,
       total: total,
       launchAtLogin: false,
+      loginNeedsApproval: loginNeedsApproval,
       suggestedPort: suggestedPort,
       problem: problem,
     );
@@ -113,6 +115,13 @@ class FakeMacServer extends MacServer {
 
   @override
   Future<void> setPort(int port) async => calls.add('setPort $port');
+
+  @override
+  Future<void> openSettings(MacSettingsPane pane) async =>
+      calls.add('settings ${pane.name}');
+
+  @override
+  Future<void> revealInFinder(String path) async => calls.add('reveal $path');
 
   @override
   Future<void> closeWindow() async => calls.add('close');

@@ -60,6 +60,10 @@ class _Mac extends MacServer {
   Future<void> setLaunchAtLogin(bool on) => _call('launch $on');
   @override
   Future<void> setAnnounced(bool on) => _call('announce $on');
+
+  @override
+  Future<void> openSettings(MacSettingsPane pane) =>
+      _call('settings ${pane.name}');
   @override
   Future<void> chooseMatchingData() => _call('choose');
   @override
@@ -245,6 +249,7 @@ void main() {
       {String state = 'running',
       String? matchingData,
       bool hasKey = false,
+      bool loginNeedsApproval = false,
       MacReadingServer reading = const MacReadingServer(),
       _Homelab? homelab,
       double width = 1000,
@@ -275,6 +280,7 @@ void main() {
               'port': 18081,
               'password': 'old-pw',
               'matchingData': matchingData,
+              'loginNeedsApproval': loginNeedsApproval,
             }))),
       ],
       child: const MaterialApp(home: MacSettingsScreen()),
@@ -371,6 +377,17 @@ void main() {
     expect(c.read(schemeProvider), SchemeId.oledBlack);
     expect(find.bySemanticsLabel('comic red accent'), findsOneWidget);
     h.dispose();
+  });
+
+  testWidgets('a login item macOS holds up says so, and opens the setting',
+      (t) async {
+    final (mac, _, _) = await pump(t, loginNeedsApproval: true);
+    expect(t.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    expect(find.textContaining('macOS is waiting for you'), findsOneWidget);
+    await t.tap(find.text('Open Login Items'));
+    expect(mac.calls, ['settings login']);
+    await t.tap(find.byType(Checkbox));
+    expect(mac.calls.last, 'launch false');
   });
 
   testWidgets('macOS refusing the login item shows why', (t) async {

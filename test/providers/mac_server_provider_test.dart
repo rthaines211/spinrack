@@ -184,6 +184,30 @@ void main() {
       expect(api.scans, 2);
     });
 
+    test('a folder macOS now lets LCS read is scanned', () async {
+      final api = _Api();
+      Map<String, Object?> status(String? denied) => {
+            ...statusMap(folders: ['/a']),
+            'folders': [
+              {
+                'path': '/a',
+                'online': true,
+                'denied': denied,
+                'hasComics': denied == null
+              },
+            ],
+          };
+      final c = await _container(status('privacy'),
+          api: api,
+          saved: {'mac_scanned_folders': ['/a']});
+      await _settle(c);
+      expect(api.scans, 0);
+      await _push(c, status(null));
+      expect(api.scans, 1);
+      await _push(c, status(null));
+      expect(api.scans, 1);
+    });
+
     test('made while the server was off scans at the next launch', () async {
       final api = _Api();
       final c = await _container(statusMap(folders: ['/A']), api: api, saved: {

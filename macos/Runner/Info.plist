@@ -56,6 +56,20 @@
 	<array>
 		<string>_lcs-comics._tcp</string>
 	</array>
+	<!-- What macOS shows under its own question. It asks the first time LCS reads a comics
+	     folder in one of these places. -->
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Your comics folder is in Documents. LCS needs to read it so you can read those comics on your iPad.</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Your comics folder is on the Desktop. LCS needs to read it so you can read those comics on your iPad.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Your comics folder is in Downloads. LCS needs to read it so you can read those comics on your iPad.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Your comics are on an external drive. LCS needs to read it so you can read those comics on your iPad.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Your comics are on a network drive. LCS needs to read it so you can read those comics on your iPad.</string>
+	<key>NSFileProviderDomainUsageDescription</key>
+	<string>Your comics are in a cloud drive. LCS needs to read it so you can read those comics on your iPad.</string>
 	<!-- Sparkle (Updater.swift). The feed is an asset of the newest LCS release; installed
 	     copies keep this address, so it can't change. -->
 	<key>SUFeedURL</key>

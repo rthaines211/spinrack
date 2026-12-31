@@ -1,10 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/platform.dart';
 import '../models/server_source.dart';
+import '../services/connection_check.dart';
 import '../services/mac_server.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
@@ -71,6 +73,7 @@ class MacServerNotifier extends Notifier<MacServerStatus?> {
 
   void _apply(MacServerStatus status) {
     if (!ref.mounted) return;
+    final before = state;
     final scannedBefore = state?.lastScan;
     state = status;
     final own = _ownSource();
@@ -91,6 +94,15 @@ class MacServerNotifier extends Notifier<MacServerStatus?> {
           .read(syncEngineProvider)
           ?.sync()
           .catchError((Object e) => debugPrint('sync after a scan: $e')));
+    }
+    // A folder that was refused can be read now: its comics shouldn't wait for
+    // the next scan.
+    bool opened(MacFolder f) =>
+        f.denied == null &&
+        f.hasComics == true &&
+        before!.folders.any((b) => b.path == f.path && b.denied != null);
+    if (before != null && status.folders.any(opened)) {
+      unawaited(ref.read(scanStatusProvider.notifier).startScan());
     }
   }
 
@@ -149,6 +161,22 @@ class MacServerNotifier extends Notifier<MacServerStatus?> {
 
 final macServerProvider =
     NotifierProvider<MacServerNotifier, MacServerStatus?>(MacServerNotifier.new);
+
+/// Whether macOS's firewall keeps other devices from the server. Looked at when
+/// the server starts, and on coming back from System Settings. False when macOS
+/// doesn't say.
+final macFirewallBlocksProvider = FutureProvider<bool>((ref) async {
+  final up = ref.watch(macServerProvider.select((s) => s?.isUp ?? false));
+  if (!up) return false;
+  final back = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(back.dispose);
+  try {
+    return firewallBlocks(await ref.watch(macServerClientProvider).firewall());
+  } catch (e) {
+    debugPrint('firewall not read: $e');
+    return false;
+  }
+}, retry: (_, _) => null);
 
 /// Whether a ComicVine API key is saved. Invalidate it after changing the key.
 final macHasKeyProvider = FutureProvider<bool>(

@@ -423,13 +423,24 @@ class _Section extends ConsumerWidget {
 
     final rows = switch (section) {
       SettingsSection.general => [
-          _Row(label: 'Startup', trailing: [
-            _Check(
-              label: 'Start $appName when I log in',
-              value: s?.launchAtLogin ?? false,
-              onChanged: (on) => _run(context, () => mac.setLaunchAtLogin(on)),
-            ),
-          ]),
+          _Row(
+              label: 'Startup',
+              sub: s?.loginNeedsApproval ?? false
+                  ? 'macOS is waiting for you to allow this. Turn on LCS in '
+                      'Login Items.'
+                  : null,
+              trailing: [
+                _Check(
+                  label: 'Start $appName when I log in',
+                  value: (s?.launchAtLogin ?? false) ||
+                      (s?.loginNeedsApproval ?? false),
+                  onChanged: (on) =>
+                      _run(context, () => mac.setLaunchAtLogin(on)),
+                ),
+                if (s?.loginNeedsApproval ?? false)
+                  ShopButton('Open Login Items',
+                      onPressed: () => mac.openSettings(MacSettingsPane.login)),
+              ]),
           _Choice(
             label: 'Theme',
             value: ref.watch(schemeProvider),
