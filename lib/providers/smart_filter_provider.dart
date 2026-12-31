@@ -1,7 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/platform.dart';
 import '../models/series.dart';
 import '../models/smart_filter.dart';
+import '../services/mirror/library_view.dart';
+import '../services/mirror/mirror_database.dart' show MirrorSeries;
+import '../services/mirror/sync_progress.dart' show SyncStage;
+import 'app_breadcrumbs.dart';
+import 'library_provider.dart';
 import 'lock_provider.dart';
+import 'mirror_provider.dart';
 import 'providers.dart';
 
 final smartFilterListProvider =
@@ -16,10 +25,57 @@ final smartFilterSeriesProvider =
     FutureProvider.autoDispose.family<List<Series>, int>((ref, filterId) async {
   final hidden = ref.watch(hiddenSeriesProvider);
   final client = ref.watch(apiClientProvider);
+  if (isMac) _followReading(ref);
   final found = await client.fetchSmartFilterSeries(filterId);
   return hidden.isEmpty
       ? found
       : found.where((s) => !hidden.covers(s)).toList();
+});
+
+/// Asks the server for the list again after something was read, marked or
+/// synced; what it shows stays until the answer is here. Page turns wait for
+/// the reader to close: nobody sees the list behind it.
+void _followReading(Ref ref) {
+  Timer? timer;
+  void soon() {
+    timer?.cancel();
+    timer = Timer(const Duration(milliseconds: 300), () {
+      // The reader closing comes back here.
+      if (ref.read(appBreadcrumbsProvider).comicId == null) {
+        ref.invalidateSelf();
+      }
+    });
+  }
+
+  ref.onDispose(() => timer?.cancel());
+  ref.listen(progressSavedProvider, (_, _) => soon());
+  ref.listen(appBreadcrumbsProvider.select((b) => b.comicId), (was, now) {
+    if (was != null && now == null) soon();
+  });
+  ref.listen(syncProgressProvider.select((p) => p.stage == SyncStage.done),
+      (_, done) {
+    if (done) soon();
+  });
+}
+
+/// A smart list as the Library shows it. On the Mac its Sort, Filter and
+/// Search work in the list too; reading status is the list's own business.
+final shownSmartFilterProvider =
+    Provider.autoDispose.family<AsyncValue<List<Series>>, int>((ref, id) {
+  final found = ref.watch(smartFilterSeriesProvider(id));
+  final list = found.value;
+  // With a list, one that couldn't be asked for again keeps showing.
+  if (!isMac || list == null) return found;
+  final filter = ref.watch(libraryFilterProvider).copyWith(status: 'all');
+  // The app's own copy of each series knows more than the answer does: when it
+  // was added and last read, and the details from its match.
+  final known = {
+    for (final m in ref.watch(mirrorLibraryProvider).value ??
+        const <MirrorSeries>[])
+      m.series.id: m,
+  };
+  return AsyncData(applyLibraryFilter(
+      [for (final s in list) known[s.id] ?? MirrorSeries(series: s)], filter));
 });
 
 class SmartFilterNotifier extends Notifier<AsyncValue<void>> {
@@ -37,6 +93,7 @@ class SmartFilterNotifier extends Notifier<AsyncValue<void>> {
     final client = ref.read(apiClientProvider);
     await client.updateSmartFilter(id, filter);
     ref.invalidate(smartFilterListProvider);
+    if (isMac) ref.invalidate(smartFilterSeriesProvider(id)); // new rules
   }
 
   Future<void> delete(int id) async {

@@ -1,6 +1,7 @@
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/models/smart_filter.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/collection_provider.dart';
@@ -44,6 +45,13 @@ class _FakeApi extends ApiClient {
   _FakeApi() : super(baseUrl: 'http://t', deviceId: 'd');
   @override
   Future<ScanStatus> getScanStatus() async => const ScanStatus();
+  @override
+  Future<List<SmartFilter>> fetchSmartFilters() async => const [];
+  @override
+  Future<List<Series>> fetchSmartFilterSeries(int id) async => [
+        for (final name in ['Akira', 'Bone', 'Saga'])
+          Series.fromJson({'id': name, 'name': name, 'cover_url': ''}),
+      ];
 }
 
 void main() {
@@ -64,6 +72,7 @@ void main() {
       apiClientProvider.overrideWithValue(_FakeApi()),
       macServerProvider.overrideWith(() => _Mac(state)),
       syncEngineProvider.overrideWithValue(null),
+      mirrorLibraryProvider.overrideWith((ref) => Stream.value(const [])),
       libraryProvider.overrideWith((ref) => Stream.value([
             Series.fromJson({'id': 's1', 'name': 'Saga', 'cover_url': ''}),
             for (var i = 2; i <= count; i++)
@@ -170,6 +179,31 @@ void main() {
     c.read(activeCollectionProvider.notifier).select(99); // since deleted
     await t.pump();
     expect(find.text('Collection'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('search and sort work in a smart list, and the count follows',
+      (t) async {
+    await pumpLibrary(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    c.read(librarySmartFilterProvider.notifier).select(1);
+    await t.pump();
+    await t.pump();
+    Iterable<String> shown() =>
+        t.widgetList<SeriesOnShelf>(find.byType(SeriesOnShelf)).map((s) => s.series.name);
+    expect(shown(), ['Akira', 'Bone', 'Saga']);
+    expect(find.text('3'), findsOneWidget);
+    c.read(libraryFilterProvider.notifier).setOrder('desc');
+    await t.pump();
+    expect(shown(), ['Saga', 'Bone', 'Akira']);
+    await t.enterText(find.byType(TextField), 'bo');
+    await t.pump();
+    expect(shown(), ['Bone']);
+    expect(find.text('1'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'zzz');
+    await t.pump();
+    expect(find.text('No series in this list match the current filters.'),
+        findsOneWidget);
     await t.pumpWidget(const SizedBox());
   });
 

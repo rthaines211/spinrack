@@ -208,7 +208,15 @@ class ViewsPillRow extends ConsumerWidget {
               onTap: () async {
                 Navigator.pop(ctx);
                 HapticFeedback.mediumImpact();
-                await ref.read(smartFilterNotifierProvider.notifier).delete(sf.id);
+                final messenger = ScaffoldMessenger.of(context);
+                try {
+                  await ref.read(smartFilterNotifierProvider.notifier).delete(sf.id);
+                } catch (_) {
+                  if (!isMac) rethrow;
+                  messenger.showSnackBar(const SnackBar(
+                      content: Text("Couldn't delete it. Try again.")));
+                  return;
+                }
                 final current = ref.read(librarySmartFilterProvider);
                 if (current == 'smart:${sf.id}') {
                   ref.read(librarySmartFilterProvider.notifier).clear();

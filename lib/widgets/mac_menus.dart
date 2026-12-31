@@ -201,7 +201,7 @@ MacMenuActions macMenuActions(WidgetRef ref) {
       privacy: () => _inFront(openMacPrivacy),
       licenses: () => _inFront(openMacLicenses),
       scanCode: () => _inFront(showScanCode),
-      addFolder: () => ref.read(macServerClientProvider).addFolder(),
+      addFolder: () => _inFront(addComicsFolder),
       newCollection: organizes ? () => _atRoot() ? _inFront(newCollection) : null : null,
       newSmartList: organizes ? _newSmartList : null,
       back: ref.watch(macHistoryProvider.select((h) => h.back.isNotEmpty))

@@ -94,6 +94,7 @@ Widget _host(SharedPreferences prefs,
       reviewCountProvider.overrideWithValue(12),
       navigationProvider.overrideWith(() => _Nav(nav)),
       collectionsProvider.overrideWith(() => _Collections()),
+      smartFilterNotifierProvider.overrideWith(_NoDelete.new),
       smartFilterListProvider.overrideWith((ref) async => [
             SmartFilter(
               id: 4,
@@ -112,6 +113,11 @@ Widget _host(SharedPreferences prefs,
       home: const AppShell(),
     ),
   );
+}
+
+class _NoDelete extends SmartFilterNotifier {
+  @override
+  Future<void> delete(int id) async => throw Exception('off');
 }
 
 class _Online extends ConnectivityNotifier {
@@ -339,6 +345,28 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
     expect(row('Unread Marvel'), findsOneWidget);
+  });
+
+  shellTest('a smart list that could not be deleted stays, and it says so',
+      (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    c.read(librarySmartFilterProvider.notifier).select(4);
+    Future<void> settle() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+    }
+
+    await t.tap(row('Unread Marvel'), buttons: kSecondaryButton);
+    await settle();
+    await t.tap(find.text('Delete…'));
+    await settle();
+    await t.tap(find.text('Delete'));
+    await settle();
+    await settle();
+    expect(find.text("Couldn't delete it. Try again."), findsOneWidget);
+    expect(row('Unread Marvel'), findsOneWidget);
+    expect(c.read(librarySmartFilterProvider), 'smart:4');
   });
 
   /// Lets the sidebar finish turning into the rail, or back.

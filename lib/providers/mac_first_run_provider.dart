@@ -9,8 +9,14 @@ import 'providers.dart';
 
 const macFirstRunDonePref = 'mac_first_run_done';
 
+/// The step first run is on, kept until it's done.
+const macFirstRunStepPref = 'mac_first_run_step';
+
+enum MacFirstRunStep { folders, scan, ipad, metadata }
+
 /// Whether the Mac shows first run: null until the server's first status,
-/// then true at a launch with no comics folders and no [macFirstRunDonePref].
+/// then true at a launch with no comics folders and no [macFirstRunDonePref],
+/// or after one that was quit before the end ([macFirstRunStepPref]).
 /// Once true it stays true (folders get added during it) until [finish].
 class MacFirstRunNotifier extends Notifier<bool?> {
   @override
@@ -21,7 +27,7 @@ class MacFirstRunNotifier extends Notifier<bool?> {
     ref.listen<MacServerStatus?>(macServerProvider, (_, s) {
       if (decided || s == null) return;
       decided = true;
-      if (state != true) state = _decide(s);
+      if (state != true) state = _begin(s);
     });
     // ponytail: a status that never comes (channel broken) mustn't leave a
     // blank window; the normal launch path shows what the server says.
@@ -32,15 +38,31 @@ class MacFirstRunNotifier extends Notifier<bool?> {
     final s = ref.read(macServerProvider);
     if (s == null) return null;
     decided = true;
-    return _decide(s);
+    return _begin(s);
   }
 
-  bool _decide(MacServerStatus s) =>
-      ref.read(sharedPrefsProvider).getBool(macFirstRunDonePref) != true &&
-      s.folders.isEmpty;
+  /// Whether first run shows; if so, [step] is where it starts.
+  bool _begin(MacServerStatus s) {
+    final prefs = ref.read(sharedPrefsProvider);
+    if (prefs.getBool(macFirstRunDonePref) == true) return false;
+    // Folders with no step saved: an LCS from before first run.
+    if (s.folders.isNotEmpty) return prefs.containsKey(macFirstRunStepPref);
+    saveStep(MacFirstRunStep.folders);
+    return true;
+  }
+
+  MacFirstRunStep get step =>
+      MacFirstRunStep.values
+          .asNameMap()[ref.read(sharedPrefsProvider).getString(macFirstRunStepPref)] ??
+      MacFirstRunStep.folders;
+
+  void saveStep(MacFirstRunStep step) =>
+      ref.read(sharedPrefsProvider).setString(macFirstRunStepPref, step.name);
 
   void finish() {
-    ref.read(sharedPrefsProvider).setBool(macFirstRunDonePref, true);
+    final prefs = ref.read(sharedPrefsProvider);
+    prefs.setBool(macFirstRunDonePref, true);
+    prefs.remove(macFirstRunStepPref);
     state = false;
   }
 }
