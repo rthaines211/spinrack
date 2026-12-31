@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../config/app_theme.dart';
+import '../config/languages.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/scheme.dart';
 import '../config/string_utils.dart';
@@ -31,20 +32,14 @@ class ImportSheet extends StatelessWidget {
   final bool leaves;
   const ImportSheet({super.key, this.look = false, this.leaves = false});
 
-  static const _files = 'One or more CBZ, CBR, PDF or ePUB files.';
-  static const _folder = 'Copies every comic in it, and in the folders inside '
-      "it, once. Comics you add to it later don't come along. Google Drive and "
-      'OneDrive may only let you choose comics.';
-
   @override
   Widget build(BuildContext context) {
-    final from = 'From this ${LayoutBreakpoint.deviceNoun}, iCloud Drive, '
-        'Dropbox, Google Drive or OneDrive.';
+    final from = context.words.importFrom(LayoutBreakpoint.deviceNoun);
     return look ? _look(context, from) : _plain(context, from);
   }
 
   Widget _look(BuildContext context, String from) => LookSheet(
-        title: 'Import comics',
+        title: context.words.importComics,
         subtitle: from,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -52,23 +47,22 @@ class ImportSheet extends StatelessWidget {
             if (leaves) ...[
               const SizedBox(height: 8),
               Text(
-                  'They stay on this ${LayoutBreakpoint.deviceNoun}, apart '
-                  'from your server, and the Library switches to them. '
                   // An iPad has no More: Settings is on its rail.
-                  'To go back, open '
-                  '${LayoutBreakpoint.isTablet(context) ? 'Settings' : 'More'}, '
-                  'then Servers.',
+                  (LayoutBreakpoint.isTablet(context)
+                      ? context.words.importLeavesPad
+                      : context.words.importLeavesPhone)(
+                      LayoutBreakpoint.deviceNoun),
                   style: TextStyle(
                       fontSize: 15.5, height: 1.35, color: context.scheme.tx)),
             ],
             const SizedBox(height: 8),
-            LookChoice('Choose comics',
-                line: _files,
+            LookChoice(context.words.importChoose,
+                line: context.words.importChooseLine,
                 main: true,
                 onTap: () => Navigator.pop(context, ImportFrom.files)),
             const SizedBox(height: 10),
-            LookChoice('Import a whole folder',
-                line: _folder,
+            LookChoice(context.words.importFolder,
+                line: context.words.importFolderLine,
                 onTap: () => Navigator.pop(context, ImportFrom.folder)),
             const SizedBox(height: 6),
             _help(context, 0),
@@ -95,7 +89,7 @@ class ImportSheet extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Text('Import comics',
+              child: Text(context.words.importComics,
                   style: AppTheme.titleMedium.copyWith(color: scheme.tx)),
             ),
             const SizedBox(height: 4),
@@ -105,9 +99,9 @@ class ImportSheet extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             choice(ImportFrom.files, Icons.auto_stories_outlined,
-                'Choose comics', _files),
-            choice(ImportFrom.folder, Icons.folder_outlined, 'Import a whole folder',
-                _folder),
+                context.words.importChoose, context.words.importChooseLine),
+            choice(ImportFrom.folder, Icons.folder_outlined,
+                context.words.importFolder, context.words.importFolderLine),
             _help(context, 20),
           ],
         ),
@@ -127,15 +121,15 @@ class ImportSheet extends StatelessWidget {
         expandedCrossAxisAlignment: CrossAxisAlignment.start,
         iconColor: scheme.t2,
         collapsedIconColor: scheme.t2,
-        title: Text("Don't see your cloud in Files?",
+        title: Text(context.words.cloudHelp,
             style: TextStyle(fontSize: 15, color: scheme.t2)),
         children: [
-          for (final step in const [
-            '1. Install its app and sign in.',
-            '2. Open the Files app, then Browse.',
-            '3. Tap the More button (three dots), then Edit.',
-            '4. Turn your cloud on and tap Done.',
-            'Dropbox stays hidden while its app has a passcode.',
+          for (final step in [
+            context.words.cloudHelp1,
+            context.words.cloudHelp2,
+            context.words.cloudHelp3,
+            context.words.cloudHelp4,
+            context.words.cloudHelp5,
           ])
             Padding(
               padding: const EdgeInsets.only(bottom: 6),

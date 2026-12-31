@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_theme.dart';
 import '../config/flavor.dart';
+import '../config/languages.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
@@ -83,15 +84,12 @@ bool requireProDownloads(
           reason: left == 0
               ? freeDownloadsUsed
               // More than [left] (1 or more), so always plural "issues".
-              : 'This download has ${keys.length} issues, and you have $left '
-                  'free download${left == 1 ? '' : 's'} left. Get Pro to '
-                  'download them all, or download issues one at a time from '
-                  'the list.');
+              : context.words.whyDownloadTooMany(left, keys.length));
       return false;
     case FreeDownload.last:
       showProSheet(context,
           feature: ProFeature.downloads,
-          reason: 'That was your last free download. Pro downloads as many as you like.');
+          reason: context.words.whyDownloadLast);
       return true;
     case FreeDownload.allowed:
       final now = freeDownloadsLeft(prefs);
@@ -100,7 +98,7 @@ bool requireProDownloads(
         ScaffoldMessenger.maybeOf(context)
           ?..removeCurrentSnackBar()
           ..showSnackBar(SnackBar(
-          content: Text('Downloading. $now free download${now == 1 ? '' : 's'} left.'),
+          content: Text(context.words.downloadsLeft(now)),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
         ));
@@ -185,14 +183,14 @@ class _ProSheetState extends ConsumerState<ProSheet> {
   Future<void> _buy() async {
     if (_busy) return;
     _busy = true;
+    final words = context.words;
     final messenger = ScaffoldMessenger.of(context);
     try {
       await ref.read(proProvider.notifier).buy();
     } on StoreUnreachable {
-      _say(messenger,
-          "Couldn't reach $storeName. Check your connection and try again.");
+      _say(messenger, words.proBuyOffline(storeKey));
     } catch (_) {
-      _say(messenger, "Couldn't start the purchase. Try Restore Purchases.");
+      _say(messenger, words.proBuyFailed);
     } finally {
       _busy = false;
     }
@@ -202,14 +200,15 @@ class _ProSheetState extends ConsumerState<ProSheet> {
     if (_busy) return;
     _busy = true;
     // The sheet may close (unlocked) before this ends.
+    final words = context.words;
     final messenger = ScaffoldMessenger.of(context);
     try {
       if (!await ref.read(proProvider.notifier).restoreFromStore()) {
-        _say(messenger, 'No purchase to restore.');
+        _say(messenger, words.proNothingToRestore);
       }
     } catch (_) {
       // No connection, or the sign-in was closed.
-      _say(messenger, "Couldn't check with $storeName. Try again.");
+      _say(messenger, words.proRestoreFailed(storeKey));
     } finally {
       _busy = false;
     }
@@ -219,7 +218,7 @@ class _ProSheetState extends ConsumerState<ProSheet> {
   Widget build(BuildContext context) {
     ref.listen(proProvider, (_, pro) {
       if (!pro || !mounted) return;
-      _say(ScaffoldMessenger.of(context), 'SpinRack Pro is unlocked.');
+      _say(ScaffoldMessenger.of(context), context.words.proNowUnlocked);
       // Already on its way out: a pop would close the page under it.
       if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
     });

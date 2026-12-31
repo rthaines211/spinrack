@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 
+import '../config/languages.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
+import '../config/pro_reasons.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
@@ -13,7 +15,7 @@ import 'guided_zoom_preview.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
 import 'look_wall.dart';
-import 'pro_sheet.dart' show ProFeature, proWaiting;
+import 'pro_sheet.dart' show ProFeature;
 
 /// A page that starts with a wall of covers: over [child] on a phone and an
 /// upright iPad, with the cut between them; beside it on an iPad on its side.
@@ -43,7 +45,7 @@ class LookWallPage extends ConsumerWidget {
             right: 10,
             top: safe.top + 6,
             child: LookIconButton(Icons.close_rounded,
-                label: 'Close', disc: true, onTap: onClose),
+                label: context.words.close, disc: true, onTap: onClose),
           );
     Widget words(double top) => Column(
           mainAxisSize: MainAxisSize.min,
@@ -132,52 +134,52 @@ class LookProPage extends ConsumerWidget {
 
   /// The rows, with what the person was after first. [unlock] is what opens
   /// this device: "Face ID", "Touch ID" or "your passcode".
-  List<(IconData, String, String)> _rows(String unlock) {
+  List<(IconData, String, String)> _rows(AppWords words, String unlock) {
     final rows = {
       ProFeature.zoom: (
         Icons.center_focus_strong_outlined,
-        'Guided zoom',
-        onDevicePanels
-            ? 'Every comic, one panel at a time'
-            : 'Spreads in halves, and panels on LCS',
+        words.proZoom,
+        onDevicePanels ? words.proZoomLine : words.proZoomLineSpreads,
       ),
       if (canLockSeries) ...{
         ProFeature.locks: (
           Icons.lock_rounded,
-          unlock.endsWith('ID') ? '$unlock locks' : 'Passcode locks',
-          'Hide any series until you unlock it',
+          unlock.endsWith('ID')
+              ? words.proLocks(unlock)
+              : words.proLocksPasscode,
+          words.proLocksLine,
         ),
         ProFeature.private: (
           Icons.visibility_off_rounded,
-          'Private reading',
-          'No history and no stats',
+          words.proPrivate,
+          words.proPrivateLine,
         ),
       },
       if (hasWidgets)
         ProFeature.widgets: (
           Icons.widgets_rounded,
-          'Widgets',
-          'For your Home and Lock Screen',
+          words.proWidgets,
+          words.proWidgetsLine,
         ),
       ProFeature.downloads: (
         Icons.download_rounded,
-        'Unlimited downloads',
-        'Take your server comics offline',
+        words.proDownloads,
+        words.proDownloadsLine,
       ),
       ProFeature.stats: (
         Icons.bar_chart_rounded,
-        'Your week as a comic page',
-        'With streaks, hours and history',
+        words.proStats,
+        words.proStatsLine,
       ),
       ProFeature.curl: (
         Icons.menu_book_rounded,
-        'Page curl',
-        'Pages turn like paper',
+        words.proCurl,
+        words.proCurlLine,
       ),
       ProFeature.servers: (
         Icons.dns_rounded,
-        'More than one server',
-        "Home, work, a friend's",
+        words.proServers,
+        words.proServersLine,
       ),
     };
     return [?rows.remove(feature), ...rows.values];
@@ -186,6 +188,7 @@ class LookProPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = context.scheme;
+    final words = context.words;
     final pro = ref.watch(proProvider);
     final unlock = ref.watch(unlockNameProvider).value ?? 'Face ID';
     // The one that people can't picture from its name: first when it is what
@@ -207,7 +210,7 @@ class LookProPage extends ConsumerWidget {
               final item = snap.data;
               if (!pro && item != null) {
                 return LookButton(
-                    label: 'Unlock for ${item.price}',
+                    label: words.proUnlockFor(item.price),
                     colors: highlightStripe(ref),
                     onTap: onBuy);
               }
@@ -216,12 +219,12 @@ class LookProPage extends ConsumerWidget {
                 return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text("Can't reach $storeName. Are you online?",
+                      Text(words.proCantReach(storeKey),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 15, color: s.t2)),
                       const SizedBox(height: 8),
                       LookButton(
-                          label: 'Try again',
+                          label: words.tryAgain,
                           colors: highlightStripe(ref),
                           onTap: onRetry),
                     ]);
@@ -234,8 +237,8 @@ class LookProPage extends ConsumerWidget {
                     BoxDecoration(border: Border.all(color: s.t2, width: 2)),
                 child: Text(
                     pro
-                        ? 'Unlocked'
-                        : 'Asking $storeName for the price…',
+                        ? words.proUnlocked
+                        : words.proStoreAsking(storeKey),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 16.5,
@@ -249,8 +252,8 @@ class LookProPage extends ConsumerWidget {
               padding: const EdgeInsets.only(top: 8),
               child: Text(
                   ref.watch(proWaitingProvider)
-                      ? proWaiting
-                      : 'Pay once. No subscription, ever.',
+                      ? words.proWaiting
+                      : words.proPayOnce,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: 15,
@@ -260,8 +263,8 @@ class LookProPage extends ConsumerWidget {
           Wrap(
             alignment: WrapAlignment.center,
             children: [
-              LookWord('Restore purchases', onTap: onRestore),
-              LookWord('Not now', onTap: () => Navigator.of(context).pop()),
+              LookWord(words.proRestore, onTap: onRestore),
+              LookWord(words.proNotNow, onTap: () => Navigator.of(context).pop()),
             ],
           ),
         ],
@@ -274,8 +277,9 @@ class LookProPage extends ConsumerWidget {
               child: const LookHeading('SpinRack Pro', fontSize: 48)),
           const SizedBox(height: 3),
           Text(
-              reason ??
-                  'More ways to read, on every ${isAndroid ? 'phone and tablet' : 'iPhone and iPad'} you own.',
+              reason == null
+                  ? words.proIntro(isAndroid ? 'android' : 'apple')
+                  : proReason(words, reason!, unlock: unlock),
               style: TextStyle(
                   fontSize: 16.5,
                   height: 1.35,
@@ -284,20 +288,18 @@ class LookProPage extends ConsumerWidget {
           const SizedBox(height: 12),
           if (zoom != null && zoomFirst) ...[zoom, const SizedBox(height: 12)],
           const LookRule(),
-          for (final (icon, title, line) in _rows(unlock))
+          for (final (icon, title, line) in _rows(words, unlock))
             LookRow(title, icon: icon, subtitle: line, onTap: null),
           const SizedBox(height: 12),
           if (zoom != null && !zoomFirst) ...[zoom, const SizedBox(height: 12)],
-          Text(
-              'Always free: reading, importing comics, page cleanup, and '
-              'syncing your place with Komga, Kavita or LCS.',
+          Text(words.proFree,
               style: TextStyle(
                   fontSize: 15,
                   height: 1.35,
                   fontWeight: FontWeight.w500,
                   color: s.tx)),
           const SizedBox(height: 6),
-          Text('One purchase covers every future version.',
+          Text(words.proFuture,
               style: TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
         ],
       ),
