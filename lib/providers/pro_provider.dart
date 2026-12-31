@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/flavor.dart';
 import '../config/platform.dart';
 import '../services/local_import.dart' show sampleComicId;
+import '../services/pro_offers.dart';
 import '../services/pro_store.dart';
 import 'providers.dart';
 
@@ -101,12 +102,17 @@ const zoomTrialLast =
 
 const _trialOfferKey = 'zoom_trial_offer_shown';
 
+/// Whether the end of the free issues has offered Pro already.
+bool zoomTrialOffered(SharedPreferences prefs) =>
+    prefs.getBool(_trialOfferKey) ?? false;
+
 /// True the first time the zoom trial ends (the last free issue finished,
 /// or else the next issue opened): show the paywall that once, a short note
-/// after that.
+/// after that. Not while [mayOffer] says to rest: it then stays due.
 bool takeZoomTrialOffer(SharedPreferences prefs) {
-  if (prefs.getBool(_trialOfferKey) ?? false) return false;
+  if (zoomTrialOffered(prefs) || !mayOffer(prefs)) return false;
   prefs.setBool(_trialOfferKey, true);
+  offerSeen(prefs);
   return true;
 }
 
@@ -142,10 +148,11 @@ const curlTrialLast =
 
 const _curlOfferKey = 'curl_trial_offer_shown';
 
-/// True once: the first time the curl trial ends.
+/// True once: the first time the curl trial ends and [mayOffer] allows it.
 bool takeCurlTrialOffer(SharedPreferences prefs) {
-  if (prefs.getBool(_curlOfferKey) ?? false) return false;
+  if ((prefs.getBool(_curlOfferKey) ?? false) || !mayOffer(prefs)) return false;
   prefs.setBool(_curlOfferKey, true);
+  offerSeen(prefs);
   return true;
 }
 
@@ -153,6 +160,7 @@ bool takeCurlTrialOffer(SharedPreferences prefs) {
 /// shown: [trialExitOffer] does.
 String? trialOfferDue(SharedPreferences prefs, String comicId,
     {required bool zoomOn, required bool curlOn}) {
+  if (!mayOffer(prefs)) return null;
   if (zoomOn &&
       isLastZoomTrialIssue(prefs, comicId) &&
       !(prefs.getBool(_trialOfferKey) ?? false)) {

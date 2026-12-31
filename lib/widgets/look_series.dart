@@ -1633,6 +1633,13 @@ class LookIssueMenu extends ConsumerWidget {
                 subtitle: 'No history, no stats, not on Read',
                 trailing: const ProTag(),
                 onTap: () => then(open)),
+          if (onPrivate != null)
+            SeriesLockRow(
+                seriesId: seriesId,
+                fromIssue: true,
+                then: then,
+                page: page,
+                pageRef: _pageRef(page)),
           if (!read)
             LookRow('Mark as read',
                 icon: Icons.check_rounded, onTap: () => then(() => mark(true))),

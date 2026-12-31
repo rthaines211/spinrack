@@ -481,7 +481,8 @@ class _EndOffer extends StatelessWidget {
                   reason: text,
                   feature: text == curlTrialLast
                       ? ProFeature.curl
-                      : ProFeature.zoom)),
+                      : ProFeature.zoom,
+                  offered: true)),
         ],
       );
 }

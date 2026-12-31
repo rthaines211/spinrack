@@ -9,6 +9,7 @@ import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
+import 'package:comic_reader_app/services/pro_offers.dart';
 import 'package:comic_reader_app/services/pro_store.dart';
 
 class FakeProStore implements ProStore {
@@ -436,7 +437,10 @@ void main() {
       final p = await SharedPreferences.getInstance();
       expect(trialExitOffer(p, 'c', zoomOn: true, curlOn: true), zoomTrialLast);
       expect(p.getBool('curl_trial_offer_shown'), isNull);
-      // The curl offer waits for a later exit.
+      // The curl offer waits for a later exit, and for the limit on offers.
+      expect(trialExitOffer(p, 'c', zoomOn: true, curlOn: true), isNull);
+      offerClock = () => DateTime.now().add(offerRest);
+      addTearDown(() => offerClock = DateTime.now);
       expect(trialExitOffer(p, 'c', zoomOn: true, curlOn: true), curlTrialLast);
       expect(trialExitOffer(p, 'c', zoomOn: true, curlOn: true), isNull);
     });

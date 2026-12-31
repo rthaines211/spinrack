@@ -311,6 +311,23 @@ void main() {
     });
   });
 
+  for (final look in [true, false]) {
+    testWidgets('an issue can lock its whole series (new look: $look)',
+        (t) async {
+      newLook = look;
+      await pump(t, const SeriesDetailScreen(seriesId: 'saga'),
+          size: const Size(700, 1400));
+      final issue = find.byType(look ? LookIssueTile : IssueListRow).first;
+      await t.ensureVisible(issue);
+      await t.longPress(issue);
+      await settle(t);
+      await t.tap(find.text('Lock the whole series'));
+      await settle(t);
+      expect(c.read(seriesLocksProvider).ids, _saga);
+      await done(t);
+    });
+  }
+
   group('the Library itself', () {
     for (final look in [true, false]) {
       testWidgets('hold, lock, gone, Face ID, back (new look: $look)',

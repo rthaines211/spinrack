@@ -16,6 +16,7 @@ import 'look_controls.dart';
 import 'look_theme.dart';
 import 'metadata_edit_sheet.dart';
 import 'rename_preview_sheet.dart';
+import 'series_lock.dart';
 
 /// Shows the long-press action sheet for an issue (mark read/unread, rename).
 void showIssueActionSheet({
@@ -65,6 +66,18 @@ void showIssueActionSheet({
                 onPrivate();
               },
             ),
+          if (onPrivate != null)
+            Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SeriesLockRow(
+                    seriesId: seriesId,
+                    fromIssue: true,
+                    then: (act) {
+                      Navigator.pop(ctx);
+                      act();
+                    },
+                    page: context,
+                    pageRef: ref)),
           if (issue.status != 'completed')
             ListTile(
               leading: const Icon(Icons.check_circle, color: AppTheme.green),

@@ -18,6 +18,7 @@ import '../providers/providers.dart';
 import '../providers/source_provider.dart';
 import '../widgets/cover_flight_route.dart';
 import '../widgets/look_downloads.dart';
+import '../widgets/pro_sheet.dart';
 import 'reader_screen.dart';
 import '../config/layout_breakpoint.dart';
 
@@ -113,10 +114,25 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
-                  child: Text(
-                    'No downloads yet.\nDownload comics from a series page.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: context.scheme.t2),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Text(
+                        takeAlong(ref) ??
+                            'No downloads yet.\nDownload comics from a '
+                                'series page.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: context.scheme.t2),
+                      ),
+                      if (takeAlong(ref) != null)
+                        TextButton(
+                          onPressed: () => showProSheet(context,
+                              reason: 'Take your comics anywhere, with no '
+                                  'internet.',
+                              feature: ProFeature.downloads),
+                          child: const Text('See SpinRack Pro'),
+                        ),
+                    ]),
                   ),
                 ),
               ),

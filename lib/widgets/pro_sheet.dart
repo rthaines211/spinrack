@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_theme.dart';
 import '../config/flavor.dart';
@@ -10,14 +9,18 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
+import '../providers/connectivity_provider.dart';
 import '../services/device_lock.dart';
-import '../services/review_prompt.dart';
+import '../services/pro_offers.dart';
 import '../providers/new_look_provider.dart';
 import '../services/widgets/widget_store.dart' show hasWidgets;
+import '../providers/stats_provider.dart';
 import 'guided_zoom_preview.dart';
 import 'look_parts.dart' show LookTag;
 import 'look_pro.dart';
 import 'look_theme.dart';
+
+export '../services/pro_offers.dart' show ProFeature;
 
 /// The picture shows panel by panel, which needs the on-device panel model
 /// (Gutter servers aside); Android has none yet.
@@ -36,9 +39,6 @@ List<(IconData, String)> get _features => [
     (Icons.lock_outline, 'Locked series and private reading'),
   if (hasWidgets) (Icons.widgets_outlined, 'Home and Lock Screen widgets'),
 ];
-
-/// What Pro unlocks, in the order its page lists them.
-enum ProFeature { zoom, locks, private, widgets, downloads, stats, curl, servers }
 
 /// "Pro" beside what a tap would sell, so that the Pro page is no surprise.
 /// Nothing once Pro is unlocked.
@@ -69,8 +69,8 @@ const freeDownloadsUsed =
 
 /// Downloads without Pro: [freeDownloads] are free, then the paywall. True
 /// when the download of [keys] (source id + comic id each) may go ahead.
-/// The last free one opens the paywall right after it starts; the others
-/// say how many are left.
+/// The last free one opens the paywall right after it starts, unless an offer
+/// was seen lately ([mayOffer]); the others say how many are left.
 bool requireProDownloads(
     BuildContext context, WidgetRef ref, Iterable<String> keys) {
   if (ref.read(proProvider)) return true;
@@ -88,12 +88,13 @@ bool requireProDownloads(
                   'download them all, or download issues one at a time from '
                   'the list.');
       return false;
-    case FreeDownload.last:
+    case FreeDownload.last when mayOffer(prefs):
       showProSheet(context,
+          offered: true,
           feature: ProFeature.downloads,
           reason: 'That was your last free download. Pro downloads as many as you like.');
       return true;
-    case FreeDownload.allowed:
+    case FreeDownload.last || FreeDownload.allowed:
       final now = freeDownloadsLeft(prefs);
       fetchPriceEarly(ref);
       if (now < left) {
@@ -101,7 +102,9 @@ bool requireProDownloads(
         ScaffoldMessenger.maybeOf(context)
           ?..removeCurrentSnackBar()
           ..showSnackBar(SnackBar(
-          content: Text('Downloading. $now free download${now == 1 ? '' : 's'} left.'),
+          content: Text(now == 0
+              ? 'Downloading. That was your last free download.'
+              : 'Downloading. $now free download${now == 1 ? '' : 's'} left.'),
           behavior: SnackBarBehavior.floating,
           duration: const Duration(seconds: 2),
         ));
@@ -110,38 +113,99 @@ bool requireProDownloads(
   }
 }
 
-/// Finished issues before the general Pro offer: one after the first rating
-/// ask, so the two don't land on the same issue.
-const finishOfferAfter = 3;
-
-const _finishOfferKey = 'pro_offer_after_finish_shown';
-
-/// Once, without Pro: true on a finished-issue exit from the 3rd finish on,
-/// when the rating prompt didn't just show. Marks the offer as shown.
-bool takeFinishOffer(SharedPreferences prefs, {required bool pro}) {
-  if (!isStore || pro) return false;
-  if (prefs.getBool(_finishOfferKey) ?? false) return false;
-  if (ReviewPrompt.finishedCount(prefs) < finishOfferAfter) return false;
-  prefs.setBool(_finishOfferKey, true);
-  return true;
-}
-
 /// Asks for the price now when the next Pro offer is near: a free try that is
 /// nearly over, or one finished issue to go to the general offer.
 void fetchPriceEarly(WidgetRef ref) {
   if (!isStore || ref.read(proProvider)) return;
   final prefs = ref.read(sharedPrefsProvider);
-  if (trialNearlyOver(prefs) ||
-      (ReviewPrompt.finishedCount(prefs) >= finishOfferAfter - 1 &&
-          !(prefs.getBool(_finishOfferKey) ?? false))) {
+  if (trialNearlyOver(prefs) || finishOfferNear(prefs)) {
     ref.read(proProvider.notifier).fetchPriceEarly();
   }
 }
 
+/// Offers Pro on the way out of a finished comic, from the app's own
+/// navigator ([host]): the Pro page, or a note that leads to it. It names the
+/// feature that fits what the person does.
+Future<void> showFinishOffer(BuildContext host, FinishOffer offer,
+    {required int finished}) async {
+  final container = ProviderScope.containerOf(host, listen: false);
+  final prefs = container.read(sharedPrefsProvider);
+  final feature = finishFeature(prefs, offer,
+      server: !container.read(isLocalSourceProvider),
+      days: await _readingDays(container),
+      zoomOffered: zoomTrialOffered(prefs));
+  if (!host.mounted) return;
+  final reason =
+      "You've finished $finished comics in $appName. ${proLine(feature)}";
+  Future<void> open() => showProSheet(host,
+      useRootNavigator: true, reason: reason, feature: feature, offered: true);
+  if (offer == FinishOffer.page) return open();
+  ScaffoldMessenger.maybeOf(host)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(
+      content: Text(reason),
+      behavior: SnackBarBehavior.floating,
+      duration: const Duration(seconds: 8),
+      persist: false,
+      action: SnackBarAction(
+          label: 'See Pro',
+          onPressed: () {
+            if (host.mounted) open();
+          }),
+    ));
+}
+
+/// On how many of the last seven days something was read; 0 when a server
+/// doesn't say in time.
+Future<int> _readingDays(ProviderContainer container) async {
+  final sub = container.listen(recentSessionsProvider.future, (_, _) {});
+  try {
+    final sessions = await sub.read().timeout(const Duration(seconds: 1));
+    final now = DateTime.now();
+    final since = DateTime(now.year, now.month, now.day - 6);
+    return {
+      for (final s in sessions)
+        if (s.startedAt.toLocal() case final d when !d.isBefore(since))
+          (d.year, d.month, d.day),
+    }.length;
+  } catch (_) {
+    return 0;
+  } finally {
+    sub.close();
+  }
+}
+
+/// Offline with nothing on the device: what downloads are for, while it can be
+/// felt. Null with Pro, or where nothing can be downloaded.
+String? takeAlong(WidgetRef ref) {
+  if (ref.watch(proProvider) ||
+      ref.watch(connectivityProvider) ||
+      ref.watch(isLocalSourceProvider)) {
+    return null;
+  }
+  final left = freeDownloadsLeft(ref.watch(sharedPrefsProvider));
+  return "Your server is out of reach. Next time you're connected, download "
+      'comics from a series page and they open anywhere. '
+      '${left == 0 ? '' : left == 1 ? 'One more is free. ' : 'Your '
+          '${left == freeDownloads ? 'first' : 'next'} $left are free. '}'
+      'Pro downloads as many as you like.';
+}
+
 /// The Pro page. [feature], what the person was after, comes first on it.
+/// [offered]: the app opened it by itself, so ask [mayOffer] first.
 Future<void> showProSheet(BuildContext context,
-        {String? reason, ProFeature? feature, bool useRootNavigator = false, bool buyNow = false}) =>
-    lookOn(context)
+    {String? reason,
+    ProFeature? feature,
+    bool useRootNavigator = false,
+    bool buyNow = false,
+    bool offered = false}) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  if (isStore && !container.read(proProvider)) {
+    final prefs = container.read(sharedPrefsProvider);
+    offerSeen(prefs);
+    if (!offered && feature != null) noteWanted(prefs, feature);
+  }
+  return lookOn(context)
         ? Navigator.of(context, rootNavigator: useRootNavigator)
             .push(MaterialPageRoute<void>(
             fullscreenDialog: true,
@@ -155,6 +219,7 @@ Future<void> showProSheet(BuildContext context,
       backgroundColor: context.scheme.s2,
       builder: (_) => ProSheet(reason: reason, feature: feature, buyNow: buyNow),
     );
+}
 
 /// The one-time Pro unlock: features, price, Buy and Restore Purchases.
 /// Closes itself once Pro unlocks.

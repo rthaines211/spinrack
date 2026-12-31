@@ -184,7 +184,12 @@ class LookProPage extends ConsumerWidget {
         "Home, work, a friend's",
       ),
     };
-    return [?rows.remove(feature), ...rows.values];
+    return [
+      ?rows.remove(feature),
+      // Who wants nothing kept is often after hiding a series.
+      if (feature == ProFeature.private) ?rows.remove(ProFeature.locks),
+      ...rows.values,
+    ];
   }
 
   @override
