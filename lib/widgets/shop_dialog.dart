@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../config/layout_breakpoint.dart';
+import '../config/platform.dart';
 import '../config/scheme.dart';
 import 'desktop_sidebar.dart';
 
@@ -13,10 +13,7 @@ Future<T?> showShopDialog<T>(BuildContext context, {required WidgetBuilder build
       builder: (_) => Consumer(
         builder: (context, ref, _) => Padding(
           padding: EdgeInsets.only(
-              left: LayoutBreakpoint.isDesktop(context) &&
-                      ref.watch(sidebarVisibleProvider)
-                  ? desktopSidebarWidth
-                  : 0),
+              left: isMac ? macSidebarWidth(context, ref) : 0),
           // Not the outer context: the dialog's own, so it can pop itself.
           child: Builder(builder: builder),
         ),
@@ -56,3 +53,89 @@ Future<bool> confirmShop(BuildContext context,
       ),
     ) ??
     false;
+
+/// Asks for a name and [save]s it; while that fails it says [failed] and stays
+/// open with what was typed.
+Future<void> askShopName(BuildContext context,
+        {required String title,
+        required String action,
+        required String failed,
+        required Future<void> Function(String name) save,
+        String initial = ''}) =>
+    showShopDialog<void>(
+      context,
+      builder: (_) => _NameDialog(
+          title: title,
+          action: action,
+          failed: failed,
+          save: save,
+          initial: initial),
+    );
+
+class _NameDialog extends StatefulWidget {
+  final String title, action, failed, initial;
+  final Future<void> Function(String name) save;
+  const _NameDialog(
+      {required this.title,
+      required this.action,
+      required this.failed,
+      required this.save,
+      required this.initial});
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final _text = TextEditingController(text: widget.initial)
+    ..selection =
+        TextSelection(baseOffset: 0, extentOffset: widget.initial.length);
+  String? _error;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final name = _text.text.trim();
+    if (_busy) return;
+    if (name.isEmpty) return setState(() => _error = 'Type a name.');
+    setState(() => _busy = true);
+    try {
+      await widget.save(name);
+      if (mounted) Navigator.pop(context);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = widget.failed;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        backgroundColor: context.scheme.s1,
+        title: Text(widget.title),
+        content: SizedBox(
+          width: 320,
+          child: TextField(
+            controller: _text,
+            autofocus: true,
+            style: TextStyle(color: context.scheme.tx),
+            decoration: InputDecoration(labelText: 'Name', errorText: _error),
+            onSubmitted: (_) => _submit(),
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: _busy ? null : _submit, child: Text(widget.action)),
+        ],
+      );
+}

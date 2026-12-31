@@ -66,6 +66,9 @@ class LibraryFilterNotifier extends Notifier<LibraryFilter> {
         clearYearMax: true,
       );
 
+  /// Everything at once: the Mac's arrows, and its links on a series page.
+  void show(LibraryFilter filter) => state = filter;
+
   void reset() => state = const LibraryFilter();
 }
 

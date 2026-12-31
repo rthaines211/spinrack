@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../config/layout_breakpoint.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../providers/mac_first_run_provider.dart';
@@ -39,11 +38,13 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
   void initState() {
     super.initState();
     MacTitleBar.page.addListener(_changed);
+    macInkWidth.addListener(_changed);
   }
 
   @override
   void dispose() {
     MacTitleBar.page.removeListener(_changed);
+    macInkWidth.removeListener(_changed);
     super.dispose();
   }
 
@@ -60,14 +61,13 @@ class _MacTitleBarState extends ConsumerState<MacTitleBar> {
   @override
   Widget build(BuildContext context) {
     final page = MacTitleBar.page.value;
-    final sidebar = page == null &&
-        LayoutBreakpoint.isDesktop(context) &&
-        ref.watch(sidebarVisibleProvider) &&
-        ref.watch(macFirstRunProvider) == false;
+    final sidebar = page == null && ref.watch(macFirstRunProvider) == false;
     final c = ShopColors.watch(ref, context);
     final rest = page == '/reader' ? Colors.black : context.scheme.bg;
     final bar = <String, Object>{
-      'split': sidebar ? desktopSidebarWidth : 0.0,
+      // Along with the sidebar while it slides.
+      'split':
+          sidebar ? macInkWidth.value ?? macSidebarWidth(context, ref) : 0.0,
       'left': c.side.toARGB32(),
       'right': rest.toARGB32(),
       'dark': page == '/reader' || context.scheme.dark,

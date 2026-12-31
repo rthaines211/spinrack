@@ -1,0 +1,143 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+
+import '../config/flavor.dart';
+import '../config/scheme.dart';
+import '../config/shop_colors.dart';
+import '../providers/collection_provider.dart';
+import '../providers/mac_server_provider.dart';
+import '../screens/mac_settings_screen.dart';
+import 'lcs_mark.dart';
+import 'privacy_sheet.dart';
+import 'shop_dialog.dart';
+import 'shop_parts.dart';
+
+// What the Mac's menu bar and its sidebar both open.
+
+/// Whether Settings is in front.
+bool inMacSettings(NavigatorState? nav) {
+  String? front;
+  nav?.popUntil((r) {
+    front = r.settings.name;
+    return true; // only looks: pops nothing
+  });
+  return front == macSettingsRouteName;
+}
+
+/// Opens Settings, unless it's already in front.
+void openMacSettings(BuildContext context) {
+  final nav = Navigator.of(context, rootNavigator: true);
+  if (!inMacSettings(nav)) nav.push(macSettingsRoute());
+}
+
+void openMacPrivacy(BuildContext context) => showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: context.scheme.s2,
+      builder: (_) => const PrivacySheet(),
+    );
+
+void openMacLicenses(BuildContext context) =>
+    showLicensePage(context: context, applicationName: macAppFullName);
+
+/// Where a problem with LCS is reported, as the privacy text says.
+const macProblemUrl = 'https://github.com/rthaines211/spinrack/issues/new';
+
+bool _aboutOpen = false;
+
+/// The version, updates, reporting a problem, and the texts.
+Future<void> openMacAbout(BuildContext context) async {
+  if (_aboutOpen) return;
+  _aboutOpen = true;
+  try {
+    await showShopPanel<void>(context, width: 380, child: const _MacAbout());
+  } finally {
+    _aboutOpen = false;
+  }
+}
+
+class _MacAbout extends ConsumerStatefulWidget {
+  const _MacAbout();
+
+  @override
+  ConsumerState<_MacAbout> createState() => _MacAboutState();
+}
+
+class _MacAboutState extends ConsumerState<_MacAbout> {
+  late final _info = PackageInfo.fromPlatform();
+  bool _copied = false;
+
+  /// The report goes on the clipboard: it is too long for a link, and what is
+  /// sent stays up to the person.
+  Future<void> _report() async {
+    final mac = ref.read(macServerClientProvider);
+    await mac.copyDiagnostics();
+    if (mounted) setState(() => _copied = true);
+    await mac.openUrl(macProblemUrl);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ShopColors.watch(ref, context);
+    final quiet = TextStyle(fontSize: 13, height: 1.4, color: c.t2);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const LcsMark(size: 60, background: Color(0xFF1B1720), radius: 14),
+        const SizedBox(height: 12),
+        ShopHeading(macAppFullName, size: 18),
+        const SizedBox(height: 4),
+        FutureBuilder(
+          future: _info,
+          builder: (_, info) => SelectableText(
+              info.hasData
+                  ? 'Version ${info.data!.version} (${info.data!.buildNumber})'
+                  : ' ',
+              style: quiet),
+        ),
+        const SizedBox(height: 16),
+        ShopButton('Check for Updates…',
+            primary: true,
+            height: 30,
+            onPressed: () =>
+                ref.read(macServerClientProvider).checkForUpdates()),
+        const SizedBox(height: 8),
+        ShopButton('Report a Problem…', height: 30, onPressed: _report),
+        if (_copied) ...[
+          const SizedBox(height: 10),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+                'Your diagnostics are on the clipboard. Paste them into the '
+                'report on GitHub.',
+                textAlign: TextAlign.center,
+                style: quiet),
+          ),
+        ],
+        const SizedBox(height: 16),
+        Divider(height: 1, color: c.hair),
+        const SizedBox(height: 12),
+        Row(children: [
+          ShopLink('Privacy', onTap: () => openMacPrivacy(context)),
+          const SizedBox(width: 16),
+          ShopLink('Licenses', onTap: () => openMacLicenses(context)),
+          const Spacer(),
+          ShopButton('Close', onPressed: () => Navigator.pop(context)),
+        ]),
+      ]),
+    );
+  }
+}
+
+/// Asks for a new collection's name and makes it, with [seriesId] in it.
+Future<void> newCollection(BuildContext context, {String? seriesId}) async {
+  // Neither `ref` nor the page may still be there after the question.
+  final collections = ProviderScope.containerOf(context, listen: false)
+      .read(collectionsProvider.notifier);
+  await askShopName(context,
+      title: 'New Collection',
+      action: 'Create',
+      failed: "Couldn't make the collection. Try again.",
+      save: (name) => collections.create(name: name, seriesId: seriesId));
+}

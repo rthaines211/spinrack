@@ -361,12 +361,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final desktopSeries = desktop ? ref.watch(desktopSeriesProvider) : null;
     final density = ref.watch(gridDensityProvider);
     final look = ref.watch(newLookProvider);
-    final columns = columnsForWidth(
-      MediaQuery.of(context).size.width -
-          (look && tablet ? LookRail.width : 0),
-      density: density,
-      tablet: tablet,
-    );
+    // The desktop's shelves see to it themselves: asking for the window's size
+    // here would build the page again for every point it is dragged.
+    final columns = desktop
+        ? 6 // the placeholders', while it loads
+        : columnsForWidth(
+            MediaQuery.of(context).size.width -
+                (look && tablet ? LookRail.width : 0),
+            density: density,
+            tablet: tablet,
+          );
     // Locked while its panel was open: the panel goes with it.
     ref.listen(hiddenSeriesProvider, (_, hidden) {
       if (hidden.ids.contains(_selectedSeriesId)) {
@@ -374,8 +378,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       }
     });
     ref.listen(locksOpenProvider, (_, open) => _onLocks(open));
+    // The Mac's arrows and links change the search too.
+    ref.listen(libraryFilterProvider.select((f) => f.query), (_, query) {
+      if (_searchController.text != query) _searchController.text = query;
+    });
     // Handoff: detail panel is 40% wide in landscape, 46% in portrait.
-    final panelFraction = LayoutBreakpoint.splitPanelFraction(context);
+    final panelFraction =
+        desktop ? 0.0 : LayoutBreakpoint.splitPanelFraction(context);
 
     return Scaffold(
       backgroundColor: context.scheme.bg,
@@ -594,6 +603,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               SeriesToolbar(
                   search: _searchController,
                   count: _shownCount(libraryAsync, activeCollection, collectionsAsync)),
+              const SeriesFilterChips(),
               if (libraryAsync.value?.isNotEmpty ?? false)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(24, 0, 24, 10),
@@ -756,6 +766,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         ),
       ],
     );
+
+    // The Mac's window is never too short for it.
+    if (LayoutBreakpoint.isDesktop(context)) {
+      _headerPinned = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
+      return Column(children: [header, Expanded(child: scrollView(true))]);
+    }
 
     // Pinned only when the body is tall enough: on phone landscape or with
     // the keyboard up, a fixed header would squeeze the grid to nothing.
