@@ -40,6 +40,23 @@ class SeriesFilesNotifier extends Notifier<bool> {
 final seriesFilesProvider =
     NotifierProvider<SeriesFilesNotifier, bool>(SeriesFilesNotifier.new);
 
+const _iPadLineKey = 'mac_ipad_line';
+
+/// Whether a series page has its line about reading on an iPad; gone for good
+/// once it's hidden.
+class IPadLineNotifier extends Notifier<bool> {
+  @override
+  bool build() => ref.watch(sharedPrefsProvider).getBool(_iPadLineKey) ?? true;
+
+  void hide() {
+    state = false;
+    ref.read(sharedPrefsProvider).setBool(_iPadLineKey, false);
+  }
+}
+
+final iPadLineProvider =
+    NotifierProvider<IPadLineNotifier, bool>(IPadLineNotifier.new);
+
 /// Every series in the library, whatever Series is filtered to.
 final allSeriesProvider = Provider<List<Series>>((ref) => [
       for (final m in ref.watch(mirrorLibraryProvider).value ?? const [])

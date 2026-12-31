@@ -12,9 +12,23 @@ import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/services/reader_intents.dart';
+import 'package:comic_reader_app/widgets/get_spinrack.dart';
+import 'package:comic_reader_app/widgets/mac_actions.dart';
+import 'package:comic_reader_app/widgets/mac_help.dart';
 import 'package:comic_reader_app/widgets/mac_menus.dart';
 import 'package:comic_reader_app/widgets/privacy_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../screens/mac_first_run_fakes.dart';
+
+class _Mac extends FakeMacServer {
+  _Mac() : super(macStatus());
+  final did = <String>[];
+  @override
+  Future<void> copyDiagnostics() async => did.add('diagnostics');
+  @override
+  Future<void> openUrl(String url) async => did.add(url);
+}
 
 class _NoStatus extends MacServerNotifier {
   @override
@@ -36,6 +50,10 @@ MacMenuActions _actions({Set<NavDestination> hidden = const {}}) =>
       addFolder: () {},
       closeWindow: () {},
       toggleSidebar: () {},
+      help: () => _opened.add('help'),
+      shortcuts: () => _opened.add('shortcuts'),
+      report: () => _opened.add('report'),
+      getSpinRack: () => _opened.add('spinrack'),
       go: _went.add,
       hidden: hidden,
     );
@@ -63,7 +81,53 @@ void main() {
     isMac = true;
     addTearDown(() => isMac = false);
     expect(macMenus(_actions()).map((m) => m.label),
-        ['LCS', 'File', 'Edit', 'View', 'Go', 'Window']);
+        ['LCS', 'File', 'Edit', 'View', 'Go', 'Window', 'Help']);
+  });
+
+  test('every item of the Help menu opens something', () {
+    isMac = true;
+    addTearDown(() => isMac = false);
+    for (final l in [
+      'LCS Help',
+      'Keyboard Shortcuts…',
+      'Report a Problem…',
+      'Get SpinRack…',
+    ]) {
+      _all([macMenus(_actions()).last]).firstWhere((i) => i.label == l).onSelected!();
+    }
+    expect(_opened, ['help', 'shortcuts', 'report', 'spinrack']);
+  });
+
+  test("the shortcuts panel says the menu bar's own keys", () {
+    String keys(String item) {
+      final s = _item(item).shortcut! as SingleActivator;
+      final signs = {
+        LogicalKeyboardKey.bracketLeft: '[',
+        LogicalKeyboardKey.bracketRight: ']',
+        LogicalKeyboardKey.comma: ',',
+      };
+      return [
+        if (s.control) '⌃',
+        if (s.alt) '⌥',
+        if (s.shift) '⇧',
+        if (s.meta) '⌘',
+        signs[s.trigger] ?? s.trigger.keyLabel,
+      ].join();
+    }
+
+    final said = [
+      for (final (_, keys) in macShortcutGroups)
+        for (final (key, _) in keys) ...key.split(RegExp(' +'))
+    ];
+    for (final item in [
+      'Back', 'Forward', 'Server', 'Series', 'Toggle Sidebar', 'Add Folder…',
+      'Settings…', 'Close Window', 'Single Page', 'Two Pages', 'Continuous',
+      'Go to Page…',
+    ]) {
+      expect(said, contains(keys(item)), reason: item);
+    }
+    expect(spokenKeys('⌘[  ⌘]'), 'Command Left Bracket, Command Right Bracket');
+    expect(spokenKeys('⌃Return'), 'Control Return');
   });
 
   test('settings is cmd-comma', () {
@@ -265,6 +329,76 @@ void main() {
       await ask({'place': 'series', 'id': 's1'});
       expect(c.read(navigationProvider), NavDestination.library);
       expect(c.read(desktopSeriesProvider), 's1');
+    });
+
+    testWidgets('the Help menu opens its panels', (t) async {
+      t.view.physicalSize = const Size(1280, 800);
+      t.view.devicePixelRatio = 1.0;
+      addTearDown(t.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final mac = _Mac();
+      late MacMenuActions actions;
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          macServerClientProvider.overrideWithValue(mac),
+          macServerProvider.overrideWith(_NoStatus.new),
+          macScanProvider.overrideWith((ref) async => null),
+        ],
+        child: MaterialApp(
+          navigatorKey: navigatorKey,
+          builder: (context, child) => Consumer(builder: (_, ref, _) {
+            actions = macMenuActions(ref);
+            return child!;
+          }),
+          home: const Scaffold(),
+        ),
+      ));
+      Future<void> close() async {
+        await t.tap(find.text('Close'));
+        await t.pumpAndSettle();
+      }
+
+      actions.help();
+      await t.pumpAndSettle();
+      actions.help(); // again: still one
+      await t.pumpAndSettle();
+      expect(find.text('LCS Help'), findsOneWidget);
+      await t.tap(find.text('More on GitHub'));
+      expect(mac.did, [macReadmeUrl]);
+      await t.tap(find.text('Show Code…'));
+      await t.pumpAndSettle();
+      expect(find.text('Connect your iPad or iPhone'), findsOneWidget);
+      navigatorKey.currentState!.pop();
+      await t.pumpAndSettle();
+      await close();
+
+      actions.shortcuts();
+      await t.pumpAndSettle();
+      expect(find.text('⌃Return'), findsOneWidget);
+      await close();
+
+      mac.did.clear();
+      actions.report();
+      await t.pumpAndSettle();
+      expect(mac.did, isEmpty); // nothing before it's asked
+      expect(find.textContaining('Reports on GitHub are public'), findsOneWidget);
+      await t.tap(find.text('Copy and Open GitHub'));
+      await t.pumpAndSettle();
+      expect(mac.did, ['diagnostics', macProblemUrl]);
+      expect(find.textContaining('are on the clipboard'), findsOneWidget);
+      await t.tap(find.text('No GitHub account?'));
+      expect(mac.did.last, macSupportUrl);
+      await close();
+
+      actions.getSpinRack();
+      await t.pumpAndSettle();
+      expect(find.byType(GetSpinRack), findsOneWidget);
+      await t.tap(find.text('I Have It'));
+      await t.pumpAndSettle();
+      expect(find.byType(GetSpinRack), findsNothing);
+      expect(find.text('Connect your iPad or iPhone'), findsOneWidget);
     });
 
     testWidgets('cmd-F does nothing over a pushed route', (t) async {

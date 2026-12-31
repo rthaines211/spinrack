@@ -204,4 +204,99 @@ void main() {
     await t.pump();
     expect(mac.revealed, ['/lib/Saga/Saga 001.cbz']);
   });
+
+  Future<void> ctrl(WidgetTester t, Future<void> Function() during) async {
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await during();
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+  }
+
+  testWidgets('Control-click opens the menu, on the row it is over', (t) async {
+    await _pump(t);
+    await t.tap(find.text('Echo'));
+    await t.pump();
+    await ctrl(t, () => t.tap(find.text('Alpha')));
+    await t.tap(find.text('Mark as Unread'));
+    await t.pump();
+    expect(_marked, [('c10', false)]);
+  });
+
+  testWidgets('by keyboard: arrows select, ⇧ selects more, ⌃Return is the menu',
+      (t) async {
+    await _pump(t);
+    // The headings come first; then the table itself.
+    for (var i = 0; i < 12 && _rowColor(t, 'c1') == Colors.transparent; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pump();
+    }
+    expect(_rowColor(t, 'c1'), isNot(Colors.transparent));
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await t.pump();
+    await ctrl(t, () => t.sendKeyEvent(LogicalKeyboardKey.enter));
+    expect(find.text('Mark as Read'), findsOneWidget);
+    // The menu goes by the arrow keys too: Mark as Read is first here.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pumpAndSettle();
+    expect(_marked.toSet(), {('c1.5', true), ('c2', true)});
+    // And the keys are the table's again.
+    await t.sendKeyEvent(LogicalKeyboardKey.end);
+    await t.pump();
+    await ctrl(t, () => t.sendKeyEvent(LogicalKeyboardKey.enter));
+    _marked.clear();
+    await t.tap(find.text('Mark as Unread'));
+    await t.pumpAndSettle();
+    expect(_marked, [('cx', false)]);
+  });
+
+  testWidgets('VoiceOver: a sentence per comic, selected, and how it is sorted',
+      (t) async {
+    final semantics = t.ensureSemantics();
+    await _pump(t);
+    expect(find.semantics.byLabel('Number, sorted ascending'), findsOne);
+    expect(find.semantics.byLabel('Title'), findsOne);
+    const row = '#1, Echo, file Saga 001.cbz, 20 pages, Unread';
+    expect(find.semantics.byLabel(row), findsOne);
+    t.semantics.tap(find.semantics.byLabel(row));
+    await t.pump();
+    expect(find.semantics.byLabel('$row, selected'), findsOne);
+    t.semantics.tap(find.semantics.byLabel('Number, sorted ascending'));
+    await t.pump();
+    expect(find.semantics.byLabel('Number, sorted descending'), findsOne);
+    expect(find.semantics.byLabel('$row, selected'), findsOne);
+
+    t.semantics.tap(find.semantics.byLabel('Menu for #10'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Mark as Read'));
+    await t.pumpAndSettle();
+    expect(_marked, [('c10', true)]);
+    semantics.dispose();
+  });
+
+  testWidgets('VoiceOver hears the row the arrow keys come to', (t) async {
+    final semantics = t.ensureSemantics();
+    final said = <String>[];
+    t.binding.defaultBinaryMessenger.setMockDecodedMessageHandler<dynamic>(
+        SystemChannels.accessibility, (m) async {
+      if (m case {'type': 'announce', 'data': {'message': final String s}}) {
+        said.add(s);
+      }
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<dynamic>(
+            SystemChannels.accessibility, null));
+    await _pump(t);
+    await t.tap(find.text('Echo'));
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await t.pump(kDoubleTapTimeout);
+    expect(said, ['#1.5, Bravo, file Saga 1.5.cbz, 20 pages, Unread, selected']);
+    semantics.dispose();
+  });
 }

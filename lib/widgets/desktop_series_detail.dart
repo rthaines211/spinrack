@@ -20,6 +20,7 @@ import '../providers/source_provider.dart';
 import '../screens/reader_screen.dart';
 import '../services/mirror/library_view.dart' show splitCreators;
 import 'annual_sheets.dart';
+import 'connect_device.dart';
 import 'cover_flight_route.dart';
 import 'issues_table.dart';
 import 'mac_details_editor.dart';
@@ -450,6 +451,7 @@ class _About extends ConsumerWidget {
                   ref.read(macServerClientProvider).revealInFinder(d.folderPath),
             ),
           ],
+          const _OnIPad(),
           if ((d.description ?? '').trim() case final text
               when text.isNotEmpty) ...[
             const SizedBox(height: 16),
@@ -457,6 +459,40 @@ class _About extends ConsumerWidget {
           ],
         ],
       ),
+    );
+  }
+}
+
+/// A quiet line for people who read here and don't know of SpinRack. The panel
+/// it opens has the code to connect, and the App Store's.
+class _OnIPad extends ConsumerWidget {
+  const _OnIPad();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(iPadLineProvider)) return const SizedBox.shrink();
+    final c = ShopColors.watch(ref, context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 14),
+      child: Row(children: [
+        Icon(Icons.tablet_mac_rounded, size: 15, color: c.t2),
+        const SizedBox(width: 7),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: ShopLink('Read on your iPad',
+                tooltip: 'Get SpinRack, or show the code to connect',
+                onTap: () => showScanCode(context)),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Hide this line',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+          icon: Icon(Icons.close_rounded, size: 14, color: c.t2),
+          onPressed: ref.read(iPadLineProvider.notifier).hide,
+        ),
+      ]),
     );
   }
 }
