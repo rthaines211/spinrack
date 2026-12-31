@@ -269,7 +269,7 @@ Future<void> setSeriesReadState(ProviderReader reader, SeriesDetail detail,
   await _writeStates(reader,
       save: [
         if (read)
-          for (final i in issues) (i, i.totalPages ?? 1),
+          for (final i in issues) savedPlace(i, i.totalPages ?? 1),
       ],
       clear: [if (!read) ...issues],
       awaitServer: awaitServer);
@@ -281,68 +281,85 @@ Future<void> restoreSeriesReadState(ProviderReader reader, SeriesDetail before,
     {required bool read}) {
   final issues = before.issues
       .where((i) => i.status != (read ? 'completed' : 'unread'));
-  final save = <(SeriesIssue, int)>[];
+  final save = <SavedPlace>[];
   final clear = <SeriesIssue>[];
   for (final i in issues) {
     final page = i.status == 'completed' ? i.totalPages ?? 1 : i.currentPage;
-    i.status == 'unread' || page == null ? clear.add(i) : save.add((i, page));
+    i.status == 'unread' || page == null ? clear.add(i) : save.add(savedPlace(i, page));
   }
   return _writeStates(reader, save: save, clear: clear);
 }
 
 Future<void> _writeStates(ProviderReader reader,
-    {required List<(SeriesIssue, int)> save,
+    {required List<SavedPlace> save,
     required List<SeriesIssue> clear,
     bool awaitServer = true}) async {
   if (save.isEmpty && clear.isEmpty) return;
+  await writePlaces(reader, save: save, clear: clear);
+  final push = pushPlaces(reader, save: save, clear: clear);
+  if (awaitServer) await push;
+}
+
+/// Where a comic is. [at] is when it was read, for putting an old place back;
+/// null is now.
+typedef SavedPlace = ({String comicId, int page, int pages, String? at});
+
+SavedPlace savedPlace(SeriesIssue i, int page) =>
+    (comicId: i.id, page: page, pages: i.totalPages ?? 1, at: null);
+
+/// Writes places to the mirror; [clear] become unread. [pushPlaces] tells the
+/// server.
+Future<void> writePlaces(ProviderReader reader,
+    {required List<SavedPlace> save, required List<SeriesIssue> clear}) async {
   final db = reader(mirrorDbProvider);
-  final updates = [
-    for (final (i, page) in save)
-      {
-        'comic_id': i.id,
-        'current_page': page,
-        'total_pages': i.totalPages ?? 1,
-      }
-  ];
-  for (final u in updates) {
-    await db.saveProgressLocal(
-        comicId: u['comic_id'] as String,
-        currentPage: u['current_page'] as int,
-        totalPages: u['total_pages'] as int);
+  for (final p in save) {
+    await switch (p.at) {
+      null => db.saveProgressLocal(
+          comicId: p.comicId, currentPage: p.page, totalPages: p.pages),
+      final at => db.restoreProgressLocal(
+          comicId: p.comicId,
+          currentPage: p.page,
+          totalPages: p.pages,
+          updatedAt: at),
+    };
   }
   for (final i in clear) {
     await db.deleteProgressLocal(i.id);
   }
-  Future<void> pushToServer() async {
-    final client = reader(apiClientProvider);
-    try {
-      if (updates.isNotEmpty) await client.batchUpdateProgress(updates);
-    } catch (_) {
-      final queue = reader(syncQueueProvider);
-      for (final u in updates) {
-        await queue?.enqueue({'type': 'progress', 'payload': u});
-      }
-    }
-    try {
-      if (clear.isNotEmpty) {
-        await client.batchDeleteProgress([for (final i in clear) i.id]);
-      }
-    } catch (_) {
-      final queue = reader(syncQueueProvider);
-      for (final i in clear) {
-        await queue?.enqueue({
-          'type': 'progress_delete',
-          'payload': {'comic_id': i.id}
-        });
-      }
-    }
-    try {
-      await reader(syncEngineProvider)?.sync();
-    } catch (_) {}
-  }
+}
 
-  final push = pushToServer();
-  if (awaitServer) await push;
+/// Sends what [writePlaces] wrote, or queues it, then syncs. Never throws.
+Future<void> pushPlaces(ProviderReader reader,
+    {required List<SavedPlace> save, required List<SeriesIssue> clear}) async {
+  final updates = [
+    for (final p in save)
+      {'comic_id': p.comicId, 'current_page': p.page, 'total_pages': p.pages}
+  ];
+  final client = reader(apiClientProvider);
+  try {
+    if (updates.isNotEmpty) await client.batchUpdateProgress(updates);
+  } catch (_) {
+    final queue = reader(syncQueueProvider);
+    for (final u in updates) {
+      await queue?.enqueue({'type': 'progress', 'payload': u});
+    }
+  }
+  try {
+    if (clear.isNotEmpty) {
+      await client.batchDeleteProgress([for (final i in clear) i.id]);
+    }
+  } catch (_) {
+    final queue = reader(syncQueueProvider);
+    for (final i in clear) {
+      await queue?.enqueue({
+        'type': 'progress_delete',
+        'payload': {'comic_id': i.id}
+      });
+    }
+  }
+  try {
+    await reader(syncEngineProvider)?.sync();
+  } catch (_) {}
 }
 
 /// Shows the rename dialog for a comic file.

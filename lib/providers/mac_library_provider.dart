@@ -89,16 +89,15 @@ List<JustIn> justIn(
 }
 
 /// Opens Series on one of its views, closing an open series: all of it, a
-/// reading [status], a [collection] or a [smartList]. All of it also drops the
-/// filters, so nothing a link on a series page left hides the rest.
+/// reading [status], a [collection] or a [smartList]. Each opens whole: a search
+/// or filters left from before would make comics look gone.
 void showSeries(WidgetRef ref,
     {String status = 'all', int? collection, int? smartList}) {
   ref.read(navigationProvider.notifier).go(NavDestination.library);
   ref.read(desktopSeriesProvider.notifier).close();
-  final filters = ref.read(libraryFilterProvider.notifier)..setStatus(status);
-  if (status == 'all' && collection == null && smartList == null) {
-    filters.clearMetadataFilters();
-  }
+  ref.read(libraryFilterProvider.notifier)
+    ..setStatus(status)
+    ..clearSearchAndFilters();
   ref.read(activeCollectionProvider.notifier).select(collection);
   final smart = ref.read(librarySmartFilterProvider.notifier);
   smartList == null ? smart.clear() : smart.select(smartList);
@@ -110,7 +109,6 @@ void showSeriesBy(WidgetRef ref,
     {String? publisher, String? writer, String? penciller, String? genre}) {
   showSeries(ref);
   final sorted = ref.read(libraryFilterProvider);
-  // No search either: one still typed would hide some of them.
   ref.read(libraryFilterProvider.notifier).show(LibraryFilter(
       sort: sorted.sort,
       order: sorted.order,
