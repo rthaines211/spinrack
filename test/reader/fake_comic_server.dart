@@ -48,6 +48,9 @@ class FakeComicServer {
   Duration bubblesDelay = Duration.zero;
   bool failProgressWrites = false;
   Duration settingsDelay = Duration.zero;
+
+  /// Answers for /info and for pages wait for these.
+  Future<void>? holdInfo, holdPages;
   final _pngCache = <String, Uint8List>{};
 
   String get url => 'http://127.0.0.1:${_server!.port}';
@@ -134,6 +137,7 @@ class FakeComicServer {
         ]
       });
     } else if (infoMatch != null) {
+      await holdInfo;
       final pages =
           comics[Uri.decodeComponent(infoMatch.group(1)!)] ?? const [];
       _json(req, {
@@ -143,6 +147,7 @@ class FakeComicServer {
         'reading_direction': ?bookDirection,
       });
     } else if (pageMatch != null) {
+      await holdPages;
       final pages = comics[Uri.decodeComponent(pageMatch.group(1)!)];
       final n = int.parse(pageMatch.group(2) ?? '0');
       if (pages == null || n >= pages.length) return _notFound(req);

@@ -4,6 +4,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
 import '../providers/providers.dart';
+import 'close_early.dart';
 
 /// Marks an issue's cover on screen so [readerRoute] can fly it into the
 /// reader. Wrap the cover image (inside its clip) with the comic id and the
@@ -311,6 +312,9 @@ class _CoverFlightState extends State<_CoverFlight>
             Positioned.fill(
               child: Opacity(opacity: readerOpacity, child: child),
             ),
+            // The held cover hides the reader's own.
+            if (widget.animation.isCompleted && _fade.value == 0)
+              const Positioned.fill(child: CloseEarly()),
           ],
         );
       },

@@ -97,6 +97,24 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('a held cover can be closed', (t) async {
+    await _pumpShelf(t);
+    await t.tap(find.byType(CoverAnchor));
+    await t.pump();
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 380));
+    final close = find.byKey(const Key('reader.closeEarly'));
+    expect(close, findsNothing); // most comics are open by now
+    await t.pump(const Duration(milliseconds: 20));
+    await t.pump(const Duration(milliseconds: 700));
+    await t.tap(close);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump();
+    expect(find.text('reader'), findsNothing);
+    expect(t.takeException(), isNull);
+  });
+
   testWidgets('closing flies to where the tile is now, and settles into it', (t) async {
     await _pumpShelf(t);
     await t.tap(find.byType(CoverAnchor));
