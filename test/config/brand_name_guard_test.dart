@@ -11,7 +11,7 @@ void main() {
   const sourceLabel = "custom('Gutter')";
   final longbox = RegExp(r'\bLongbox\b');
   final gutter = RegExp(r'\bGutter\b');
-  final serverForms = RegExp(r'Gutter[ -][Ss]erver|getgutter');
+  final serverForms = RegExp(r'Gutter[ -][Ss]erver');
   final comment = RegExp(r'<!--[\s\S]*?-->');
 
   test('no user-visible Longbox or Gutter-as-app-name in lib/', () {
@@ -30,6 +30,17 @@ void main() {
       }
     }
     expect(offenders, isEmpty);
+  });
+
+  test('nothing links to the old website, which is gone', () {
+    final old = [
+      for (final d in ['lib', 'assets/free_shelf', 'fastlane/metadata'])
+        for (final f in Directory(d).listSync(recursive: true).whereType<File>())
+          if (RegExp(r'\.(dart|json|txt)$').hasMatch(f.path) &&
+              f.readAsStringSync().contains('getgutter'))
+            f.path,
+    ];
+    expect(old, isEmpty);
   });
 
   test('native app names say SpinRack', () {

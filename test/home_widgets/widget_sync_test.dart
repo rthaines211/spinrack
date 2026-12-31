@@ -74,6 +74,8 @@ void main() {
 
   tearDown(() async {
     sync.dispose();
+    // A write still running would use the folder while it's being deleted.
+    await sync.flush();
     c.dispose();
     await db.close();
     await folder.delete(recursive: true);

@@ -206,6 +206,7 @@ void showImportReport(ImportReport report, ScaffoldMessengerState messenger,
     final here = report.alreadyHere;
     messenger.showSnackBar(SnackBar(
         action: n > 0 ? action : null,
+        persist: false,
         duration: Duration(seconds: n > 0 && action != null ? 8 : 4),
         content: Text(report.ended == FetchProblem.stopped
             ? 'Stopped. Imported ${comicCount(n)}'
