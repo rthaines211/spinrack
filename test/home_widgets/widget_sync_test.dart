@@ -269,6 +269,7 @@ void main() {
     await eventually(() => today()['pages'], (p) => p == 27);
     expect(today()['pages'], 27);
     expect(today()['streak'], 7);
+    await sync.flush(); // that write is all done
 
     // Back in the app, they wait for the reader to close again.
     go([AppLifecycleState.hidden, AppLifecycleState.inactive,
