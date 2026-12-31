@@ -58,6 +58,16 @@ void main() {
     expect(st.allTime.seriesCompleted, 1);
   });
 
+  test('a session dated ahead of today is not of this week or month', () {
+    final st = computeLocalStats([
+      s('a', DateTime(2026, 12, 30, 20)),
+      s('a', DateTime(2030, 1, 1, 20)), // the clock was wrong
+    ], {'a': series('a')}, DateTime(2026, 12, 30, 21));
+    expect(st.thisWeek.pagesRead, 10);
+    expect(st.thisMonth.pagesRead, 10);
+    expect(st.streak.current, 1);
+  });
+
   // Fails without calendar-day math in DST zones (run with
   // TZ=America/New_York: clocks went forward on 2027-03-14).
   test('streaks and the day chart hold across a DST change', () {
@@ -70,6 +80,22 @@ void main() {
     expect(dates.toSet(), hasLength(30));
     expect(dates.sublist(26), ['2027-03-13', '2027-03-14', '2027-03-15', '2027-03-16']);
     expect(st.pagesPerDay.sublist(26).map((d) => d.pages), [10, 10, 10, 10]);
+  });
+
+  // Read with the clock set ahead (or a flight west later): the days to come
+  // break nothing, and once the clock is right the streak counts from today.
+  test('a clock that was wrong leaves the stats standing', () {
+    final st = computeLocalStats([
+      s('a', DateTime(2026, 11, 4, 20)),
+      s('a', DateTime(2026, 11, 5, 20)),
+      s('a', DateTime(2031, 1, 1, 9)), // ahead
+      s('a', DateTime(1970, 1, 1, 0, 5)), // a dead battery
+    ], {'a': series('a')}, now);
+    expect(st.streak.current, 2);
+    expect(st.streak.longest, 2);
+    expect(st.pagesPerDay, hasLength(30));
+    expect(st.pagesPerDay.last.pages, 10);
+    expect(st.allTime.pagesRead, 40);
   });
 
   test('store appends and reads back per file', () async {

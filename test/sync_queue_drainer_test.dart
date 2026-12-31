@@ -153,6 +153,16 @@ void main() {
     expect(await queue.pendingCount, 2);
   });
 
+  test('times are kept with their zone: sent from another, they are the same',
+      () async {
+    final before = DateTime.now();
+    await queue.enqueue(progressEntry('c1', 5));
+    final entry = (await queue.readAll()).single;
+    expect(entry['queued_at'], endsWith('Z'));
+    expect(DateTime.parse(entry['queued_at'] as String)
+        .difference(before).inSeconds, lessThan(5));
+  });
+
   test('replays progress with read_at from queued_at', () async {
     // Write directly to the queue file so we control queued_at precisely
     // (SyncQueue.enqueue always stamps DateTime.now()).

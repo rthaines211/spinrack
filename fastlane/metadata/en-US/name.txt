@@ -1,1 +1,1 @@
-SpinRack: Comic Reader
+SpinRack: CBZ Comic Reader

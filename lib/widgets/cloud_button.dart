@@ -7,6 +7,7 @@ import '../models/server_source.dart';
 import '../providers/cloud_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/new_look_provider.dart';
+import '../providers/pro_provider.dart';
 import '../providers/server_actions.dart';
 import '../providers/source_provider.dart';
 import '../screens/cloud_screens.dart';
@@ -17,12 +18,14 @@ import 'look_controls.dart';
 import 'look_theme.dart';
 import 'pro_sheet.dart';
 
+/// Whether the free server is in use, so that one more is part of Pro.
+bool hasServer(List<ServerSource> sources) =>
+    sources.any((s) => s.type != SourceType.local && s.baseUrl.isNotEmpty);
+
 /// Whether another server may be added: the first is free. "On this iPad" is
 /// not a server, so someone who started with an import still gets theirs.
 bool mayAddServer(BuildContext context, WidgetRef ref) =>
-    !ref
-        .read(sourceListProvider)
-        .any((s) => s.type != SourceType.local && s.baseUrl.isNotEmpty) ||
+    !hasServer(ref.read(sourceListProvider)) ||
     requirePro(context, ref, 
         reason: 'Keep all your servers in one app with Pro.',
         feature: ProFeature.servers);
@@ -62,7 +65,13 @@ class CloudButton extends ConsumerWidget {
         : 'Open a cloud drive';
     void tap() => _tap(context, ref);
     return ref.watch(newLookProvider)
-        ? LookPlainButton(label, icon: Icons.cloud_outlined, onTap: tap)
+        ? LookPlainButton(label,
+            icon: Icons.cloud_outlined,
+            tag: hasServer(ref.watch(sourceListProvider)) &&
+                    !ref.watch(proProvider)
+                ? 'Pro'
+                : null,
+            onTap: tap)
         : OutlinedButton.icon(
             icon: Icon(Icons.cloud_outlined, color: context.scheme.t2),
             label: Text(label, style: TextStyle(color: context.scheme.tx)),
