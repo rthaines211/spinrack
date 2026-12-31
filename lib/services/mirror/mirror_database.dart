@@ -12,7 +12,7 @@ import '../../models/reading_progress.dart';
 import '../../models/reading_queue.dart';
 import '../../models/series.dart';
 import '../../models/sync_response.dart';
-import '../library_search.dart' show IssueText;
+import '../library_search.dart' show IssueTexts;
 import '../reading_order.dart';
 import 'mirror_rescue.dart';
 
@@ -947,37 +947,25 @@ class MirrorDatabase extends _$MirrorDatabase {
     });
   }
 
-  /// What search looks in, for every issue. Read from the payloads, so there is
-  /// no table to fill or keep in step. Locked series are in here too: give
+  /// What search looks in, for every issue: a row per series, for
+  /// `IssueIndex.of` to take apart. Read from the payloads, so there is no table
+  /// to fill or keep in step. Locked series are in here too: give
   /// `LibrarySearch` only the series that may show.
-  Stream<List<IssueText>> watchIssueTexts() => customSelect(
-        "SELECT id, series_id, position, "
+  Stream<List<IssueTexts>> watchIssueTexts() => customSelect(
+        // number: an annual's own, or the issue's.
+        'SELECT series_id, json_group_array(json_array(id, position, '
         "COALESCE(json_extract(payload, '\$.annual_number'), "
-        "json_extract(payload, '\$.number')) AS number, "
-        "COALESCE(json_extract(payload, '\$.annual'), 0) AS annual, "
-        "json_extract(payload, '\$.title') AS title, "
-        "json_extract(payload, '\$.name') AS name, "
-        "json_extract(payload, '\$.writer') AS writer, "
-        "json_extract(payload, '\$.penciller') AS penciller, "
-        "json_extract(payload, '\$.own_series') AS own_series "
-        "FROM issue_rows",
+        "json_extract(payload, '\$.number')), "
+        "COALESCE(json_extract(payload, '\$.annual'), 0), "
+        "json_extract(payload, '\$.title'), json_extract(payload, '\$.name'), "
+        "json_extract(payload, '\$.writer'), "
+        "json_extract(payload, '\$.penciller'), "
+        "json_extract(payload, '\$.own_series'))) AS issues "
+        'FROM issue_rows GROUP BY series_id',
         readsFrom: {issueRows},
       ).watch().map((rows) => [
             for (final r in rows)
-              IssueText(
-                id: r.read<String>('id'),
-                seriesId: r.read<String>('series_id'),
-                position: r.read<int>('position'),
-                number: r.read<String?>('number'),
-                annual: r.read<bool>('annual'),
-                title: r.read<String?>('title'),
-                name: r.read<String?>('name') ?? '',
-                people: [
-                  ?r.read<String?>('writer'),
-                  ?r.read<String?>('penciller'),
-                ].join(', '),
-                ownSeries: r.read<String?>('own_series'),
-              ),
+              IssueTexts(r.read<String>('series_id'), r.read<String>('issues')),
           ]);
 
   /// The issues LCS knows the day of, by series: those that came after its
