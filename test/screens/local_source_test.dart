@@ -28,6 +28,7 @@ import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/library_screen.dart';
+import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/comic_files.dart';
 import 'package:comic_reader_app/services/download_manager.dart';
@@ -44,6 +45,7 @@ import 'package:comic_reader_app/widgets/pro_sheet.dart';
 import 'package:comic_reader_app/widgets/series_detail_header.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
+import '../reader/harness.dart' show initReaderTestEnv;
 import '../services/local_import_test.dart'
     show FakePdfPages, writePdf, writeZip;
 
@@ -419,6 +421,89 @@ void main() {
         until: shows(find.text('Notes.cbz: No pages found in it.')));
     expect(find.text('shell'), findsOneWidget);
     expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
+  });
+
+  group('one comic opens', () {
+    // The reader's plugins, answered as in the reader suite.
+    setUp(() async {
+      final dir = await initReaderTestEnv();
+      addTearDown(() => dir.deleteSync(recursive: true));
+    });
+
+    /// As app.dart: [button] until the active source has an address.
+    Future<ProviderContainer> first(WidgetTester t, Widget button,
+        {List<String> picked = const []}) async {
+      final c = await container(
+          picked: picked,
+          start: const ServerSource(
+              id: 'blank',
+              name: 'My Server',
+              type: SourceType.custom,
+              baseUrl: '',
+              authType: AuthType.none,
+              isDefault: true));
+      await t.pumpWidget(UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+              home: Consumer(
+                  builder: (_, ref, _) => Scaffold(
+                      body: ref.watch(activeSourceProvider).baseUrl.isEmpty
+                          ? button
+                          : const Text('shell'))))));
+      return c;
+    }
+
+    Future<void> close(WidgetTester t) async {
+      await t.pumpWidget(const SizedBox());
+      await settle(t);
+      await t.pump(const Duration(seconds: 31));
+    }
+
+    testWidgets('the sample, with the Library behind it', (t) async {
+      final c = await first(t, const SampleComicButton());
+      await t.tap(find.text('Try a sample comic'));
+      await settle(t, until: shows(find.byType(ReaderScreen)));
+      final reader = t.widget<ReaderScreen>(find.byType(ReaderScreen));
+      expect((reader.seriesName, reader.initialPage), ('Pepper&Carrot', 0));
+      expect(c.read(navigationProvider), NavDestination.library);
+      await close(t);
+    });
+
+    testWidgets('a single import, instead of a snackbar', (t) async {
+      await first(t, const LocalImportButton(intoLocal: true),
+          picked: [writeZip(tmp, 'Saga 001.cbz', {'1.png': png})]);
+      await t.tap(find.text('Import comics from Files'));
+      await choose(t, 'Choose comics', until: shows(find.byType(ReaderScreen)));
+      expect(t.widget<ReaderScreen>(find.byType(ReaderScreen)).seriesName,
+          'Saga');
+      expect(find.text('Imported 1 comic'), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('not two', (t) async {
+      await first(t, const LocalImportButton(intoLocal: true), picked: [
+        writeZip(tmp, 'Saga 001.cbz', {'1.png': png}),
+        writeZip(tmp, 'Saga 002.cbz', {'1.png': png}),
+      ]);
+      await t.tap(find.text('Import comics from Files'));
+      await choose(t, 'Choose comics',
+          until: shows(find.text('Imported 2 comics')));
+      expect(find.text('Imported 2 comics'), findsOneWidget);
+      expect(find.byType(ReaderScreen), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('not in a locked series', (t) async {
+      final c = await first(t, const LocalImportButton(intoLocal: true),
+          picked: [writeZip(tmp, 'Saga 001.cbz', {'1.png': png})]);
+      await c.read(sharedPrefsProvider).setString('series_locks_blank',
+          jsonEncode({'ids': [localId('s', 'Saga')]}));
+      await t.tap(find.text('Import comics from Files'));
+      await choose(t, 'Choose comics',
+          until: shows(find.text('Imported 1 comic')));
+      expect(find.byType(ReaderScreen), findsNothing);
+      await close(t);
+    });
   });
 
   testWidgets('look D: importing from a server\'s Library says where it goes '

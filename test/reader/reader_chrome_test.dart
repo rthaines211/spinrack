@@ -109,6 +109,26 @@ void main() {
     await disposeReader(tester);
   });
 
+  testWidgets('a centre tap says how to get the controls, until they were up',
+      (tester) async {
+    await open(tester);
+    await tester.tapAt(const Offset(400, 300));
+    await settleTap(tester);
+    expect(find.text('Swipe up for controls'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Swipe up for controls'), findsNothing);
+
+    await dragUp(tester);
+    await settleTap(tester);
+    await tester.tapAt(const Offset(400, 300)); // hides them
+    await settleTap(tester);
+    await tester.tapAt(const Offset(400, 300));
+    await settleTap(tester);
+    expect(find.text('Swipe up for controls'), findsNothing);
+    await disposeReader(tester);
+  });
+
   testWidgets(
       'tap on right third while toolbar visible hides it and stays on the same page',
       (tester) async {

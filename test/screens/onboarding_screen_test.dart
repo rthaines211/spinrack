@@ -180,6 +180,68 @@ void main() {
     expect(probed, ['https://komga.example.com']);
   });
 
+  group('a home server without https', () {
+    Future<void> fill(WidgetTester t, String address) async {
+      await t.enterText(_url, address);
+      await t.enterText(find.widgetWithText(TextField, 'Username'), 'reader');
+      await t.enterText(find.widgetWithText(TextField, 'Password'), 'pw');
+      await t.pump();
+      await t.tap(find.text('Connect'));
+      await t.pump();
+    }
+
+    testWidgets('is offered http, which sends the login only once picked',
+        (t) async {
+      final probed = <String>[];
+      final c = await _pump(t, (url, _) async {
+        probed.add(url);
+        return url.startsWith('http://') ? 200 : null;
+      }, gutter: false);
+      await fill(t, '192.168.1.5:25600');
+      expect(probed, ['https://192.168.1.5:25600']);
+      expect(find.textContaining('use http, not https'), findsOneWidget);
+      expect(find.textContaining('unencrypted'), findsOneWidget);
+
+      await t.ensureVisible(find.text('Try http'));
+      await t.tap(find.text('Try http'));
+      await t.pump();
+      expect(probed.last, 'http://192.168.1.5:25600');
+      expect(c.read(activeSourceProvider).baseUrl, 'http://192.168.1.5:25600');
+    });
+
+    testWidgets('no offer when https answered, or was typed', (t) async {
+      int? status = 401;
+      await _pump(t, (_, _) async => status, gutter: false);
+      await fill(t, 'komga.example.com');
+      expect(find.textContaining('Check the address and your login'),
+          findsOneWidget);
+      expect(find.text('Try http'), findsNothing);
+      status = null;
+      await fill(t, 'https://komga.example.com');
+      expect(find.text('Try http'), findsNothing);
+    });
+
+    testWidgets('Kavita: offered beside the advice to check the login',
+        (t) async {
+      await _pump(t, (_, _) async => null,
+          gutter: false, kavitaLogin: (_) async => null);
+      await t.tap(find.text('Kavita'));
+      await t.pump();
+      await fill(t, '192.168.1.5:5000');
+      expect(find.text('Try http'), findsOneWidget);
+      expect(find.textContaining("Couldn't sign in to Kavita"), findsOneWidget);
+    });
+
+    testWidgets('a new address drops the offer', (t) async {
+      await _pump(t, (_, _) async => null, gutter: false);
+      await fill(t, '192.168.1.5:25600');
+      expect(find.text('Try http'), findsOneWidget);
+      await t.enterText(_url, '192.168.1.6:25600');
+      await t.pump();
+      expect(find.text('Try http'), findsNothing);
+    });
+  });
+
   testWidgets('Kavita login is traded for the auth key, which is saved',
       (t) async {
     ServerSource? loggedIn, probed;

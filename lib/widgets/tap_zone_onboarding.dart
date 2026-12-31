@@ -25,6 +25,15 @@ Future<void> markTapZoneOnboardingShown() async {
   await prefs.setBool(_kPrefKey, true);
 }
 
+/// How the reader's controls come up in [layout]. One-handed: the long-press
+/// menu is the controls the thumb can reach. The Mac shows them on pointer
+/// movement.
+String controlsHint(String layout) => layout == 'thumb'
+    ? 'Hold the page for controls'
+    : isMac
+        ? 'Move the pointer for controls'
+        : 'Swipe up for controls';
+
 /// Page-turn regions for [layout], from lib/services/tap_zone_layout.dart
 /// (no-op/menu regions are omitted). 'left'/'right' flip with reading
 /// direction; 'back'/'forward' don't. 'disabled' has none, so only the
@@ -105,13 +114,7 @@ class _TapZoneOnboardingState extends State<TapZoneOnboarding>
     final zones = _hintZones(widget.layout,
         leftHand: widget.leftHand, compact: widget.compact);
     final look = lookOn(context);
-    // One-handed: the long-press menu is the controls the thumb can reach. The
-    // Mac shows the chrome on pointer movement.
-    final how = widget.layout == 'thumb'
-        ? 'Hold the page for controls'
-        : isMac
-            ? 'Move the pointer for controls'
-            : 'Swipe up for controls';
+    final how = controlsHint(widget.layout);
 
     return FadeTransition(
       opacity: _fadeIn,
