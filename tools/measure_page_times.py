@@ -23,11 +23,15 @@ def get(path):
 
 
 def comic():
+    """The longest one, so that few pages are asked for twice."""
+    best = (0, None)
     for series in json.loads(get('/sync?since=0'))['series']:
         for issue in series.get('issues') or []:
-            if (issue.get('total_pages') or issue.get('file_pages') or 0) >= 10:
-                return issue['id'], issue.get('total_pages') or issue['file_pages']
-    sys.exit('No comic with ten pages in this library.')
+            pages = issue.get('file_pages') or issue.get('total_pages') or 0
+            best = max(best, (pages, issue['id']))
+    if not best[0]:
+        sys.exit('No comic with pages in this library.')
+    return best[1], best[0]
 
 
 def measure(what, comic_id, pages):
