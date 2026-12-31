@@ -10,7 +10,9 @@ import '../providers/providers.dart';
 import '../providers/review_provider.dart';
 import '../services/api_client.dart';
 import '../services/api_error.dart';
+import '../providers/library_provider.dart';
 import 'data_file_problem.dart';
+import 'mac_details_editor.dart';
 import 'match_key_form.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -51,6 +53,8 @@ Future<void> changeMatch(
 
   void refresh() {
     container.invalidate(reviewQueueProvider);
+    container.invalidate(matchedByItselfProvider);
+    container.invalidate(detailSourcesProvider(seriesId));
     container.read(syncEngineProvider)?.sync().ignore();
   }
 
@@ -261,6 +265,10 @@ class MatchPicker extends ConsumerStatefulWidget {
 class _MatchPickerState extends ConsumerState<MatchPicker> {
   late final _words = TextEditingController(text: matchQuery(widget.name));
   List<VolumeHit>? _hits; // null while searching
+
+  /// What ComicVine has beside the matching data file: null while asking.
+  List<VolumeHit>? _online = const [];
+  String? _onlineError;
   bool _searched = false;
   String? _error;
   int _seq = 0;
@@ -290,6 +298,8 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
     final seq = ++_seq;
     setState(() {
       _hits = null;
+      _online = const [];
+      _onlineError = null;
       _error = null;
       _searched = true;
     });
@@ -303,10 +313,47 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
       error = apiErrorText(e);
     }
     if (!mounted || seq != _seq) return;
+    final more = error == null && ref.read(macBothProvider);
     setState(() {
       _hits = hits;
       _error = error;
+      if (more) _online = null;
     });
+    if (more) await _searchOnline(seq, hits);
+  }
+
+  Future<void> _searchOnline(int seq, List<VolumeHit> have) async {
+    List<VolumeHit> found = const [];
+    String? error;
+    try {
+      found = await ref
+          .read(apiClientProvider)
+          .searchOnlineVolumes(_words.text, seriesId: widget.seriesId);
+    } catch (e) {
+      error = apiErrorText(e);
+    }
+    if (!mounted || seq != _seq) return;
+    setState(() {
+      _online = [
+        for (final h in found)
+          if (!have.any(h.isSame)) h,
+      ];
+      _onlineError = error;
+    });
+  }
+
+  /// For a series no one lists: its details by hand.
+  Future<void> _typeDetails() async {
+    try {
+      final detail =
+          await ref.read(seriesDetailProvider(widget.seriesId).future);
+      if (!mounted) return;
+      if (await showSeriesEditor(context, detail) && mounted) {
+        widget.onChanged?.call();
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = "LCS couldn't open its details.");
+    }
   }
 
   Future<void> _change(String what, String done,
@@ -343,7 +390,22 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
     final c = ShopColors.watch(ref, context);
     final hits = _hits;
     final busy = _saving != null;
+    final online = _online;
     final quiet = TextStyle(fontSize: 12.5, height: 1.35, color: c.t2);
+    Widget cards(List<VolumeHit> hits, double width) =>
+        Wrap(spacing: 12, runSpacing: 12, children: [
+          for (final h in hits)
+            SizedBox(
+              width: width,
+              child: _HitCard(
+                hit: h,
+                have: widget.issueCount,
+                current: h.isSame(widget.now?.match),
+                saving: _saving == '${h.source}:${h.volumeId}',
+                onPick: busy ? null : () => _pick(h),
+              ),
+            ),
+        ]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -353,7 +415,7 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
             Expanded(
               child: ShopField(
                 controller: _words,
-                hint: 'Series name',
+                hint: 'Series name or ComicVine address',
                 icon: Icons.search_rounded,
                 enabled: !busy,
                 onSubmitted: (_) => _search(),
@@ -396,34 +458,46 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
         Expanded(
           child: hits == null
               ? const _Working('Searching…')
-              : hits.isEmpty
+              : hits.isEmpty && online != null && online.isEmpty
                   ? _error != null
                       ? const SizedBox.shrink()
                       : Center(
-                          child: Text(
-                              'Nothing found. Try fewer words, or another '
-                              'spelling.',
-                              style: TextStyle(fontSize: 13, color: c.t2)))
+                          child: Column(mainAxisSize: MainAxisSize.min, children: [
+                            Text(
+                                _onlineError == null
+                                    ? 'Nothing found. Try fewer words, or another '
+                                        'spelling.'
+                                    : 'Nothing in the matching data file. '
+                                        '$_onlineError',
+                                style: TextStyle(fontSize: 13, color: c.t2)),
+                            const SizedBox(height: 12),
+                            ShopButton('Type the Details…',
+                                onPressed: busy ? null : _typeDetails),
+                          ]),
+                        )
                   : LayoutBuilder(builder: (context, box) {
                       final across = box.maxWidth >= 600 ? 2 : 1;
                       final width =
                           (box.maxWidth - (across - 1) * 12) / across;
                       return SingleChildScrollView(
                         padding: const EdgeInsets.only(bottom: 4),
-                        child: Wrap(spacing: 12, runSpacing: 12, children: [
-                          for (final h in hits)
-                            SizedBox(
-                              width: width,
-                              child: _HitCard(
-                                hit: h,
-                                have: widget.issueCount,
-                                current: h.isSame(widget.now?.match),
-                                saving:
-                                    _saving == '${h.source}:${h.volumeId}',
-                                onPick: busy ? null : () => _pick(h),
-                              ),
-                            ),
-                        ]),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            cards(hits, width),
+                            if (online == null ||
+                                online.isNotEmpty ||
+                                _onlineError != null) ...[
+                              if (hits.isNotEmpty) const SizedBox(height: 16),
+                              const ShopHeading('Newer, on ComicVine', size: 14),
+                              const SizedBox(height: 8),
+                              if (online == null || _onlineError != null)
+                                Text(_onlineError ?? 'Searching…', style: quiet)
+                              else
+                                cards(online, width),
+                            ],
+                          ],
+                        ),
                       );
                     }),
         ),
@@ -433,6 +507,11 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
             "Your files, your place in each comic and details you typed in "
             "don't change.",
             style: quiet),
+        if ([...?hits, ...?online].any((h) => h.source == 'comicvine')) ...[
+          const SizedBox(height: 4),
+          MatchCredit('https://comicvine.gamespot.com/',
+              prefix: 'Series and covers from'),
+        ],
       ],
     );
   }
@@ -462,11 +541,7 @@ class _HitCard extends ConsumerWidget {
       '${h.issueCount} ${h.issueCount == 1 ? 'issue' : 'issues'}'
           '${fewer ? ', and you have $have' : ''}',
     ].where((s) => s.isNotEmpty);
-    return MergeSemantics(
-      child: ShopCard(
-        padding: const EdgeInsets.all(10),
-        child: SizedBox(
-          height: 104,
+    final card = MergeSemantics(
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             ExcludeSemantics(child: ShelfCover(width: 67, url: h.coverUrl)),
             const SizedBox(width: 12),
@@ -475,13 +550,18 @@ class _HitCard extends ConsumerWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(h.name,
-                      maxLines: 2,
+                      maxLines: h.alsoNamed.isEmpty ? 2 : 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                           fontSize: 14,
                           height: 1.2,
                           fontWeight: FontWeight.w700,
                           color: c.tx)),
+                  if (h.alsoNamed.isNotEmpty)
+                    Text('Also called ${h.alsoNamed}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: quiet.copyWith(color: c.tx)),
                   const SizedBox(height: 3),
                   for (final f in facts)
                     Text(f,
@@ -506,10 +586,46 @@ class _HitCard extends ConsumerWidget {
               ),
             ),
           ]),
-        ),
+        );
+    return ShopCard(
+      padding: const EdgeInsets.all(10),
+      child: SizedBox(
+        height: 104,
+        child: h.url.isEmpty
+            ? card
+            : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Expanded(child: card),
+                IconButton(
+                  tooltip: 'See it on ${matchSiteName(h.url)}',
+                  padding: EdgeInsets.zero,
+                  constraints:
+                      const BoxConstraints.tightFor(width: 24, height: 24),
+                  icon: Icon(Icons.open_in_new_rounded,
+                      size: 14,
+                      color: c.t2,
+                      semanticLabel:
+                          'See ${h.label} on ${matchSiteName(h.url)}'),
+                  onPressed: () =>
+                      ref.read(macServerClientProvider).openUrl(h.url),
+                ),
+              ]),
       ),
     );
   }
+}
+
+/// Says who the details of a match are from, with a link to their page.
+class MatchCredit extends ConsumerWidget {
+  final String url, prefix;
+  const MatchCredit(this.url, {super.key, this.prefix = 'Details from'});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Align(
+        alignment: Alignment.centerLeft,
+        child: ShopLink('$prefix ${matchSiteName(url)}',
+            tooltip: 'Opens in your browser',
+            onTap: () => ref.read(macServerClientProvider).openUrl(url)),
+      );
 }
 
 class _Working extends ConsumerWidget {
