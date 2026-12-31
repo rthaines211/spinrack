@@ -31,7 +31,11 @@
 		5A1E000000000000000000D2 /* Drives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000D1 /* Drives.swift */; };
 		5A1E00000000000000000016 /* ReadingServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000015 /* ReadingServer.swift */; };
 		5A1E0000000000000000001C /* ClaudeExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001B /* ClaudeExtension.swift */; };
+		5A1E00000000000000000075 /* WindowClosedTip.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000074 /* WindowClosedTip.swift */; };
+		5A1E00000000000000000073 /* ApplicationMover.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000072 /* ApplicationMover.swift */; };
+		5A1E00000000000000000071 /* StopReason.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000070 /* StopReason.swift */; };
 		5A1E0000000000000000001E /* ClaudeExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001D /* ClaudeExtensionTests.swift */; };
+		5A1E00000000000000000077 /* StartupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000076 /* StartupTests.swift */; };
 		5A1E00000000000000000020 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001F /* Updater.swift */; };
 		5A1E00000000000000000022 /* UpdaterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000021 /* UpdaterTests.swift */; };
 		5A1E00000000000000000024 /* ShopPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000023 /* ShopPalette.swift */; };
@@ -97,6 +101,9 @@
 		5A1E000000000000000000D1 /* Drives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drives.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000015 /* ReadingServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingServer.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001B /* ClaudeExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeExtension.swift; sourceTree = "<group>"; };
+		5A1E00000000000000000074 /* WindowClosedTip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowClosedTip.swift; sourceTree = "<group>"; };
+		5A1E00000000000000000072 /* ApplicationMover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationMover.swift; sourceTree = "<group>"; };
+		5A1E00000000000000000070 /* StopReason.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopReason.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001F /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000021 /* UpdaterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdaterTests.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000023 /* ShopPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopPalette.swift; sourceTree = "<group>"; };
@@ -109,6 +116,7 @@
 		5A1E0000000000000000000D /* LCSMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LCSMigrationTests.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000019 /* ReadingServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingServerTests.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001D /* ClaudeExtensionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeExtensionTests.swift; sourceTree = "<group>"; };
+		5A1E00000000000000000076 /* StartupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartupTests.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000000F /* PanelBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelBridgeTests.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000011 /* PanelBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = PanelBridge.swift; path = ../ios/Runner/PanelBridge.swift; sourceTree = SOURCE_ROOT; };
 		5A1E00000000000000000013 /* PanelDetector.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; name = PanelDetector.mlpackage; path = ../ios/Runner/PanelDetector.mlpackage; sourceTree = SOURCE_ROOT; };
@@ -168,6 +176,7 @@
 				5A1E0000000000000000000D /* LCSMigrationTests.swift */,
 				5A1E00000000000000000019 /* ReadingServerTests.swift */,
 				5A1E0000000000000000001D /* ClaudeExtensionTests.swift */,
+				5A1E00000000000000000076 /* StartupTests.swift */,
 				5A1E00000000000000000021 /* UpdaterTests.swift */,
 				5A1E0000000000000000002D /* MenuPanelTests.swift */,
 				5A1E0000000000000000000F /* PanelBridgeTests.swift */,
@@ -247,6 +256,9 @@
 				5A1E000000000000000000D1 /* Drives.swift */,
 				5A1E00000000000000000015 /* ReadingServer.swift */,
 				5A1E0000000000000000001B /* ClaudeExtension.swift */,
+				5A1E00000000000000000074 /* WindowClosedTip.swift */,
+				5A1E00000000000000000072 /* ApplicationMover.swift */,
+				5A1E00000000000000000070 /* StopReason.swift */,
 				5A1E0000000000000000001F /* Updater.swift */,
 				5A1E00000000000000000017 /* main.swift */,
 				5A1E00000000000000000011 /* PanelBridge.swift */,
@@ -527,6 +539,7 @@
 				5A1E0000000000000000000E /* LCSMigrationTests.swift in Sources */,
 				5A1E0000000000000000001A /* ReadingServerTests.swift in Sources */,
 				5A1E0000000000000000001E /* ClaudeExtensionTests.swift in Sources */,
+				5A1E00000000000000000077 /* StartupTests.swift in Sources */,
 				5A1E00000000000000000022 /* UpdaterTests.swift in Sources */,
 				5A1E0000000000000000002E /* MenuPanelTests.swift in Sources */,
 				5A1E00000000000000000010 /* PanelBridgeTests.swift in Sources */,
@@ -553,6 +566,9 @@
 				5A1E000000000000000000D2 /* Drives.swift in Sources */,
 				5A1E00000000000000000016 /* ReadingServer.swift in Sources */,
 				5A1E0000000000000000001C /* ClaudeExtension.swift in Sources */,
+				5A1E00000000000000000075 /* WindowClosedTip.swift in Sources */,
+				5A1E00000000000000000073 /* ApplicationMover.swift in Sources */,
+				5A1E00000000000000000071 /* StopReason.swift in Sources */,
 				5A1E00000000000000000020 /* Updater.swift in Sources */,
 				5A1E00000000000000000018 /* main.swift in Sources */,
 				5A1E00000000000000000012 /* PanelBridge.swift in Sources */,

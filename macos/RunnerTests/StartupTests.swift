@@ -1,0 +1,130 @@
+import AppKit
+import XCTest
+@testable import SpinRack
+
+final class StartupTests: XCTestCase {
+    private var tmp: URL!
+
+    override func setUpWithError() throws {
+        tmp = FileManager.default.temporaryDirectory.appendingPathComponent("startup-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: tmp) }
+
+    // MARK: why the server stopped
+
+    func testTheServersOwnReasonWins() {
+        let log = "2026/12/31 10:00:00 failed: x\n2026/12/31 10:00:00 stopped because: The disk is full. Free up some space.\n"
+        XCTAssertEqual(StopReason.text(log: log, signal: nil), "The disk is full. Free up some space.")
+    }
+
+    func testReasonsTheServerCantGive() {
+        XCTAssertEqual(StopReason.text(log: "", signal: nil), StopReason.unknown)
+        XCTAssertEqual(StopReason.text(log: "", signal: SIGKILL), StopReason.memory)
+        XCTAssertEqual(StopReason.text(log: "a\nfatal error: runtime: out of memory\n", signal: SIGABRT), StopReason.memory)
+        XCTAssertEqual(StopReason.text(log: "a\npanic: index out of range\n\ngoroutine 1:\n", signal: nil), StopReason.mistake)
+        XCTAssertEqual(StopReason.text(log: "", signal: SIGSEGV), StopReason.mistake)
+        // A comic with such a name is no reason.
+        XCTAssertEqual(StopReason.text(log: "reading Don't panic: 001.cbz\n", signal: nil), StopReason.unknown)
+    }
+
+    func testOnlyThisStartsLinesAreRead() throws {
+        let log = tmp.appendingPathComponent("helper.log")
+        let old = "stopped because: Old.\n"
+        try (old + "new\n").write(to: log, atomically: true, encoding: .utf8)
+        XCTAssertEqual(StopReason.tail(of: log, from: UInt64(old.utf8.count)), "new\n")
+        XCTAssertEqual(StopReason.tail(of: log, from: 0, limit: 4), "new\n")
+        XCTAssertEqual(StopReason.tail(of: tmp.appendingPathComponent("none"), from: 0), "")
+    }
+
+    // MARK: moving to Applications
+
+    private func copy(_ version: String, _ build: String, id: String = "lcs") -> ApplicationMover.Copy {
+        .init(bundleID: id, version: version, build: build)
+    }
+
+    func testAnLCSThatIsThereIsNeverReplacedUnasked() {
+        let own = copy("1.3.0", "19"), at = URL(fileURLWithPath: "/Applications/LCS.app")
+        func plan(_ there: ApplicationMover.Copy?, exists: Bool = true, writable: Bool = true) -> ApplicationMover.Plan {
+            ApplicationMover.plan(own: own, target: at, exists: exists, there: there, writable: writable)
+        }
+        XCTAssertEqual(plan(nil, exists: false), .move)
+        XCTAssertEqual(plan(own), .openSame)
+        XCTAssertEqual(plan(copy("1.2.0", "9")), .replace(copy("1.2.0", "9")))
+        XCTAssertEqual(plan(copy("1.4.0", "100")), .openNewer(copy("1.4.0", "100")))
+        XCTAssertEqual(plan(copy("1.2.0", "9"), writable: false), .blocked(copy("1.2.0", "9")))
+        XCTAssertEqual(plan(copy("1.2.0", "9", id: "other")), .blocked(nil))
+        XCTAssertEqual(plan(nil), .blocked(nil), "something there that isn't an app")
+    }
+
+    func testWhereItGoes() {
+        let all = URL(fileURLWithPath: "/Applications"), mine = URL(fileURLWithPath: "/Users/me/Applications")
+        func target(there: String?, writable: [URL]) -> String {
+            ApplicationMover.target(name: "LCS.app", folders: [all, mine], exists: { $0.path == there },
+                                    writable: { u in writable.contains { $0.path == u.path } }).path
+        }
+        XCTAssertEqual(target(there: nil, writable: [all, mine]), "/Applications/LCS.app")
+        XCTAssertEqual(target(there: nil, writable: [mine]), "/Users/me/Applications/LCS.app")
+        XCTAssertEqual(target(there: "/Users/me/Applications/LCS.app", writable: [all, mine]), "/Users/me/Applications/LCS.app")
+    }
+
+    private func app(_ folder: String, _ version: String) throws -> URL {
+        let u = tmp.appendingPathComponent(folder).appendingPathComponent("LCS.app")
+        try FileManager.default.createDirectory(at: u.appendingPathComponent("Contents"), withIntermediateDirectories: true)
+        let info = ["CFBundleIdentifier": "lcs", "CFBundleShortVersionString": version, "CFBundleVersion": "1"]
+        try PropertyListSerialization.data(fromPropertyList: info, format: .xml, options: 0)
+            .write(to: u.appendingPathComponent("Contents/Info.plist"))
+        return u
+    }
+
+    func testTheOldOneIsKeptInTheTrash() throws {
+        let new = try app("image", "2"), old = try app("Applications", "1"), bin = tmp.appendingPathComponent("trash.app")
+        try ApplicationMover.install(new, at: old) { try FileManager.default.moveItem(at: $0, to: bin); return bin }
+        XCTAssertEqual(ApplicationMover.Copy(at: old)?.version, "2")
+        XCTAssertEqual(ApplicationMover.Copy(at: bin)?.version, "1")
+        XCTAssertEqual(ApplicationMover.Copy(at: new)?.version, "2")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: old.deletingLastPathComponent().path), ["LCS.app"])
+    }
+
+    func testAFailedMoveLeavesTheOldOne() throws {
+        let new = try app("image", "2"), old = try app("Applications", "1")
+        struct No: Error {}
+        XCTAssertThrowsError(try ApplicationMover.install(new, at: old) { _ in throw No() })
+        XCTAssertThrowsError(try ApplicationMover.install(tmp.appendingPathComponent("gone.app"), at: old) { _ in nil })
+        XCTAssertEqual(ApplicationMover.Copy(at: old)?.version, "1")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: old.deletingLastPathComponent().path), ["LCS.app"])
+    }
+
+    // MARK: starting and closing
+
+    func testLoginStart() {
+        let open = { NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenApplication),
+                                            targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
+                                            transactionID: AETransactionID(kAnyTransactionID)) }
+        XCTAssertFalse(AppDelegate.isLoginStart(nil))
+        XCTAssertFalse(AppDelegate.isLoginStart(open()))
+        let login = open()
+        login.setParam(NSAppleEventDescriptor(enumCode: OSType(keyAELaunchedAsLogInItem)), forKeyword: AEKeyword(keyAEPropData))
+        XCTAssertTrue(AppDelegate.isLoginStart(login))
+    }
+
+    @MainActor
+    func testTheClosedTipShowsOnceAndOnlyWhileServing() throws {
+        let suite = "spinrack.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(WindowClosedTip.isDue(.running, defaults: defaults))
+        XCTAssertFalse(WindowClosedTip.isDue(.stopped, defaults: defaults))
+        defaults.set(true, forKey: WindowClosedTip.shownKey)
+        XCTAssertFalse(WindowClosedTip.isDue(.running, defaults: defaults))
+    }
+
+    /// Each folder macOS guards has LCS's reason under its question.
+    func testEveryFolderQuestionHasAReason() {
+        for place in ["DocumentsFolder", "DesktopFolder", "DownloadsFolder", "RemovableVolumes", "NetworkVolumes", "FileProviderDomain"] {
+            let why = Bundle.main.object(forInfoDictionaryKey: "NS\(place)UsageDescription") as? String
+            XCTAssertTrue(why?.contains("iPad") == true, place)
+        }
+    }
+}

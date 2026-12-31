@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/widgets/mac_actions.dart';
 
 const channel = MethodChannel('app.spinrack/server');
 
@@ -104,6 +107,46 @@ void main() {
         MacServerStatus.fromMap({...statusMap(), 'guestPassword': 'g'})
             .guestPassword,
         'g');
+  });
+
+  test('what macOS keeps from LCS is null until the Mac says', () {
+    final old = MacServerStatus.fromMap(statusMap());
+    expect((old.loginNeedsApproval, old.settingsAside, old.folders.single.denied),
+        (false, null, null));
+    final s = MacServerStatus.fromMap({
+      ...statusMap(),
+      'loginNeedsApproval': true,
+      'settingsAside': 'config-unreadable-1.yaml',
+      'folders': [
+        {'path': '/a', 'online': true, 'denied': 'privacy'},
+      ],
+    });
+    expect((s.loginNeedsApproval, s.settingsAside, s.folders.single.denied),
+        (true, 'config-unreadable-1.yaml', 'privacy'));
+  });
+
+  test('a problem mail keeps its spaces and lines', () {
+    final mail = Uri.parse(macProblemMail('1.3.0'));
+    expect((mail.scheme, mail.path), ('mailto', macProblemEmail));
+    expect(mail.query, isNot(contains('+')));
+    expect(mail.queryParameters['subject'], 'LCS 1.3.0: a problem');
+    expect(mail.queryParameters['body'], contains('⌘V:\r\n'));
+  });
+
+  // Without its reason macOS asks with none, or, for a network drive, may
+  // refuse without asking.
+  test('every folder macOS asks about has a reason', () {
+    final plist = File('macos/Runner/Info.plist').readAsStringSync();
+    for (final what in [
+      'DocumentsFolder',
+      'DesktopFolder',
+      'DownloadsFolder',
+      'RemovableVolumes',
+      'NetworkVolumes',
+      'FileProviderDomain',
+    ]) {
+      expect(plist, contains('<key>NS${what}UsageDescription</key>'));
+    }
   });
 
   test('problem and matchingData are null until the Mac sends them', () {
