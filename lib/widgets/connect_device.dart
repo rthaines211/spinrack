@@ -22,9 +22,9 @@ const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, pick LCS and tap '
     'first.';
 
 /// The provider token in App Store Connect's campaign links: the number after
-/// `pt=`, the same in every link of this developer. Apple counts a campaign
-/// only with it; without one the link still opens the store.
-const appStoreProviderToken = '';
+/// `pt=`, the same in every link of this developer. Not a secret. Apple counts
+/// a campaign only with it.
+const appStoreProviderToken = '129074378';
 
 /// Names LCS in App Store Connect's campaigns (Analytics → Acquisition).
 const lcsCampaign = 'lcs-mac';
@@ -32,8 +32,7 @@ const lcsCampaign = 'lcs-mac';
 /// SpinRack's App Store page, in the reader's own country's store, marked as
 /// coming from LCS so its installs can be counted. The one place that does.
 const spinRackStoreUrl = 'https://apps.apple.com/app/id6831270255?'
-    '${appStoreProviderToken == '' ? '' : 'pt=$appStoreProviderToken&'}'
-    'ct=$lcsCampaign&mt=8';
+    'pt=$appStoreProviderToken&ct=$lcsCampaign&mt=8';
 
 const _passwordInCodePref = 'mac_code_has_password';
 
