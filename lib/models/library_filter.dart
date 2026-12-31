@@ -67,6 +67,10 @@ class LibraryFilter {
       yearMin == null &&
       yearMax == null;
 
+  /// A search or a filter hides some of the view it is used in. How the view
+  /// is sorted hides nothing.
+  bool get narrows => query.isNotEmpty || activeFilterCount > 0;
+
   int get activeFilterCount {
     int count = 0;
     if (publisher != null) count++;

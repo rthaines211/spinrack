@@ -852,7 +852,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               rest: (filteredList, {required onlyLocked}) {
             if (filteredList.isEmpty) {
               if (onlyLocked) return const SliverToBoxAdapter();
-              final unfiltered = filter.isDefault && activeCollection == null;
+              // Kept sorted another way, the Mac's whole library is still whole.
+              final unfiltered = activeCollection == null &&
+                  (isMac
+                      ? filter.status == 'all' && !filter.narrows
+                      : filter.isDefault);
               if (unfiltered && ref.watch(lockedCountProvider) > 0) {
                 return const SliverToBoxAdapter(
                     child: LookMessage(
@@ -880,14 +884,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 return _lookEmpty(filter, unfiltered: unfiltered);
               }
               if (ref.watch(macNoFoldersProvider)) {
-                return SliverFillRemaining(
-                  child: Center(
-                    child: Text(
-                      'No comics folders yet.\nAdd one on the Server page.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: context.scheme.t2),
-                    ),
-                  ),
+                return const SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: SeriesEmpty(
+                      addFolder: true,
+                      line: 'Choose the folder your comics are in. LCS lists '
+                          'them here and leaves the files where they are.'),
                 );
               }
               if (unfiltered && ref.watch(isLocalSourceProvider)) {
@@ -926,13 +928,24 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   FirstSyncCard.shows(ref.watch(syncProgressProvider))) {
                 return const SliverFillRemaining(child: FirstSyncCard());
               }
+              if (isMac) {
+                return SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: SeriesEmpty(
+                      addFolder:
+                          unfiltered && ref.read(isCustomSourceProvider),
+                      line: ref.read(isCustomSourceProvider)
+                          ? 'No comics found in your library folder yet.\n'
+                              '$noComicsLine'
+                          : 'No series found.\nAdd comics and refresh.'),
+                );
+              }
               return SliverFillRemaining(
                 child: Center(
                   child: Text(
                     unfiltered
                         ? (ref.read(isCustomSourceProvider)
                             ? 'No comics found in your library folder yet.'
-                                  '${isMac ? '\n$noComicsLine' : ''}'
                             : 'No series found.\nAdd comics and refresh.')
                         : 'No series match the current filters.',
                     textAlign: TextAlign.center,
@@ -1218,12 +1231,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
-  /// A search or a filter is on, which can empty a smart list on the Mac.
-  bool get _narrowed {
-    final filter = ref.watch(libraryFilterProvider);
-    return filter.query.isNotEmpty || filter.activeFilterCount > 0;
-  }
-
   /// Smart filter results grid.
   Widget _buildSmartFilterGrid(bool tablet, int columns, String serverUrl) {
     final filterId = int.tryParse(_viewMode.replaceFirst('smart:', ''));
@@ -1244,13 +1251,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                       title: 'Nothing matches',
                       line: 'No series fits this filter yet.'));
             }
+            if (seriesList.isEmpty && isMac) {
+              return const SliverFillRemaining(
+                  hasScrollBody: false, child: SeriesEmpty());
+            }
             if (seriesList.isEmpty) {
               return SliverFillRemaining(
                 child: Center(
                   child: Text(
-                    isMac && _narrowed
-                        ? 'No series in this list match the current filters.'
-                        : 'No series match this filter.',
+                    'No series match this filter.',
                     style: TextStyle(color: context.scheme.t2),
                   ),
                 ),
