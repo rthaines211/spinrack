@@ -28,6 +28,7 @@ import 'services/widgets/widget_store.dart' show hasWidgets;
 import 'config/flavor.dart';
 import 'config/platform.dart';
 import 'services/purchase_intent_service.dart';
+import 'services/review_prompt.dart';
 import 'services/push_service.dart';
 
 void main() async {
@@ -78,7 +79,9 @@ void main() async {
   final docsDir = await appDataDirectory();
   final heartbeatFile = File('${docsDir.path}/heartbeat.json');
 
-  await CrashDetector.runOnce(heartbeatFile: heartbeatFile);
+  if (await CrashDetector.runOnce(heartbeatFile: heartbeatFile)) {
+    ReviewPrompt.trouble().ignore();
+  }
 
   installErrorCapture();
 

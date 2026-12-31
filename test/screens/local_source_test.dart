@@ -668,6 +668,28 @@ void main() {
     expect(c.read(downloadManagerProvider)!.currentState.completed.length, 1);
   });
 
+  test('a failed import holds the rating ask that day, a second copy does not',
+      () async {
+    isStore = true;
+    addTearDown(() => isStore = false);
+    final good = writeZip(tmp, 'Saga 001.cbz', {'1.png': png});
+    final c = await container(picked: [good]);
+    final prefs = c.read(sharedPrefsProvider);
+    await c.read(docsDirProvider.future);
+    final import = c.read(localImportProvider.notifier);
+    await import.pickAndImport();
+    expect((await import.pickAndImport())!.imported, 0);
+    expect(prefs.getString('review_trouble_day'), isNull);
+
+    final bad = p.join(tmp.path, 'Bad.cbz');
+    File(bad).writeAsStringSync('not a zip');
+    final c2 = await container(picked: [bad]);
+    await c2.read(docsDirProvider.future);
+    await c2.read(localImportProvider.notifier).pickAndImport();
+    expect((await SharedPreferences.getInstance()).getString('review_trouble_day'),
+        isNotNull);
+  });
+
   group('from a cloud', () {
     test('one that was cut off is tried again; one that is broken is named',
         () async {

@@ -151,8 +151,8 @@ Future<Uint8List> renderStatsCardPng(BuildContext context, StatsSummary summary,
 /// Shares the stats card as an image. [context] is the Share button's: the
 /// iPad anchors the share sheet to its rect, and throws without one.
 /// [card] replaces the picture; it is [StatsShareCard.size] and keeps the same
-/// promise.
-Future<void> shareStatsCard(BuildContext context, StatsSummary summary, Color accent, {Widget? card}) async {
+/// promise. True once it was shared.
+Future<bool> shareStatsCard(BuildContext context, StatsSummary summary, Color accent, {Widget? card}) async {
   final box = context.findRenderObject()! as RenderBox;
   final origin = box.localToGlobal(Offset.zero) & box.size;
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -160,11 +160,13 @@ Future<void> shareStatsCard(BuildContext context, StatsSummary summary, Color ac
     final png = await renderStatsCardPng(context, summary, accent, card: card);
     final file = File(p.join((await getTemporaryDirectory()).path, 'gutter-stats.png'));
     await file.writeAsBytes(png);
-    await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
+    final result = await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
         text: 'Read with SpinRack: https://apps.apple.com/app/id6831270255',
         sharePositionOrigin: origin);
+    return result.status == ShareResultStatus.success;
   } catch (e) {
     debugPrint('share stats: $e');
     messenger?.showSnackBar(const SnackBar(content: Text("Couldn't share your stats.")));
+    return false;
   }
 }

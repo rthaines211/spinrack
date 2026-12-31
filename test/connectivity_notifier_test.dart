@@ -7,6 +7,7 @@ import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform
 // ignore: depend_on_referenced_packages
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:comic_reader_app/config/flavor.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -125,6 +126,28 @@ void main() {
     notifier.reportOutcome(false);
     expect(container.read(connectivityProvider), isTrue);
     expect(notifier.internalStateForTesting, ConnectivityState.unsure);
+  });
+
+  test('losing the server holds the rating ask; pretending to does not',
+      () async {
+    isStore = true;
+    addTearDown(() => isStore = false);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final container = makeContainer(
+      httpHandler: (_) async => http.Response('[]', 200),
+    );
+    final notifier = container.read(connectivityProvider.notifier);
+    container.read(simulateOfflineProvider.notifier).set(true);
+    container.read(simulateOfflineProvider.notifier).set(false);
+    notifier.reportOutcome(false);
+    notifier.reportOutcome(false);
+    await pumpEventQueue();
+    expect(prefs.getString('review_trouble_day'), isNull);
+    notifier.reportOutcome(false);
+    notifier.reportOutcome(false);
+    await pumpEventQueue();
+    expect(prefs.getString('review_trouble_day'), isNotNull);
   });
 
   test('three failures flip public bool to false', () {

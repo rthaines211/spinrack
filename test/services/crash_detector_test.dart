@@ -53,7 +53,8 @@ void main() {
     await file.writeAsString(jsonEncode(payload));
     final logger = AppLogger.forTest();
 
-    await CrashDetector.runOnce(heartbeatFile: file, logger: logger);
+    expect(await CrashDetector.runOnce(heartbeatFile: file, logger: logger),
+        isTrue);
 
     final entries = logger.snapshot(category: LogCategory.lifecycle);
     expect(entries.single.level, LogLevel.error);
@@ -70,7 +71,8 @@ void main() {
     await file.writeAsString(jsonEncode({'state': 'paused', 'route': '/library'}));
     final logger = AppLogger.forTest();
 
-    await CrashDetector.runOnce(heartbeatFile: file, logger: logger);
+    expect(await CrashDetector.runOnce(heartbeatFile: file, logger: logger),
+        isFalse);
 
     final entries = logger.snapshot(category: LogCategory.lifecycle);
     expect(entries.single.level, LogLevel.info);

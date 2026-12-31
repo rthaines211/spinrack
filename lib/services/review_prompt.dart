@@ -5,6 +5,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/flavor.dart';
 import '../config/platform.dart';
 
+/// The good moment a rating is asked at.
+enum AskMoment {
+  /// The end page of a finished issue.
+  finish,
+
+  /// A long book closed part way. Asks only someone who was never asked and
+  /// has read on [ReviewPrompt.steadyDays] days.
+  longBook,
+
+  /// All seven days of the week drawn in Stats. Asks for this once ever.
+  fullWeek,
+}
+
 /// Asks for an App Store rating after the reader has finished [firstAsk]
 /// issues, then at most once per app version, after [askAgain] more.
 /// Apple's dialog caps itself at 3 a year and may not show at all when
@@ -39,6 +52,12 @@ class ReviewPrompt {
   static const _declinedKey = 'review_pro_declined_at';
   static const _boughtAtCountKey = 'review_pro_bought_at_count';
   static const _daysKey = 'review_reading_days';
+  static const _weekKey = 'review_full_week_asked';
+  static const _troubleKey = 'review_trouble_day';
+  static const _lostKey = 'review_server_lost_day';
+  static const _visitedKey = 'review_page_version';
+
+  static String _day(DateTime t) => '${t.year}-${t.month}-${t.day}';
 
   /// Counts [issueKey] (source id + comic id) as finished, once: a re-read
   /// doesn't count again. Counts from older versions are kept.
@@ -73,21 +92,45 @@ class ReviewPrompt {
     final p = await SharedPreferences.getInstance();
     final days = p.getStringList(_daysKey) ?? const <String>[];
     final t = now ?? DateTime.now();
-    final day = '${t.year}-${t.month}-${t.day}';
+    final day = _day(t);
     if (days.length >= steadyDays || days.contains(day)) return;
     await p.setStringList(_daysKey, [...days, day]);
+  }
+
+  /// Something went wrong for the reader (an import failed, the app came back
+  /// from a crash): nothing is asked for the rest of the day.
+  static Future<void> trouble({DateTime? now}) async {
+    if (!isStore) return;
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_troubleKey, _day(now ?? DateTime.now()));
+  }
+
+  /// The server stopped answering. Trouble too, but not when it did so in the
+  /// three days before: that is someone who takes the iPad away from home,
+  /// and who would never be asked.
+  static Future<void> serverLost({DateTime? now}) async {
+    if (!isStore) return;
+    final p = await SharedPreferences.getInstance();
+    final t = now ?? DateTime.now(), today = _day(t);
+    final last = p.getString(_lostKey);
+    if (last == today) return;
+    await p.setString(_lostKey, today);
+    final routine = [
+      for (var i = 1; i <= 3; i++) _day(DateTime(t.year, t.month, t.day - i)),
+    ].contains(last);
+    if (!routine) await trouble(now: t);
   }
 
   /// Shows the rating dialog when it's due. Call it on the end page of a
   /// finished issue, never mid-page and never from a button: Apple may show
   /// nothing, and asks not to be called from a tap.
   ///
-  /// [steady]: a long book was closed part way. Asks only someone who was
-  /// never asked and has read on [steadyDays] days.
+  /// Not on a day with [trouble], nor in a version whose review form the
+  /// person went to by themselves ([recordPageVisit]). It stays due.
   ///
   /// True when it asked. [request], [version] and [now] are for tests.
   static Future<bool> maybeAsk(
-      {bool steady = false,
+      {AskMoment moment = AskMoment.finish,
       Future<void> Function()? request,
       String? version,
       DateTime? now}) async {
@@ -106,21 +149,24 @@ class ReviewPrompt {
     }
     final current = version ?? await _appVersion();
     final boughtAt = p.getInt(_boughtAtCountKey);
-    final bool due;
-    if (steady) {
-      due = askedVersion == null &&
-          (p.getStringList(_daysKey)?.length ?? 0) >= steadyDays;
-    } else {
-      final from = boughtAt != null
-          ? boughtAt + afterPro
-          : askedVersion == null
-              ? firstAsk
-              : askedAt + askAgain;
-      due = count >= from && askedVersion != current;
+    if (askedVersion == current || p.getString(_visitedKey) == current) {
+      return false;
     }
+    final due = switch (moment) {
+      AskMoment.longBook => askedVersion == null &&
+          (p.getStringList(_daysKey)?.length ?? 0) >= steadyDays,
+      AskMoment.fullWeek => !(p.getBool(_weekKey) ?? false),
+      AskMoment.finish => count >=
+          (boughtAt != null
+              ? boughtAt + afterPro
+              : askedVersion == null
+                  ? firstAsk
+                  : askedAt + askAgain),
+    };
     if (!due) return false;
 
     final time = now ?? DateTime.now();
+    if (p.getString(_troubleKey) == _day(time)) return false;
     // A time ahead of now is from a clock that was wrong: it holds nothing.
     Duration? since(int? ms) {
       if (ms == null) return null;
@@ -144,6 +190,7 @@ class ReviewPrompt {
     await p.setInt(_askedAtCountKey, count);
     await p.setStringList(_askTimesKey, [...asks, '${time.millisecondsSinceEpoch}']);
     await p.remove(_boughtAtCountKey);
+    if (moment == AskMoment.fullWeek) await p.setBool(_weekKey, true);
     await (request ?? review.requestReview)();
     return true;
   }
@@ -152,6 +199,18 @@ class ReviewPrompt {
   /// [maybeAsk], this always shows something.
   static Future<void> openReviewPage() =>
       InAppReview.instance.openStoreListing(appStoreId: appStoreId);
+
+  /// The person went to the review form from a button in this version.
+  static Future<void> recordPageVisit({String? version}) async {
+    final p = await SharedPreferences.getInstance();
+    await p.setString(_visitedKey, version ?? await _appVersion());
+  }
+
+  static Future<bool> visitedPage({String? version}) async {
+    final visited =
+        (await SharedPreferences.getInstance()).getString(_visitedKey);
+    return visited != null && visited == (version ?? await _appVersion());
+  }
 
   static Future<String> _appVersion() async {
     try {

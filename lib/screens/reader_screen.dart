@@ -2726,7 +2726,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     Navigator.of(context).pop();
     if (partWay) {
       await ReviewPrompt.recordReadingDay();
-      await ReviewPrompt.maybeAsk(steady: true);
+      await ReviewPrompt.maybeAsk(moment: AskMoment.longBook);
     }
     if (!finished) return;
     await ReviewPrompt.recordFinish(issueKey);

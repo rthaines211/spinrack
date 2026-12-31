@@ -12,6 +12,7 @@ import '../models/server_source.dart';
 import '../services/comic_files.dart';
 import '../services/local_import.dart';
 import '../services/pdf_pages.dart';
+import '../services/review_prompt.dart';
 import 'cache_providers.dart';
 import 'download_provider.dart';
 import 'free_shelf_provider.dart';
@@ -366,6 +367,7 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
           break;
         }
         String? problem;
+        var failed = false;
         String? path;
         try {
           if (isImported(docsDir, sourceId, job.name)) {
@@ -386,13 +388,18 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
         } on ComicFetchException catch (e) {
           if (e.problem != FetchProblem.read) {
             ended = e.problem;
+            // Stopping one isn't a failure.
+            if (ended != FetchProblem.stopped) ReviewPrompt.trouble().ignore();
             break;
           }
           problem = 'Files couldn\'t open it.';
+          failed = true;
         } on LocalImportException catch (e) {
           problem = importProblem(e.error);
+          failed = e.error != LocalImportError.alreadyImported;
         } catch (_) {
           problem = 'Could not be imported.';
+          failed = true;
         } finally {
           ref.read(pdfImportProvider.notifier).show(null);
           // The fetched copy: don't keep the comic twice.
@@ -400,6 +407,7 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
             if (path != null) await File(path).delete();
           } catch (_) {}
         }
+        if (failed) ReviewPrompt.trouble().ignore();
         outcomes.add((fileName: job.name, problem: problem));
         state = (done: outcomes.length, total: jobs.length);
       }

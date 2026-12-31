@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/app_logger.dart';
 import '../services/connectivity_state_machine.dart';
+import '../services/review_prompt.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
 import 'source_provider.dart';
@@ -100,6 +101,10 @@ class ConnectivityNotifier extends Notifier<bool> {
 
     if (transition.publicBoolChanged) {
       state = _public;
+      // With no server set up yet, nothing was lost.
+      if (!_sm.isOnline && ref.read(activeSourceProvider).baseUrl.isNotEmpty) {
+        ReviewPrompt.serverLost().ignore();
+      }
       AppLogger.instance.connectivity(
         level: LogLevel.info,
         message: _sm.isOnline ? 'online' : 'offline',
