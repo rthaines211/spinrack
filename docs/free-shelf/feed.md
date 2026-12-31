@@ -2,7 +2,7 @@
 
 The app's "Free classics" shelf reads one JSON file:
 
-- Live: `https://getgutter.app/free-classics.json` (served by the site repo).
+- Live: `https://getspinrack.app/free-classics.json` (served by the site repo).
 - Bundled fallback: `assets/free_shelf/free-classics.json` (also the sample feed).
 
 The app uses its cached copy for 24 hours, then refetches (pull to refresh
@@ -39,8 +39,8 @@ in the reader's Credits sheet.
 
 ## Hosting the files
 
-Covers at `https://getgutter.app/free/covers/<id>.jpg` and books at
-`https://getgutter.app/free/<id>.cbz` are placeholders in the sample feed;
+Covers at `https://getspinrack.app/free/covers/<id>.jpg` and books at
+`https://getspinrack.app/free/<id>.cbz` are placeholders in the sample feed;
 nothing is hosted yet. Any https host works (the feed carries full URLs). The
 download is capped at 500 MB.
 
@@ -62,4 +62,4 @@ books load from their real addresses:
 2. Set `freeShelfReady` to true.
 3. Change every line that says the app talks only to the servers you add (the
    store descriptions, `PRIVACY.md`, `privacy_sheet.dart` and the review
-   notes): the shelf also loads from getgutter.app.
+   notes): the shelf also loads from getspinrack.app.

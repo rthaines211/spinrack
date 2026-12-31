@@ -12,7 +12,7 @@ import '../services/app_logger.dart';
 import 'cache_providers.dart';
 
 /// Where the live feed is published (the site repo serves it).
-const freeShelfFeedUrl = 'https://getgutter.app/free-classics.json';
+const freeShelfFeedUrl = 'https://getspinrack.app/free-classics.json';
 
 /// The copy shipped in the app, for a first launch with no network.
 const freeShelfAsset = 'assets/free_shelf/free-classics.json';

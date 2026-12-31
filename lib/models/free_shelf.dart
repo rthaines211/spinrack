@@ -2,7 +2,7 @@ import 'creator.dart';
 
 /// The "Free classics" feed: public-domain comics the app downloads straight
 /// into the "On this device" library. Hosted at [freeShelfFeedUrl] on
-/// getgutter.app, with a bundled copy as the first-launch fallback. The
+/// getspinrack.app, with a bundled copy as the first-launch fallback. The
 /// format is in `docs/free-shelf/feed.md`.
 class FreeShelfFeed {
   /// The newest `schema` this build reads. A newer feed is refused (the
