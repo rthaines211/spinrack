@@ -36,8 +36,11 @@ class _Mac extends MacServer {
 
   @override
   Future<void> setPort(int port) => _call('setPort $port');
+  bool refusePassword = false;
   @override
-  Future<void> setPassword(String password) => _call('setPassword $password');
+  Future<void> setPassword(String password) => refusePassword
+      ? throw PlatformException(code: 'keychain')
+      : _call('setPassword $password');
   @override
   Future<void> setGuestPassword(String password) => _call('guests "$password"');
   String? answer;
@@ -415,6 +418,19 @@ void main() {
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(mac.calls, ['guests "friends"']);
+  });
+
+  testWidgets('a password the keychain refuses says so, with no new code',
+      (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.server);
+    mac.refusePassword = true;
+    await t.tap(inRow('Password', find.text('Change…')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'new-pw');
+    await t.tap(find.text('Change Password'));
+    await t.pumpAndSettle();
+    expect(find.textContaining("didn't save the new password"), findsOneWidget);
+    expect(find.byType(ConnectDevice), findsNothing);
   });
 
   testWidgets('port: warns first, rejects bad ones, then saves', (t) async {

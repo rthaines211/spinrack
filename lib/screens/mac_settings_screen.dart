@@ -326,7 +326,10 @@ class _Section extends ConsumerWidget {
                   ? "That's the guest password. Use another."
                   : null);
       if (v == null || v == s?.password || !context.mounted) return;
-      if (await _run(context, () => mac.setPassword(v)) && context.mounted) {
+      final saved = await _run(context, () => mac.setPassword(v),
+          failed: "Your Mac's keychain didn't save the new password. The old "
+              'one still works.');
+      if (saved && context.mounted) {
         await showScanCode(context, changed: 'password');
       }
     }

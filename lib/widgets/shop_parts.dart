@@ -1,5 +1,6 @@
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/shop_colors.dart';
@@ -188,6 +189,8 @@ class ShopField extends ConsumerWidget {
   final IconData? icon;
   final bool enabled, autofocus;
   final ValueChanged<String>? onChanged, onSubmitted;
+  final int maxLines;
+  final List<TextInputFormatter>? formatters;
   const ShopField({
     super.key,
     required this.controller,
@@ -197,6 +200,8 @@ class ShopField extends ConsumerWidget {
     this.autofocus = false,
     this.onChanged,
     this.onSubmitted,
+    this.maxLines = 1,
+    this.formatters,
   });
 
   @override
@@ -212,6 +217,8 @@ class ShopField extends ConsumerWidget {
       enabled: enabled,
       autofocus: autofocus,
       autocorrect: false,
+      maxLines: maxLines,
+      inputFormatters: formatters,
       style: TextStyle(fontSize: 13, color: c.tx),
       textAlignVertical: TextAlignVertical.center,
       decoration: InputDecoration(
@@ -506,7 +513,15 @@ class ShelfCover extends ConsumerWidget {
   final double? width;
   final ImageProvider? file;
   final String url;
-  const ShelfCover({super.key, this.width, this.file, required this.url});
+
+  /// Faint, for a comic that can't be opened now.
+  final bool dimmed;
+  const ShelfCover(
+      {super.key,
+      this.width,
+      this.file,
+      required this.url,
+      this.dimmed = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -557,9 +572,10 @@ class ShelfCover extends ConsumerWidget {
         : image(
             CachedNetworkImageProvider(url, headers: imageHeadersOf(context, url)),
             blank);
+    final cover = file == null ? network : image(file!, network);
     return Align(
       alignment: Alignment.bottomCenter,
-      child: file == null ? network : image(file!, network),
+      child: dimmed ? Opacity(opacity: 0.35, child: cover) : cover,
     );
   }
 }

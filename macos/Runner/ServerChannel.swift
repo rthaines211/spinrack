@@ -37,7 +37,11 @@ final class ServerChannel {
             if let port = args["port"] as? Int { supervisor.setPort(port) }
             result(nil)
         case "setPassword":
-            if let pw = args["password"] as? String { supervisor.setPassword(pw) }
+            result(supervisor.setPassword(args["password"] as? String ?? "")
+                ? nil
+                : FlutterError(code: "keychain", message: "could not save the password", details: nil))
+        case "useNetwork":
+            if let id = args["id"] as? String { supervisor.useNetwork(id) }
             result(nil)
         case "setGuestPassword":
             result(supervisor.setGuestPassword(args["password"] as? String ?? "")
@@ -47,6 +51,19 @@ final class ServerChannel {
         case "restoreBackup":
             let keep = args["keepPlaces"] as? Bool ?? true
             answer(result, "restoreBackup") { try await $0.restoreWithPanel(keepPlaces: keep) }
+        case "useFolderAbove":
+            do {
+                try supervisor.useFolderAbove(path: args["path"] as? String ?? "")
+                result(nil)
+            } catch {
+                result(FlutterError(code: "addFolder", message: error.localizedDescription, details: nil))
+            }
+        case "firewall":
+            let apps = supervisor.firewallApps
+            Task.detached {
+                let report = ServerSupervisor.firewallReport(apps)
+                await MainActor.run { result(report) }
+            }
         case "setLaunchAtLogin":
             do {
                 try supervisor.setLaunchAtLogin(args["on"] as? Bool ?? false)
