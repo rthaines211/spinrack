@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../config/languages.dart';
 import '../config/scheme.dart';
 
 /// A drawn picture of guided zoom for the Pro sheet: a page whose frame
@@ -56,7 +57,7 @@ class _GuidedZoomPreviewState extends State<GuidedZoomPreview> {
     final panel = _panels[_step];
     const motion = Duration(milliseconds: 350);
     return Semantics(
-      label: 'Guided zoom: the reader steps through a page panel by panel.',
+      label: context.words.proZoomPicture,
       child: ExcludeSemantics(
         child: Row(
           mainAxisAlignment: MainAxisAlignment.center,

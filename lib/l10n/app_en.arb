@@ -1,0 +1,598 @@
+{
+  "@@locale": "en",
+  "@@x-note": "The app's own words. The descriptions are for translators. See docs/translating.md.",
+  "back": "Back",
+  "@back": {
+    "description": "VoiceOver name of the back arrow."
+  },
+  "close": "Close",
+  "@close": {
+    "description": "VoiceOver name of the X that closes a page."
+  },
+  "welcomeTitle": "Your comics, off\u00a0the\u00a0shelf",
+  "@welcomeTitle": {
+    "description": "Heading of the first screen, in big comic lettering. At most 3 short lines. A play on taking a comic off the shelf; it need not be literal. The lines are set tight, so keep accents out of the second and third."
+  },
+  "welcomeLine": "Connect the server they live on, or open files you already have.",
+  "@welcomeLine": {
+    "description": "Under welcomeTitle. \"They\" are the comics."
+  },
+  "welcomeLineServerOnly": "Connect the server they live on.",
+  "@welcomeLineServerOnly": {
+    "description": "welcomeLine where files can't be opened (Android)."
+  },
+  "connectServer": "Connect a server",
+  "@connectServer": {
+    "description": "Main button of the first screen. Keep it short."
+  },
+  "pickFreeClassic": "Pick a free classic",
+  "@pickFreeClassic": {
+    "description": "Button: opens a shelf of free, very old comics."
+  },
+  "importFromFiles": "Import comics from Files",
+  "@importFromFiles": {
+    "description": "Button. Files is Apple's Files app: use its name in this language."
+  },
+  "importComics": "Import comics",
+  "@importComics": {
+    "description": "Button, and the heading of the sheet it opens."
+  },
+  "importShort": "Import",
+  "@importShort": {
+    "description": "The same button where there is room for one word."
+  },
+  "importLooking": "Looking for comics",
+  "@importLooking": {
+    "description": "On the import button while it looks through a folder."
+  },
+  "importPage": "Importing page {page} of {pages}",
+  "@importPage": {
+    "description": "On the import button, for a PDF.",
+    "placeholders": {
+      "page": {
+        "type": "int"
+      },
+      "pages": {
+        "type": "int"
+      }
+    }
+  },
+  "importDownloading": "Downloading {number} of {total}",
+  "@importDownloading": {
+    "description": "On the import button: comic 2 of 5 is coming from a cloud drive.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "importRunning": "Importing {number} of {total}",
+  "@importRunning": {
+    "description": "On the import button: comic 2 of 5.",
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "importPickerFailed": "Could not open the file picker.",
+  "@importPickerFailed": {
+    "description": "A note at the foot of the screen."
+  },
+  "backToServer": "Back to server",
+  "@backToServer": {
+    "description": "Button in the note after an import: shows the server's comics again."
+  },
+  "sampleTry": "Try a sample comic",
+  "@sampleTry": {
+    "description": "Button: opens the free comic that comes with the app."
+  },
+  "sampleCredit": "Pepper&Carrot by David Revoy, CC BY 4.0, www.peppercarrot.com",
+  "@sampleCredit": {
+    "description": "The credit the sample comic's license asks for. Translate only \"by\"."
+  },
+  "sampleFailed": "Could not add the sample comic.",
+  "@sampleFailed": {
+    "description": "A note at the foot of the screen."
+  },
+  "cloudOpen": "Open {cloud}",
+  "@cloudOpen": {
+    "description": "Button. {cloud} is Dropbox, OneDrive or Google Drive.",
+    "placeholders": {
+      "cloud": {
+        "type": "String"
+      }
+    }
+  },
+  "cloudOpenAny": "Open a cloud drive",
+  "@cloudOpenAny": {
+    "description": "Button, and the heading of the list of cloud drives it opens."
+  },
+  "cloudInstead": "No server? Read from your own cloud drive.",
+  "@cloudInstead": {
+    "description": "Under the server form, over the cloud button."
+  },
+  "serverAdd": "Add server",
+  "@serverAdd": {
+    "description": "Heading of the server form."
+  },
+  "serverEdit": "Edit server",
+  "@serverEdit": {
+    "description": "Heading of the server form, for a server already added."
+  },
+  "serverAddress": "Address",
+  "@serverAddress": {
+    "description": "Field: the server's web address."
+  },
+  "serverUsername": "Username",
+  "@serverUsername": {
+    "description": "Field."
+  },
+  "serverPassword": "Password",
+  "@serverPassword": {
+    "description": "Field."
+  },
+  "serverApiKey": "API key",
+  "@serverApiKey": {
+    "description": "Field. Komga and Kavita call it this."
+  },
+  "serverOptional": "Optional",
+  "@serverOptional": {
+    "description": "Gray text in an empty field that can stay empty."
+  },
+  "serverProxyHint": "For a proxy with its own login",
+  "@serverProxyHint": {
+    "description": "Gray text in the empty Username field: only needed when a proxy in front of the server asks for one."
+  },
+  "serverUseLogin": "Use username and password",
+  "@serverUseLogin": {
+    "description": "Link: switches the form from an API key."
+  },
+  "serverUseKey": "Use an API key",
+  "@serverUseKey": {
+    "description": "Link: switches the form from a username and password."
+  },
+  "serverPasswordOnly": "Use only a password",
+  "@serverPasswordOnly": {
+    "description": "Link: takes the Username field away."
+  },
+  "serverUsernameToo": "Use a username too",
+  "@serverUsernameToo": {
+    "description": "Link: adds the Username field to the Password field."
+  },
+  "serverOpdsNote": "Works with BookOrbit, Calibre-Web and other OPDS catalogs. For BookOrbit, sign in with an OPDS user from its settings.",
+  "@serverOpdsNote": {
+    "description": "Under the form. BookOrbit and Calibre-Web are other people's servers."
+  },
+  "serverScan": "Scan the code in LCS",
+  "@serverScan": {
+    "description": "Button: opens the camera. LCS is our Mac app, which shows a QR code."
+  },
+  "serverConnect": "Connect",
+  "@serverConnect": {
+    "description": "Main button of the server form."
+  },
+  "serverChecking": "Checking…",
+  "@serverChecking": {
+    "description": "The same button while the server is being tried."
+  },
+  "serverTryHttp": "Try http",
+  "@serverTryHttp": {
+    "description": "Button under an error: tries the address again over http instead of https."
+  },
+  "openSettings": "Open Settings",
+  "@openSettings": {
+    "description": "Link: opens the device's Settings app."
+  },
+  "cameraOff": "Camera access is off for {app}. Turn it on in Settings, or type the address.",
+  "@cameraOff": {
+    "description": "Error. {app} is SpinRack.",
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "cameraMissing": "The camera isn't available. Type the address instead.",
+  "@cameraMissing": {
+    "description": "Error."
+  },
+  "codeNotServer": "That code isn't a server address. Scan the one LCS shows.",
+  "@codeNotServer": {
+    "description": "Error after scanning some other QR code."
+  },
+  "loginWrong": "Wrong username or password",
+  "@loginWrong": {
+    "description": "Error."
+  },
+  "passwordWrong": "Wrong password",
+  "@passwordWrong": {
+    "description": "Error."
+  },
+  "passwordNeeded": "This server needs a password",
+  "@passwordNeeded": {
+    "description": "Shown as the Password field appears."
+  },
+  "opdsRefused": "The catalog at {address} needs a username and password it accepts. Check your login.",
+  "@opdsRefused": {
+    "description": "Error.",
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "opdsFailed": "Couldn't open an OPDS catalog at {address}. Enter the OPDS catalog address from your server's settings, and your login if it has one.",
+  "@opdsFailed": {
+    "description": "Error.",
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "signInFailed": "Couldn't sign in to {server} at {address}. Check the address and your login.",
+  "@signInFailed": {
+    "description": "Error. {server} is Komga or Kavita.",
+    "placeholders": {
+      "server": {
+        "type": "String"
+      },
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "serverSilent": "Couldn't reach a server at {address}. Check the address and that the server is running.",
+  "@serverSilent": {
+    "description": "Error.",
+    "placeholders": {
+      "address": {
+        "type": "String"
+      }
+    }
+  },
+  "httpHint": "Many servers at home use http, not https.",
+  "@httpHint": {
+    "description": "Follows signInFailed or opdsFailed, over the Try http button."
+  },
+  "httpWarning": "Over http your login is sent unencrypted, so only try it on a network you trust.",
+  "@httpWarning": {
+    "description": "Follows httpHint. A safety warning: keep it plain."
+  },
+  "importFrom": "From this {device}, iCloud Drive, Dropbox, Google Drive or OneDrive.",
+  "@importFrom": {
+    "description": "Under the heading Import comics. {device} is iPad or iPhone.",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "importLeavesPad": "They stay on this {device}, apart from your server, and the Library switches to them. To go back, open Settings, then Servers.",
+  "@importLeavesPad": {
+    "description": "Before an import beside a server, on an iPad. Settings, Servers and Library are places in SpinRack, still in English: change them here when those screens are translated.",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "importLeavesPhone": "They stay on this {device}, apart from your server, and the Library switches to them. To go back, open More, then Servers.",
+  "@importLeavesPhone": {
+    "description": "importLeavesPad on an iPhone, where the way back is More.",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "importChoose": "Choose comics",
+  "@importChoose": {
+    "description": "Main choice on the import sheet."
+  },
+  "importChooseLine": "One or more CBZ, CBR, PDF or ePUB files.",
+  "@importChooseLine": {
+    "description": "Under importChoose."
+  },
+  "importFolder": "Import a whole folder",
+  "@importFolder": {
+    "description": "Second choice on the import sheet."
+  },
+  "importFolderLine": "Copies every comic in it, and in the folders inside it, once. Comics you add to it later don't come along. Google Drive and OneDrive may only let you choose comics.",
+  "@importFolderLine": {
+    "description": "Under importFolder."
+  },
+  "cloudHelp": "Don't see your cloud in Files?",
+  "@cloudHelp": {
+    "description": "A tap opens the steps cloudHelp1 to cloudHelp5."
+  },
+  "cloudHelp1": "1. Install its app and sign in.",
+  "cloudHelp2": "2. Open the Files app, then Browse.",
+  "@cloudHelp2": {
+    "description": "Browse is a tab in Apple's Files app: use Apple's word."
+  },
+  "cloudHelp3": "3. Tap the More button (three dots), then Edit.",
+  "@cloudHelp3": {
+    "description": "In Apple's Files app: use Apple's words."
+  },
+  "cloudHelp4": "4. Turn your cloud on and tap Done.",
+  "@cloudHelp4": {
+    "description": "Done is Apple's word in the Files app."
+  },
+  "cloudHelp5": "Dropbox stays hidden while its app has a passcode.",
+  "proIntro": "{devices, select, android{More ways to read, on every phone and tablet you own.} other{More ways to read, on every iPhone and iPad you own.}}",
+  "@proIntro": {
+    "description": "Under the heading SpinRack Pro.",
+    "placeholders": {
+      "devices": {
+        "type": "String"
+      }
+    }
+  },
+  "proUnlockFor": "Unlock for {price}",
+  "@proUnlockFor": {
+    "description": "The buy button, in big lettering. {price} comes from the store with its currency.",
+    "placeholders": {
+      "price": {
+        "type": "String"
+      }
+    }
+  },
+  "proUnlocked": "Unlocked",
+  "@proUnlocked": {
+    "description": "In place of the buy button once Pro is bought."
+  },
+  "proNowUnlocked": "SpinRack Pro is unlocked.",
+  "@proNowUnlocked": {
+    "description": "A note as the Pro page closes."
+  },
+  "proStoreAsking": "{store, select, play{Asking Google Play for the price…} other{Asking the App Store for the price…}}",
+  "@proStoreAsking": {
+    "description": "In place of the buy button, for a moment.",
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "proCantReach": "{store, select, play{Can't reach Google Play. Are you online?} other{Can't reach the App Store. Are you online?}}",
+  "@proCantReach": {
+    "description": "Over the button tryAgain, when the price didn't come.",
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "tryAgain": "Try again",
+  "@tryAgain": {
+    "description": "Main button, in big lettering: asks for the price again."
+  },
+  "proPayOnce": "Pay once. No subscription, ever.",
+  "@proPayOnce": {
+    "description": "Under the buy button. A promise about money: keep both halves."
+  },
+  "proWaiting": "Waiting for approval. Pro then unlocks by itself.",
+  "@proWaiting": {
+    "description": "In place of proPayOnce while a parent has to approve the purchase (Apple's Ask to Buy)."
+  },
+  "proRestore": "Restore purchases",
+  "@proRestore": {
+    "description": "Link: brings back Pro bought before. Use Apple's usual words."
+  },
+  "proNotNow": "Not now",
+  "@proNotNow": {
+    "description": "Link: closes the Pro page."
+  },
+  "proFuture": "One purchase covers every future version.",
+  "@proFuture": {
+    "description": "At the foot of the Pro page. A promise about money."
+  },
+  "proZoom": "Guided zoom",
+  "@proZoom": {
+    "description": "Feature: the reader moves over a page panel by panel."
+  },
+  "proZoomLine": "Every comic, one panel at a time",
+  "@proZoomLine": {
+    "description": "Under proZoom."
+  },
+  "proZoomLineSpreads": "Spreads in halves, and panels on LCS",
+  "@proZoomLineSpreads": {
+    "description": "proZoomLine on Android. A spread is one picture over two pages."
+  },
+  "proZoomPicture": "Guided zoom: the reader steps through a page panel by panel.",
+  "@proZoomPicture": {
+    "description": "What VoiceOver says for the moving picture of guided zoom."
+  },
+  "proLocks": "{unlock} locks",
+  "@proLocks": {
+    "description": "Feature. {unlock} is Face ID or Touch ID.",
+    "placeholders": {
+      "unlock": {
+        "type": "String"
+      }
+    }
+  },
+  "proLocksPasscode": "Passcode locks",
+  "@proLocksPasscode": {
+    "description": "proLocks on a device with neither: the device's own passcode."
+  },
+  "proLocksLine": "Hide any series until you unlock it",
+  "@proLocksLine": {
+    "description": "Under proLocks."
+  },
+  "proPrivate": "Private reading",
+  "@proPrivate": {
+    "description": "Feature: reading without leaving a trace."
+  },
+  "proPrivateLine": "No history and no stats",
+  "@proPrivateLine": {
+    "description": "Under proPrivate."
+  },
+  "proWidgets": "Widgets",
+  "@proWidgets": {
+    "description": "Feature."
+  },
+  "proWidgetsLine": "For your Home and Lock Screen",
+  "@proWidgetsLine": {
+    "description": "Under proWidgets. Use Apple's names for the two screens."
+  },
+  "proDownloads": "Unlimited downloads",
+  "@proDownloads": {
+    "description": "Feature."
+  },
+  "proDownloadsLine": "Take your server comics offline",
+  "@proDownloadsLine": {
+    "description": "Under proDownloads."
+  },
+  "proStats": "Your week as a comic page",
+  "@proStats": {
+    "description": "Feature: reading statistics drawn as a comic page."
+  },
+  "proStatsLine": "With streaks, hours and history",
+  "@proStatsLine": {
+    "description": "Under proStats. A streak is days of reading in a row."
+  },
+  "proCurl": "Page curl",
+  "@proCurl": {
+    "description": "Feature: the page bends as it turns."
+  },
+  "proCurlLine": "Pages turn like paper",
+  "@proCurlLine": {
+    "description": "Under proCurl."
+  },
+  "proServers": "More than one server",
+  "@proServers": {
+    "description": "Feature."
+  },
+  "proServersLine": "Home, work, a friend's",
+  "@proServersLine": {
+    "description": "Under proServers: whose servers they may be."
+  },
+  "proBuyFailed": "Couldn't start the purchase. Try Restore Purchases.",
+  "@proBuyFailed": {
+    "description": "A note. Restore Purchases is the link proRestore: use the same words."
+  },
+  "proBuyOffline": "{store, select, play{Couldn't reach Google Play. Check your connection and try again.} other{Couldn't reach the App Store. Check your connection and try again.}}",
+  "@proBuyOffline": {
+    "description": "A note.",
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "proRestoreFailed": "{store, select, play{Couldn't check with Google Play. Try again.} other{Couldn't check with the App Store. Try again.}}",
+  "@proRestoreFailed": {
+    "description": "A note.",
+    "placeholders": {
+      "store": {
+        "type": "String"
+      }
+    }
+  },
+  "proNothingToRestore": "No purchase to restore.",
+  "@proNothingToRestore": {
+    "description": "A note."
+  },
+  "whyDownloadsUsed": "Your {count} free downloads are used. Downloads are part of Pro.",
+  "@whyDownloadsUsed": {
+    "description": "At the top of the Pro page: why it opened. So are all the why… lines. {count} is 3.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "whyDownloadTooMany": "{left, plural, one{This download has {count} issues, and you have {left} free download left. Get Pro to download them all, or download issues one at a time from the list.} other{This download has {count} issues, and you have {left} free downloads left. Get Pro to download them all, or download issues one at a time from the list.}}",
+  "@whyDownloadTooMany": {
+    "description": "{count} is always 2 or more. An issue is one comic of a series.",
+    "placeholders": {
+      "left": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "whyDownloadLast": "That was your last free download. Pro downloads as many as you like.",
+  "downloadsLeft": "{left, plural, one{Downloading. {left} free download left.} other{Downloading. {left} free downloads left.}}",
+  "@downloadsLeft": {
+    "description": "A note as a free download starts.",
+    "placeholders": {
+      "left": {
+        "type": "int"
+      }
+    }
+  },
+  "whyZoom": "Guided zoom is part of Pro.",
+  "whyZoomOver": "Guided zoom was free for {count} issues. It is part of Pro.",
+  "@whyZoomOver": {
+    "description": "{count} is 3.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "whyZoomLast": "That was your last free issue of guided zoom. Pro keeps it on in every comic.",
+  "whyCurlOver": "Page curl was free for one issue. It is part of Pro.",
+  "whyCurlLast": "That was your free issue of page curl. Pro keeps it in every comic.",
+  "whyFinished": "You've finished {count} comics in {app}. Here is what Pro adds.",
+  "@whyFinished": {
+    "description": "{count} is 3 or more. {app} is SpinRack.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "whyServers": "Keep all your servers in one app with Pro.",
+  "whyWidgets": "Put your own comics in the widgets with Pro.",
+  "whyPrivate": "Read without saving history or stats, with Pro.",
+  "whyLocks": "Hide series behind {unlock} with Pro.",
+  "@whyLocks": {
+    "description": "{unlock} is Face ID or Touch ID.",
+    "placeholders": {
+      "unlock": {
+        "type": "String"
+      }
+    }
+  },
+  "whyLocksOne": "Hide this series behind {unlock} with Pro.",
+  "@whyLocksOne": {
+    "description": "{unlock} is Face ID or Touch ID.",
+    "placeholders": {
+      "unlock": {
+        "type": "String"
+      }
+    }
+  },
+  "whyLocksPasscode": "Hide series behind your passcode with Pro.",
+  "@whyLocksPasscode": {
+    "description": "whyLocks on a device with neither."
+  },
+  "whyLocksOnePasscode": "Hide this series behind your passcode with Pro.",
+  "@whyLocksOnePasscode": {
+    "description": "whyLocksOne on a device with neither."
+  },
+  "whyAlreadyPro": "You already have SpinRack Pro. There is nothing to buy.",
+  "@whyAlreadyPro": {
+    "description": "After tapping Pro on the App Store."
+  },
+  "whyOwned": "You already bought SpinRack Pro. Tap Restore Purchases to unlock it here.",
+  "@whyOwned": {
+    "description": "After tapping Pro on the App Store. Restore Purchases is the link proRestore: use the same words."
+  }
+}

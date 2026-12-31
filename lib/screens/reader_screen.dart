@@ -52,6 +52,7 @@ import '../services/curl_geometry.dart';
 import '../widgets/volume_key_listener.dart';
 import '../config/app_theme.dart';
 import '../config/flavor.dart';
+import '../config/languages.dart';
 import '../config/platform.dart';
 import '../models/reading_progress.dart';
 import '../config/source_urls.dart';
@@ -2390,7 +2391,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (trial != null) {
       reason = trial;
     } else if (takeFinishOffer(prefs, pro: pro)) {
-      reason = "You've finished ${ReviewPrompt.finishedCount(prefs)} comics in $appName. Here is what Pro adds.";
+      reason = context.words
+          .whyFinished(ReviewPrompt.finishedCount(prefs), appName);
     } else {
       return;
     }

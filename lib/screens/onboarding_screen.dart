@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/flavor.dart';
+import '../config/languages.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
@@ -235,6 +236,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// code's own password when it carries one, else asking for it when the
   /// server wants one.
   Future<void> _scan() async {
+    final words = context.words;
     String? text;
     String? problem;
     var off = false;
@@ -244,18 +246,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } on PlatformException catch (e) {
       off = e.code == 'denied';
       problem = off
-          ? 'Camera access is off for $appName. Turn it on in Settings, or '
-              'type the address.'
-          : "The camera isn't available. Type the address instead.";
+          ? words.cameraOff(appName)
+          : words.cameraMissing;
     } on MissingPluginException {
-      problem = "The camera isn't available. Type the address instead.";
+      problem = words.cameraMissing;
     }
     if (!mounted) return;
     final server = text == null ? null : scannedServer(text);
     if (server == null) {
       setState(() {
-        _error = problem ??
-            "That code isn't a server address. Scan the one LCS shows.";
+        _error = problem ?? words.codeNotServer;
         _cameraOff = off;
       });
       return;
@@ -292,6 +292,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   /// Tries the address as typed. [again]: the one retry of [_onLifecycle].
   Future<void> _connect({bool again = false}) async {
+    final words = context.words;
     // A login is never retried over plain http unless typed: a blocked 443
     // would otherwise send the password in the clear.
     var candidates = _authUrl != null
@@ -360,8 +361,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         _probing = false;
         _authUrl = needsAuth;
         _error = withAuth
-            ? (_askUser ? 'Wrong username or password' : 'Wrong password')
-            : 'This server needs a password';
+            ? (_askUser ? words.loginWrong : words.passwordWrong)
+            : words.passwordNeeded;
       });
     } else {
       // With a login, http is never tried unasked (see above): say so, since
@@ -373,12 +374,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         _probing = false;
         _httpUrl = http;
         _error = _opds && loginRefused != null
-            ? 'The catalog at $loginRefused needs a username and password '
-                'it accepts. Check your login.'
+            ? words.opdsRefused(loginRefused)
             : _opds
-            ? "Couldn't open an OPDS catalog at ${candidates.first}. Enter "
-                "the OPDS catalog address from your server's settings, and "
-                'your login if it has one.'
+            ? words.opdsFailed(candidates.first)
             : _komga
             ? _loginProblem(candidates.first, said)
             : "Couldn't reach a server at ${candidates.first}. "
@@ -387,9 +385,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           _error = '$_error${localNetworkHint(candidates.first)}';
         }
         if (http != null) {
-          _error = '$_error Many servers at home use http, not https.'
-              '${_sendsLogin ? ' Over http your login is sent '
-                  'unencrypted, so only try it on a network you trust.' : ''}';
+          _error = '$_error ${words.httpHint}'
+              '${_sendsLogin ? ' ${words.httpWarning}' : ''}';
         }
       });
     }
@@ -477,17 +474,18 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget _look(BuildContext context) => ListenableBuilder(
         listenable: _fields,
         builder: (context, _) => LookServerForm(
-          title: widget.initial != null ? 'Edit server' : 'Add server',
+          title: widget.initial != null
+              ? context.words.serverEdit
+              : context.words.serverAdd,
           type: _type,
           onType: _pickType,
           note: _opds
-              ? 'Works with BookOrbit, Calibre-Web and other OPDS catalogs. '
-                  'For BookOrbit, sign in with an OPDS user from its settings.'
+              ? context.words.serverOpdsNote
               : null,
           keyLabel: _komga && !_opds
               ? _useKey
-                  ? 'Use username and password'
-                  : 'Use an API key'
+                  ? context.words.serverUseLogin
+                  : context.words.serverUseKey
               : !_komga && _authUrl != null
                   ? _userLabel
                   : null,
@@ -501,30 +499,32 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           busy: _probing,
           onConnect: _canConnect ? _connect : null,
           fields: [
-            LookFormField(_urlCtrl, 'Address',
+            LookFormField(_urlCtrl, context.words.serverAddress,
                 hint: _urlHint, keyboard: TextInputType.url, onChanged: _newUrl),
             if (_komga && !_useKey || !_komga && _authUrl != null) ...[
               if (_komga || _askUser)
-                LookFormField(_userCtrl, 'Username',
+                LookFormField(_userCtrl, context.words.serverUsername,
                     hint: _opds
-                        ? 'Optional'
+                        ? context.words.serverOptional
                         : _komga
                             ? null
                             : _userHint,
                     keyboard: TextInputType.emailAddress),
-              LookFormField(_passCtrl, 'Password',
-                  hint: _opds ? 'Optional' : null, obscure: true),
+              LookFormField(_passCtrl, context.words.serverPassword,
+                  hint: _opds ? context.words.serverOptional : null, obscure: true),
             ],
             if (_komga && _useKey)
-              LookFormField(_keyCtrl, 'API key', obscure: true),
+              LookFormField(_keyCtrl, context.words.serverApiKey, obscure: true),
           ],
         ),
       );
 
   /// LCS: a username is only for a proxy in front of it.
-  static const _userHint = 'For a proxy with its own login';
+  String get _userHint => context.words.serverProxyHint;
   String get _userLabel =>
-      _askUser ? 'Use only a password' : 'Use a username too';
+      _askUser
+          ? context.words.serverPasswordOnly
+          : context.words.serverUsernameToo;
 
   String get _urlHint => switch (_type) {
         SourceType.komga => 'komga.example.com:25600',

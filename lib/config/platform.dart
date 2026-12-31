@@ -38,3 +38,6 @@ bool offersZoom({required bool gutter}) => isMac ? onDevicePanels : gutter || on
 
 /// The store the Pro unlock is bought from, for user-facing copy.
 String get storeName => isAndroid ? 'Google Play' : 'the App Store';
+
+/// Picks the store in a translated line, where its name can change form.
+String get storeKey => isAndroid ? 'play' : 'apple';
