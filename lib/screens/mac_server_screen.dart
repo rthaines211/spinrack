@@ -4,16 +4,20 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../models/scan_status.dart';
 import '../models/series.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/mac_actions.dart';
+import '../widgets/page_check.dart';
+import '../widgets/scan_report.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/server_problem.dart';
 import '../widgets/shelf_grid.dart';
@@ -30,9 +34,16 @@ class MacServerScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(macServerProvider);
     final c = ShopColors.watch(ref, context);
+    final scan = ref.watch(macScanProvider).value;
     final problems = s == null
         ? const <ServerProblem>[]
-        : serverProblems(s, ref.watch(reviewCountProvider));
+        : serverProblems(s, ref.watch(reviewCountProvider),
+            scan: scan, keyRefused: ref.watch(macKeyRefusedProvider));
+    // The row about the failed scan names its folder already.
+    final skipped = [
+      for (final f in scan?.skippedFolders ?? const <SkippedFolder>[])
+        if (!scan!.lastScanError.contains(f.path)) f
+    ];
     return Scaffold(
       backgroundColor: c.bg,
       body: Align(
@@ -52,10 +63,11 @@ class MacServerScreen extends ConsumerWidget {
                   )
                 else ...[
                   _Sign(status: s, width: width),
-                  if (problems.isNotEmpty) ...[
+                  if (problems.isNotEmpty || skipped.isNotEmpty) ...[
                     const SizedBox(height: 20),
-                    _NeedsAttention(problems),
+                    _NeedsAttention(problems, skipped: skipped),
                   ],
+                  const _LookingUp(),
                   const SizedBox(height: 20),
                   _pair(width, _Connect(status: s), _Folders(folders: s.folders)),
                   _JustIn(width: width),
@@ -276,25 +288,95 @@ class _ChainPainter extends CustomPainter {
 
 class _NeedsAttention extends StatelessWidget {
   final List<ServerProblem> problems;
-  const _NeedsAttention(this.problems);
+
+  /// Folders the last scan couldn't read.
+  final List<SkippedFolder> skipped;
+  const _NeedsAttention(this.problems, {required this.skipped});
 
   @override
-  Widget build(BuildContext context) => ShopCard(
+  Widget build(BuildContext context) {
+    final more = skipped.length - maxSkippedShown;
+    final rows = [
+      for (final p in problems) ServerProblemRow(problem: p),
+      for (final f in skipped.take(maxSkippedShown)) SkippedFolderRow(f),
+      if (more > 0)
+        Text(
+            more == 1
+                ? 'It skipped 1 more folder.'
+                : 'It skipped $more more folders.',
+            style: TextStyle(fontSize: 12, color: context.scheme.t2)),
+    ];
+    return ShopCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ShopHeading('Needs attention'),
+          const SizedBox(height: 6),
+          for (final (i, row) in rows.indexed) ...[
+            if (i > 0) const _Rule(),
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 9),
+              child: row,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+/// How far looking the library up on ComicVine has come, while there is more
+/// to do: a big library takes hours.
+class _LookingUp extends ConsumerWidget {
+  const _LookingUp();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = ref.watch(macLookupsProvider);
+    // A refused key is under Needs attention.
+    if (l == null || l.waiting == 0 || l.keyRefused) {
+      return const SizedBox.shrink();
+    }
+    final c = ShopColors.watch(ref, context);
+    final done = l.total - l.waiting;
+    final at = l.continuesAt;
+    final line = [
+      if (l.problem == 'down')
+        "ComicVine isn't answering right now."
+      else
+        'ComicVine allows about 200 lookups an hour, so a big library can take '
+            'hours. You can read while it works.',
+      if (at != null)
+        at.isAfter(clock.now())
+            ? 'LCS goes on at about ${TimeOfDay.fromDateTime(at).format(context)}.'
+            : 'LCS goes on in a moment.',
+    ].join(' ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: ShopCard(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const ShopHeading('Needs attention'),
-            const SizedBox(height: 6),
-            for (final (i, p) in problems.indexed) ...[
-              if (i > 0) const _Rule(),
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 9),
-                child: ServerProblemRow(problem: p),
-              ),
-            ],
+            const ShopHeading('Looking up your series'),
+            const SizedBox(height: 8),
+            Text('$done of ${l.total} series looked up on ComicVine.',
+                style: TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: l.total == 0 ? 0 : done / l.total,
+              minHeight: 4,
+              color: c.accent,
+              backgroundColor: c.hair,
+              borderRadius: BorderRadius.circular(2),
+            ),
+            const SizedBox(height: 8),
+            Text(line, style: TextStyle(fontSize: 12, height: 1.4, color: c.t2)),
           ],
         ),
-      );
+      ),
+    );
+  }
 }
 
 class _Rule extends ConsumerWidget {
@@ -425,9 +507,9 @@ class _UnreadableRow extends ConsumerWidget {
 
 /// Why there are fewer series than folders.
 String tuckedAnnualsLine(int n) => n == 1
-    ? "1 folder of annuals is shown inside another series, so it isn't "
+    ? "1 folder of annuals or specials is shown inside another series, so it isn't "
         'counted as a series.'
-    : "$n folders of annuals are shown inside other series, so they aren't "
+    : "$n folders of annuals and specials are shown inside other series, so they aren't "
         'counted as series.';
 
 class _Folders extends ConsumerWidget {
@@ -458,7 +540,8 @@ class _Folders extends ConsumerWidget {
                   : null,
             ),
           ]),
-          if (scan == ScanPhase.error)
+          // With the server's reason, it is under Needs attention.
+          if (scan == ScanPhase.error && (status?.lastScanError ?? '').isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text("Couldn't scan. Try again.",
@@ -469,6 +552,12 @@ class _Folders extends ConsumerWidget {
             _FolderRow(folder: f),
             const _Rule(),
           ],
+          if (status?.found case final found?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(scanFoundLine(found),
+                  style: TextStyle(fontSize: 12, color: c.t2)),
+            ),
           if (tucked > 0)
             Padding(
               padding: const EdgeInsets.only(top: 8),
@@ -497,11 +586,21 @@ class _Folders extends ConsumerWidget {
               child: Text(lockedEpubsLine(locked),
                   style: TextStyle(fontSize: 12, color: c.t2)),
             ),
+          const PageCheckLine(),
           const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: ShopButton('Add Folder…',
-                onPressed: () => addComicsFolder(context)),
+          Wrap(
+            spacing: 14,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              ShopButton('Add Folder…',
+                  onPressed: () => addComicsFolder(context)),
+              if (status?.saysWhy ?? false)
+                ShopLink("Why isn't a comic here?",
+                    tooltip: 'Choose a comic or a folder to find out',
+                    onTap: () => askWhyNotListed(context, ref)),
+              const StartPageCheck(),
+            ],
           ),
         ],
       ),
@@ -543,6 +642,9 @@ class _FolderRow extends ConsumerWidget {
     // 0 says nothing: a folder reached by another path counts none.
     final n = ref.watch(
         allSeriesProvider.select((all) => seriesInFolder(all, f.path)));
+    final canSay =
+        ref.watch(macScanProvider.select((s) => s.value?.saysWhy ?? false));
+    final empty = canSay && f.online && (f.hasComics == false || n == 0);
     final state = [
       if (n > 0) '$n series',
       if (f.hasComics == false) 'no comics found',
@@ -569,8 +671,14 @@ class _FolderRow extends ConsumerWidget {
                     style: TextStyle(
                         fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
               ),
-              Text(state[0].toUpperCase() + state.substring(1),
-                  style: TextStyle(fontSize: 12, color: c.t2)),
+              Wrap(spacing: 8, children: [
+                Text(state[0].toUpperCase() + state.substring(1),
+                    style: TextStyle(fontSize: 12, color: c.t2)),
+                if (empty)
+                  ShopLink('Why?',
+                      tooltip: 'Why no series from this folder are listed',
+                      onTap: () => showWhyNotListed(context, f.path)),
+              ]),
             ],
           ),
         ),
@@ -594,8 +702,8 @@ class _JustIn extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final series = ref.watch(justInProvider);
-    if (series.isEmpty) return const SizedBox.shrink();
+    final justIn = ref.watch(justInProvider);
+    if (justIn.isEmpty) return const SizedBox.shrink();
     final fit = shelfFit(width - 2 * shelfInset, target: 72, gap: 14);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -615,10 +723,11 @@ class _JustIn extends ConsumerWidget {
               gap: 14,
               rowGap: 0,
               labelled: false,
-              itemCount: math.min(fit.count, series.length),
+              itemCount: math.min(fit.count, justIn.length),
               itemBuilder: (_, i) => SeriesOnShelf(
-                  key: ValueKey('just-in-${series[i].id}'),
-                  series: series[i],
+                  key: ValueKey('just-in-${justIn[i].series.id}'),
+                  series: justIn[i].series,
+                  news: justIn[i].news,
                   labelled: false),
             ),
           ],

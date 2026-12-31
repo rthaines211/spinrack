@@ -26,10 +26,12 @@ class LockRule {
       by == o.by &&
       (by == LockBy.collection
           ? collectionId == o.collectionId
-          : _key(name) == _key(o.name));
+          : by == LockBy.publisher
+              ? _publisherKey(name) == _publisherKey(o.name)
+              : _key(name) == _key(o.name));
 
   bool covers(Series s) => switch (by) {
-        LockBy.publisher => _key(s.publisher ?? '') == _key(name),
+        LockBy.publisher => _publisherKey(s.publisher ?? '') == _publisherKey(name),
         LockBy.genre => s.genres.any((g) => _key(g) == _key(name)),
         LockBy.collection => members.contains(s.id),
       };
@@ -53,6 +55,21 @@ class LockRule {
   }
 
   static String _key(String s) => s.trim().toLowerCase();
+
+  static final _companyWords = RegExp(
+      r'(?<=\S)(?:\s+(?:comics?|comix|books|media|press|publi(?:shing|cations)|'
+      r'entertainment|studios?|productions|communications|worldwide|group|'
+      r'upshot|usa|america|inc|llc|ltd|&))+$');
+
+  /// One key for the ways a publisher's name is written. LCS changes a name to
+  /// its usual spelling ("VIZ Media" to "Viz"), and a lock made before that has
+  /// to hold. Two publishers that share a key are both locked: that is seen,
+  /// and one that opened wouldn't be.
+  static String _publisherKey(String s) => _key(s)
+      .replaceAll(RegExp(r"[.,!']"), '')
+      .replaceAll(RegExp(r'\band\b'), '&')
+      .replaceFirst(_companyWords, '')
+      .replaceAll(RegExp(r'\s+'), '');
 }
 
 /// Which of a source's series are locked: by hand, or by a rule.

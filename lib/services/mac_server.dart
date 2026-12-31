@@ -194,6 +194,8 @@ class MacServer {
       (await _channel.invokeMethod<Uint8List>('qrCode', {'text': text}))!;
 
   /// Selects [path] in Finder, or opens its folder when the file is gone.
+  /// The path of a comic or folder picked in a file panel; null on Cancel.
+  Future<String?> chooseComic() => _channel.invokeMethod<String>('chooseComic');
   Future<void> revealInFinder(String path) =>
       _channel.invokeMethod('revealInFinder', {'path': path});
 

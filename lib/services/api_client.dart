@@ -233,6 +233,10 @@ class ApiClient {
     return jsonDecode(response.body);
   }
 
+  /// OK to one of the server's [ScanStatus.notices].
+  Future<void> dismissNotice(String id) =>
+      _delete('/admin/notices/${Uri.encodeComponent(id)}');
+
   Future<void> _delete(String path) async {
     final response = await _request(method: 'DELETE', path: path);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -502,6 +506,24 @@ class ApiClient {
     return ScanStatus.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Has the server look through the folders of one series. [getScanStatus]'s
+  /// seriesScan says how it goes.
+  Future<void> rescanSeries(String seriesId) => requestJson(
+      'POST', '/library/${Uri.encodeComponent(seriesId)}/refresh');
+
+  /// How the check of every page goes (GET), or start or go on with it (POST),
+  /// or stop it (DELETE).
+  Future<PageCheck> pageCheck([String method = 'GET']) async =>
+      PageCheck.fromJson(
+          await requestJson(method, '/library/check') as Map<String, dynamic>);
+
+  /// Why the file or folder at [path], on the server's computer, isn't in the
+  /// library. A folder can take the server some seconds.
+  Future<NotListed> whyNotListed(String path) async {
+    final data = await _get('/library/why?path=${Uri.encodeQueryComponent(path)}');
+    return NotListed.fromJson(data as Map<String, dynamic>);
+  }
+
   /// Renames a comic file on disk. Returns the new comic ID and filename.
   Future<Map<String, String>> renameComic(String comicId, String newName) async {
     _validateRenameName(newName);
@@ -725,11 +747,14 @@ class ApiClient {
     onProgressSaved?.call();
   }
 
-  Future<void> batchDeleteProgress(List<String> comicIds) async {
+  /// [readAtMs]: when the comics were marked unread, for a mark sent later. A
+  /// server that knows it leaves a place saved after that alone.
+  Future<void> batchDeleteProgress(List<String> comicIds, {int? readAtMs}) async {
     final uri = Uri.parse('$baseUrl/reading/batch');
     final request = http.Request('DELETE', uri);
     request.headers.addAll(_headers);
-    request.body = jsonEncode({'comic_ids': comicIds});
+    request.body = jsonEncode(
+        {'comic_ids': comicIds, 'read_at': ?readAtMs});
     final response = await _httpClient
         .send(request)
         .then(http.Response.fromStream)
@@ -827,6 +852,27 @@ class ApiClient {
           },
           // A long run's issues come from ComicVine a hundred at a time.
           const Duration(seconds: 90));
+
+  /// Accepts the guesses of [items] as they are here, at most 100, or with
+  /// [undo] takes that back. The ids of the series it was done for: one whose
+  /// guess changed since is left alone.
+  Future<Set<String>> acceptReviews(List<ReviewItem> items,
+      {bool undo = false}) async {
+    final r = await requestJson(
+        'POST', undo ? '/review/accept/undo' : '/review/accept',
+        body: {
+          'items': [
+            for (final i in items)
+              {
+                'series_id': i.seriesId,
+                'source': i.guessSource,
+                'volume_id': i.guessVolumeId,
+              },
+          ],
+        },
+        timeout: const Duration(seconds: 90)) as Map<String, dynamic>;
+    return {...(r['done'] as List).cast<String>()};
+  }
 
   Future<void> dontMatchReview(String seriesId) =>
       _postNoContent('/review/${Uri.encodeComponent(seriesId)}/dont-match');
@@ -968,6 +1014,31 @@ class ApiClient {
     return (data['results'] as List<dynamic>)
         .map((e) => TemplateRenameResult.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  /// The latest renames that can be undone, or null. Null too from an LCS that
+  /// can't undo any.
+  Future<({int id, int count})?> lastRenames() async {
+    final response = await _request(method: 'GET', path: '/renames/last');
+    if (response.statusCode != 200) return null;
+    final batch = (jsonDecode(response.body) as Map<String, dynamic>)['batch'];
+    if (batch is! Map<String, dynamic>) return null;
+    return (id: batch['id'] as int, count: batch['count'] as int);
+  }
+
+  /// Puts the old names of [batch] back. Returns how many, and a line for each
+  /// that couldn't be.
+  Future<({int undone, List<String> errors})> undoRenames(int batch) async {
+    final response = await _request(
+        method: 'POST', path: '/renames/undo', body: {'id': batch});
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      undone: data['undone'] as int,
+      errors: (data['errors'] as List<dynamic>).cast<String>(),
+    );
   }
 
   Future<Map<String, String>> fetchRenameTemplates() async {

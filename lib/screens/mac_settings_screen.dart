@@ -11,12 +11,17 @@ import '../config/shop_colors.dart';
 import '../models/reader_settings.dart';
 import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
+import '../providers/mac_lookups_provider.dart';
+import '../providers/mac_data_file_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/mac_server.dart';
 import '../services/reading_server.dart';
+import '../widgets/comicvine_key_dialog.dart';
+import '../widgets/connect_device.dart';
+import '../widgets/mac_actions.dart' show diagnosticsHold;
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/shop_parts.dart';
 
@@ -302,6 +307,10 @@ class _Section extends ConsumerWidget {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final reader = ref.watch(settingsProvider).value;
     final hasKey = ref.watch(macHasKeyProvider).value ?? false;
+    final badFile = section == SettingsSection.metadata
+        ? ref.watch(macDataFileProvider).value
+        : null;
+    final refused = hasKey && ref.watch(macKeyRefusedProvider);
     final readingState = ref.watch(_readingServerProvider);
     final reading = readingState.hasError ? null : readingState.value;
 
@@ -313,36 +322,32 @@ class _Section extends ConsumerWidget {
           action: 'Change Password',
           check: (v) => v.trim().isEmpty ? 'Enter a password.' : null);
       if (v == null || v == s?.password || !context.mounted) return;
-      await _run(context, () => mac.setPassword(v));
+      if (await _run(context, () => mac.setPassword(v)) && context.mounted) {
+        await showScanCode(context, changed: 'password');
+      }
     }
 
     Future<void> changePort() async {
       final v = await _ask(context,
           title: 'Change the port?',
           note: 'Every connected device needs the new address before it can '
-              'read again. The server restarts.',
+              'read again. The server restarts.\n\n$oldSpinRackWarning To keep '
+              'them, first update SpinRack on each device and open it once '
+              'while LCS is running.',
           action: 'Change Port',
           initial: '${s?.port ?? ''}',
           check: (v) => _port(v) == null ? 'Enter a port from 1 to 65535.' : null);
       final port = v == null ? null : _port(v);
       if (port == null || port == s?.port || !context.mounted) return;
-      await _run(context, () => mac.setPort(port));
+      if (await _run(context, () => mac.setPort(port)) && context.mounted) {
+        await showScanCode(context, changed: 'address');
+      }
     }
 
-    Future<void> saveKey(String key) async {
-      await _run(context, () => mac.setComicVineKey(key),
-          failed: "Couldn't save the key. Try again.");
+    Future<void> removeKey() async {
+      await _run(context, () => mac.setComicVineKey(''),
+          failed: "Couldn't remove the key. Try again.");
       ref.invalidate(macHasKeyProvider);
-    }
-
-    Future<void> changeKey() async {
-      final v = await _ask(context,
-          title: 'ComicVine API Key',
-          note: 'Fills in series details like publisher, years and creators. '
-              'The server restarts.',
-          action: 'Save',
-          check: (v) => v.trim().isEmpty ? 'Enter a key.' : null);
-      if (v != null && context.mounted) await saveKey(v.trim());
     }
 
     Future<void> removeReading() async {
@@ -431,26 +436,37 @@ class _Section extends ConsumerWidget {
       SettingsSection.metadata => [
           _Row(
             label: 'ComicVine API key',
-            sub: hasKey
+            sub: refused
+                ? "ComicVine didn't accept this key, so new series aren't "
+                    'looked up. Change it to go on.'
+                : hasKey
                 ? 'Series are looked up on ComicVine. The Inbox has the ones '
                     'to check.'
                 : 'Free. LCS uses it to look up what your series are.',
             trailing: [
-              _Value(hasKey ? 'Set' : 'Not set'),
+              _Value(refused
+                  ? 'Refused'
+                  : hasKey
+                      ? 'Set'
+                      : 'Not set'),
               if (!hasKey)
                 ShopButton('Get a Key',
                     onPressed: () => mac.openUrl(comicVineKeyUrl)),
-              ShopButton(hasKey ? 'Change…' : 'Add…', onPressed: changeKey),
-              if (hasKey) ShopButton('Remove', onPressed: () => saveKey('')),
+              ShopButton(hasKey ? 'Change…' : 'Add…',
+                  onPressed: () => showDialog<void>(
+                      context: context,
+                      builder: (_) => const ComicVineKeyDialog())),
+              if (hasKey) ShopButton('Remove', onPressed: removeKey),
             ],
           ),
           _Row(
             label: 'Matching data',
-            sub: s?.matchingData ??
+            sub: badFile?.text ??
+                s?.matchingData ??
                 'Optional. A matching data file knows many comics by their '
                     'pages.',
             trailing: [
-              ShopButton('Choose…',
+              ShopButton(badFile == null ? 'Choose…' : 'Choose Again…',
                   onPressed: () => _run(context, mac.chooseMatchingData)),
               if (s?.matchingData != null)
                 ShopButton('Remove',
@@ -577,8 +593,7 @@ class _Section extends ConsumerWidget {
           ]),
           _Row(
             label: 'Diagnostics',
-            sub: 'For a problem report. Leaves out your password and '
-                'ComicVine key.',
+            sub: 'For a problem report. $diagnosticsHold',
             trailing: [
               ShopButton(
                 'Copy Diagnostics',
@@ -1002,6 +1017,11 @@ class _ReadingServerDialogState extends ConsumerState<_ReadingServerDialog> {
     switch (result.problem) {
       case ReadingProblem.password:
         return _edit(_passwordFocus, 'The reading server refused the password.');
+      case ReadingProblem.tooManyTries:
+        return _edit(
+            _passwordFocus,
+            'Too many wrong passwords from this Mac. Wait a few minutes, then '
+            'try again.');
       case ReadingProblem.unreachable:
         return _edit(
             _urlFocus,

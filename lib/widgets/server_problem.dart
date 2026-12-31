@@ -3,12 +3,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
+import '../models/scan_status.dart';
+import '../providers/mac_first_run_provider.dart';
+import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/providers.dart';
+import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
+import 'comicvine_key_dialog.dart';
+import 'connect_device.dart';
+import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
-enum ServerProblemKind { offline, port, crash, other, review }
+enum ServerProblemKind {
+  offline,
+  port,
+  crash,
+  other,
+  repaired,
+  scan,
+  key,
+  review
+}
 
 /// One row under "Needs attention"; its [kind] decides the button.
 class ServerProblem {
@@ -16,11 +33,15 @@ class ServerProblem {
   final String title;
   final String? line;
   final int? suggestedPort;
-  const ServerProblem(this.kind, this.title, {this.line, this.suggestedPort});
+  final String? noticeId;
+  const ServerProblem(this.kind, this.title,
+      {this.line, this.suggestedPort, this.noticeId});
 }
 
-/// What needs fixing, most urgent first; empty when all is well.
-List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount) {
+/// What needs fixing, most urgent first; empty when all is well. [scan] adds
+/// what the server itself says: a file it had to repair, a scan that failed.
+List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
+    {ScanStatus? scan, bool keyRefused = false}) {
   final offline = [
     for (final f in s.folders)
       if (!f.online)
@@ -43,6 +64,16 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount) {
           line: s.detail)
     else if (stopped && s.detail.isNotEmpty)
       ServerProblem(ServerProblemKind.other, s.detail),
+    for (final n in scan?.notices ?? const <ServerNotice>[])
+      ServerProblem(ServerProblemKind.repaired, n.title,
+          line: n.text, noticeId: n.id),
+    if (scan != null && !scan.isBusy && scan.lastScanError.isNotEmpty)
+      ServerProblem(ServerProblemKind.scan, 'The last scan failed',
+          line: scan.lastScanError),
+    if (keyRefused)
+      const ServerProblem(
+          ServerProblemKind.key, "ComicVine didn't accept your API key",
+          line: "New series aren't looked up until you change it."),
     if (reviewCount > 0)
       ServerProblem(
           ServerProblemKind.review,
@@ -60,6 +91,31 @@ class ServerProblemRow extends ConsumerWidget {
   const ServerProblemRow(
       {super.key, required this.problem, this.tryAgain = false});
 
+  /// Says what a new address means before it changes, then shows its scan code.
+  /// Not in first run: no device has the old one yet.
+  static Future<void> _usePort(
+      BuildContext context, WidgetRef ref, int port) async {
+    final mac = ref.read(macServerClientProvider);
+    final firstRun = ref.read(macFirstRunProvider) ?? false;
+    // This row goes once the server starts.
+    final window = Navigator.of(context, rootNavigator: true).context;
+    if (!firstRun &&
+        !await confirmShop(context,
+            title: 'Use port $port?',
+            body: 'Every connected device needs the new address before it can '
+                'read again. LCS shows the new scan code next.\n\n'
+                '$oldSpinRackWarning To keep the address instead, cancel, quit '
+                'the other app that uses the port, and start the server again.',
+            action: 'Use Port $port')) {
+      return;
+    }
+    await mac.setPort(port);
+    await mac.start();
+    if (!firstRun && window.mounted) {
+      await showScanCode(window, changed: 'address');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sc = context.scheme;
@@ -69,14 +125,31 @@ class ServerProblemRow extends ConsumerWidget {
       ServerProblemKind.offline => ('Retry', mac.retry),
       ServerProblemKind.port => (
           'Use port ${p.suggestedPort}',
-          () async {
-            await mac.setPort(p.suggestedPort!);
-            await mac.start();
-          }
+          () => _usePort(context, ref, p.suggestedPort!)
+        ),
+      ServerProblemKind.key => (
+          'Change…',
+          () => showShopDialog<void>(context,
+              builder: (_) => const ComicVineKeyDialog())
         ),
       ServerProblemKind.crash ||
       ServerProblemKind.other =>
         ('Show Logs', mac.showLogs),
+      ServerProblemKind.repaired => (
+          'OK',
+          () async {
+            try {
+              await ref.read(apiClientProvider).dismissNotice(p.noticeId!);
+            } catch (_) {
+              // Still there: the row stays, to press again.
+            }
+            ref.invalidate(macScanProvider);
+          }
+        ),
+      ServerProblemKind.scan => (
+          'Scan Again',
+          () => ref.read(scanStatusProvider.notifier).startScan()
+        ),
       ServerProblemKind.review => (
           'Review',
           () async =>

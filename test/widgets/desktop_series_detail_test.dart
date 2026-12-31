@@ -10,6 +10,7 @@ import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/collection.dart';
 import 'package:comic_reader_app/models/library_filter.dart';
 import 'package:comic_reader_app/models/review_item.dart';
+import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/models/server_source.dart';
 import 'package:comic_reader_app/providers/collection_provider.dart';
@@ -23,7 +24,9 @@ import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
+import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/widgets/desktop_series_detail.dart';
+import 'package:comic_reader_app/widgets/scan_report.dart';
 import 'package:comic_reader_app/widgets/issues_table.dart';
 
 SeriesIssue issue(String n,
@@ -122,6 +125,24 @@ const macSource = ServerSource(
   authType: AuthType.basic,
 );
 
+/// A server that scans one series: [answers] are what it says, one per ask.
+class _Rescans extends ApiClient {
+  _Rescans(this.answers) : super(baseUrl: 'http://t', deviceId: 'd');
+  final List<SeriesScan?> answers;
+  final asked = <String>[];
+  ApiException? refuses;
+
+  @override
+  Future<void> rescanSeries(String seriesId) async {
+    asked.add(seriesId);
+    if (refuses case final e?) throw e;
+  }
+
+  @override
+  Future<ScanStatus> getScanStatus() async => ScanStatus(
+      seriesScan: answers.length > 1 ? answers.removeAt(0) : answers.first);
+}
+
 /// Overrides every desktop detail test needs; [extra] adds more.
 Future<List<Object>> detailOverrides(SeriesDetail d,
     {List<String> review = const [],
@@ -209,6 +230,72 @@ void main() {
       expect(c.read(navigationProvider), NavDestination.library);
       expect(c.read(desktopSeriesProvider), isNull);
     }
+  });
+
+  group('Rescan', () {
+    Future<_Rescans> rescan(WidgetTester t, _Rescans api) async {
+      await pumpDetail(t, series(threeIssues), extra: [
+        apiClientProvider.overrideWithValue(api),
+        syncEngineProvider.overrideWithValue(null),
+      ]);
+      await t.tap(find.byIcon(Icons.more_horiz_rounded));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Rescan'));
+      await t.pumpAndSettle();
+      return api;
+    }
+
+    testWidgets('waits for the scan, then says what it found', (t) async {
+      final api = await rescan(
+          t,
+          _Rescans([
+            const SeriesScan(seriesId: 's1', running: true),
+            const SeriesScan(seriesId: 's1', newIssues: 3),
+          ]));
+      expect(api.asked, ['s1']);
+      expect(find.text('Scanning Saga…'), findsOneWidget);
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(find.text('Scanning Saga…'), findsOneWidget);
+      await t.pump(const Duration(seconds: 1));
+      await t.pumpAndSettle();
+      expect(find.text('Scanning Saga…'), findsNothing);
+      expect(find.text('3 new issues in Saga.'), findsOneWidget);
+    });
+
+    testWidgets('says so while another scan runs', (t) async {
+      await rescan(t, _Rescans([null])..refuses = ApiException(409, 'x'));
+      expect(find.textContaining('LCS is scanning already'), findsOneWidget);
+    });
+
+    testWidgets('says why the server refuses', (t) async {
+      await rescan(
+          t,
+          _Rescans([null])
+            ..refuses = ApiException(503, '{"error": "Its drive is away."}'));
+      expect(find.text('Its drive is away.'), findsOneWidget);
+    });
+
+    test('in words', () {
+      String line(SeriesScan s) => seriesScanLine(s, 'Saga');
+      expect(line(const SeriesScan(seriesId: 's')), 'Nothing new in Saga.');
+      expect(line(const SeriesScan(seriesId: 's', newIssues: 1)),
+          '1 new issue in Saga.');
+      expect(line(const SeriesScan(seriesId: 's', removedIssues: 2)),
+          '2 issues left Saga.');
+      expect(line(const SeriesScan(seriesId: 's', newIssues: 1, stillCopying: 1)),
+          '1 new issue in Saga. 1 comic is still being copied, and comes in by itself.');
+      expect(line(const SeriesScan(seriesId: 's', gone: true, removedIssues: 3)),
+          "Saga isn't in the library any more.");
+      expect(line(const SeriesScan(seriesId: 's', failed: true)),
+          startsWith("Couldn't scan Saga."));
+      final s = ScanStatus.fromJson({
+        'series_scan': {'series_id': 'saga', 'running': false, 'new_issues': 2, 'still_copying': 1}
+      }).seriesScan!;
+      expect((s.seriesId, s.running, s.newIssues, s.stillCopying),
+          ('saga', false, 2, 1));
+      expect(ScanStatus.fromJson({}).seriesScan, isNull);
+    });
   });
 
   testWidgets('several writers are several links, and ids are left off',

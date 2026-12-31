@@ -35,11 +35,7 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
     // Pull the rescan results into the local mirror before the dismiss timer
     // starts: an empty Library shows "Loading your library…" until then, and
     // must not fall to its empty state while the first sync is still running.
-    try {
-      await ref.read(syncEngineProvider)?.sync();
-    } catch (e) {
-      debugPrint('ScanBanner: sync after scan failed: $e');
-    }
+    await _syncQuietly();
     if (!mounted) return;
     var n = 0;
     // Only a Gutter server has a Review queue; LCS only while matching is on.
@@ -62,6 +58,14 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
     });
   }
 
+  Future<void> _syncQuietly() async {
+    try {
+      await ref.read(syncEngineProvider)?.sync();
+    } catch (e) {
+      debugPrint('ScanBanner: sync after scan failed: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final scanState = ref.watch(scanStatusProvider);
@@ -70,6 +74,11 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
       if (prev?.phase != ScanPhase.done && next.phase == ScanPhase.done) {
         HapticFeedback.mediumImpact();
         unawaited(_onDone());
+      } else if (prev?.phase != ScanPhase.error &&
+          next.phase == ScanPhase.error &&
+          next.status.lastScanError.isNotEmpty) {
+        // What it found before it stopped is in the library.
+        unawaited(_syncQuietly());
       }
     });
 
@@ -174,7 +183,8 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
                 child: Text(
                   scanState.errorMessage ?? 'Scan failed',
                   style: const TextStyle(color: Colors.white, fontSize: 13),
-                  maxLines: 1,
+                  // Room for the server's reason, a folder's path in it.
+                  maxLines: 5,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),

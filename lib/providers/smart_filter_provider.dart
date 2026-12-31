@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/platform.dart';
 import '../models/series.dart';
 import '../models/smart_filter.dart';
+import '../services/library_search.dart';
 import '../services/mirror/library_view.dart';
 import '../services/mirror/mirror_database.dart' show MirrorSeries;
 import '../services/mirror/sync_progress.dart' show SyncStage;
@@ -74,8 +75,21 @@ final shownSmartFilterProvider =
         const <MirrorSeries>[])
       m.series.id: m,
   };
+  final here = ref.watch(librarySearchProvider);
+  // The server can list a series before a sync brings it here: those are
+  // looked for by what the answer says.
+  final others = here == null
+      ? null
+      : LibrarySearch([
+          for (final s in list)
+            if (!known.containsKey(s.id)) s,
+        ], null)
+          .find(filter.query);
   return AsyncData(applyLibraryFilter(
-      [for (final s in list) known[s.id] ?? MirrorSeries(series: s)], filter));
+      [for (final s in list) known[s.id] ?? MirrorSeries(series: s)], filter,
+      found: here == null || others == null
+          ? null
+          : (id) => here.has(id) || others.has(id)));
 });
 
 class SmartFilterNotifier extends Notifier<AsyncValue<void>> {

@@ -12,10 +12,12 @@ import '../providers/accent_provider.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_first_run_provider.dart';
+import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/mac_server.dart';
+import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
@@ -24,8 +26,8 @@ import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/server_problem.dart';
 import '../widgets/shop_parts.dart';
 
-/// The Mac's first launch: comics folders, the first scan, pairing an iPad
-/// and an optional ComicVine key. One that was quit goes on where it was.
+/// The Mac's first launch: comics folders, the first scan, pairing an iPad,
+/// an optional ComicVine key, and where LCS is afterwards. One that was quit goes on where it was.
 class MacFirstRunScreen extends ConsumerStatefulWidget {
   const MacFirstRunScreen({super.key});
 
@@ -38,7 +40,10 @@ class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
 
   void _next() {
     setState(() => _step = MacFirstRunStep.values[_step.index + 1]);
-    ref.read(macFirstRunProvider.notifier).saveStep(_step);
+    final firstRun = ref.read(macFirstRunProvider.notifier);
+    _step == MacFirstRunStep.ready
+        ? firstRun.markDone()
+        : firstRun.saveStep(_step);
   }
 
   @override
@@ -48,7 +53,8 @@ class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
       MacFirstRunStep.folders => _FoldersStep(accent: accent, onContinue: _next),
       MacFirstRunStep.scan => _ScanStep(accent: accent, onContinue: _next),
       MacFirstRunStep.ipad => _IpadStep(accent: accent, onContinue: _next),
-      MacFirstRunStep.metadata => _MetadataStep(accent: accent),
+      MacFirstRunStep.metadata => _MetadataStep(accent: accent, onContinue: _next),
+      MacFirstRunStep.ready => _ReadyStep(accent: accent),
     };
     return Scaffold(
       backgroundColor: context.scheme.bg,
@@ -511,59 +517,37 @@ class _IpadStepState extends ConsumerState<_IpadStep> {
 
 class _MetadataStep extends ConsumerStatefulWidget {
   final Color accent;
-  const _MetadataStep({required this.accent});
+  final VoidCallback onContinue;
+  const _MetadataStep({required this.accent, required this.onContinue});
 
   @override
   ConsumerState<_MetadataStep> createState() => _MetadataStepState();
 }
 
-class _MetadataStepState extends ConsumerState<_MetadataStep> {
-  final _key = TextEditingController();
+class _MetadataStepState extends ConsumerState<_MetadataStep>
+    with VineKeySaver {
   bool _saving = false;
-  bool _failed = false;
   bool _launchAtLogin = true;
 
-  @override
-  void dispose() {
-    _key.dispose();
-    super.dispose();
-  }
-
-  /// Applies the login checkbox and ends first run. macOS can refuse the login
+  /// Applies the login checkbox and goes on. macOS can refuse the login
   /// item; that mustn't keep anyone here, since Settings can turn it on later.
   Future<void> _finish() async {
-    final firstRun = ref.read(macFirstRunProvider.notifier);
-    if (!_saving) setState(() => _saving = true);
+    setState(() => _saving = true);
     try {
       await ref.read(macServerClientProvider).setLaunchAtLogin(_launchAtLogin);
     } catch (e) {
       debugPrint('MacFirstRun: setting launch at login failed: $e');
     }
-    firstRun.finish();
+    if (mounted) widget.onContinue();
   }
 
   Future<void> _save() async {
-    setState(() => _saving = true);
-    try {
-      await ref.read(macServerClientProvider).setComicVineKey(_key.text.trim());
-    } catch (e) {
-      // Keep the key for a retry; Skip stays available.
-      debugPrint('MacFirstRun: saving the ComicVine key failed: $e');
-      if (mounted) {
-        setState(() {
-          _saving = false;
-          _failed = true;
-        });
-      }
-      return;
-    }
-    if (!mounted) return;
-    ref.invalidate(macHasKeyProvider);
-    await _finish();
+    if (await saveVineKey()) await _finish();
   }
 
   @override
   Widget build(BuildContext context) {
+    final busy = _saving || vineBusy;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -575,7 +559,10 @@ class _MetadataStepState extends ConsumerState<_MetadataStep> {
         Row(children: [
           Expanded(
             child: TextField(
-              controller: _key,
+              controller: vineKey,
+              enabled: !busy,
+              autocorrect: false,
+              enableSuggestions: false,
               decoration: const InputDecoration(labelText: 'ComicVine API key'),
               onChanged: (_) => setState(() {}),
             ),
@@ -588,16 +575,16 @@ class _MetadataStepState extends ConsumerState<_MetadataStep> {
             child: const Text('Get a key'),
           ),
         ]),
-        if (_failed)
+        if (vineError case final error?)
           Padding(
             padding: const EdgeInsets.only(top: 8),
-            child: Text("Couldn't save the key. Try again or skip.",
+            child: Text(error,
                 style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ),
         const Spacer(),
         CheckboxListTile(
           value: _launchAtLogin,
-          onChanged: _saving ? null : (v) => setState(() => _launchAtLogin = v!),
+          onChanged: busy ? null : (v) => setState(() => _launchAtLogin = v!),
           activeColor: widget.accent,
           controlAffinity: ListTileControlAffinity.leading,
           contentPadding: EdgeInsets.zero,
@@ -606,14 +593,77 @@ class _MetadataStepState extends ConsumerState<_MetadataStep> {
         const SizedBox(height: 8),
         Row(mainAxisAlignment: MainAxisAlignment.end, children: [
           TextButton(
-            onPressed: _saving ? null : _finish,
+            onPressed: busy ? null : _finish,
             child: const Text('Skip'),
           ),
           const SizedBox(width: 8),
-          _continue(widget.accent,
-              _saving || _key.text.trim().isEmpty ? null : _save, 'Save'),
+          _continue(widget.accent, !busy && canSaveVineKey ? _save : null,
+              vineSaveLabel),
         ]),
       ],
     );
+  }
+}
+
+/// The last page: where LCS is once this window is gone.
+class _ReadyStep extends ConsumerWidget {
+  final Color accent;
+  const _ReadyStep({required this.accent});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final s = context.scheme;
+    Widget point(Widget mark, String title, String line) => Padding(
+          padding: const EdgeInsets.only(bottom: 20),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            SizedBox(width: 32, child: Center(child: mark)),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w600,
+                            color: s.tx)),
+                    const SizedBox(height: 3),
+                    Text(line,
+                        style:
+                            TextStyle(fontSize: 13, height: 1.4, color: s.t2)),
+                  ]),
+            ),
+          ]),
+        );
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const FirstRunHeading("You're ready",
+          'You can close this window. Your devices can still read.'),
+      point(
+          LcsMark(size: 26, color: s.tx, door: s.bg),
+          'LCS lives in the menu bar',
+          'Look for the little house at the top right of your screen. Click it '
+              'to open LCS, add a folder or stop the server.'),
+      point(
+          Icon(Icons.wifi_rounded, size: 24, color: s.t2),
+          'It keeps serving your comics',
+          'Closing the window changes nothing. Your devices can read while '
+              'this Mac is awake, until you choose Quit LCS.'),
+      const Spacer(),
+      Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+        TextButton(
+          onPressed: () {
+            final mac = ref.read(macServerClientProvider);
+            ref.read(macFirstRunProvider.notifier).finish();
+            mac.closeWindow();
+          },
+          child: const Text('Close Window'),
+        ),
+        const SizedBox(width: 8),
+        _continue(accent, () {
+          showSeries(ref);
+          ref.read(macFirstRunProvider.notifier).finish();
+        }, 'Start Reading'),
+      ]),
+    ]);
   }
 }

@@ -320,11 +320,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     String? loginRefused;
     // Something answered over https, so http isn't what's wrong.
     var answered = false;
+    // LCS makes a device wait after ten different wrong passwords.
+    var mustWait = false;
     for (final c in candidates) {
       final source = await _withKavitaKey(_candidate(c));
       if (source == null) continue;
       final status = await (widget.probe ?? _defaultProbe)(source);
       if (status != null) answered = true;
+      if (status == 429) {
+        mustWait = true;
+        break;
+      }
       if (_ok(status)) {
         found = source;
         break;
@@ -356,6 +362,12 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       await ref.read(serverConfigProvider).setServerUrl(found.baseUrl);
       if (!mounted) return;
       ref.read(sourceListProvider.notifier).setDefaultServer(found);
+    } else if (mustWait) {
+      setState(() {
+        _probing = false;
+        _error = 'Too many wrong passwords from this device. Wait a few '
+            'minutes, then try again.';
+      });
     } else if (needsAuth != null) {
       setState(() {
         _probing = false;

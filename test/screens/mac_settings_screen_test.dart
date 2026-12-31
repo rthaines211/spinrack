@@ -12,6 +12,7 @@ import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/shop_parts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../fake_comicvine.dart';
 
 /// Records calls instead of reaching Swift; [fail] makes the next one throw.
 class _Mac extends MacServer {
@@ -172,13 +175,19 @@ class _Api extends ApiClient {
   _Api() : super(baseUrl: 'http://t', deviceId: 'd');
   final requests = <String>[];
   String interval = '1h0m0s';
+  Map<String, dynamic> lookups = {};
   bool fail = false;
+  String? badFile;
 
   @override
   Future<dynamic> requestJson(String method, String path,
       {Object? body, Duration timeout = const Duration(seconds: 60)}) async {
     requests.add('$method $path${body == null ? '' : ' $body'}');
     if (fail) throw ApiException(500, 'no');
+    if (path == '/enrichment/status') return lookups;
+    if (path == '/admin/match/data') {
+      return {'path': '/x', if (badFile != null) 'text': badFile};
+    }
     if (body is Map) {
       interval = body['interval'] == 'off' ? '' : body['interval'] as String;
     }
@@ -199,8 +208,10 @@ class _Settings extends SettingsNotifier {
 }
 
 void main() {
+  late FakeComicVine vine;
   setUp(() {
     isMac = true;
+    vine = FakeComicVine();
     _Settings.saved.clear();
   });
   tearDown(() => isMac = false);
@@ -234,6 +245,7 @@ void main() {
         apiClientProvider.overrideWithValue(api),
         settingsProvider.overrideWith(_Settings.new),
         macServerClientProvider.overrideWithValue(mac),
+        vine.override,
         readingHttpProvider.overrideWithValue(() {
           if (homelab == null) throw StateError('no request expected');
           return homelab.client();
@@ -365,6 +377,12 @@ void main() {
     await t.pumpAndSettle();
     expect(mac.calls, ['setPassword new-pw']);
     expect(find.byType(AlertDialog), findsNothing);
+    expect(find.text('Connect your devices again'), findsOneWidget);
+    expect(find.textContaining('needs the new password. In SpinRack'),
+        findsOneWidget);
+    expect(find.byType(ConnectDevice), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
   });
 
   testWidgets('port: warns first, rejects bad ones, then saves', (t) async {
@@ -373,6 +391,7 @@ void main() {
     await t.tap(inRow('Port', find.text('Change…')));
     await t.pumpAndSettle();
     expect(find.textContaining('Every connected device'), findsOneWidget);
+    expect(find.textContaining('removes its downloaded comics'), findsOneWidget);
     for (final bad in ['', '0', '65536', '-1', 'abc', '80.5']) {
       await t.enterText(find.byType(TextField), bad);
       await t.tap(find.text('Change Port'));
@@ -385,6 +404,11 @@ void main() {
     await t.tap(find.text('Change Port'));
     await t.pumpAndSettle();
     expect(mac.calls, ['setPort 65535']);
+    expect(find.textContaining('needs the new address. In SpinRack'),
+        findsOneWidget);
+    expect(find.byType(ConnectDevice), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
   });
 
   testWidgets('the same port, or Cancel, restarts nothing', (t) async {
@@ -410,6 +434,7 @@ void main() {
     await t.tap(inRow('ComicVine API key', find.text('Add…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), ' abc ');
+    await t.pump();
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(mac.calls, ['key abc']);
@@ -419,6 +444,61 @@ void main() {
     await t.pumpAndSettle();
     expect(mac.calls.last, 'key ');
     expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
+  });
+
+  testWidgets('a wrong ComicVine key is refused, and the old one stays',
+      (t) async {
+    final (mac, _, _) =
+        await pump(t, section: SettingsSection.metadata, hasKey: true);
+    await t.tap(inRow('ComicVine API key', find.text('Change…')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'wrong');
+    await t.pump();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(find.textContaining("ComicVine doesn't know this key."), findsOneWidget);
+    expect(mac.calls, isEmpty);
+    await t.enterText(find.byType(TextField), 'better');
+    await t.pump();
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['key better']);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
+
+  testWidgets('cancelling a key check saves nothing', (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
+    await t.tap(inRow('ComicVine API key', find.text('Add…')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'abc');
+    await t.pump();
+    vine.hold = Completer();
+    await t.tap(find.text('Save'));
+    await t.pump();
+    expect(find.text('Checking…'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    vine.hold!.complete();
+    await t.pumpAndSettle();
+    expect(mac.calls, isEmpty);
+  });
+
+  testWidgets('a saved key that ComicVine refused says so', (t) async {
+    await pump(t,
+        section: SettingsSection.metadata,
+        hasKey: true,
+        api: _Api()..lookups = {'problem': 'key', 'total': 3, 'waiting': 3});
+    await t.pumpAndSettle();
+    expect(inRow('ComicVine API key', find.text('Refused')), findsOneWidget);
+    expect(inRow('ComicVine API key', find.text('Set')), findsNothing);
+    expect(find.textContaining("ComicVine didn't accept this key"), findsOneWidget);
+    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
+  });
+
+  testWidgets('diagnostics say what they hold before the copy', (t) async {
+    await pump(t, section: SettingsSection.advanced);
+    expect(find.textContaining('names of your folders'), findsOneWidget);
+    expect(find.textContaining('public'), findsOneWidget);
   });
 
   testWidgets('matching data off: choose; a bad file says so', (t) async {
@@ -443,6 +523,18 @@ void main() {
     await t.pump();
     expect(mac.calls, ['clear']);
     expect(find.text('Disk full.'), findsOneWidget);
+  });
+
+  testWidgets("matching data that can't be read is named", (t) async {
+    final (mac, _, _) = await pump(t,
+        section: SettingsSection.metadata,
+        matchingData: '/Volumes/D/localcv.db',
+        api: _Api()..badFile = '"localcv.db" is damaged.');
+    expect(find.text('"localcv.db" is damaged.'), findsOneWidget);
+    await t.tap(find.text('Choose Again…'));
+    await t.pump();
+    expect(mac.calls, ['choose']);
+    expect(inRow('Matching data', find.text('Remove')), findsOneWidget);
   });
 
   testWidgets('scan schedule reads and writes the server', (t) async {
