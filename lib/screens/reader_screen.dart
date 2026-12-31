@@ -6,7 +6,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/gestures.dart' show DragStartBehavior;
+import 'package:flutter/gestures.dart'
+    show DragStartBehavior, GestureBinding, PointerScrollEvent;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,7 @@ import '../widgets/jump_back_chip.dart';
 import '../services/review_prompt.dart';
 import '../services/api_client.dart';
 import '../widgets/page_reader.dart';
+import '../widgets/retry_page.dart';
 import '../widgets/scroll_reader.dart';
 import '../widgets/spread_reader.dart';
 import '../services/spread_pairing.dart';
@@ -317,6 +319,26 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// covers it; it releases the wakelock, so restores wait for the return
   /// path.
   bool _awayFromReader = false;
+
+  /// Mac: LCS or its window is hidden, closed or covered, so nobody is reading.
+  /// The app's own state isn't enough: the menu bar item keeps it visible.
+  bool _appHidden = false;
+  bool _windowHidden = false;
+  bool get _outOfSight => _appHidden || _windowHidden;
+
+  /// Mac: the last turn of the wheel, whether it has moved the page, and when
+  /// one last turned a page or took a step.
+  DateTime? _wheelAt;
+  DateTime? _wheelStepAt;
+  bool _wheelMoved = false;
+
+  /// Mac: when the end page came up. A key held or pressed twice on the last
+  /// page mustn't go on to the next issue as well.
+  DateTime? _endPageAt;
+  bool _goingOn = false;
+
+  /// Mac: the window's size and pixels per point the steps were made for.
+  (Size, double)? _lastWindow;
 
   /// The session tracker was paused by the app going to the background.
   bool _sessionPausedByLifecycle = false;
@@ -717,6 +739,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (isMac) {
+      _setOutOfSight(
+          app: state == AppLifecycleState.hidden ||
+              state == AppLifecycleState.paused);
+    }
     final currentPage = _lastReaderStateCapture?.currentPage ?? _startPage;
     // Not on inactive: in iPhone Duo / iPad Split View the reader stays on
     // screen while inactive, and Control Center or a notification only
@@ -738,6 +765,53 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
+  /// Mac: the clock stops and the screen may sleep while the comic is out of
+  /// sight, and both go on when it's back.
+  void _setOutOfSight({bool? app, bool? window}) {
+    final was = _outOfSight;
+    _appHidden = app ?? _appHidden;
+    _windowHidden = window ?? _windowHidden;
+    // With a page over the reader both have stopped, until it closes.
+    if (_outOfSight == was || _awayFromReader) return;
+    final page = _lastReaderStateCapture?.currentPage ?? _startPage;
+    if (_outOfSight) {
+      _sessionTracker
+        ..pause(page)
+        ..stop();
+      _screenController.setKeepScreenOn(false);
+    } else {
+      _sessionTracker.resume(page);
+      // After the sleep timer the screen stays free to sleep until someone
+      // reads on.
+      if (!_sleptSinceActivity) _restoreWakelock();
+    }
+  }
+
+  /// Mac: LCS is quitting (`AppDelegate.swift` asks, and waits a moment). The
+  /// page waits two seconds to be saved, and the sitting for the comic to
+  /// close: both go now.
+  @override
+  Future<ui.AppExitResponse> didRequestAppExit() async {
+    if (isMac && mounted) {
+      if (!_outOfSight && !_awayFromReader) {
+        _sessionTracker
+          ..pause(_lastReaderStateCapture?.currentPage ?? _startPage)
+          ..stop();
+      }
+      try {
+        await Future.wait([
+          // Before the first page is in place, the page here is still 0.
+          if (_initialPageApplied || _scrollReported)
+            ref.read(readerProvider(_readerKey).notifier).saveProgressNow(),
+          _sessionTracker.saved,
+        ]);
+      } catch (e) {
+        debugPrint('saving before quitting failed: $e');
+      }
+    }
+    return ui.AppExitResponse.exit;
+  }
+
   /// Ryan is reading again: if the timer fired since the last activity,
   /// put the wakelock back the way the setting wants it.
   void _noteReaderActivity() {
@@ -750,7 +824,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _sleptSinceActivity = false;
     _screenController.undoSleepDim();
     final settings = ref.read(settingsProvider).value;
-    if (settings != null) _screenController.setKeepScreenOn(settings.keepScreenOn);
+    if (settings != null) {
+      _screenController.setKeepScreenOn(settings.keepScreenOn && !_outOfSight);
+    }
   }
 
   /// A deadline already inside the warning lead (carried over from another
@@ -1130,7 +1206,75 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     ));
   }
 
+  /// Mac: the wheel moves a page that is bigger than the window, and at its
+  /// edge, or on a page that fits, does what the arrow keys do. A page read to
+  /// its edge turns only with a new turn of the wheel, so rolling on doesn't
+  /// skip the page's end.
+  void _onWheel(Offset delta) {
+    final now = clock.now();
+    if (_wheelAt == null || now.difference(_wheelAt!) > const Duration(milliseconds: 250)) {
+      _wheelMoved = false;
+    }
+    _wheelAt = now;
+    _noteReaderActivity();
+    // One notch can be many events: one step for all of them.
+    if (_panAnim.isAnimating ||
+        (_wheelStepAt != null &&
+            now.difference(_wheelStepAt!) < const Duration(milliseconds: 400))) {
+      return;
+    }
+    if (_moveZoomed(delta)) {
+      _wheelMoved = true;
+      return;
+    }
+    if (_wheelMoved || delta.dy == 0) return;
+    _wheelStepAt = now;
+    _keyStep(delta.dy > 0,
+        ref.read(settingsProvider).value ?? const ReaderSettings());
+  }
+
+  /// Moves a page that is bigger than the window by [delta], as far as its
+  /// edges. False when it can't go that way.
+  bool _moveZoomed(Offset delta) {
+    final page = ref.read(readerProvider(_readerKey)).value?.currentPage;
+    final settings = ref.read(settingsProvider).value ?? const ReaderSettings();
+    final m = _transformController.value;
+    final scale = m.entry(0, 0);
+    if (page == null || scale <= 1.01) return false;
+    // Guided zoom puts the page where each panel or balloon needs it.
+    if (!_offStep && (_panelActive(page, settings) || _bubbleActive(page, settings))) {
+      return false;
+    }
+    final view = MediaQuery.sizeOf(context);
+    final rect = _spreadController != null
+        ? _spreadPageRects()
+            .values
+            .fold<Rect?>(null, (all, r) => all?.expandToInclude(r) ?? r)
+        : _displayRectFor(page, view);
+    if (rect == null) return false;
+    double along(double at, double by, double start, double end, double room) =>
+        (end - start) * scale <= room + 0.5
+            ? at
+            : (at - by).clamp(room - end * scale, -start * scale);
+    final x = along(m.entry(0, 3), delta.dx, rect.left, rect.right, view.width);
+    final y = along(m.entry(1, 3), delta.dy, rect.top, rect.bottom, view.height);
+    if ((x - m.entry(0, 3)).abs() < 0.5 && (y - m.entry(1, 3)).abs() < 0.5) {
+      return false;
+    }
+    final to = m.clone()
+      ..setEntry(0, 3, x)
+      ..setEntry(1, 3, y);
+    _transformController.value = to;
+    if (_lockedTransform != null) _lockedTransform = to.clone();
+    // The next arrow goes on from here.
+    _panController.jumpToNearest(to, view);
+    return true;
+  }
+
   Future<Object?> _onReaderChannel(MethodCall call) async {
+    if (call.method == 'visible' && mounted) {
+      _setOutOfSight(window: call.arguments != true);
+    }
     if (call.method == 'smartZoom' && mounted) {
       final a = call.arguments as Map;
       handleSmartZoom(Offset((a['x'] as num).toDouble(), (a['y'] as num).toDouble()));
@@ -1740,6 +1884,23 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
+  /// Mac: the window changed size, or went to a screen with other pixels. The
+  /// page is fitted again at once, where it was being read; a zoom made for the
+  /// old size goes, unless it's locked.
+  void _refit() {
+    if (!mounted || _lockedTransform != null) return;
+    _panAnim.stop();
+    if (_spreadController != null) {
+      if (!_transformController.value.isIdentity()) setState(_dropZoom);
+      return;
+    }
+    final page = _shownPage;
+    final dims = _imageDimensions[page];
+    if (dims == null) return;
+    _recalculateTransforms(page, dims.$1, dims.$2, instant: true, keepPlace: true);
+    if (_isZoomed) setState(() => _isZoomed = false);
+  }
+
   /// Turn the page directly via PageController instead of going through the
   /// provider→rebuild→sync path. [delta] is +1 (forward) or -1 (backward).
   /// The PageView's onPageChanged callback updates the provider state.
@@ -1971,6 +2132,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onZoomChanged: _onZoomChanged,
       onTransformEnd: _onTransformEnd,
       allowPan: () => _userZoomed,
+      onWheel: isMac ? _onWheel : null,
       onPageProvider: (p, provider) => _pageProviders[p] = provider,
       cleanup: _cleanup(settings),
       onPagePart: _onPagePart,
@@ -2221,7 +2383,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             ? rawNext.coverUrl
             : '$baseUrl${rawNext.coverUrl}');
 
-    return buildEndCardPageBuilder(
+    final endPage = buildEndCardPageBuilder(
       currentIssueTitle: currentTitle,
       currentSeriesName: currentSeries,
       currentCoverUrl: currentCover,
@@ -2243,6 +2405,19 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onPick: _openPick,
       proOffer: _proOffer(onScreen: onEndCard),
     );
+    if (!isMac || ref.read(settingsProvider).value?.readingMode == 'scroll') {
+      return endPage;
+    }
+    // The wheel goes back from the end page as it came.
+    return (context) => Listener(
+          onPointerSignal: (e) {
+            if (e is PointerScrollEvent) {
+              GestureBinding.instance.pointerSignalResolver
+                  .register(e, (_) => _onWheel(e.scrollDelta));
+            }
+          },
+          child: endPage(context),
+        );
   }
 
   /// Look D, at the end of a series: another comic that is being read.
@@ -2266,6 +2441,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// One ask per finished issue: a trial's Pro offer goes first, and the
   /// rating then waits for the next issue.
   Future<void> _onEndPage(int endPage) async {
+    _endPageAt = clock.now();
     // Not awaited: it ends with the server, which can be slow or away. The
     // count the ask reads is written first, well within the wait below.
     unawaited(_markCurrentCompletedAndFlushSession());
@@ -3271,6 +3447,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         });
       }
     }
+    if (isMac) {
+      final window = (screenSize, MediaQuery.devicePixelRatioOf(context));
+      if (_lastWindow != null &&
+          _lastWindow != window &&
+          settings.readingMode == 'page') {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _refit());
+      }
+      _lastWindow = window;
+    }
     _lastPortrait = isPortrait;
     _lastReadingDirection = _dir(settings);
     _lastReadingMode = settings.readingMode;
@@ -3500,6 +3685,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             landingTransformFor: _landingTransformFor,
             onOverscroll: _handleOverscroll,
             allowPan: () => _userZoomed,
+            onWheel: isMac ? _onWheel : null,
             endCardBuilder: _buildEndCardBuilder(readerState),
           ),
 
@@ -3583,6 +3769,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             onDoubleTap: _handleDoubleTap,
             onLongPress: (pos) => _handleLongPress(settings, pos),
             onTwoFingerTap: _onTwoFingerTap,
+            isButton: isMac ? BrokenPage.buttonAt : null,
             page: readerState.currentPage,
             pageCount: readerState.info!.pageCount,
             onStep: (delta) {
@@ -3945,6 +4132,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (_jumpEditing.value || _quickSettingsOpen) return KeyEventResult.ignored;
     final settings = ref.read(settingsProvider).value ?? const ReaderSettings();
     final back = k == LogicalKeyboardKey.space && keys.isShiftPressed;
+    final onEnd = _onEndPageKey(e, back: back, rtl: _dir(settings) == 'rtl');
+    if (onEnd != null) return onEnd;
     if (settings.readingMode == 'scroll') {
       final screens = switch (k) {
         LogicalKeyboardKey.space => back ? -0.9 : 0.9,
@@ -3965,6 +4154,35 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     };
     if (forward == null) return KeyEventResult.ignored;
     _keyStep(forward, settings);
+    return KeyEventResult.handled;
+  }
+
+  /// On the end page Space, Return and the arrow that reads on open the next
+  /// issue; after the last one they do nothing. Null for any other key.
+  KeyEventResult? _onEndPageKey(KeyEvent e, {required bool back, required bool rtl}) {
+    final state = ref.read(readerProvider(_readerKey)).value;
+    final pages = state?.info?.pageCount ?? 0;
+    if (state == null || pages == 0 || state.currentPage < pages) return null;
+    final k = e.logicalKey;
+    final presses = k == LogicalKeyboardKey.space ||
+        k == LogicalKeyboardKey.enter ||
+        k == LogicalKeyboardKey.numpadEnter;
+    final on = presses
+        ? !back
+        : k == (rtl ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowRight);
+    if (!on) return null;
+    // Tabbed to a button: they press that one.
+    if (presses && FocusManager.instance.primaryFocus is! FocusScopeNode) {
+      return KeyEventResult.ignored;
+    }
+    final landed = _endPageAt;
+    if (e is KeyDownEvent &&
+        !_goingOn &&
+        (landed == null ||
+            clock.now().difference(landed) >= const Duration(milliseconds: 500))) {
+      _goingOn = true;
+      _advanceToNextIssue().whenComplete(() => _goingOn = false);
+    }
     return KeyEventResult.handled;
   }
 

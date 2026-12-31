@@ -61,6 +61,13 @@ class ReadingSessionTracker {
     endSessionWithPage(currentPage);
   }
 
+  /// Stops the clock without a session, for one too short to record: nobody is
+  /// reading until [resume].
+  void stop() => _sessionStart = null;
+
+  /// Done once every session recorded so far is saved or queued.
+  Future<void> get saved => Future.wait([for (final s in _recorded) s.saved]);
+
   void resume(int currentPage) {
     _start();
     _sessionStartPage = currentPage;

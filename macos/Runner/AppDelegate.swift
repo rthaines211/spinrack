@@ -57,7 +57,7 @@ class AppDelegate: FlutterAppDelegate {
     let event = NSAppleEventManager.shared().currentAppleEvent
     let byEvent = event?.eventID == AEEventID(kAEQuitApplication)
     guard !Self.underTest,
-          Self.asksBeforeQuit(state: ServerSupervisor.shared.state, byEvent: byEvent) else { return .terminateNow }
+          Self.asksBeforeQuit(state: ServerSupervisor.shared.state, byEvent: byEvent) else { return saveReading(sender) }
     let window = mainFlutterWindow?.isVisible == true
     let alert = NSAlert()
     alert.messageText = "Quit LCS?"
@@ -74,7 +74,28 @@ class AppDelegate: FlutterAppDelegate {
       DispatchQueue.main.async { [weak self] in self?.mainFlutterWindow?.performClose(nil) }
       return .terminateCancel
     }
-    return answer == (window ? .alertSecondButtonReturn : .alertFirstButtonReturn) ? .terminateNow : .terminateCancel
+    return answer == (window ? .alertSecondButtonReturn : .alertFirstButtonReturn) ? saveReading(sender) : .terminateCancel
+  }
+
+  /// A comic open in the window saves its page and the reading time first. Dart answers in
+  /// a moment (`didRequestAppExit` in reader_screen.dart); LCS quits after two seconds even
+  /// if it doesn't. The server stops only after this, in applicationWillTerminate.
+  private func saveReading(_ app: NSApplication) -> NSApplication.TerminateReply {
+    guard !Self.underTest,
+          let flutter = mainFlutterWindow?.contentViewController as? FlutterViewController else { return .terminateNow }
+    var answered = false
+    let quit: () -> Void = {
+      if answered { return }
+      answered = true
+      app.reply(toApplicationShouldTerminate: true)
+    }
+    // Flutter's own channel and question, which Dart always listens to. Only asked here: the
+    // engine keeps its handler for what Dart asks.
+    FlutterMethodChannel(name: "flutter/platform", binaryMessenger: flutter.engine.binaryMessenger,
+                         codec: FlutterJSONMethodCodec.sharedInstance())
+      .invokeMethod("System.requestAppExit", arguments: nil) { _ in quit() }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { quit() }
+    return .terminateLater
   }
 
   // Closing the window keeps the server running behind the menu bar item.

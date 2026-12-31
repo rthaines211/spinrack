@@ -47,6 +47,12 @@ class FakeComicServer {
   /// Real-time delay before a sidecar response (late-sidecar tests).
   Duration bubblesDelay = Duration.zero;
   bool failProgressWrites = false;
+
+  /// Pages answer 503, as while a drive is away.
+  bool failPages = false;
+
+  /// GET /browse, which asks whether the server is there, answers.
+  bool answers = false;
   Duration settingsDelay = Duration.zero;
   final _pngCache = <String, Uint8List>{};
 
@@ -130,7 +136,11 @@ class FakeComicServer {
         RegExp(r'^/comics/([^/]+)/(?:pages/(\d+)|cover)$').firstMatch(path);
     final infoMatch = RegExp(r'^/comics/([^/]+)/info$').firstMatch(path);
 
-    if (path == '/settings') {
+    if (path == '/reading/sessions' && req.method == 'POST') {
+      _json(req, <String, dynamic>{});
+    } else if (path == '/browse' && answers) {
+      _json(req, <String, dynamic>{});
+    } else if (path == '/settings') {
       if (req.method == 'GET' && settingsDelay > Duration.zero) {
         await Future<void>.delayed(settingsDelay);
       }
@@ -153,6 +163,10 @@ class FakeComicServer {
     } else if (pageMatch != null) {
       final pages = comics[Uri.decodeComponent(pageMatch.group(1)!)];
       final n = int.parse(pageMatch.group(2) ?? '0');
+      if (failPages) {
+        req.response.statusCode = 503;
+        return req.response.close();
+      }
       if (pages == null || n >= pages.length) return _notFound(req);
       req.response.headers.contentType = ContentType('image', 'png');
       req.response.add(_png(pages[n]));
