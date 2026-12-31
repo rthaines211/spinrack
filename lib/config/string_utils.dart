@@ -8,6 +8,23 @@ String stripComicExtension(String name) {
 /// A text without its line breaks, for where only its first lines fit.
 String onOneLine(String text) => text.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim();
 
+/// 1700 → "1,700".
+String thousands(int n) => n.toString().replaceAllMapped(
+    RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+
+/// A folder's path, shortened in the middle until it [fits]: the end tells
+/// folders apart, and the start says which disk.
+String shortPath(String path, bool Function(String) fits) {
+  if (fits(path)) return path;
+  final parts = path.split('/').where((p) => p.isNotEmpty).toList();
+  for (var kept = parts.length - 1; kept > 1; kept--) {
+    final short =
+        '/${parts.first}/…/${parts.sublist(parts.length - kept + 1).join('/')}';
+    if (fits(short)) return short;
+  }
+  return parts.length < 2 ? path : '…/${parts.last}';
+}
+
 /// "640 MB" or "2.1 GB".
 String formatBytes(int bytes) {
   final mb = bytes / (1024 * 1024);

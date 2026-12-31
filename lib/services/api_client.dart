@@ -512,12 +512,33 @@ class ApiClient {
     return true;
   }
 
+  /// Ends the scan that runs. What it found stays. False when none runs.
+  Future<bool> stopScan() async {
+    try {
+      await requestJson('DELETE', '/library/refresh');
+      return true;
+    } on ApiException catch (e) {
+      if (e.statusCode == 409) return false;
+      rethrow;
+    }
+  }
+
+  /// Has the server look through one comics folder. [getScanStatus]'s
+  /// folderScan says how it goes.
+  Future<void> scanFolder(String path) => requestJson(
+      'POST', '/library/refresh?folder=${Uri.encodeQueryComponent(path)}');
+
   /// Devices that have signed in to this LCS, last seen first. Asked every few
   /// seconds while a page shows them, so a good answer isn't logged.
-  Future<List<SeenDevice>> fetchSeenDevices() async {
+  Future<List<SeenDevice>> fetchSeenDevices() => _devices('/devices/seen');
+
+  /// The same devices with what each read last. More work for the server.
+  Future<List<SeenDevice>> fetchReadingDevices() => _devices('/now');
+
+  Future<List<SeenDevice>> _devices(String path) async {
     final response = await _request(
         method: 'GET',
-        path: '/devices/seen',
+        path: path,
         timeout: const Duration(seconds: 10),
         quiet: true);
     if (response.statusCode != 200) {

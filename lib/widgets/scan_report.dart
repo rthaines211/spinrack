@@ -52,11 +52,49 @@ String seriesScanLine(SeriesScan s, String name) {
   return parts.isEmpty ? 'Nothing new in $name.' : parts.join(' ');
 }
 
+/// What a scan of one comics folder found.
+String folderScanLine(FolderScan s) {
+  final name = s.path.split('/').last;
+  if (s.failed) return "Couldn't scan $name. Is its drive connected?";
+  final found = s.newIssues == 0
+      ? 'Nothing new in $name.'
+      : '${_issues(s.newIssues, 'new ')} in $name.';
+  return s.stopped ? 'Scan stopped. What it found stays.' : found;
+}
+
 /// Has the server scan one series, waits for it, and says what it found.
 /// [container] and the messenger outlive the cover that was right-clicked.
 Future<void> rescanSeries(
-    BuildContext context, ProviderContainer container, String id, String name,
-    {Duration every = const Duration(seconds: 1)}) async {
+        BuildContext context, ProviderContainer container, String id, String name,
+        {Duration every = const Duration(seconds: 1)}) =>
+    _scanPart<SeriesScan>(context, container, name,
+        every: every,
+        start: (api) => api.rescanSeries(id),
+        scan: (s) => s.seriesScan?.seriesId == id ? s.seriesScan : null,
+        running: (s) => s.running,
+        failed: (s) => s.failed,
+        line: (s) => seriesScanLine(s, name));
+
+/// The same for one of the comics folders.
+Future<void> scanFolder(
+        BuildContext context, ProviderContainer container, String path,
+        {Duration every = const Duration(seconds: 1)}) =>
+    _scanPart<FolderScan>(context, container, path.split('/').last,
+        every: every,
+        start: (api) => api.scanFolder(path),
+        scan: (s) => s.folderScan?.path == path ? s.folderScan : null,
+        running: (s) => s.running,
+        failed: (s) => s.failed,
+        line: folderScanLine);
+
+Future<void> _scanPart<T extends Object>(
+    BuildContext context, ProviderContainer container, String name,
+    {required Duration every,
+    required Future<void> Function(ApiClient) start,
+    required T? Function(ScanStatus) scan,
+    required bool Function(T) running,
+    required bool Function(T) failed,
+    required String Function(T) line}) async {
   final messenger = ScaffoldMessenger.of(context);
   void say(String text, {bool bad = false, bool waits = false}) {
     if (!messenger.mounted) return;
@@ -71,27 +109,27 @@ Future<void> rescanSeries(
 
   try {
     final api = container.read(apiClientProvider);
-    await api.rescanSeries(id);
+    await start(api);
     say('Scanning $name…', waits: true);
     var misses = 0;
     while (true) {
       await Future<void>.delayed(every);
-      final SeriesScan? scan;
+      final T? now;
       try {
-        scan = (await api.getScanStatus()).seriesScan;
+        now = scan(await api.getScanStatus());
         misses = 0;
       } catch (_) {
         if (++misses > 5) rethrow;
         continue;
       }
-      // Another series' scan, or none after a restart: this one's is lost.
-      if (scan == null || scan.seriesId != id) {
+      // Another one's scan, or none after a restart: this one's is lost.
+      if (now == null) {
         return say("Couldn't tell what is new in $name.", bad: true);
       }
-      if (scan.running) continue;
+      if (running(now)) continue;
       await container.read(syncEngineProvider)?.sync();
       container.invalidate(macScanProvider);
-      return say(seriesScanLine(scan, name), bad: scan.failed);
+      return say(line(now), bad: failed(now));
     }
   } on ApiException catch (e) {
     say(

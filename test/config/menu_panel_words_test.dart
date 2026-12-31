@@ -5,6 +5,7 @@ import 'package:comic_reader_app/config/scheme.dart';
 import 'package:comic_reader_app/config/server_url.dart';
 import 'package:comic_reader_app/config/shop_colors.dart';
 import 'package:flutter/material.dart';
+import 'package:comic_reader_app/widgets/mac_actions.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The Mac's menu bar panel is Swift and keeps its own copy of the window's
@@ -62,6 +63,12 @@ void main() {
   test('SpinRack reads the code the panel makes', () {
     final code = RegExp(r'"(lcs://connect\?url=[^"]+)"').firstMatch(tests)![1]!;
     expect(scannedServer(code),
-        (url: 'http://192.168.1.20:8081', password: 'a b+c&d%é'));
+        (url: 'http://192.168.1.20:8081', password: 'a b+c&d%é', name: 'Sam’s Mac'));
+  });
+
+  test('both ask the same before Stop', () {
+    for (final names in [['A'], ['A', 'B'], ['A', 'B', 'C']]) {
+      expect(tests, contains('"${stopQuestion(names)}"'));
+    }
   });
 }

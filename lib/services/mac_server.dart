@@ -32,6 +32,10 @@ class MacFolder {
   /// 'permissions' (the folder's own). Null when it can be read, and until the
   /// Mac has looked.
   final String? denied;
+
+  /// While it is offline: since when, and when it last answered. Null when LCS
+  /// doesn't know.
+  final DateTime? offlineSince, lastSeen;
   const MacFolder({
     required this.path,
     required this.online,
@@ -42,6 +46,8 @@ class MacFolder {
     this.why,
     this.loose = false,
     this.denied,
+    this.offlineSince,
+    this.lastSeen,
   });
 
   /// The folder this one is in, or null where that is no place for a comics
@@ -96,12 +102,15 @@ DateTime? _scanTime(String? text) {
   return at == null || at.year < 2000 ? null : at;
 }
 
+DateTime? _at(Object? ms) =>
+    ms is num ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()) : null;
+
 /// The pages of System Settings that LCS sends people to: Login Items, Files &
 /// Folders, the firewall, and LCS's own under Notifications.
 enum MacSettingsPane { login, folders, firewall, notifications }
 
 /// What LCS sends a notification about.
-enum MacNotice { problems, newComics }
+enum MacNotice { problems, newComics, newDevices }
 
 /// The bundled server's state, as `ServerSupervisor.status()` reports it.
 class MacServerStatus {
@@ -127,7 +136,14 @@ class MacServerStatus {
   /// Whether LCS stays in the Dock when its window is closed.
   final bool keepDockIcon;
 
-  final bool notifyProblems, notifyNewComics;
+  final bool notifyProblems, notifyNewComics, notifyNewDevices;
+
+  /// What this Mac is called; empty when macOS doesn't say.
+  final String macName;
+
+  /// Why the server is still starting after a minute: 'silent' (no answer yet)
+  /// or 'preparing' (it says so itself, as after an update). Else null.
+  final String? slowStart;
 
   /// macOS doesn't show LCS's notifications: turned off in System Settings, or
   /// refused when it asked.
@@ -148,6 +164,9 @@ class MacServerStatus {
   /// Who has the port, when that is another LCS on this Mac: the person in
   /// whose account it runs, or '' when that isn't known.
   final String? portHolder;
+
+  /// The other app that has it, when macOS says which.
+  final String? portApp;
 
   /// Why comics can't be served: 'offline', 'port', 'crash',
   /// 'password' (the keychain won't give it) or 'other'; null
@@ -188,12 +207,16 @@ class MacServerStatus {
     this.keepDockIcon = false,
     this.notifyProblems = true,
     this.notifyNewComics = true,
+    this.notifyNewDevices = true,
+    this.macName = '',
+    this.slowStart,
     this.notificationsDenied = false,
     this.lastScan,
     this.loginNeedsApproval = false,
     this.settingsAside,
     required this.suggestedPort,
     this.portHolder,
+    this.portApp,
     this.problem,
     this.gaveUp = false,
     this.matchingData,
@@ -235,6 +258,8 @@ class MacServerStatus {
               why: f['why'] as String?,
               loose: f['loose'] as bool? ?? false,
               denied: f['denied'] as String?,
+              offlineSince: _at(f['offlineSince']),
+              lastSeen: _at(f['lastSeen']),
             ),
         ],
         scanned: m['scanned'] as int? ?? 0,
@@ -244,12 +269,16 @@ class MacServerStatus {
         keepDockIcon: m['keepDockIcon'] as bool? ?? false,
         notifyProblems: m['notifyProblems'] as bool? ?? true,
         notifyNewComics: m['notifyNewComics'] as bool? ?? true,
+        notifyNewDevices: m['notifyNewDevices'] as bool? ?? true,
+        macName: m['macName'] as String? ?? '',
+        slowStart: m['slowStart'] as String?,
         notificationsDenied: m['notificationsDenied'] as bool? ?? false,
         lastScan: _scanTime(m['lastScan'] as String?),
         loginNeedsApproval: m['loginNeedsApproval'] as bool? ?? false,
         settingsAside: m['settingsAside'] as String?,
         suggestedPort: m['suggestedPort'] as int?,
         portHolder: m['portHolder'] as String?,
+        portApp: m['portApp'] as String?,
         problem: m['problem'] as String?,
         gaveUp: m['gaveUp'] as bool? ?? false,
         matchingData: m['matchingData'] as String?,
@@ -474,6 +503,10 @@ class MacServer {
   /// Throws a [PlatformException] if the keychain refused; the old one stays.
   Future<void> setPassword(String password) =>
       _channel.invokeMethod('setPassword', {'password': password});
+
+  /// A password that is easy to type and hard to guess. Nothing is saved.
+  Future<String> suggestPassword() async =>
+      (await _channel.invokeMethod<String>('suggestPassword'))!;
 
   /// The password that only reads; empty turns it off. Throws when it couldn't
   /// be saved.

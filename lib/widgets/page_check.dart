@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/shop_colors.dart';
+import '../config/string_utils.dart';
 import '../models/scan_status.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -71,11 +72,11 @@ const _months = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-String _comics(int n) => n == 1 ? '1 comic' : '$n comics';
+String _comics(int n) => n == 1 ? '1 comic' : '${thousands(n)} comics';
 
 /// How the check goes, or went; null when there is nothing to say.
 String? pageCheckLine(PageCheck c) {
-  final far = '${c.checked} of ${_comics(c.total)}';
+  final far = '${thousands(c.checked)} of ${_comics(c.total)}';
   switch (c.state) {
     case 'running':
       return 'Checking every page: $far.';

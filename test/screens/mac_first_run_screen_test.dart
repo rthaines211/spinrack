@@ -468,7 +468,7 @@ void main() {
         expect(find.text(reason), findsOneWidget);
         expect(find.text('Starting the server…'), findsNothing);
         await t.tap(find.text(button));
-        await t.pump();
+        await t.pump(const Duration(seconds: 2)); // Retry says when it found nothing
         expect(fake.calls, calls);
 
         // Up again: the scan, and no reason.
