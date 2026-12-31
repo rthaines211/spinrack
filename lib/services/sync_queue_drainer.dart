@@ -139,7 +139,8 @@ class SyncQueueDrainer {
       await client.postReadingSession(
         comicId: payload['comic_id'] as String,
         seriesId: payload['series_id'] as String,
-        startedAt: DateTime.parse(payload['started_at'] as String),
+        // Local: sessions kept on the device count by the day read here.
+        startedAt: DateTime.parse(payload['started_at'] as String).toLocal(),
         pagesRead: payload['pages_read'] as int,
         durationS: payload['duration_s'] as int,
       );
