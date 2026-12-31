@@ -46,6 +46,20 @@ final macPlaceProvider = Provider<MacPlace>((ref) {
   );
 });
 
+/// The shelves [p] lists: everything but the open series.
+Object shelvesOf(MacPlace p) => (
+      p.status,
+      p.query,
+      p.publisher,
+      p.genre,
+      p.writer,
+      p.penciller,
+      p.yearMin,
+      p.yearMax,
+      p.collection,
+      p.smart,
+    );
+
 typedef MacHistory = ({List<MacPlace> back, List<MacPlace> forward});
 
 /// Where the Mac window has been, for the back and forward arrows. The sidebar
@@ -53,6 +67,11 @@ typedef MacHistory = ({List<MacPlace> back, List<MacPlace> forward});
 class MacHistoryNotifier extends Notifier<MacHistory> {
   static const _limit = 50;
   late MacPlace _now;
+
+  /// Where an arrow led, while the window is still there: shelves come back
+  /// as they were left, not at their top.
+  MacPlace? get returnedTo => _returnedTo;
+  MacPlace? _returnedTo;
 
   @override
   MacHistory build() {
@@ -65,6 +84,7 @@ class MacHistoryNotifier extends Notifier<MacHistory> {
     final from = _now;
     if (next == from) return; // back and forward land here
     _now = next;
+    _returnedTo = null;
     // Typing a search or picking filters changes the shelves you're on.
     if (_sameShelves(from, next)) return;
     // Closing a series (Esc, the Series link) is the back arrow's job done.
@@ -107,7 +127,7 @@ class MacHistoryNotifier extends Notifier<MacHistory> {
     if (target != null) to.add(_now);
     state = way < 0 ? (back: from, forward: to) : (back: to, forward: from);
     if (target == null) return;
-    _now = target;
+    _now = _returnedTo = target;
     _show(target);
   }
 
