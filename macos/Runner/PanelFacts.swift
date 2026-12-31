@@ -234,8 +234,11 @@ struct PanelStatus: Equatable {
                                     line: state == .stopped ? "LCS starts it again by itself." : "LCS is starting it again.",
                                     button: .init(title: "Show Logs", action: .showLogs, filled: false)))
         } else if state == .stopped, !folders.isEmpty, !detail.isEmpty {
+            // The Server page can make a new password; the logs don't help there.
+            let keychain = problem == "password"
             out.append(PanelWarning(title: "The server can’t start", line: detail,
-                                    button: .init(title: "Show Logs", action: .showLogs, filled: false)))
+                                    button: .init(title: keychain ? "Show" : "Show Logs",
+                                                  action: keychain ? .openServer : .showLogs, filled: false)))
         }
         for f in folders where !f.online {
             let name = (f.path as NSString).lastPathComponent

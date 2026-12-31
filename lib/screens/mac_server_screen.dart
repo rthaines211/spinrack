@@ -38,7 +38,8 @@ class MacServerScreen extends ConsumerWidget {
     final problems = s == null
         ? const <ServerProblem>[]
         : serverProblems(s, ref.watch(reviewCountProvider),
-            scan: scan, keyRefused: ref.watch(macKeyRefusedProvider));
+            scan: scan, keyRefused: ref.watch(macKeyRefusedProvider),
+            firewall: ref.watch(macFirewallBlocksProvider).value ?? false);
     // The row about the failed scan names its folder already.
     final skipped = [
       for (final f in scan?.skippedFolders ?? const <SkippedFolder>[])
@@ -651,12 +652,15 @@ class _FolderRow extends ConsumerWidget {
         allSeriesProvider.select((all) => seriesInFolder(all, f.path)));
     final canSay =
         ref.watch(macScanProvider.select((s) => s.value?.saysWhy ?? false));
-    final empty = canSay && f.online && (f.hasComics == false || n == 0);
+    final empty = canSay && f.online && f.denied == null && (f.hasComics == false || n == 0);
     final state = [
       if (n > 0) '$n series',
-      if (f.hasComics == false) 'no comics found',
-      if (!f.writable) 'read-only',
-      f.online ? 'online' : 'offline',
+      if (f.denied != null)
+        "can't be read"
+      else if (f.hasComics == false)
+        'no comics found',
+      if (!f.writable && f.denied == null) 'read-only',
+      if (f.denied == null) f.online ? 'online' : 'offline',
     ].join(', ');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 7),

@@ -127,7 +127,7 @@ class _FoldersStepState extends ConsumerState<_FoldersStep> {
   Timer? _checking;
   bool _slow = false;
 
-  static bool _isChecking(MacFolder f) => f.online && f.hasComics == null;
+  static bool _isChecking(MacFolder f) => f.online && f.denied == null && f.hasComics == null;
 
   void _watchChecks(MacServerStatus? s) {
     if (s?.folders.any(_isChecking) ?? false) {
@@ -171,14 +171,18 @@ class _FoldersStepState extends ConsumerState<_FoldersStep> {
                 : folders.any((f) => !f.online)
                     ? "Connect the folder that isn't connected, or add another "
                         'one, to continue.'
-                    : 'None of these folders has comics yet. Add another folder to continue.';
+                    : folders.any((f) => f.denied != null)
+                        ? "Let LCS read the folder it can't open, or add "
+                            'another one, to continue.'
+                        : 'None of these folders has comics yet. Add another folder to continue.';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         FirstRunHeading(
           'Choose your comics folders',
           'Add each folder or network share that holds comics. $appName finds '
-              'comics in folders at any depth.',
+              'comics in folders at any depth. If macOS asks whether $appName '
+              'may read a folder, choose Allow.',
         ),
         OutlinedButton.icon(
           onPressed: () => addComicsFolder(context),
@@ -193,6 +197,8 @@ class _FoldersStepState extends ConsumerState<_FoldersStep> {
                   key: ValueKey(f.path),
                   folder: f,
                   onRetry: server.retry,
+                  onAllow: () => server.openSettings(MacSettingsPane.folders),
+                  onShow: () => server.revealInFinder(f.path),
                   onRemove: () => server.removeFolder(f.path)),
           ]),
         ),
@@ -212,11 +218,13 @@ class _FoldersStepState extends ConsumerState<_FoldersStep> {
 class _FolderRow extends StatefulWidget {
   final MacFolder folder;
   final Future<void> Function() onRetry;
-  final VoidCallback onRemove;
+  final VoidCallback onAllow, onShow, onRemove;
   const _FolderRow(
       {super.key,
       required this.folder,
       required this.onRetry,
+      required this.onAllow,
+      required this.onShow,
       required this.onRemove});
 
   @override
@@ -246,8 +254,11 @@ class _FolderRowState extends State<_FolderRow> {
           ),
           child: Text(text, style: TextStyle(fontSize: 11, color: s.t2)),
         );
+    final denied = folder.online ? folderDenied(folder) : null;
     final status = !folder.online
         ? 'Not connected'
+        : denied != null
+        ? "Can't be read"
         : folder.hasComics == null
             ? 'Checking…'
             : null;
@@ -273,7 +284,7 @@ class _FolderRowState extends State<_FolderRow> {
                       style: TextStyle(
                           fontSize: 14, fontWeight: FontWeight.w600, color: s.tx)),
                 ),
-                if (!folder.writable) pill('read-only'),
+                if (!folder.writable && denied == null) pill('read-only'),
                 if (status != null) pill(status),
               ]),
               const SizedBox(height: 2),
@@ -287,6 +298,12 @@ class _FolderRowState extends State<_FolderRow> {
                       '${_tried ? "It still isn't connected. " : ''}Plug in the '
                       'drive, or open the share in Finder, then try again.',
                       style: TextStyle(fontSize: 12, color: s.t2)),
+                )
+              else if (denied != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text('${denied.title}. ${denied.line}',
+                      style: TextStyle(fontSize: 12, height: 1.35, color: s.t2)),
                 )
               else if (folder.loose)
                 _Loose(folder: folder)
@@ -308,6 +325,11 @@ class _FolderRowState extends State<_FolderRow> {
         if (!folder.online) ...[
           const SizedBox(width: 12),
           ShopButton('Try Again', onPressed: _retry),
+        ] else if (denied != null) ...[
+          const SizedBox(width: 12),
+          denied.kind == ServerProblemKind.permissions
+              ? ShopButton('Show in Finder', onPressed: widget.onShow)
+              : ShopButton('Open Settings', onPressed: widget.onAllow),
         ],
         IconButton(
           tooltip: 'Remove',
@@ -763,6 +785,20 @@ class _ReadyStep extends ConsumerWidget {
           'It keeps serving your comics',
           'Closing the window changes nothing. Your devices can read while '
               'this Mac is awake, until you choose Quit LCS.'),
+      if (ref.watch(macServerProvider)?.loginNeedsApproval ?? false) ...[
+        point(
+            Icon(Icons.lock_outline_rounded, size: 24, color: s.t2),
+            'Allow LCS to start when you log in',
+            'macOS is waiting for you. Turn on LCS under Open at Login or '
+                'Allow in the Background.'),
+        Padding(
+          padding: const EdgeInsets.only(left: 46),
+          child: ShopButton('Open Login Items',
+              onPressed: () => ref
+                  .read(macServerClientProvider)
+                  .openSettings(MacSettingsPane.login)),
+        ),
+      ],
       const Spacer(),
       Row(mainAxisAlignment: MainAxisAlignment.end, children: [
         TextButton(

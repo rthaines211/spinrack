@@ -30,7 +30,7 @@ final class StatusMenu: NSObject {
         rebuild()
     }
 
-    /// Where LCS is once the window is closed.
+    /// Where LCS is once the window is closed, for `WindowClosedTip`.
     var button: NSStatusBarButton? { item.button }
 
     /// Only when comics can't be served; series to review never warn.
