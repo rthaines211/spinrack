@@ -38,7 +38,15 @@ class _Mac extends MacServerNotifier {
   _Mac(this.serverState);
   final String serverState;
   @override
-  MacServerStatus? build() => MacServerStatus.fromMap({'state': serverState});
+  MacServerStatus? build() => MacServerStatus.fromMap({
+        'state': serverState,
+        // What it waits for.
+        if (serverState == 'offline')
+          'folders': [
+            {'path': '/Volumes/NAS', 'online': false},
+            {'path': '/Users/me/Comics', 'online': true},
+          ],
+      });
 }
 
 class _FakeApi extends ApiClient {
@@ -53,6 +61,12 @@ class _FakeApi extends ApiClient {
           Series.fromJson({'id': name, 'name': name, 'cover_url': ''}),
       ];
 }
+
+const _bars = {
+  'stopped': 'The server is stopped.',
+  'offline': '/Volumes/NAS is offline. Connect its drive or network share to '
+      'read these comics.',
+};
 
 void main() {
   setUp(() => isMac = true);
@@ -91,7 +105,7 @@ void main() {
     testWidgets('$state: series still list, under a banner to Server', (t) async {
       await pumpLibrary(t, state: state);
       expect(find.byType(SeriesOnShelf), findsOneWidget);
-      expect(find.text('The server is stopped.'), findsOneWidget);
+      expect(find.text(_bars[state]!), findsOneWidget);
       final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
       c.read(navigationProvider.notifier).go(NavDestination.library);
       await t.tap(find.text('Server'));
@@ -107,8 +121,8 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.byType(DesktopSeriesDetail), findsOneWidget);
-      expect(find.text('The server is stopped.').hitTestable(), findsOneWidget);
-      expect(find.text('The server is stopped.', skipOffstage: false),
+      expect(find.text(_bars[state]!).hitTestable(), findsOneWidget);
+      expect(find.text(_bars[state]!, skipOffstage: false),
           findsOneWidget);
       final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
       c.read(navigationProvider.notifier).go(NavDestination.library);
