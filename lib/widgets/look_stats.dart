@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/flavor.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/scheme.dart';
 import '../config/source_urls.dart';
@@ -16,12 +17,14 @@ import '../providers/accent_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/pro_provider.dart';
+import '../providers/rate_provider.dart';
 import '../providers/read_tab_provider.dart';
 import '../providers/source_provider.dart';
 import '../providers/stats_provider.dart';
 import '../screens/read_screen.dart';
 import '../screens/series_detail_screen.dart';
 import '../services/reading_panels.dart';
+import '../services/review_prompt.dart';
 import 'connectivity_overlay.dart';
 import 'focus_tap.dart';
 import 'look_controls.dart';
@@ -53,6 +56,26 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
   /// The pages that have drawn themselves; scrolling back shows them at once.
   final _drawn = <_Tab>{};
   int _what = 0;
+
+  bool _weekSeen = false;
+
+  /// Seven panels, a day each: a good moment to ask for a rating, once the
+  /// page has drawn itself and been looked at.
+  void _askAfterFullWeek() {
+    // On the iPad this page is built behind the other tabs.
+    if (_weekSeen || !isStore || !Visibility.of(context)) return;
+    _weekSeen = true;
+    Future<void>.delayed(const Duration(seconds: 3), () async {
+      if (!mounted ||
+          _tab != _Tab.week ||
+          !Visibility.of(context) ||
+          !(ModalRoute.of(context)?.isCurrent ?? true)) {
+        _weekSeen = false;
+        return;
+      }
+      await ReviewPrompt.maybeAsk(moment: AskMoment.fullWeek);
+    });
+  }
 
   Future<void> _refresh() async {
     unawaited(HapticFeedback.mediumImpact());
@@ -145,6 +168,7 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
     final panels = _tab == _Tab.month ? monthPanels(read, now) : week;
     final blank = StatsShareCard.isEmpty(summary) && read.isEmpty;
     if (blank) return _empty(context, box);
+    if (week.length == 7 && _tab == _Tab.week) _askAfterFullWeek();
 
     final share = week.isEmpty
         ? null
@@ -1721,6 +1745,27 @@ class _ShareSheet extends ConsumerWidget {
   const _ShareSheet(
       {required this.panels, required this.streak, required this.summary});
 
+  /// Once shared, the sheet makes room for a note with a way to the review
+  /// form, unless the person went there in this version already.
+  Future<void> _share(BuildContext context, BuildContext button, WidgetRef ref,
+      Widget card) async {
+    final messenger = ScaffoldMessenger.of(context);
+    // Outlives the sheet.
+    final rate = ref.read(rateRowProvider)
+        ? ref.read(rateRowProvider.notifier)
+        : null;
+    final shared = await shareStatsCard(
+        button, summary, ref.read(highlightProvider),
+        card: card);
+    if (!shared || rate == null || !context.mounted) return;
+    Navigator.of(context).pop();
+    messenger.showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: const Text('Your week is shared.'),
+        action: SnackBarAction(
+            label: 'Rate SpinRack', onPressed: () => rate.open(messenger))));
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final card = LookShareCard(panels: panels, streak: streak);
@@ -1746,9 +1791,7 @@ class _ShareSheet extends ConsumerWidget {
             builder: (button) => LookButton(
               label: 'Share',
               colors: highlightStripe(ref),
-              onTap: () => shareStatsCard(
-                  button, summary, ref.read(highlightProvider),
-                  card: card),
+              onTap: () => _share(context, button, ref, card),
             ),
           ),
         ],

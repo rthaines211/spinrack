@@ -14,13 +14,13 @@ import '../widgets/look_settings.dart';
 import '../widgets/privacy_sheet.dart';
 import '../widgets/spinrack_mark.dart';
 import '../services/device_lock.dart';
-import '../services/review_prompt.dart';
 import '../widgets/reader_settings_form.dart' show sleepSettingsRows;
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/grid_density_provider.dart';
 import '../providers/providers.dart';
+import '../providers/rate_provider.dart';
 import '../providers/scan_status_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/scheme_provider.dart';
@@ -354,9 +354,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       value: ref.watch(proProvider) ? 'Unlocked' : null,
                       onTap: () => showProSheet(context),
                     ),
-                    if (isStore && !isMac && !isAndroid) _NavRow(
+                    if (ref.watch(rateRowProvider)) _NavRow(
                       label: 'Rate SpinRack',
-                      onTap: () => ReviewPrompt.openReviewPage().ignore(),
+                      onTap: () => ref
+                          .read(rateRowProvider.notifier)
+                          .open(ScaffoldMessenger.of(context)),
                     ),
                     _NavRow(
                       label: 'Privacy policy',

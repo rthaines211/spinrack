@@ -21,6 +21,7 @@ import '../providers/new_look_provider.dart';
 import '../providers/private_reading_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
+import '../providers/rate_provider.dart';
 import '../providers/queue_provider.dart';
 import '../providers/read_tab_provider.dart';
 import '../providers/scheme_provider.dart';
@@ -41,7 +42,6 @@ import '../screens/stats_screen.dart';
 import '../services/widgets/widget_links.dart' show widgetsArePro;
 import '../services/widgets/widget_store.dart' show hasWidgets;
 import '../services/device_lock.dart';
-import '../services/review_prompt.dart';
 import 'focus_tap.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
@@ -171,6 +171,13 @@ class LookMorePage extends ConsumerWidget {
           icon: Icons.settings_rounded,
           trailing: const _Next(),
           onTap: () => _push(context, const SettingsScreen(), '/settings')),
+      if (ref.watch(rateRowProvider))
+        LookRow('Rate SpinRack',
+            icon: Icons.star_outline_rounded,
+            trailing: const _Next(),
+            onTap: () => ref
+                .read(rateRowProvider.notifier)
+                .open(ScaffoldMessenger.of(context))),
     ];
     return Scaffold(
       backgroundColor: s.bg,
@@ -369,10 +376,12 @@ class LookSettingsPage extends ConsumerWidget {
           LookRow('SpinRack Pro',
               trailing: _Next(ref.watch(proProvider) ? 'Unlocked' : null),
               onTap: () => showProSheet(context)),
-        if (isStore && !isMac && !isAndroid)
+        if (ref.watch(rateRowProvider))
           LookRow('Rate SpinRack',
               trailing: const _Next(),
-              onTap: () => ReviewPrompt.openReviewPage().ignore()),
+              onTap: () => ref
+                  .read(rateRowProvider.notifier)
+                  .open(ScaffoldMessenger.of(context))),
         LookRow('Privacy policy',
             trailing: const _Next(),
             onTap: () => showLookSheet<void>(

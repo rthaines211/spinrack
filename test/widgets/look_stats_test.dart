@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
+import 'dart:io';
 
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/scheme.dart';
@@ -9,6 +9,7 @@ import 'package:comic_reader_app/models/reading_progress.dart';
 import 'package:comic_reader_app/models/reading_session.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/models/stats_summary.dart';
+import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/cover_color_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
@@ -23,6 +24,7 @@ import 'package:comic_reader_app/widgets/splash_cover.dart';
 import 'package:comic_reader_app/widgets/stats_share_card.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -90,6 +92,11 @@ StatsSummary _summary({int pages = 1148, int current = 6}) => StatsSummary(
       ],
     );
 
+class _Online extends ConnectivityNotifier {
+  @override
+  bool build() => true;
+}
+
 class _History extends StatsHistoryNotifier {
   final StatsHistoryState start;
   int more = 0;
@@ -117,13 +124,14 @@ Future<_History> _pump(WidgetTester t,
     Object? error,
     StatsHistoryState? history,
     ReadingProgress? progress,
-    List<Series> recent = const []}) async {
+    List<Series> recent = const [],
+    bool pro = false}) async {
   newLook = true;
   addTearDown(() => newLook = false);
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
-  SharedPreferences.setMockInitialValues({});
+  SharedPreferences.setMockInitialValues({if (pro) 'pro_unlocked': true});
   final prefs = await SharedPreferences.getInstance();
   final read = sessions ?? [_session(0, 14), _session(1, 65), _session(3, 20)];
   final notifier = _History(history ??
@@ -133,6 +141,7 @@ Future<_History> _pump(WidgetTester t,
     overrides: [
       sharedPrefsProvider.overrideWithValue(prefs),
       proStoreProvider.overrideWithValue(FakeProStore()),
+      if (pro) connectivityProvider.overrideWith(_Online.new),
       coverImageProvider.overrideWith((ref, url) => _pixel),
       coverColorProvider.overrideWith((ref, id) => CoverColor.none),
       issueCoverPathsProvider.overrideWith((_) => Stream.value(const {})),
@@ -361,5 +370,104 @@ void main() {
       expect(find.text('No pages yet'), findsOneWidget);
       await _close(t);
     });
+  });
+
+  group('ratings', () {
+    const reviews = MethodChannel('dev.britannio.in_app_review');
+    const shares = MethodChannel('dev.fluttercommunity.plus/share');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    late int asks;
+    late String shareResult;
+
+    setUp(() {
+      isStore = true;
+      asks = 0;
+      final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      m.setMockMethodCallHandler(reviews, (call) async {
+        if (call.method == 'requestReview') asks++;
+        return true;
+      });
+      m.setMockMethodCallHandler(shares, (_) async => shareResult);
+      m.setMockMethodCallHandler(
+          paths, (_) async => Directory.systemTemp.path);
+    });
+    tearDown(() {
+      isStore = false;
+      final m = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      for (final c in [reviews, shares, paths]) {
+        m.setMockMethodCallHandler(c, null);
+      }
+    });
+
+    Future<void> week(WidgetTester t, int days, {Widget? home}) => _pump(t,
+        home: home ?? const LookStatsPage(),
+        pro: true,
+        sessions: [for (var d = 0; d < days; d++) _session(d, 20)]);
+
+    // The app's version comes from the platform.
+    Future<void> answers(WidgetTester t) async {
+      for (var i = 0; i < 5; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump();
+      }
+    }
+
+    testWidgets('a full week asks once it has been looked at', (t) async {
+      await week(t, 7);
+      expect(asks, 0);
+      await t.pump(const Duration(seconds: 3));
+      await answers(t);
+      expect(asks, 1);
+      await _close(t);
+    });
+
+    testWidgets('six days do not', (t) async {
+      await week(t, 6);
+      await t.pump(const Duration(seconds: 4));
+      await answers(t);
+      expect(asks, 0);
+      await _close(t);
+    });
+
+    testWidgets('nor a page behind another tab, until it shows', (t) async {
+      final tab = ValueNotifier(0);
+      await week(t, 7,
+          home: ValueListenableBuilder(
+              valueListenable: tab,
+              builder: (_, i, _) => IndexedStack(
+                  index: i, children: const [Text('Read'), LookStatsPage()])));
+      await t.pump(const Duration(seconds: 4));
+      await answers(t);
+      expect(asks, 0);
+      tab.value = 1;
+      await t.pump();
+      await t.pump(const Duration(seconds: 3));
+      await answers(t);
+      expect(asks, 1);
+      await _close(t);
+    });
+
+    for (final (result, noted) in [('com.apple.Mail', true), ('', false)]) {
+      testWidgets(noted ? 'sharing ends with a way to rate' : 'a cancelled share says nothing',
+          (t) async {
+        shareResult = result;
+        await week(t, 3);
+        await t.tap(find.byTooltip('Share your week'));
+        await t.pump();
+        await t.pump(const Duration(milliseconds: 600));
+        await t.tap(find.text('Share'));
+        for (var i = 0; i < 12; i++) {
+          await t.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 50)));
+          await t.pump(const Duration(milliseconds: 100));
+        }
+        expect(find.text('Rate SpinRack'), noted ? findsOneWidget : findsNothing);
+        expect(find.text('Share your week'), noted ? findsNothing : findsOneWidget);
+        expect(asks, 0);
+        await t.pump(const Duration(seconds: 6));
+        await _close(t);
+      });
+    }
   });
 }

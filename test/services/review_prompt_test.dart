@@ -13,11 +13,11 @@ void main() {
   final day0 = DateTime(2027, 1, 20, 21);
   DateTime day(int n) => day0.add(Duration(days: n));
   // Each version comes a month after the one before, unless [at] says when.
-  Future<bool> askOn(String version, {int? at, bool steady = false}) =>
+  Future<bool> askOn(String version, {int? at, AskMoment moment = AskMoment.finish}) =>
       ReviewPrompt.maybeAsk(
           request: request,
           version: version,
-          steady: steady,
+          moment: moment,
           now: day(at ?? 30 * int.parse(version.replaceAll('.', ''))));
 
   setUp(() {
@@ -218,19 +218,19 @@ void main() {
     test('asks once, after five days of reading', () async {
       await read(4);
       await read(1, from: 3); // the same day again
-      expect(await askOn('1.4.0', at: 4, steady: true), isFalse);
+      expect(await askOn('1.4.0', at: 4, moment: AskMoment.longBook), isFalse);
       await read(1, from: 9);
       expect(await askOn('1.4.0', at: 9), isFalse, reason: 'an end page counts finishes');
-      expect(await askOn('1.4.0', at: 9, steady: true), isTrue);
+      expect(await askOn('1.4.0', at: 9, moment: AskMoment.longBook), isTrue);
       await read(9, from: 10);
-      expect(await askOn('1.5.0', at: 90, steady: true), isFalse);
+      expect(await askOn('1.5.0', at: 90, moment: AskMoment.longBook), isFalse);
     });
 
     test('never for someone the finishes asked', () async {
       await finishes(2);
       expect(await askOn('1.4.0', at: 0), isTrue);
       await read(5);
-      expect(await askOn('1.5.0', at: 90, steady: true), isFalse);
+      expect(await askOn('1.5.0', at: 90, moment: AskMoment.longBook), isFalse);
     });
   });
 
@@ -265,5 +265,67 @@ void main() {
     there = true;
     expect(await ReviewPrompt.maybeAsk(version: '1.4.0'), isTrue);
     expect(asked, 1);
+  });
+
+  group('a full week in Stats', () {
+    Future<bool> week(String version, int at) =>
+        askOn(version, at: at, moment: AskMoment.fullWeek);
+
+    test('asks once ever, with no finish needed', () async {
+      expect(await week('1.4.0', 7), isTrue);
+      expect(await week('1.4.0', 8), isFalse);
+      expect(await week('1.5.0', 60), isFalse);
+      await finishes(3);
+      expect(await askOn('1.4.0', at: 9), isFalse, reason: 'same version');
+      expect(await askOn('1.5.0', at: 60), isTrue);
+    });
+
+    test('shares the limits, and stays due', () async {
+      await finishes(2);
+      expect(await askOn('1.4.0', at: 0), isTrue);
+      expect(await week('1.4.0', 7), isFalse);
+      await ReviewPrompt.proDeclined(now: day(40));
+      expect(await week('1.5.0', 41), isFalse);
+      expect(await week('1.5.0', 43), isTrue);
+    });
+  });
+
+  group('trouble', () {
+    test('holds every ask for the rest of that day', () async {
+      await finishes(2);
+      await ReviewPrompt.trouble(now: day(0));
+      expect(await askOn('1.4.0', at: 0), isFalse);
+      expect(await askOn('1.4.0', at: 0, moment: AskMoment.fullWeek), isFalse);
+      expect(await askOn('1.4.0', at: 1), isTrue);
+    });
+
+    test('a server lost every day is a trip to work, not trouble', () async {
+      await finishes(2);
+      await ReviewPrompt.serverLost(now: day(0));
+      await ReviewPrompt.serverLost(now: day(0));
+      expect(await askOn('1.4.0', at: 0), isFalse);
+      // Friday to Monday, too.
+      await ReviewPrompt.serverLost(now: day(3));
+      expect(await askOn('1.4.0', at: 3), isTrue);
+      await finishes(3);
+      await ReviewPrompt.serverLost(now: day(30));
+      expect(await askOn('1.5.0', at: 30), isFalse);
+    });
+
+    test('the personal build keeps nothing', () async {
+      isStore = false;
+      await ReviewPrompt.trouble(now: day(0));
+      await ReviewPrompt.serverLost(now: day(0));
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    });
+  });
+
+  test('went to the review form by themselves: no ask in that version', () async {
+    await finishes(2);
+    await ReviewPrompt.recordPageVisit(version: '1.4.0');
+    expect(await ReviewPrompt.visitedPage(version: '1.4.0'), isTrue);
+    expect(await ReviewPrompt.visitedPage(version: '1.5.0'), isFalse);
+    expect(await askOn('1.4.0', at: 0), isFalse);
+    expect(await askOn('1.5.0', at: 30), isTrue);
   });
 }

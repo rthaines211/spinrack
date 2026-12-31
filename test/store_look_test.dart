@@ -10,6 +10,7 @@ import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/new_look_provider.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
+import 'package:comic_reader_app/providers/rate_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/scheme_provider.dart';
 import 'package:comic_reader_app/screens/more_screen.dart';
@@ -62,7 +63,8 @@ class _Online extends ConnectivityNotifier {
 Future<ProviderContainer> _pump(WidgetTester t, Widget home,
     {Size size = _phone,
     List<ServerSource> sources = const [_server],
-    Map<String, Object> prefs = const {}}) async {
+    Map<String, Object> prefs = const {},
+    Future<void> Function()? onReview}) async {
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -81,6 +83,7 @@ Future<ProviderContainer> _pump(WidgetTester t, Widget home,
     proStoreProvider.overrideWithValue(FakeProStore()),
     docsDirProvider.overrideWith((_) async => Directory.systemTemp.path),
     wallCoversProvider.overrideWith((_) async => const []),
+    if (onReview != null) reviewPageProvider.overrideWithValue(onReview),
   ]);
   addTearDown(c.dispose);
   await t.pumpWidget(UncontrolledProviderScope(
@@ -205,6 +208,55 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     expect(find.byType(ProSheet), findsOneWidget);
     await _close(t);
+  });
+
+  testWidgets('Rate SpinRack: in More, thanks after a visit, then gone',
+      (t) async {
+    var opened = 0;
+    await _pump(t, const MoreScreen(), onReview: () async => opened++);
+    final row = find.text('Rate SpinRack');
+    await t.scrollUntilVisible(row, 200,
+        scrollable: find.byType(Scrollable).first);
+    await t.tap(row);
+    await t.pump();
+    expect(opened, 1);
+    // A notification pulled down isn't a visit.
+    for (final s in [AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+    }
+    await t.pump();
+    expect(row, findsOneWidget);
+    for (final s in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(s);
+    }
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(row, findsNothing);
+    expect(find.text('Thank you for supporting SpinRack.'), findsOneWidget);
+    await _close(t);
+  });
+
+  testWidgets('Rate SpinRack stays away in the version it was visited in',
+      (t) async {
+    for (final (visited, rows) in [('', findsNothing), ('0.1', findsOneWidget)]) {
+      // No package info in tests: this version is ''.
+      await _pump(t, const MoreScreen(),
+          prefs: {'review_page_version': visited});
+      for (var i = 0; i < 5; i++) {
+        await t.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump();
+      }
+      expect(find.text('Rate SpinRack', skipOffstage: false), rows);
+      await _close(t);
+    }
   });
 
   testWidgets('the rail has five places and Settings', (t) async {

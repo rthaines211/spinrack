@@ -4,12 +4,14 @@ import 'dart:io';
 import 'app_logger.dart';
 
 class CrashDetector {
-  static Future<void> runOnce({
+  /// True when the last session ended while the app was in front: a crash, or
+  /// iOS ending it.
+  static Future<bool> runOnce({
     required File heartbeatFile,
     AppLogger? logger,
   }) async {
     final log = logger ?? AppLogger.instance;
-    if (!heartbeatFile.existsSync()) return;
+    if (!heartbeatFile.existsSync()) return false;
 
     try {
       final raw = await heartbeatFile.readAsString();
@@ -30,11 +32,13 @@ class CrashDetector {
           ),
       };
       log.lifecycle(level: level, message: message, context: map);
+      return state == 'resumed';
     } catch (e) {
       log.lifecycle(
         level: LogLevel.warn,
         message: 'previous heartbeat unreadable: $e',
       );
+      return false;
     } finally {
       try {
         await heartbeatFile.delete();
