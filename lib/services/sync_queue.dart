@@ -57,11 +57,30 @@ class SyncQueue {
     }
   }
 
-  Future<void> removeFirst() => _locked(() async {
+  /// Removes the oldest entry; with [only], just when it is still that one:
+  /// [removeSession] can have taken it while it was being sent.
+  Future<void> removeFirst([Map<String, dynamic>? only]) => _locked(() async {
         final entries = await readAll();
         if (entries.isEmpty) return;
+        if (only != null && jsonEncode(entries.first) != jsonEncode(only)) {
+          return;
+        }
         entries.removeAt(0);
         await _write(entries);
+      });
+
+  /// Drops a reading session that is still waiting to be sent.
+  Future<void> removeSession(String comicId, DateTime startedAt) =>
+      _locked(() async {
+        final entries = await readAll();
+        final keep = entries.where((e) {
+          final p = e['payload'];
+          return !(e['type'] == 'session' &&
+              p is Map &&
+              p['comic_id'] == comicId &&
+              p['started_at'] == startedAt.toIso8601String());
+        }).toList();
+        if (keep.length != entries.length) await _write(keep);
       });
 
   Future<void> clear() => _locked(() async {

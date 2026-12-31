@@ -2681,7 +2681,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _privateComics.onScreen.value += on ? 1 : -1;
     // This sitting so far goes unrecorded too; going back starts a new one.
     _sessionTracker.private = on;
-    if (!on) _sessionTracker.resume(page);
+    on
+        ? unawaited(_sessionTracker.takeBack())
+        : _sessionTracker.resume(page);
     _clipHint(on
         ? 'Reading privately. Only your place is kept, on this '
             '${LayoutBreakpoint.deviceNoun}.'

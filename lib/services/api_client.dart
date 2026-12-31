@@ -707,6 +707,10 @@ class ApiClient {
     });
   }
 
+  /// Takes back a session that [postReadingSession] recorded. Only sessions
+  /// kept on the device can be: a Gutter server has no way to delete one.
+  Future<void> takeBackSession(String comicId, DateTime startedAt) async {}
+
   Future<StatsSummary> fetchStatsSummary() async {
     final data = await _get('/stats/summary');
     return StatsSummary.fromJson(data as Map<String, dynamic>);
