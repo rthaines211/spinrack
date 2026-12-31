@@ -27,13 +27,13 @@ week, so five thin pages would tell us nothing.
 | # | Page | Keywords | First picture | Then | Link it from |
 |---|---|---|---|---|---|
 | 1 | Servers | `opds`, `server`, `nas` | The Add server picture with a headline that fits Komga and Kavita too (today's says "with LCS on your Mac") | Pick up where you left off; two pages; old scans | Komga, Kavita and OPDS guides |
-| 2 | Old scans | `scan`, `archive` | Old scans, cleaned up. | Your comics, your files; two pages; pick up where you left off | CBR and CBZ guides |
+| 2 | Old scans | `scan` | Old scans, cleaned up. | Your comics, your files; two pages; pick up where you left off | CBR and CBZ guides |
 | 3 | Dropbox | none | Read from Dropbox. | Your comics, your files; old scans; two pages | Dropbox guide |
 | 4 | Manga | `manga`, `webtoon` | Manga, right to left. (not made; needs openly licensed manga) | Two pages; scrolling; your comics, your files | Manga guide |
 | 5 | Private comics | none | Lock it with Face ID. | Your comics, your files; old scans; two pages | Privacy guide |
 
 The main page keeps `epub`, `graphic`, `novel`, `book`, `viewer`, `offline`,
-`library` and `superhero`. It already opens on "Your comics, your files", so
+`library`, `superhero`, `zip` and `file`. It already opens on "Your comics, your files", so
 a separate page for file readers would show people the same thing.
 
 "Komga", "Kavita", "CBZ", "CBR" and "PDF" are in the name or subtitle, not the
