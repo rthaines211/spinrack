@@ -3,16 +3,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
+import '../models/scan_status.dart';
 import '../providers/mac_first_run_provider.dart';
+import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/providers.dart';
+import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
 import 'comicvine_key_dialog.dart';
 import 'connect_device.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
-enum ServerProblemKind { offline, port, crash, other, key, review }
+enum ServerProblemKind {
+  offline,
+  port,
+  crash,
+  other,
+  repaired,
+  scan,
+  key,
+  review
+}
 
 /// One row under "Needs attention"; its [kind] decides the button.
 class ServerProblem {
@@ -20,12 +33,15 @@ class ServerProblem {
   final String title;
   final String? line;
   final int? suggestedPort;
-  const ServerProblem(this.kind, this.title, {this.line, this.suggestedPort});
+  final String? noticeId;
+  const ServerProblem(this.kind, this.title,
+      {this.line, this.suggestedPort, this.noticeId});
 }
 
-/// What needs fixing, most urgent first; empty when all is well.
+/// What needs fixing, most urgent first; empty when all is well. [scan] adds
+/// what the server itself says: a file it had to repair, a scan that failed.
 List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
-    {bool keyRefused = false}) {
+    {ScanStatus? scan, bool keyRefused = false}) {
   final offline = [
     for (final f in s.folders)
       if (!f.online)
@@ -48,6 +64,12 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
           line: s.detail)
     else if (stopped && s.detail.isNotEmpty)
       ServerProblem(ServerProblemKind.other, s.detail),
+    for (final n in scan?.notices ?? const <ServerNotice>[])
+      ServerProblem(ServerProblemKind.repaired, n.title,
+          line: n.text, noticeId: n.id),
+    if (scan != null && !scan.isBusy && scan.lastScanError.isNotEmpty)
+      ServerProblem(ServerProblemKind.scan, 'The last scan failed',
+          line: scan.lastScanError),
     if (keyRefused)
       const ServerProblem(
           ServerProblemKind.key, "ComicVine didn't accept your API key",
@@ -113,6 +135,21 @@ class ServerProblemRow extends ConsumerWidget {
       ServerProblemKind.crash ||
       ServerProblemKind.other =>
         ('Show Logs', mac.showLogs),
+      ServerProblemKind.repaired => (
+          'OK',
+          () async {
+            try {
+              await ref.read(apiClientProvider).dismissNotice(p.noticeId!);
+            } catch (_) {
+              // Still there: the row stays, to press again.
+            }
+            ref.invalidate(macScanProvider);
+          }
+        ),
+      ServerProblemKind.scan => (
+          'Scan Again',
+          () => ref.read(scanStatusProvider.notifier).startScan()
+        ),
       ServerProblemKind.review => (
           'Review',
           () async =>

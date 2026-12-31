@@ -82,19 +82,32 @@ bool _matchesMeta(Series s, LibraryFilter f) {
 /// intentionally diverges from the legacy server comparators which were
 /// pre-inverted; the UI defaults these sorts to desc and expects newest-first.
 /// [onDevice] = series ids with a download, for the 'on_device' status.
+/// [found] = the series the search found (library_search.dart); without it the
+/// query is looked for in the names.
 List<Series> applyLibraryFilter(List<MirrorSeries> all, LibraryFilter f,
-    {Set<String>? onDevice}) {
+    {Set<String>? onDevice, bool Function(String seriesId)? found}) {
   final q = f.query.toLowerCase();
   final filtered = all.where((m) {
     final s = m.series;
-    if (q.isNotEmpty && !s.name.toLowerCase().contains(q)) return false;
+    if (found != null) {
+      if (!found(s.id)) return false;
+    } else if (q.isNotEmpty && !s.name.toLowerCase().contains(q)) {
+      return false;
+    }
     if (!_matchesStatus(s, f.status, onDevice)) return false;
     return _matchesMeta(s, f);
   }).toList();
 
   final dir = f.order == 'desc' ? -1 : 1;
-  int byName(MirrorSeries a, MirrorSeries b) =>
-      sortTitle(a.series.name).compareTo(sortTitle(b.series.name));
+  final titles = <String, String>{};
+  String title(MirrorSeries m) =>
+      titles[m.series.name] ??= sortTitle(m.series.name);
+  // Two that file alike still have one order, the same every time.
+  int byName(MirrorSeries a, MirrorSeries b) {
+    var c = title(a).compareTo(title(b));
+    if (c == 0) c = a.series.name.compareTo(b.series.name);
+    return c != 0 ? c : a.series.id.compareTo(b.series.id);
+  }
 
   filtered.sort((a, b) {
     int c;

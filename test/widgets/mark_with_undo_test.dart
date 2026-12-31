@@ -36,7 +36,8 @@ class _Lcs extends ApiClient {
   }
 
   @override
-  Future<void> batchDeleteProgress(List<String> comicIds) async {
+  Future<void> batchDeleteProgress(List<String> comicIds,
+      {int? readAtMs}) async {
     await _wait();
     comicIds.forEach(pages.remove);
   }

@@ -420,12 +420,12 @@ final class ServerSupervisor {
             }
             // Only the keys the app owns are set; anything the status page saved stays.
             let cfg = configURL
-            let existing = try? String(contentsOf: cfg, encoding: .utf8)
+            let existing = FileManager.default.fileExists(atPath: cfg.path) ? try Data(contentsOf: cfg) : Data()
             try Self.mergeConfig(existing, setting: [
                 ("port", "\(p)"),
                 ("db_path", "\"\(support.appendingPathComponent("gutter.db").path)\""),
                 ("writeback_disabled", "true"),
-            ]).write(to: cfg, atomically: true, encoding: .utf8)
+            ]).write(to: cfg, options: .atomic)
 
             let pr = Process()
             pr.executableURL = exe
@@ -565,6 +565,18 @@ final class ServerSupervisor {
             }
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// The same on the file's bytes. One that isn't text any more (a disk error)
+    /// keeps its damage, so the helper sees it, puts a copy aside, starts with what
+    /// it can still read and says so. Latin-1 gives each byte its own character.
+    nonisolated static func mergeConfig(_ existing: Data, setting pairs: [(String, String)]) -> Data {
+        if let text = String(data: existing, encoding: .utf8) {
+            return Data(mergeConfig(text, setting: pairs).utf8)
+        }
+        func bytes(_ d: Data) -> String { String(String.UnicodeScalarView(d.map { Unicode.Scalar($0) })) }
+        let merged = mergeConfig(bytes(existing), setting: pairs.map { ($0.0, bytes(Data($0.1.utf8))) })
+        return Data(merged.unicodeScalars.map { UInt8($0.value) })
     }
 
     /// A top-level scalar from a flat YAML file: plain, 'single' or "double" quoted,

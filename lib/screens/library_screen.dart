@@ -750,6 +750,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           if (!isStore)
             SliverToBoxAdapter(child: CreatorSearchRows(query: filter.query)),
 
+        if (isMac &&
+            !_viewMode.startsWith('smart:') &&
+            ref.watch(librarySearchProvider.select((m) => m?.close ?? false)))
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(24, 4, 24, 12),
+              child: Text(
+                  'Nothing matches “${filter.query.trim()}”. These are close:',
+                  style: TextStyle(fontSize: 13, color: context.scheme.t2)),
+            ),
+          ),
+
         // Content based on view mode
         if (_viewMode.startsWith('smart:'))
           _buildSmartFilterGrid(tablet, columns, serverUrl)

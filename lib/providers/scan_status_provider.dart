@@ -105,9 +105,11 @@ class ScanStatusNotifier extends Notifier<ScanStatusState> {
         );
       } else {
         _pollTimer?.cancel();
+        final failed = status.lastScanError.isNotEmpty;
         state = state.copyWith(
-          phase: ScanPhase.done,
+          phase: failed ? ScanPhase.error : ScanPhase.done,
           status: status,
+          errorMessage: failed ? 'Scan failed. ${status.lastScanError}' : null,
         );
       }
     } catch (e) {
