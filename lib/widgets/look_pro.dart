@@ -123,6 +123,9 @@ class LookProPage extends ConsumerWidget {
   final ProFeature? feature;
   final Future<ProductDetails?> product;
   final VoidCallback onBuy, onRetry, onRestore;
+
+  /// Null where a code can't be redeemed in the app.
+  final VoidCallback? onRedeem;
   const LookProPage(
       {super.key,
       this.reason,
@@ -130,7 +133,8 @@ class LookProPage extends ConsumerWidget {
       required this.product,
       required this.onBuy,
       required this.onRetry,
-      required this.onRestore});
+      required this.onRestore,
+      this.onRedeem});
 
   /// The rows, with what the person was after first. [unlock] is what opens
   /// this device: "Face ID", "Touch ID" or "your passcode".
@@ -264,6 +268,8 @@ class LookProPage extends ConsumerWidget {
             alignment: WrapAlignment.center,
             children: [
               LookWord(words.proRestore, onTap: onRestore),
+              if (!pro && onRedeem != null)
+                LookWord('Redeem a code', onTap: onRedeem!),
               LookWord(words.proNotNow, onTap: () => Navigator.of(context).pop()),
             ],
           ),
