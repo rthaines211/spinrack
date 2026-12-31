@@ -115,7 +115,7 @@ class CloudFile {
 /// What is directly in a folder, comics and folders only.
 typedef CloudListing = ({List<CloudFolder> folders, List<CloudFile> files});
 
-const _comicTypes = {'.cbz', '.cbr', '.pdf', '.epub'};
+const _comicTypes = {'.cbz', '.cbr', '.cb7', '.cbt', '.pdf', '.epub'};
 
 /// Whether [name] is a comic by its name. Not `.zip`: people keep other things
 /// in those. Dot files are a Mac's leftovers ("._Saga 001.cbz").
