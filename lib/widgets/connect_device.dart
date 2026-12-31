@@ -329,7 +329,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
         // A new address or password: the last answer was about the old one.
         _CheckConnection(
             key: ValueKey((address, s.password)),
-            address: address,
+            address: s.numericAddress?.url ?? address,
             password: s.password),
       ],
     );
@@ -353,7 +353,11 @@ class _Networks extends ConsumerWidget {
             : n.name;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(
-          used.vpn
+          used.lasting
+              ? "This Mac's name goes on working when your router gives the "
+                  'Mac a new number. It suits a device that has never '
+                  'connected to this Mac. $oldSpinRackWarning'
+              : used.vpn
               ? 'Only for a device on the same VPN.'
               : 'Pick the network your device is on:',
           style: TextStyle(fontSize: 12, color: c.t2)),

@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:comic_reader_app/providers/mirror_provider.dart';
+import 'package:comic_reader_app/services/mirror/sync_engine.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -41,6 +43,7 @@ Map<String, Object?> statusMap(
 Future<ProviderContainer> _container(Map<String, Object?> status,
     {ServerSource? defaultSource,
     ApiClient? api,
+    SyncEngine? sync,
     Map<String, Object> saved = const {}}) async {
   SharedPreferences.setMockInitialValues(saved);
   FlutterSecureStorage.setMockInitialValues({});
@@ -49,6 +52,7 @@ Future<ProviderContainer> _container(Map<String, Object?> status,
       .setMockMethodCallHandler(channel, (call) async => status);
   final c = ProviderContainer(overrides: [
     sharedPrefsProvider.overrideWithValue(prefs),
+    if (sync != null) syncEngineProvider.overrideWithValue(sync),
     if (api != null) apiClientProvider.overrideWithValue(api),
   ]);
   addTearDown(c.dispose);
@@ -86,6 +90,14 @@ ServerSource _local(int port, String password) => ServerSource(
       password: password,
       isDefault: true,
     );
+
+class _Sync implements SyncEngine {
+  int calls = 0;
+  @override
+  Future<void> sync({bool force = false}) async => calls++;
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
+}
 
 class _Api extends ApiClient {
   _Api() : super(baseUrl: 'http://t', deviceId: 'd');
@@ -136,6 +148,19 @@ void main() {
     await _settle(c);
     expect(c.read(macServerProvider)?.state, 'running');
     expect(c.read(activeSourceProvider).password, 'pw');
+  });
+
+  test('pulls after a scan it did not start, once for each', () async {
+    final sync = _Sync();
+    final c = await _container(statusMap(), sync: sync);
+    await _settle(c);
+    expect(sync.calls, 0); // no scan yet
+    final one = {...statusMap(), 'lastScan': '2026-12-31T17:00:00Z'};
+    await _push(c, one);
+    await _push(c, one);
+    expect(sync.calls, 1);
+    await _push(c, {...one, 'lastScan': '2026-12-31T17:01:00Z'});
+    expect(sync.calls, 2);
   });
 
   group('a change of comics folders', () {

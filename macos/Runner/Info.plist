@@ -50,7 +50,12 @@
 		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>LCS checks the comic server that Claude reads from.</string>
+	<string>LCS shows this Mac to your iPad and iPhone by name, if you turn that on, and checks the comic server that Claude reads from.</string>
+	<!-- AnnouncedName.type -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_lcs-comics._tcp</string>
+	</array>
 	<!-- What macOS shows under its own question. It asks the first time LCS reads a comics
 	     folder in one of these places. -->
 	<key>NSDocumentsFolderUsageDescription</key>
