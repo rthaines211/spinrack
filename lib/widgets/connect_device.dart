@@ -13,6 +13,8 @@ import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
 import '../services/mac_server.dart';
+import 'mac_actions.dart';
+import 'server_problem.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
@@ -72,7 +74,15 @@ class ConnectDevice extends ConsumerStatefulWidget {
 
   /// Whether [scanCodeSteps] go above the code. Off where the page says them.
   final bool steps;
-  const ConnectDevice({super.key, required this.status, this.steps = true});
+
+  /// Whether the page itself lists what keeps the server from starting. Else
+  /// it shows here, with the button that helps.
+  final bool problemsAbove;
+  const ConnectDevice(
+      {super.key,
+      required this.status,
+      this.steps = true,
+      this.problemsAbove = false});
 
   @override
   ConsumerState<ConnectDevice> createState() => _ConnectDeviceState();
@@ -181,18 +191,45 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
     if (!s.isUp) {
       _shown?.cancel();
       _shown = null;
+      // While the server is off for a reason, Start Server alone does nothing
+      // that shows. A drive that is out matters only when it's the only one.
+      final problems = [
+        for (final p in serverProblems(s, 0))
+          if (s.state == 'offline' || p.kind != ServerProblemKind.offline) p,
+      ];
+      if (problems.isNotEmpty && !widget.problemsAbove) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _Waiting(
+                line: 'Your scan code shows here once the server is running.'),
+            const SizedBox(height: 12),
+            for (final p in problems)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: ServerProblemRow(problem: p, tryAgain: true),
+              ),
+          ],
+        );
+      }
       final (String line, String? label, VoidCallback? onPressed) =
           switch (s.state) {
         'starting' => ('Your scan code shows here in a moment.', null, null),
         'offline' => (
             'Your scan code shows here once a comics folder is back.',
-            null, // Retry is in Needs attention, on the Server page
+            null, // Retry is in Needs attention, on the same page
             null
           ),
         _ when s.folders.isEmpty => (
             'Your scan code shows here once LCS has a comics folder.',
             'Add Folder…',
-            mac.addFolder
+            () => addComicsFolder(context)
+          ),
+        'stopped' when problems.isNotEmpty => (
+            "The server can't start. Needs attention, on this page, says why. "
+                'After that your scan code shows here.',
+            null,
+            null
           ),
         _ => (
             'The server is off. Start it, and your scan code shows here.',
@@ -285,7 +322,68 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
             ]),
           ),
         ]),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ShopLink("Can't connect?",
+              onTap: () => showShopPanel<void>(context,
+                  width: 440, child: const _CantConnect())),
+        ),
       ],
+    );
+  }
+}
+
+/// The usual reasons a device doesn't reach this Mac, likeliest first.
+const cantConnectReasons = [
+  (
+    'Another network',
+    'Your iPad or iPhone and this Mac must be on the same home network. On '
+        'the device, look in Settings → Wi-Fi.'
+  ),
+  (
+    'A guest network',
+    'Guest Wi-Fi often keeps devices apart. Use your main Wi-Fi on both.'
+  ),
+  (
+    'A VPN',
+    'Turn off any VPN on your device and on this Mac, then try again.'
+  ),
+  (
+    'No permission on the device',
+    'Open Settings → Privacy & Security → Local Network and turn on SpinRack.'
+  ),
+];
+
+class _CantConnect extends ConsumerWidget {
+  const _CantConnect();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ShopHeading("Can't connect?", size: 20),
+          for (final (title, line) in cantConnectReasons) ...[
+            const SizedBox(height: 12),
+            Text(title,
+                style: TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
+            const SizedBox(height: 2),
+            Text(line,
+                style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+          ],
+          const SizedBox(height: 18),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ShopButton('Close', onPressed: () => Navigator.pop(context)),
+          ),
+        ],
+      ),
     );
   }
 }
