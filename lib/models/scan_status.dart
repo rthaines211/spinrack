@@ -81,6 +81,40 @@ class SeriesScan {
       );
 }
 
+/// How a check of every page goes. What it finds is in [ScanStatus.unreadable].
+class PageCheck {
+  /// never, running, waiting, stopped or done.
+  final String state;
+
+  /// scan or reading, while [state] is waiting.
+  final String? waitingFor;
+  final int checked;
+  final int total;
+
+  /// Comics that couldn't be read then, or are new since.
+  final int skipped;
+  final DateTime? finishedAt;
+  const PageCheck({
+    this.state = 'never',
+    this.waitingFor,
+    this.checked = 0,
+    this.total = 0,
+    this.skipped = 0,
+    this.finishedAt,
+  });
+
+  bool get isOn => state == 'running' || state == 'waiting';
+
+  factory PageCheck.fromJson(Map<String, dynamic> json) => PageCheck(
+        state: json['state'] as String? ?? 'never',
+        waitingFor: json['waiting_for'] as String?,
+        checked: json['checked'] as int? ?? 0,
+        total: json['total'] as int? ?? 0,
+        skipped: json['skipped'] as int? ?? 0,
+        finishedAt: DateTime.tryParse(json['finished_at'] as String? ?? ''),
+      );
+}
+
 /// Whether a file or folder is in the library, and if not, why.
 class NotListed {
   final bool listed;

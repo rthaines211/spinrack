@@ -523,6 +523,12 @@ class ApiClient {
   Future<void> rescanSeries(String seriesId) => requestJson(
       'POST', '/library/${Uri.encodeComponent(seriesId)}/refresh');
 
+  /// How the check of every page goes (GET), or start or go on with it (POST),
+  /// or stop it (DELETE).
+  Future<PageCheck> pageCheck([String method = 'GET']) async =>
+      PageCheck.fromJson(
+          await requestJson(method, '/library/check') as Map<String, dynamic>);
+
   /// Why the file or folder at [path], on the server's computer, isn't in the
   /// library. A folder can take the server some seconds.
   Future<NotListed> whyNotListed(String path) async {

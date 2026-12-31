@@ -16,6 +16,7 @@ import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/mac_actions.dart';
+import '../widgets/page_check.dart';
 import '../widgets/scan_report.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/server_problem.dart';
@@ -506,9 +507,9 @@ class _UnreadableRow extends ConsumerWidget {
 
 /// Why there are fewer series than folders.
 String tuckedAnnualsLine(int n) => n == 1
-    ? "1 folder of annuals is shown inside another series, so it isn't "
+    ? "1 folder of annuals or specials is shown inside another series, so it isn't "
         'counted as a series.'
-    : "$n folders of annuals are shown inside other series, so they aren't "
+    : "$n folders of annuals and specials are shown inside other series, so they aren't "
         'counted as series.';
 
 class _Folders extends ConsumerWidget {
@@ -585,6 +586,7 @@ class _Folders extends ConsumerWidget {
               child: Text(lockedEpubsLine(locked),
                   style: TextStyle(fontSize: 12, color: c.t2)),
             ),
+          const PageCheckLine(),
           const SizedBox(height: 12),
           Wrap(
             spacing: 14,
@@ -597,6 +599,7 @@ class _Folders extends ConsumerWidget {
                 ShopLink("Why isn't a comic here?",
                     tooltip: 'Choose a comic or a folder to find out',
                     onTap: () => askWhyNotListed(context, ref)),
+              const StartPageCheck(),
             ],
           ),
         ],
@@ -699,8 +702,8 @@ class _JustIn extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final series = ref.watch(justInProvider);
-    if (series.isEmpty) return const SizedBox.shrink();
+    final justIn = ref.watch(justInProvider);
+    if (justIn.isEmpty) return const SizedBox.shrink();
     final fit = shelfFit(width - 2 * shelfInset, target: 72, gap: 14);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -720,10 +723,11 @@ class _JustIn extends ConsumerWidget {
               gap: 14,
               rowGap: 0,
               labelled: false,
-              itemCount: math.min(fit.count, series.length),
+              itemCount: math.min(fit.count, justIn.length),
               itemBuilder: (_, i) => SeriesOnShelf(
-                  key: ValueKey('just-in-${series[i].id}'),
-                  series: series[i],
+                  key: ValueKey('just-in-${justIn[i].series.id}'),
+                  series: justIn[i].series,
+                  news: justIn[i].news,
                   labelled: false),
             ),
           ],

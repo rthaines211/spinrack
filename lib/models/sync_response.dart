@@ -47,6 +47,10 @@ class SyncResponse {
   /// an older LCS. The mirror prunes nothing then, and when it doesn't have the
   /// same ids afterwards, `SyncEngine` asks for the lists.
   final IdDigests? digests;
+  /// The usual spelling of publishers LCS has under another one:
+  /// `{'VIZ Media': 'Viz'}`. It sends the series with the name they had,
+  /// because an older SpinRack locks by that.
+  final Map<String, String> publisherNames;
 
   const SyncResponse({
     required this.serverTime,
@@ -62,12 +66,16 @@ class SyncResponse {
     this.complete = true,
     this.serverId,
     this.digests,
+    this.publisherNames = const {},
   });
 
   factory SyncResponse.fromJson(Map<String, dynamic> json) {
     final digests = json['id_digests'] as Map<String, dynamic>?;
     return SyncResponse(
       serverId: json['server_id'] as String?,
+      publisherNames:
+          (json['publisher_names'] as Map<String, dynamic>? ?? const {})
+              .cast<String, String>(),
       serverTime: json['server_time'] as int? ?? 0,
       series: (json['series'] as List<dynamic>? ?? [])
           .cast<Map<String, dynamic>>(),
