@@ -81,7 +81,8 @@ ApiClient clientFor(ServerSource source,
         ),
       SourceType.dropbox ||
       SourceType.oneDrive ||
-      SourceType.googleDrive =>
+      SourceType.googleDrive ||
+      SourceType.networkDrive =>
         CloudClient(
           pages: Clouds.of(source),
           folder: CloudFolder.decode(source.catalogPath) ??

@@ -7,6 +7,7 @@ import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/server_source.dart';
 import 'cloud_button.dart';
+import 'network_drive_button.dart';
 import 'connectivity_overlay.dart';
 import 'local_import_button.dart';
 import 'look_controls.dart';
@@ -58,6 +59,8 @@ class LookWelcomePage extends ConsumerWidget {
                 const SizedBox(height: 10),
                 const CloudButton(),
               ],
+              const SizedBox(height: 10),
+              const NetworkDriveButton(),
               if (onShelf != null) ...[
                 const SizedBox(height: 10),
                 LookPlainButton('Pick a free classic',
@@ -247,6 +250,10 @@ class LookServerForm extends ConsumerWidget {
                 style: TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
             const SizedBox(height: 10),
             const CloudButton(),
+          ],
+          if (clouds && offersNetworkDrives) ...[
+            SizedBox(height: cloudTypes.isEmpty ? 28 : 10),
+            const NetworkDriveButton(),
           ],
         ],
       ),

@@ -9,6 +9,7 @@ import '../config/platform.dart';
 import '../models/download_item.dart';
 import '../models/server_source.dart';
 import '../widgets/cloud_button.dart';
+import '../widgets/network_drive_button.dart';
 import '../widgets/local_import_button.dart';
 import '../providers/download_provider.dart';
 import '../providers/accent_provider.dart';
@@ -87,8 +88,11 @@ class ServersScreen extends ConsumerWidget {
                           value: 'browse', child: Text('Browse folders')),
                     const PopupMenuItem(
                         value: 'folder', child: Text('Choose another folder')),
-                    const PopupMenuItem(
-                        value: 'signin', child: Text('Sign in again')),
+                    PopupMenuItem(
+                        value: 'signin',
+                        child: Text(s.type == SourceType.networkDrive
+                            ? 'Edit address or login'
+                            : 'Sign in again')),
                   ],
                   PopupMenuItem(
                       value: 'signout',
@@ -107,6 +111,11 @@ class ServersScreen extends ConsumerWidget {
           const Padding(
             padding: EdgeInsets.fromLTRB(16, 0, 16, 0),
             child: SizedBox(width: double.infinity, child: CloudButton()),
+          ),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 0),
+            child:
+                SizedBox(width: double.infinity, child: NetworkDriveButton()),
           ),
           // Free, and next to any servers. iOS only in v1. One step: pick
           // files, and they open in the Library.

@@ -7,8 +7,8 @@ const privacyPolicyUrl =
     'https://github.com/rthaines211/spinrack/blob/main/PRIVACY.md';
 
 const privacyPolicyText =
-    'SpinRack collects no data. It talks only to the servers and cloud '
-    'drives you add, keeps its settings, reading progress and downloads on '
+    'SpinRack collects no data. It talks only to the servers, cloud drives '
+    'and network drives you add, keeps its settings, reading progress and downloads on '
     'your device, and has no analytics, ads or tracking. Nothing is sent to '
     'the developer.\n\n'
     'The camera is used only when you tap Scan the code in LCS, to read your '
