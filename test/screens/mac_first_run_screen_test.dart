@@ -329,6 +329,33 @@ void main() {
       expect(find.text("Couldn't add the folder"), findsNothing);
     });
 
+    testWidgets('a folder macOS keeps from LCS has its own message and button',
+        (t) async {
+      final fake = await pump(t, const [
+        MacFolder(
+            path: '/Users/me/Documents/Comics',
+            online: true,
+            writable: false,
+            hasComics: false,
+            denied: 'privacy'),
+        MacFolder(
+            path: '/Users/Shared/Old', online: true, denied: 'permissions'),
+      ]);
+      expect(find.textContaining('If macOS asks'), findsOneWidget);
+      expect(find.text("Can't be read"), findsNWidgets(2));
+      expect(find.textContaining("macOS isn't letting LCS read"), findsOneWidget);
+      expect(find.text('read-only'), findsNothing);
+      expect(find.textContaining('No comics found'), findsNothing);
+      expect(find.textContaining("Let LCS read the folder it can't open"),
+          findsOneWidget);
+      await t.tap(find.text('Open Settings'));
+      await t.tap(find.text('Show in Finder'));
+      expect(fake.calls, ['settings folders', 'reveal /Users/Shared/Old']);
+      // Nothing is being looked through.
+      await t.pump(const Duration(seconds: 11));
+      expect(find.text('Continue Anyway'), findsNothing);
+    });
+
     testWidgets('scan step counts and grows the grid', (t) async {
       final fake = await pump(t, [_comics]);
       await t.tap(find.text('Continue'));
@@ -663,6 +690,20 @@ void main() {
           expect(c.read(navigationProvider), NavDestination.library);
         }
       }
+    });
+
+    testWidgets('the last page says when macOS holds up the login start',
+        (t) async {
+      final c = await toMetadata(t);
+      c.listen(macFirstRunProvider, (_, _) {});
+      await t.tap(find.text('Skip'));
+      await t.pumpAndSettle();
+      expect(find.text('Open Login Items'), findsNothing);
+      macOf(c).push(macStatus(folders: [_comics], loginNeedsApproval: true));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Open Login Items'));
+      expect(macOf(c).calls, ['settings login']);
+      expect(t.takeException(), isNull);
     });
 
     for (final button in ['Save', 'Skip']) {

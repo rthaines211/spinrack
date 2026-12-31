@@ -7,6 +7,7 @@ class AppDelegate: FlutterAppDelegate {
   static let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
   private var statusMenu: StatusMenu?
+  @MainActor private lazy var closedTip = WindowClosedTip()
   /// Folders opened with the app arrive before didFinishLaunching; held until the
   /// LCS migration has looked, or it would see folders and skip the import.
   private var launchFolders: [URL]? = []
@@ -15,6 +16,16 @@ class AppDelegate: FlutterAppDelegate {
   // calling super raises an exception AppKit swallows, silently skipping the rest.
   override func applicationDidFinishLaunching(_ notification: Notification) {
     if Self.underTest { return }
+    // Before anything that runs its own loop: the event is only there now.
+    let atLogin = Self.isLoginStart(NSAppleEventManager.shared().currentAppleEvent)
+    if atLogin {
+      // No window over someone's work, no Dock icon. macOS may have brought the window back.
+      NSApp.setActivationPolicy(.accessory)
+      mainFlutterWindow?.orderOut(nil)
+    }
+    if ApplicationMover.offer() { return NSApp.terminate(nil) }
+    // Not before the question: the xib doesn't show the window by itself.
+    if !atLogin { mainFlutterWindow?.makeKeyAndOrderFront(nil) }
     statusMenu = StatusMenu(supervisor: .shared) { [weak self] in self?.showMainWindow() }
     // Once, before the first start: folder, port and password from the old LCS app.
     LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
@@ -26,6 +37,22 @@ class AppDelegate: FlutterAppDelegate {
     // Started here, not from Dart, so the server runs before Flutter asks.
     ServerSupervisor.shared.boot()
     Updater.shared.start()
+  }
+
+  /// macOS says so in the event that starts the app.
+  static func isLoginStart(_ event: NSAppleEventDescriptor?) -> Bool {
+    event?.eventID == AEEventID(kAEOpenApplication)
+      && event?.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem)
+  }
+
+  /// Once: says that LCS goes on, and points at where it is.
+  @MainActor func windowClosed() {
+    // The icon has its place, and the window is gone, a moment later.
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+      guard let self, self.mainFlutterWindow?.isVisible != true, let button = self.statusMenu?.button,
+            WindowClosedTip.isDue(ServerSupervisor.shared.state, defaults: .standard) else { return }
+      self.closedTip.show(under: button)
+    }
   }
 
   @MainActor private func addFolders(_ urls: [URL]) {

@@ -47,6 +47,7 @@ MacServerStatus _status({
   int total = 0,
   int? suggestedPort,
   String? problem,
+  String? settingsAside,
 }) =>
     MacServerStatus(
       state: state,
@@ -61,6 +62,7 @@ MacServerStatus _status({
       launchAtLogin: false,
       suggestedPort: suggestedPort,
       problem: problem,
+      settingsAside: settingsAside,
       matchingData: '/cv.db',
     );
 
@@ -99,6 +101,18 @@ class _Mac extends MacServer {
   Future<void> start() async => calls.add('start');
   @override
   Future<void> stop() async => calls.add('stop');
+  bool refusePassword = false;
+  @override
+  Future<void> replacePassword() async {
+    if (refusePassword) throw PlatformException(code: 'replacePassword');
+    calls.add('replacePassword');
+  }
+
+  @override
+  Future<void> forgetSettingsAside() async => calls.add('forget');
+  @override
+  Future<void> openSettings(MacSettingsPane pane) async =>
+      calls.add('settings ${pane.name}');
   @override
   Future<void> restart() async => calls.add('restart');
   @override
@@ -501,6 +515,97 @@ void main() {
       await _pump(t, _status(), api: api);
       await t.pump(MacLookupsNotifier.seldom);
       expect(api.lookupsAsked, 0);
+    });
+
+    testWidgets('a folder macOS keeps from LCS: why, and the setting',
+        (t) async {
+      final (mac, _) = await _pump(
+          t,
+          _status(folders: const [
+            MacFolder(
+                path: '/Users/me/Documents/Comics',
+                online: true,
+                hasComics: false,
+                denied: 'privacy'),
+          ]));
+      expect(
+          find.text(
+              "macOS isn't letting LCS read /Users/me/Documents/Comics"),
+          findsOneWidget);
+      expect(find.text("Can't be read"), findsOneWidget);
+      expect(find.text('Why?'), findsNothing);
+      await t.tap(find.text('Open Settings'));
+      expect(mac.calls, contains('settings folders'));
+    });
+
+    testWidgets('a folder this account may not read: shown in Finder',
+        (t) async {
+      final (mac, _) = await _pump(
+          t,
+          _status(folders: const [
+            MacFolder(path: '/Old', online: true, denied: 'permissions'),
+          ]));
+      expect(find.text("Your Mac account isn't allowed to read /Old"),
+          findsOneWidget);
+      await t.tap(find.text('Show in Finder'));
+      expect(mac.calls, contains('reveal /Old'));
+    });
+
+    testWidgets('the firewall: named, with its setting, until it is allowed',
+        (t) async {
+      final (mac, c) = await _pump(t, _status());
+      expect(find.textContaining('firewall keeps your iPad out'), findsNothing);
+      mac.firewallSays = 'Firewall is blocking all. (State = 2)';
+      // As when the user comes back from System Settings.
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(c.read(macFirewallBlocksProvider).value, isTrue);
+      await t.tap(find.text('Open Settings'));
+      expect(mac.calls, contains('settings firewall'));
+      mac.firewallSays = 'Firewall is disabled. (State = 0)';
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.textContaining('firewall keeps your iPad out'), findsNothing);
+    });
+
+    testWidgets('a password the keychain keeps: a new one, after a question',
+        (t) async {
+      final (mac, _) = await _pump(
+          t, _status(state: 'stopped', detail: 'x', problem: 'password'));
+      expect(find.text('Try Again'), findsOneWidget);
+      mac.refusePassword = true;
+      Future<void> ask() async {
+        await t.tap(find.text('New Password…'));
+        await t.pumpAndSettle();
+        await t.tap(find.text('Make New Password'));
+        await t.pumpAndSettle();
+      }
+
+      await ask();
+      expect(find.textContaining('unlock the login keychain'), findsOneWidget);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(mac.calls, isEmpty);
+      mac.refusePassword = false;
+      await ask();
+      expect(mac.calls, contains('replacePassword'));
+      expect(find.text('Connect your devices again'), findsOneWidget);
+      await t.ensureVisible(find.text('Close'));
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('settings that could not be read: where they are, until OK',
+        (t) async {
+      final (mac, _) = await _pump(
+          t, _status(settingsAside: 'config-unreadable-2026-12-31.yaml'));
+      expect(find.text("LCS couldn't read its settings file"), findsOneWidget);
+      expect(find.textContaining('config-unreadable-2026-12-31.yaml'),
+          findsOneWidget);
+      await t.tap(find.text('OK'));
+      expect(mac.calls, contains('forget'));
     });
 
     testWidgets('crash: Show Logs', (t) async {

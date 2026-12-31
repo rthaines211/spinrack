@@ -29,6 +29,7 @@ import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/providers/smart_filter_provider.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/widgets/desktop_sidebar.dart';
+import 'package:comic_reader_app/widgets/mac_actions.dart';
 import 'package:comic_reader_app/providers/mac_history_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
@@ -549,14 +550,19 @@ void main() {
     expect(find.text('Version 9.8.7 (65)'), findsOneWidget);
     expect(find.textContaining('names of your folders'), findsOneWidget);
     await t.tap(find.text('Check for Updates…'));
-    await t.tap(find.text('Report a Problem…'));
+    await t.tap(find.text('Report a Problem by Email…'));
     await settle(t);
-    expect(find.textContaining('on the clipboard'), findsOneWidget);
+    expect(find.textContaining('write to $macProblemEmail'), findsOneWidget);
+    await t.tap(find.text('Report on GitHub…'));
+    await settle(t);
+    expect(find.textContaining('the report on GitHub'), findsOneWidget);
     await t.tap(find.text('Close'));
     await settle(t);
     await t.tap(row('Quit LCS…'));
     expect(mac.calls, [
       'updates',
+      'diagnostics',
+      macProblemMail('9.8.7'),
       'diagnostics',
       'https://github.com/rthaines211/spinrack/issues/new',
       'quit',

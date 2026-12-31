@@ -15,12 +15,18 @@ class MacFolder {
 
   /// Comics lie in it and it has no folders: maybe one series, not a library.
   final bool loose;
+
+  /// Who doesn't let LCS read it: 'privacy' (macOS asks the user first) or
+  /// 'permissions' (the folder's own). Null when it can be read, and until the
+  /// Mac has looked.
+  final String? denied;
   const MacFolder({
     required this.path,
     required this.online,
     this.writable = true,
     this.hasComics,
     this.loose = false,
+    this.denied,
   });
 
   /// The folder this one is in, or null where that is no place for a comics
@@ -64,6 +70,10 @@ class MacNetwork {
       this.used = false});
 }
 
+/// The pages of System Settings that LCS sends people to: Login Items, Files &
+/// Folders, and the firewall.
+enum MacSettingsPane { login, folders, firewall }
+
 /// The bundled server's state, as `ServerSupervisor.status()` reports it.
 class MacServerStatus {
   final String state;
@@ -78,9 +88,18 @@ class MacServerStatus {
   final List<MacFolder> folders;
   final int scanned, total;
   final bool launchAtLogin;
+
+  /// Starting at login was asked for, and macOS waits for the user to allow it
+  /// in System Settings.
+  final bool loginNeedsApproval;
+
+  /// What the settings file is called now that LCS put it aside because it
+  /// couldn't be read; null once the user has seen that.
+  final String? settingsAside;
   final int? suggestedPort;
 
-  /// Why comics can't be served: 'offline', 'port', 'crash' or 'other'; null
+  /// Why comics can't be served: 'offline', 'port', 'crash',
+  /// 'password' (the keychain won't give it) or 'other'; null
   /// when they can, or when the user stopped the server.
   final String? problem;
 
@@ -98,6 +117,8 @@ class MacServerStatus {
     required this.scanned,
     required this.total,
     required this.launchAtLogin,
+    this.loginNeedsApproval = false,
+    this.settingsAside,
     required this.suggestedPort,
     this.problem,
     this.matchingData,
@@ -127,11 +148,14 @@ class MacServerStatus {
               writable: f['writable'] as bool? ?? true,
               hasComics: f['hasComics'] as bool?,
               loose: f['loose'] as bool? ?? false,
+              denied: f['denied'] as String?,
             ),
         ],
         scanned: m['scanned'] as int? ?? 0,
         total: m['total'] as int? ?? 0,
         launchAtLogin: m['launchAtLogin'] as bool? ?? false,
+        loginNeedsApproval: m['loginNeedsApproval'] as bool? ?? false,
+        settingsAside: m['settingsAside'] as String?,
         suggestedPort: m['suggestedPort'] as int?,
         problem: m['problem'] as String?,
         matchingData: m['matchingData'] as String?,
@@ -248,6 +272,18 @@ class MacServer {
   Future<void> setPassword(String password) =>
       _channel.invokeMethod('setPassword', {'password': password});
 
+  /// Makes a new password in place of one the keychain won't give, and starts
+  /// the server. Throws a [PlatformException] if the keychain refused.
+  Future<void> replacePassword() => _channel.invokeMethod('replacePassword');
+
+  /// The user has seen [MacServerStatus.settingsAside]. The file stays.
+  Future<void> forgetSettingsAside() =>
+      _channel.invokeMethod('forgetSettingsAside');
+
+  /// Opens a page of macOS's System Settings.
+  Future<void> openSettings(MacSettingsPane pane) =>
+      _channel.invokeMethod('openSettings', {'pane': pane.name});
+
   Future<void> setLaunchAtLogin(bool on) =>
       _channel.invokeMethod('setLaunchAtLogin', {'on': on});
   Future<void> showLogs() => _channel.invokeMethod('showLogs');
@@ -313,7 +349,8 @@ class MacServer {
   /// Quits LCS, which stops the server. While it serves, the Mac asks first.
   Future<void> quit() => _channel.invokeMethod('quit');
 
-  /// Opens an https URL in the browser (others are ignored).
+  /// Opens an https URL in the browser, or a mailto one in the mail app (others
+  /// are ignored).
   Future<void> openUrl(String url) =>
       _channel.invokeMethod('openUrl', {'url': url});
 }
