@@ -1,3 +1,5 @@
+import '../config/platform.dart';
+
 class ComicInfoChapter {
   final int page;
   final String title;
@@ -24,6 +26,9 @@ class ComicInfo {
   /// The book itself says its pages turn right to left (an ePUB can).
   final bool rightToLeft;
 
+  /// Why LCS found no pages in it ([problemIn]).
+  final String? problem;
+
   const ComicInfo({
     required this.title,
     this.series,
@@ -35,6 +40,7 @@ class ComicInfo {
     required this.pageCount,
     this.chapters = const [],
     this.rightToLeft = false,
+    this.problem,
   });
 
   factory ComicInfo.fromJson(Map<String, dynamic> json) {
@@ -51,6 +57,27 @@ class ComicInfo {
           .map((e) => ComicInfoChapter.fromJson(e as Map<String, dynamic>))
           .toList(),
       rightToLeft: json['reading_direction'] == 'rtl',
+      problem: problemIn(json),
     );
   }
+
+  /// Why a comic won't open, from LCS's answer about it: a sentence for the
+  /// reader. Only one with a `code` is that; an older server's `error` alone is
+  /// for its log. A code this app doesn't know is fine.
+  static String? problemIn(Object? json) {
+    if (json
+        case {'error': final String error, 'code': final String code}
+        when error.trim().isNotEmpty && code.isNotEmpty) {
+      // The server says "the computer that sends it", for a reader elsewhere.
+      return (isMac ? _onThisMac[code] : null) ?? error.trim();
+    }
+    return null;
+  }
+
+  static const _onThisMac = {
+    'drive_away':
+        "The drive this comic is on isn't connected to this Mac. Connect it, then try again.",
+    'no_access': "LCS isn't allowed to read this comic's file.",
+    'disk_full': 'This Mac has no disk space left to open this comic.',
+  };
 }

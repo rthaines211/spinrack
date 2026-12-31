@@ -122,7 +122,7 @@ void main() {
     for (final item in [
       'Back', 'Forward', 'Server', 'Series', 'Toggle Sidebar', 'Add Folder…',
       'Settings…', 'Close Window', 'Single Page', 'Two Pages', 'Continuous',
-      'Go to Page…',
+      'Go to Page…', 'Zoom In', 'Zoom Out', 'Actual Size',
     ]) {
       expect(said, contains(keys(item)), reason: item);
     }
@@ -222,7 +222,15 @@ void main() {
     expect(go.onSelectedIntent, isA<GoToPageIntent>());
     final view = macMenus(_actions()).firstWhere((m) => m.label == 'View');
     expect(_all([view]).map((i) => i.label),
-        containsAll(['Single Page', 'Two Pages', 'Continuous', 'Go to Page…']));
+        containsAll([
+          'Single Page',
+          'Two Pages',
+          'Continuous',
+          'Go to Page…',
+          'Zoom In',
+          'Zoom Out',
+          'Actual Size',
+        ]));
   });
 
   group('desktop', () {
@@ -376,7 +384,7 @@ void main() {
 
       actions.shortcuts();
       await t.pumpAndSettle();
-      expect(find.text('⌃Return'), findsOneWidget);
+      expect(find.text('⌃Return'), findsNWidgets(2)); // Series, a comic
       await close();
 
       mac.did.clear();

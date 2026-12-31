@@ -31,6 +31,9 @@ class ReaderAaPanel extends ConsumerStatefulWidget {
     this.comicId,
     this.setBrightness,
     this.readBrightness,
+    this.hasBalloons = false,
+    this.pairsShifted,
+    this.onShiftPairs,
   });
 
   final ReaderSettings settings;
@@ -38,6 +41,14 @@ class ReaderAaPanel extends ConsumerStatefulWidget {
 
   /// The issue being read: without Pro, guided zoom works in one issue.
   final String? comicId;
+
+  /// Mac: the server has this comic's balloons, so Bubbles would do something.
+  final bool hasBalloons;
+
+  /// Mac, two pages: whether the pairs around this page are shifted by one,
+  /// and shifting them. Null hides the switch.
+  final bool? pairsShifted;
+  final VoidCallback? onShiftPairs;
 
   /// Injectable for tests; default to the `screen_brightness` plugin.
   final Future<void> Function(double)? setBrightness;
@@ -90,7 +101,8 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
   @override
   void initState() {
     super.initState();
-    _loadBrightness();
+    // The Mac's screen has its own brightness keys.
+    if (!isMac) _loadBrightness();
   }
 
   @override
@@ -130,6 +142,8 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
         ? ref.watch(highlightProvider)
         : ref.watch(accentProvider).value ?? AppTheme.accent;
     final gutter = ref.watch(isCustomSourceProvider);
+    final bubbles =
+        offersBubbles(gutter: gutter) && (!isMac || widget.hasBalloons);
     // Two pages on screen now (not the Mac, where the reader keeps zoom and
     // Two Pages from being on together).
     final twoUp = !isMac &&
@@ -225,11 +239,14 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
             gap,
             seg(
               'ZOOM',
-              ['Off', 'Panels', if (offersBubbles(gutter: gutter)) 'Bubbles'],
-              ['off', 'panels', if (offersBubbles(gutter: gutter)) 'bubbles'],
+              ['Off', 'Panels', if (bubbles) 'Bubbles'],
+              ['off', 'panels', if (bubbles) 'bubbles'],
               // Two pages have no zoom steps, so what shows now is Off, and
               // turning zoom on goes to single pages.
-              twoUp ? 'off' : _s.zoomMode,
+              // Bubbles picked in another comic zooms nothing in this one.
+              twoUp || (isMac && !bubbles && _s.bubbleZoom)
+                  ? 'off'
+                  : _s.zoomMode,
               (v) => v == 'off' || _zoomAllowed()
                   ? _s.copyWith(zoomMode: v, pageLayout: twoUp && v != 'off' ? 'single' : null)
                   : null,
@@ -248,6 +265,7 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               onChanged: (v) => _update(_s.copyWith(theme: v)),
             ),
           ),
+          if (!isMac) ...[
           gap,
           section(
             'BRIGHTNESS',
@@ -259,6 +277,7 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               onChanged: _setBrightness,
             ),
           ),
+          ],
         ]),
         between,
         card([
@@ -295,6 +314,13 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               _s.pageLayout,
               (v) => _s.copyWith(pageLayout: v),
             ),
+            if (widget.pairsShifted case final shifted?)
+              SettingsToggleRow(
+                label: 'Shift pairs by one page',
+                sub: 'When the wrong pages are side by side',
+                value: shifted,
+                onChanged: (_) => widget.onShiftPairs?.call(),
+              ),
             if (!isMac) ...[
               const SizedBox(height: 6),
               Text(
@@ -302,6 +328,16 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
                 style: TextStyle(fontSize: 13, color: context.scheme.t3),
               ),
             ],
+          ],
+          if (isMac && _s.readingMode == 'scroll') ...[
+            gap,
+            seg(
+              'PAGE WIDTH',
+              const ['Narrow', 'Medium', 'Full'],
+              const ['narrow', 'medium', 'full'],
+              _s.scrollWidth,
+              (v) => _s.copyWith(scrollWidth: v),
+            ),
           ],
         ]),
         between,
@@ -375,7 +411,7 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
                     _update(_s.copyWith(pageAnimation: v));
                   },
                 ),
-                if (_s.pageAnimation == 'curl')
+                if (_s.pageAnimation == 'curl' && !isMac)
                   SettingsToggleRow(
                     label: 'Page sound',
                     value: _s.pageSound,
