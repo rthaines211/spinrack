@@ -1134,10 +1134,16 @@ final class ServerSupervisorTests: XCTestCase {
     func testAServerThatWontTakeThemIsStartedAgain() async throws {
         let s = make()
         s.patience.poll = 0.2
+        s.patience.mind = 0.2
         try s.addFolder(try folder("a"))
         let server = try await running(s, folders: 503)
         let pid = s.helperPID
         s.addFolders([try folder("b")])
+        try await until("it is told") { server.told.count == 1 }
+        // The stand-in lets go of the port, as a server that is stopped does.
+        shutdown(listener, SHUT_RDWR)
+        close(listener)
+        listener = -1
         try await until("another one") { s.helperPID != nil && s.helperPID != pid }
         XCTAssertEqual(server.told.count, 1)
     }
@@ -1236,14 +1242,14 @@ final class ServerSupervisorTests: XCTestCase {
             a.sin_family = sa_family_t(AF_INET)
             a.sin_port = in_port_t(port).bigEndian
             a.sin_addr.s_addr = inet_addr(address)
-            bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+            bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
         } else {
             var a = sockaddr_in6()
             a.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
             a.sin6_family = sa_family_t(AF_INET6)
             a.sin6_port = in_port_t(port).bigEndian
             a.sin6_addr = address == "::" ? in6addr_any : in6addr_loopback
-            bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size)) } }
+            bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size)) } }
         }
         XCTAssertEqual(bound, 0)
         XCTAssertEqual(Darwin.listen(fd, 4), 0)
@@ -1610,6 +1616,9 @@ final class ServerSupervisorTests: XCTestCase {
     /// A listening socket on 127.0.0.1:port, like another app holding it.
     private func listen(_ port: Int) throws -> Int32 {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
+        // As the server has it: closed connections of an earlier test don't hold the port.
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)
