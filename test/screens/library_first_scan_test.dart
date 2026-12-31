@@ -123,7 +123,7 @@ void main() {
       ..status = const ScanStatus(isScanning: true, scanned: 0, total: 0);
     await _pump(t, api, _FakeSync());
     expect(find.text('Scanning your library…'), findsOneWidget);
-    expect(find.textContaining(' of  series'), findsNothing);
+    expect(find.textContaining(' of '), findsNothing);
     api.status = const ScanStatus();
     await t.pump(const Duration(seconds: 2));
     await t.pump(const Duration(milliseconds: 100));
