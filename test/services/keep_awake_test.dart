@@ -1,5 +1,6 @@
 import 'package:comic_reader_app/services/keep_awake.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 // ignore: depend_on_referenced_packages
 import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
 
@@ -18,7 +19,7 @@ void main() {
   test('the screen may sleep once neither the reader nor an import holds it',
       () {
     final lock = FakeWakelock();
-    WakelockPlusPlatformInterface.instance = lock;
+    wakelockPlusPlatformInstance = lock;
     KeepAwake.hold(KeepAwake.reader);
     KeepAwake.hold(KeepAwake.import);
     KeepAwake.hold(KeepAwake.reader); // asked again on a setting change
