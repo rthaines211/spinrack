@@ -158,6 +158,9 @@ class _Motion {
   bool get gliding => controller.value < 1 && _from != null;
   double get _k => Curves.easeOutCubic.transform(controller.value);
 
+  /// Late: by then the ones gliding by have cleared the place.
+  double get _fade => const Interval(0.35, 1).transform(controller.value);
+
   /// The shelves are now [fit], seen from [scroll].
   void moved(_Fit fit, double scroll) {
     _to = fit;
@@ -197,7 +200,9 @@ class _Motion {
     final to = _to.place(i).translate(0, -_scroll);
     final from = _from!(i);
     final k = _k;
-    if (_wraps(from, to, _to)) return (by: Offset.zero, scale: 1, opacity: k);
+    if (_wraps(from, to, _to)) {
+      return (by: Offset.zero, scale: 1, opacity: _fade);
+    }
     return (
       by: (from.topLeft - to.topLeft) * (1 - k),
       scale: 1 + (from.width / to.width - 1) * (1 - k),
