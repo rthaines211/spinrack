@@ -96,6 +96,7 @@ class SettingsGroup extends StatelessWidget {
 class SettingsSegRow extends StatelessWidget {
   const SettingsSegRow({
     super.key,
+    this.tag,
     required this.label,
     required this.options,
     required this.values,
@@ -105,6 +106,9 @@ class SettingsSegRow extends StatelessWidget {
   });
 
   final String label;
+
+  /// After the label, in look D.
+  final Widget? tag;
   final List<String> options;
   final List<String> values;
   final String selected;
@@ -115,6 +119,7 @@ class SettingsSegRow extends StatelessWidget {
   Widget build(BuildContext context) {
     if (lookOn(context)) {
       return LookSetting(label,
+          tag: tag,
           child: SettingsSegControl(
               options: options,
               values: values,

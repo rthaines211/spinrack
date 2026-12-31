@@ -559,6 +559,12 @@ abstract class AppWords {
   /// **'Not now'**
   String get proNotNow;
 
+  /// At the foot of the Pro page, above proFuture. What never needs Pro. Page cleanup trims empty borders and sharpens soft scans; it doesn't change color.
+  ///
+  /// In en, this message translates to:
+  /// **'Always free: reading, importing comics, page cleanup, and syncing your place with Komga, Kavita or LCS.'**
+  String get proFree;
+
   /// At the foot of the Pro page. A promise about money.
   ///
   /// In en, this message translates to:

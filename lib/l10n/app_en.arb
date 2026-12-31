@@ -391,6 +391,10 @@
   "@proNotNow": {
     "description": "Link: closes the Pro page."
   },
+  "proFree": "Always free: reading, importing comics, page cleanup, and syncing your place with Komga, Kavita or LCS.",
+  "@proFree": {
+    "description": "At the foot of the Pro page, above proFuture. What never needs Pro. Page cleanup trims empty borders and sharpens soft scans; it doesn't change color."
+  },
   "proFuture": "One purchase covers every future version.",
   "@proFuture": {
     "description": "At the foot of the Pro page. A promise about money."

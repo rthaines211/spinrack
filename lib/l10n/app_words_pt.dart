@@ -293,6 +293,10 @@ class AppWordsPt extends AppWords {
   String get proNotNow => 'Agora não';
 
   @override
+  String get proFree =>
+      'Sempre grátis: ler, importar quadrinhos, limpar as páginas e sincronizar seu progresso com Komga, Kavita ou LCS.';
+
+  @override
   String get proFuture => 'Uma única compra cobre todas as versões futuras.';
 
   @override

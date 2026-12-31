@@ -288,6 +288,10 @@ class AppWordsEn extends AppWords {
   String get proNotNow => 'Not now';
 
   @override
+  String get proFree =>
+      'Always free: reading, importing comics, page cleanup, and syncing your place with Komga, Kavita or LCS.';
+
+  @override
   String get proFuture => 'One purchase covers every future version.';
 
   @override
