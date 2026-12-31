@@ -16,6 +16,7 @@ import '../services/cloud/cloud_drive.dart';
 import '../services/cloud/clouds.dart';
 import 'look_controls.dart';
 import 'look_theme.dart';
+import 'network_drive_button.dart';
 import 'pro_sheet.dart';
 
 /// Whether the free server is in use, so that one more is part of Pro.
@@ -160,6 +161,9 @@ Future<void> changeCloudFolder(
 /// that is refused.
 Future<void> signInToCloudAgain(
     BuildContext context, WidgetRef ref, ServerSource source) async {
+  if (source.type == SourceType.networkDrive) {
+    return editNetworkDrive(context, ref, source);
+  }
   final messenger = ScaffoldMessenger.of(context);
   final actions = ref.read(serverActionsProvider);
   final cloud = await _signIn(

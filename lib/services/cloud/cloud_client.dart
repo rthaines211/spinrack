@@ -52,6 +52,7 @@ class CloudClient extends ApiClient with LocalReaderData {
     this.indexPath,
   }) : super(httpClient: NoServer()) {
     if (onRequestOutcome != null) pages.drive.onOutcome = onRequestOutcome;
+    pages.drive.recall = files;
   }
 
   final CloudPages pages;
@@ -69,6 +70,7 @@ class CloudClient extends ApiClient with LocalReaderData {
   Future<List<CloudFile>> files() async => _files ??= _know(await _saved());
 
   List<CloudFile> _know(List<CloudFile> files) {
+    pages.drive.learn(folder, files);
     pages.drive.sizes
       ..clear()
       ..addAll({for (final f in files) f.id: f.size});
@@ -84,16 +86,26 @@ class CloudClient extends ApiClient with LocalReaderData {
   final _seen = <String>{};
 
   Future<List<CloudFile>> _saved() async {
+    final last = await savedListing(indexPath);
+    _seen.addAll(last.seen);
+    return last.files;
+  }
+
+  /// What the sync that wrote [path] found; nothing when there was none.
+  static Future<({List<CloudFile> files, List<String> seen})> savedListing(
+      String? path) async {
     try {
-      final j = jsonDecode(await File(indexPath!).readAsString())
+      final j = jsonDecode(await File(path!).readAsString())
           as Map<String, dynamic>;
-      _seen.addAll((j['seen'] as List).cast());
-      return [
-        for (final e in j['files'] as List)
-          CloudFile.fromJson(e as Map<String, dynamic>),
-      ];
+      return (
+        files: [
+          for (final e in j['files'] as List)
+            CloudFile.fromJson(e as Map<String, dynamic>),
+        ],
+        seen: (j['seen'] as List).cast<String>(),
+      );
     } catch (_) {
-      return const []; // never synced
+      return (files: const <CloudFile>[], seen: const <String>[]);
     }
   }
 

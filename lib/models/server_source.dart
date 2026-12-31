@@ -12,12 +12,19 @@ enum SourceType {
   /// No server: a folder in someone's own cloud (`CloudClient`).
   dropbox('Dropbox'),
   oneDrive('OneDrive'),
-  googleDrive('Google Drive');
+  googleDrive('Google Drive'),
+
+  /// No server of comics: a shared folder of a Mac, PC or NAS
+  /// (`NetworkDrive`). Kept like a cloud in every other way.
+  networkDrive('Network drive');
 
   const SourceType(this.label);
 
   bool get isCloud =>
-      this == dropbox || this == oneDrive || this == googleDrive;
+      this == dropbox ||
+      this == oneDrive ||
+      this == googleDrive ||
+      this == networkDrive;
 
   /// The server software's name, as the Servers list shows it.
   final String label;

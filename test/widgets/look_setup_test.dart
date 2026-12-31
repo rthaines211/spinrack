@@ -16,6 +16,7 @@ import 'package:comic_reader_app/screens/rename_templates_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/server_code_scanner.dart';
 import 'package:comic_reader_app/widgets/look_parts.dart';
+import 'package:comic_reader_app/widgets/network_drive_button.dart';
 import 'package:comic_reader_app/widgets/look_pro.dart';
 import 'package:comic_reader_app/widgets/look_theme.dart';
 import 'package:comic_reader_app/widgets/look_wall.dart';
@@ -240,7 +241,9 @@ void main() {
       final button = t.getRect(find.byType(LookButton));
       expect(button.center.dx, size.width / 2);
       expect(name.left, closeTo(button.left, 1));
-      expect((name.top + button.bottom) / 2, closeTo(size.height / 2, 12));
+      // All of it: the other thing to add is under Connect.
+      final last = t.getRect(find.byType(NetworkDriveButton));
+      expect((name.top + last.bottom) / 2, closeTo(size.height / 2, 12));
     });
   }
 

@@ -185,8 +185,15 @@ class ServerActions {
   }
 
   /// Signed in to [s] again, after its permission ran out.
-  Future<void> signedInAgain(ServerSource s, CloudTokens tokens) async {
+  /// [account]: what it is called now, when that can change.
+  Future<void> signedInAgain(ServerSource s, CloudTokens tokens,
+      {String? account}) async {
     await Clouds.of(s).drive.use(tokens);
+    if (account != null && account != s.username) {
+      _ref
+          .read(sourceListProvider.notifier)
+          .edit(s.id, s.copyWith(username: account));
+    }
     if (_ref.read(activeSourceProvider).id == s.id) unawaited(syncNow());
   }
 

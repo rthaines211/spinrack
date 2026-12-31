@@ -19,6 +19,7 @@ import '../config/cloud_keys.dart';
 import '../screens/cloud_screens.dart';
 import '../services/cloud/cloud_drive.dart' show CloudFolder;
 import 'cloud_button.dart';
+import 'network_drive_button.dart';
 import 'local_import_button.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
@@ -131,6 +132,10 @@ class LookServersPage extends ConsumerWidget {
                     ),
                   if (cloudTypes.isNotEmpty)
                     SizedBox(width: box.maxWidth, child: const CloudButton()),
+                  if (offersNetworkDrives)
+                    SizedBox(
+                        width: box.maxWidth,
+                        child: const NetworkDriveButton()),
                   // Free, and next to any servers.
                   if (!isAndroid && !isMac)
                     SizedBox(
@@ -199,7 +204,11 @@ class _ServerCard extends ConsumerWidget {
                 Navigator.pop(sheet);
                 onFolder();
               }),
-              LookRow('Sign in again', icon: Icons.login_rounded, onTap: () {
+              LookRow(
+                  source.type == SourceType.networkDrive
+                      ? 'Edit address or login'
+                      : 'Sign in again',
+                  icon: Icons.login_rounded, onTap: () {
                 Navigator.pop(sheet);
                 onSignIn();
               }),

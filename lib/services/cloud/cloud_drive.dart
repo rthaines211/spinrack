@@ -9,6 +9,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../../models/server_source.dart' show SourceType;
 import '../app_logger.dart';
 
 /// Why a cloud didn't answer as hoped. [signIn]: its permission is gone, only
@@ -29,12 +30,30 @@ class CloudException implements Exception {
 /// [problem] for a person. [cloud] is what they call it: Dropbox.
 String cloudProblemText(CloudProblem problem, String cloud) =>
     switch (problem) {
+      _ when cloud == SourceType.networkDrive.label =>
+        networkProblemText(problem),
       CloudProblem.signIn =>
         '$cloud needs you to sign in again. Go to More, then Servers.',
       CloudProblem.network => 'Couldn\'t reach $cloud. Check your connection.',
       CloudProblem.busy => '$cloud is busy. Try again in a minute.',
       CloudProblem.gone => 'It isn\'t in $cloud any more.',
       CloudProblem.other => '$cloud didn\'t answer as expected. Try again.',
+    };
+
+/// The same for a shared folder at home, which has no company behind it.
+String networkProblemText(CloudProblem problem) => switch (problem) {
+      CloudProblem.signIn =>
+        'Your network drive needs you to sign in again. Go to More, then '
+            'Servers.',
+      CloudProblem.network =>
+        'Couldn\'t reach your network drive. Check that it\'s on, and that '
+            'you\'re on the same Wi-Fi.',
+      CloudProblem.busy => 'Your network drive is busy. Try again in a minute.',
+      CloudProblem.gone => 
+        'It isn\'t on your network drive any more, or you\'re not allowed to '
+            'see it.',
+      CloudProblem.other =>
+        'Your network drive didn\'t answer as expected. Try again.',
     };
 
 /// Whose cloud it is: [label] is the address or name the person knows.
@@ -272,6 +291,19 @@ abstract class CloudDrive {
 
   /// The whole cloud.
   CloudFolder get root;
+
+  /// Whether all of it can be the library, not only a folder.
+  bool get takesWhole => true;
+
+  /// Reads the last listing and gives it to [learn], for a drive that needs it
+  /// to find a file.
+  Future<List<CloudFile>> Function()? recall;
+
+  /// [files] are what [folder] holds.
+  void learn(CloudFolder folder, List<CloudFile> files) {}
+
+  /// Nothing more is asked of it.
+  void close() {}
 
   Future<CloudAccount> account();
 

@@ -9,9 +9,10 @@ import '../config/platform.dart';
 import '../models/download_item.dart';
 import '../models/series.dart';
 import '../models/server_source.dart';
-import '../services/cloud/cloud_client.dart' show cloudFileId;
+import '../services/cloud/cloud_client.dart' show CloudClient, cloudFileId;
 import '../services/cloud/cloud_drive.dart';
 import '../services/cloud/clouds.dart';
+import '../services/cloud/network_drive.dart' show NetworkFileClient;
 import '../services/page_fetcher.dart';
 import '../services/device_lock.dart';
 import '../services/download_manager.dart';
@@ -36,9 +37,19 @@ CloudFileResolver cloudFileResolver(Ref ref) =>
       final source =
           ref.read(sourceListProvider).firstWhere((s) => s.id == sourceId);
       try {
-        return await Clouds.of(source)
-            .drive
-            .address(cloudFileId(comicId), fresh: fresh);
+        final drive = Clouds.of(source).drive;
+        if (drive.recall == null) {
+          // Not the source on screen: nothing else has read its listing.
+          final docs = await ref.read(docsDirProvider.future);
+          final folder = CloudFolder.decode(source.catalogPath);
+          drive.recall = () async {
+            final last = await CloudClient.savedListing(
+                '$docs/cache/$sourceId/cloud.json');
+            if (folder != null) drive.learn(folder, last.files);
+            return last.files;
+          };
+        }
+        return await drive.address(cloudFileId(comicId), fresh: fresh);
       } on CloudException catch (e) {
         throw DownloadProblem(cloudProblemText(e.problem, source.type.label));
       }
@@ -48,7 +59,7 @@ CloudFileResolver cloudFileResolver(Ref ref) =>
 final downloadManagerProvider = Provider<DownloadManager?>((ref) {
   final docsDir = ref.watch(_docsDirProvider).value;
   if (docsDir == null) return null;
-  final client = http.Client();
+  final client = NetworkFileClient(http.Client());
   late final DownloadManager manager;
   manager = DownloadManager(
     baseDir: docsDir,
