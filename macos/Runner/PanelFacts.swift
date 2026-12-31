@@ -120,6 +120,11 @@ struct PanelStatus: Equatable {
     var suggestedPort: Int?
     /// Who has the port, when that is another LCS: a person's name, or "".
     var portHolder: String?
+    /// The other app that has it, when macOS says which.
+    var portApp: String?
+    var slowStart: String?
+    /// This Mac's name, for the scan code.
+    var macName = ""
     var urls: [String] = []
     var folders: [Folder] = []
     var scanned = 0, total = 0
@@ -183,6 +188,9 @@ struct PanelStatus: Equatable {
         port = s["port"] as? Int ?? 8081
         suggestedPort = s["suggestedPort"] as? Int
         portHolder = s["portHolder"] as? String
+        portApp = s["portApp"] as? String
+        slowStart = s["slowStart"] as? String
+        macName = s["macName"] as? String ?? ""
         urls = s["urls"] as? [String] ?? []
         folders = (s["folders"] as? [[String: Any]] ?? []).map(Folder.init)
         scanned = s["scanned"] as? Int ?? 0
@@ -219,7 +227,7 @@ struct PanelStatus: Equatable {
             }
             if let next = suggestedPort {
                 let line = switch portHolder {
-                case nil: "Another app is using LCS’s port, \(port)."
+                case nil: "\(portApp ?? "Another app") is using LCS’s port, \(port)."
                 case "": "Another LCS is using port \(port)."
                 case let name?: "LCS already runs in \(name)’s account on this Mac."
                 }
@@ -254,6 +262,14 @@ struct PanelStatus: Equatable {
             out.append(PanelWarning(title: "The server can’t start", line: detail,
                                     button: .init(title: keychain ? "Show" : "Show Logs",
                                                   action: keychain ? .openServer : .showLogs, filled: false)))
+        }
+        if state == .starting, problem != "crash", let slowStart {
+            // The window has Restart beside it.
+            out.append(slowStart == "preparing"
+                ? PanelWarning(title: "LCS is getting your library ready",
+                               line: "After an update that can take a while. Your comics are safe.", button: nil)
+                : PanelWarning(title: "The server is taking long to start", line: "It hasn’t answered yet.",
+                               button: .init(title: "Show", action: .openServer, filled: false)))
         }
         for f in folders where !f.online {
             let name = (f.path as NSString).lastPathComponent
@@ -377,10 +393,23 @@ enum PanelWords {
     }
 
     /// The scan code with the password in it, as Dart's `serverCodeText` writes it.
-    static func code(url: String, password: String) -> String {
+    static func code(url: String, password: String, name: String = "") -> String {
         let plain = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: plain) ?? "" }
-        return "lcs://connect?url=\(enc(url))&password=\(enc(password))"
+        let mac = String(name.prefix(40)).trimmingCharacters(in: .whitespaces)
+        return "lcs://connect?url=\(enc(url))&password=\(enc(password))" + (mac.isEmpty ? "" : "&name=\(enc(mac))")
+    }
+
+    /// The question before Stop while someone reads; nil when nobody does.
+    static func stopQuestion(_ devices: [PanelDevice]) -> String? {
+        let reading = devices.filter { $0.reading && $0.kind != .mac }.map(\.name)
+        guard let first = reading.first else { return nil }
+        let who = switch reading.count {
+        case 1: "Someone is reading on “\(first)”."
+        case 2: "“\(first)” and “\(reading[1])” are being read on."
+        default: "\(reading.count) devices are being read on."
+        }
+        return "\(who) Pages they haven’t loaded yet won’t open until you start the server again."
     }
 
     /// An address without its scheme, which nobody types.

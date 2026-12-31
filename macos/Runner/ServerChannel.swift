@@ -80,6 +80,7 @@ final class ServerChannel {
             result(supervisor.setPassword(args["password"] as? String ?? "")
                 ? nil
                 : FlutterError(code: "keychain", message: "could not save the password", details: nil))
+        case "suggestPassword": result(Keychain.newPassword())
         case "useNetwork":
             if let id = args["id"] as? String { supervisor.useNetwork(id) }
             result(nil)
@@ -136,8 +137,12 @@ final class ServerChannel {
         case "stopUnpacking": unpacker.stop(); result(nil)
         case "setKeepDockIcon": supervisor.setKeepDockIcon(args["on"] as? Bool ?? false); result(nil)
         case "setNotify":
-            supervisor.setNotify(args["about"] as? String == "newComics" ? Notifier.newComicsKey : Notifier.problemsKey,
-                                 args["on"] as? Bool ?? true)
+            let key = switch args["about"] as? String {
+            case "newComics": Notifier.newComicsKey
+            case "newDevices": Notifier.newDevicesKey
+            default: Notifier.problemsKey
+            }
+            supervisor.setNotify(key, args["on"] as? Bool ?? true)
             result(nil)
         case "clearMatchingData":
             do { try supervisor.setMatchingData(nil); result(nil) } catch { result(Self.matchingError(error)) }

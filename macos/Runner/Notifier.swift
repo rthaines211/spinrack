@@ -1,14 +1,17 @@
 import AppKit
 import UserNotifications
 
-/// LCS's notifications: a problem nobody sees while the window is closed, and new comics.
+/// LCS's notifications: a problem nobody sees while the window is closed, new comics, and a
+/// device that connects for the first time.
 /// macOS asks whether LCS may show them the first time there is something to say.
 @MainActor
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
-    nonisolated static let problemsKey = "notifyProblems", newComicsKey = "notifyNewComics"
+    nonisolated static let problemsKey = "notifyProblems", newComicsKey = "notifyNewComics",
+        newDevicesKey = "notifyNewDevices"
+    private static let devicesKey = "knownDevices", askDevicesEvery: TimeInterval = 25
     private static let toldKey = "toldProblems", arrivalsKey = "arrivals", comicsID = "new-comics"
 
-    /// Both are on until someone turns them off.
+    /// All are on until someone turns them off.
     nonisolated static func isOn(_ key: String, _ defaults: UserDefaults) -> Bool {
         defaults.object(forKey: key) as? Bool ?? true
     }
@@ -25,6 +28,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     private var askLater: Timer?
     private var asking = false
     private var lastScan: String?
+    private var devices: DeviceNotices
+    private var askedDevices = Date.distantPast
 
     init(supervisor: ServerSupervisor, defaults: UserDefaults = .standard,
          openWindow: @escaping (MenuPanelModel.Place) -> Void) {
@@ -34,8 +39,10 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         problems = ProblemNotices(told: Set(defaults.stringArray(forKey: Self.toldKey) ?? []))
         arrivals = defaults.data(forKey: Self.arrivalsKey)
             .flatMap { try? JSONDecoder().decode(ArrivalNotices.self, from: $0) } ?? ArrivalNotices()
+        devices = DeviceNotices(known: defaults.stringArray(forKey: Self.devicesKey).map(Set.init))
         super.init()
         center.delegate = self
+        supervisor.onAnswer = { [weak self] in self?.lookForDevices() }
         supervisor.observe { [weak self] in self?.changed() }
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -156,6 +163,34 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             x += w + gap
         }
         return rep.representation(using: .png, properties: [:])
+    }
+
+    // MARK: new devices
+
+    /// After the supervisor's own look at the server, so that nothing wakes the Mac for it.
+    private func lookForDevices() {
+        guard Self.isOn(Self.newDevicesKey, defaults) else {
+            // Turned on again, only what comes after that is news.
+            if devices.known != nil {
+                devices = DeviceNotices()
+                defaults.removeObject(forKey: Self.devicesKey)
+            }
+            return
+        }
+        guard Date().timeIntervalSince(askedDevices) >= Self.askDevicesEvery,
+              let request = supervisor.localRequest("devices/seen") else { return }
+        askedDevices = Date()
+        Task {
+            guard let (data, answer) = try? await URLSession.shared.data(for: request),
+                  (answer as? HTTPURLResponse)?.statusCode == 200,
+                  let seen = try? JSONDecoder().decode(SeenDevices.self, from: data),
+                  Self.isOn(Self.newDevicesKey, defaults) else { return }
+            let before = devices.known
+            let new = devices.new(seen.readers(own: defaults.string(forKey: "flutter.device_id")),
+                                  watched: NSApp.isActive && supervisor.isWatched)
+            if devices.known != before { defaults.set((devices.known ?? []).sorted(), forKey: Self.devicesKey) }
+            for d in new { post("device:\(d.id)", title: "A new device connected", body: DeviceNotices.body(d.name), place: .server) }
+        }
     }
 
     // MARK: telling

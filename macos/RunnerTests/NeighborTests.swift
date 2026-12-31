@@ -24,6 +24,66 @@ final class NeighborTests: XCTestCase {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
     private func at(_ minutes: Double) -> Date { start.addingTimeInterval(minutes * 60) }
 
+    // MARK: new devices
+
+    func testOnlySpinRacksCountAsDevices() throws {
+        let seen = try JSONDecoder().decode(SeenDevices.self, from: Data("""
+        {"devices":[
+          {"id":"a","name":"iPad","user_agent":"Dart/3.11"},
+          {"id":"b","name":"Dart/3.11","user_agent":"Dart/3.11"},
+          {"id":"me","name":"Mac","user_agent":"Dart/3.11"},
+          {"id":"ua:1","name":"Safari","user_agent":"Mozilla"},
+          {"id":"c","name":"curl","user_agent":"curl"},
+          {"id":"claude-lcs","name":"Claude","user_agent":"Go"}]}
+        """.utf8))
+        XCTAssertEqual(seen.readers(own: "me").map(\.id), ["a", "b"])
+        XCTAssertEqual(seen.readers(own: "me").map(\.name), ["iPad", "SpinRack"])
+    }
+
+    func testADeviceIsToldOnce() {
+        var n = DeviceNotices()
+        let a = (id: "a", name: "iPad"), b = (id: "b", name: "iPhone"), c = (id: "c", name: "iPad")
+        XCTAssertEqual(n.new([a], watched: false).map(\.id), [], "here before LCS looked")
+        XCTAssertEqual(n.new([a, b], watched: false).map(\.id), ["b"])
+        XCTAssertEqual(n.new([a, b], watched: false).map(\.id), [])
+        XCTAssertEqual(n.new([a, b, c], watched: true).map(\.id), [], "the window shows it")
+        // Gone from the server's list and back, after a restart of LCS.
+        var later = DeviceNotices(known: n.known)
+        XCTAssertEqual(later.new([a], watched: false).map(\.id), [])
+        XCTAssertEqual(later.new([a, b, c], watched: false).map(\.id), [])
+        // The first one ever is news.
+        var first = DeviceNotices()
+        _ = first.new([], watched: false)
+        XCTAssertEqual(first.new([a], watched: false).map(\.id), ["a"])
+    }
+
+    // MARK: since when a folder is away
+
+    func testAFolderRemembersWhenItWasLastThere() {
+        var t = FolderTimes(defaults: defaults)
+        t.note([("/a", true, nil), ("/nas", true, at(0))], at: at(1))
+        XCTAssertEqual(t.seen["/nas"], at(0).timeIntervalSince1970, "a share: when it last said something")
+        t.note([("/a", true, nil), ("/nas", true, at(4))], at: at(5))
+        XCTAssertEqual(t.seen["/a"], at(1).timeIntervalSince1970, "written seldom")
+        t.note([("/a", true, nil), ("/nas", false, at(6))], at: at(7))
+        XCTAssertEqual(t.away, ["/nas": at(7).timeIntervalSince1970])
+        XCTAssertEqual(t.seen["/nas"], at(6).timeIntervalSince1970)
+        t.note([("/a", true, nil), ("/nas", false, at(6))], at: at(30))
+        XCTAssertEqual(t.away["/nas"], at(7).timeIntervalSince1970, "since the first time")
+
+        // LCS is opened again: still away since then.
+        t = FolderTimes(defaults: defaults)
+        t.note([("/a", false, nil), ("/nas", false, nil)], at: at(60))
+        XCTAssertEqual(t.away["/nas"], at(7).timeIntervalSince1970)
+        XCTAssertEqual(t.away["/a"], at(60).timeIntervalSince1970)
+        XCTAssertEqual(t.seen["/a"], at(30).timeIntervalSince1970, "not seen since LCS was closed")
+
+        // Back, and a folder that was removed.
+        t.note([("/nas", true, nil)], at: at(70))
+        XCTAssertEqual(t.away, [:])
+        XCTAssertEqual(Array(t.seen.keys), ["/nas"])
+    }
+
     // MARK: problems
 
     func testAFolderIsToldOnceAfterTenMinutes() {

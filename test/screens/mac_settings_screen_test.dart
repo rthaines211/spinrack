@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:comic_reader_app/models/seen_device.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/reader_settings.dart';
 import 'package:comic_reader_app/providers/annuals_provider.dart';
@@ -36,6 +37,8 @@ class _Mac extends MacServer {
 
   @override
   Future<void> setPort(int port) => _call('setPort $port');
+  @override
+  Future<String> suggestPassword() async => 'four-easy-made-words';
   bool refusePassword = false;
   @override
   Future<void> setPassword(String password) => refusePassword
@@ -214,6 +217,12 @@ class _Api extends ApiClient {
     'reading': 0,
     'limit_gb': 2,
   };
+
+  List<SeenDevice> devices = [];
+  @override
+  Future<List<SeenDevice>> fetchSeenDevices() async => devices;
+  @override
+  Future<List<SeenDevice>> fetchReadingDevices() async => devices;
 
   @override
   Future<dynamic> requestJson(String method, String path,
@@ -445,6 +454,70 @@ void main() {
     await t.pumpAndSettle();
   });
 
+  testWidgets('password: a short one is warned about, spaces go, one is offered',
+      (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.server);
+    Future<void> open() async {
+      await t.tap(inRow('Password', find.text('Change…')));
+      await t.pumpAndSettle();
+    }
+
+    await open();
+    await t.enterText(find.byType(TextField), 'a');
+    await t.tap(find.text('Change Password'));
+    await t.pump();
+    expect(find.textContaining('someone on your network could guess it'),
+        findsOneWidget);
+    expect(mac.calls, isEmpty);
+    // Another text is looked at again.
+    await t.enterText(find.byType(TextField), 'ab');
+    await t.pump();
+    expect(find.text('Change Password'), findsOneWidget);
+    await t.tap(find.text('Change Password'));
+    await t.pump();
+    await t.tap(find.text('Use It Anyway'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['setPassword ab']);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+
+    await open();
+    await t.enterText(find.byType(TextField), ' long enough ');
+    await t.tap(find.text('Change Password'));
+    await t.pumpAndSettle();
+    expect(mac.calls.last, 'setPassword long enough');
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+
+    await open();
+    await t.tap(find.text('Suggest One'));
+    await t.pump();
+    await t.tap(find.text('Change Password'));
+    await t.pumpAndSettle();
+    expect(mac.calls.last, 'setPassword four-easy-made-words');
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('devices: who read last, first', (t) async {
+    final now = DateTime.now();
+    SeenDevice d(String id, String name, DeviceRead? read) => SeenDevice(
+        id: id, name: name, lastSeen: now, userAgent: 'Dart/3', read: read);
+    final api = _Api()
+      ..devices = [
+        d('a', 'iPhone', null),
+        d('b', 'Old iPad', (at: DateTime(2026, 1, 2), title: 'X', reading: false)),
+        d('c', 'iPad', (at: now, title: 'Saga #12', reading: true)),
+      ];
+    await pump(t, section: SettingsSection.server, api: api);
+    await t.pump();
+    expect(
+        find.textContaining('iPad: Reading Saga #12\n'
+            'Old iPad: Last read Jan 2\n'
+            'iPhone: Connected just now\n'),
+        findsOneWidget);
+  });
+
   testWidgets('guest password: set, never the same as yours', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.server);
     expect(inRow('Guest password', find.text('Off')), findsOneWidget);
@@ -563,6 +636,15 @@ void main() {
     expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
     await t.tap(inRow('ComicVine API key', find.text('Remove')));
     await t.pumpAndSettle();
+    expect(find.text('Remove the ComicVine key?'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['key abc']);
+    await t.tap(inRow('ComicVine API key', find.text('Remove')));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('Remove')));
+    await t.pumpAndSettle();
     expect(mac.calls.last, 'key ');
     expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
   });
@@ -664,9 +746,14 @@ void main() {
     await t.tap(find.text('Keep LCS in the Dock when its window is closed'));
     await t.tap(find.text('New comics'));
     await t.tap(find.text("Comics can't be read"));
+    await t.tap(find.text('A new device connects'));
     await t.pumpAndSettle();
-    expect(mac.calls,
-        ['dock true', 'notify newComics false', 'notify problems false']);
+    expect(mac.calls, [
+      'dock true',
+      'notify newComics false',
+      'notify problems false',
+      'notify newDevices false',
+    ]);
   });
 
   testWidgets("notifications macOS doesn't show say so", (t) async {

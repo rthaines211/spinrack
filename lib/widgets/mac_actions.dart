@@ -8,7 +8,9 @@ import '../config/list_colors.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../providers/collection_provider.dart';
+import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/providers.dart';
 import '../screens/mac_settings_screen.dart';
 import 'lcs_mark.dart';
 import 'mac_licenses.dart';
@@ -26,6 +28,36 @@ bool inMacSettings(NavigatorState? nav) {
     return true; // only looks: pops nothing
   });
   return front == macSettingsRouteName;
+}
+
+/// The question before Stop while [reading], the names of devices, are in use;
+/// the menu bar panel has the same words (`PanelWords.stopQuestion`).
+String? stopQuestion(List<String> reading) {
+  if (reading.isEmpty) return null;
+  final who = switch (reading) {
+    [final a] => 'Someone is reading on “$a”.',
+    [final a, final b] => '“$a” and “$b” are being read on.',
+    _ => '${reading.length} devices are being read on.',
+  };
+  return "$who Pages they haven’t loaded yet won’t open until you start the "
+      'server again.';
+}
+
+/// Stops the server, and asks first while someone reads.
+Future<void> stopServer(BuildContext context, WidgetRef ref) async {
+  final mac = ref.read(macServerClientProvider);
+  final question = ref.read(macServerProvider)?.isUp ?? false
+      ? stopQuestion(await readingNow(ref.read(apiClientProvider),
+          ref.read(serverConfigProvider).deviceId))
+      : null;
+  if (question != null) {
+    if (!context.mounted ||
+        !await confirmShop(context,
+            title: 'Stop the server?', body: question, action: 'Stop')) {
+      return;
+    }
+  }
+  await mac.stop();
 }
 
 /// Opens Settings, unless it's already in front.
