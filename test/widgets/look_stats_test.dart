@@ -220,6 +220,23 @@ void main() {
     await _close(t);
   });
 
+  for (final (name, size) in const [
+    ('phone', Size(600, 900)),
+    ('iPad on its side', Size(1194, 834)),
+  ]) {
+    testWidgets('the year is a tap away: $name', (t) async {
+      await _pump(t, size: size);
+      final button = find.text('Your year in comics');
+      await t.scrollUntilVisible(button, 200,
+          scrollable: find.byType(Scrollable).last);
+      await t.tap(button);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+      expect(find.byType(LookYearPage), findsOneWidget);
+      await _close(t);
+    });
+  }
+
   testWidgets('What you read says when a list has nothing', (t) async {
     await _pump(t, size: const Size(1194, 834));
     expect(find.text('Horror'), findsOneWidget);

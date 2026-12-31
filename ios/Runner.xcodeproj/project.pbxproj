@@ -18,6 +18,7 @@
 		DE71CE10C4E4A1B2C3D4E501 /* DeviceLock.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE71CE10C4E4A1B2C3D4E502 /* DeviceLock.swift */; };
 		C0A1B2C3D4E5F60718293A01 /* PanelBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */; };
 		C0A1B2C3D4E5F60718293A21 /* PdfBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A22 /* PdfBridge.swift */; };
+		F11A0E2B7C4D4A6E9B3D5C01 /* YearFilm.swift in Sources */ = {isa = PBXBuildFile; fileRef = F11A0E2B7C4D4A6E9B3D5C02 /* YearFilm.swift */; };
 		C0A1B2C3D4E5F60718293A31 /* PdfPages.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A32 /* PdfPages.swift */; };
 		C0A1B2C3D4E5F60718293A41 /* ComicFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A42 /* ComicFiles.swift */; };
 		C0A1B2C3D4E5F60718293A51 /* ComicPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0A1B2C3D4E5F60718293A52 /* ComicPicker.swift */; };
@@ -100,6 +101,7 @@
 		DE71CE10C4E4A1B2C3D4E502 /* DeviceLock.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceLock.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelBridge.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A22 /* PdfBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfBridge.swift; sourceTree = "<group>"; };
+		F11A0E2B7C4D4A6E9B3D5C02 /* YearFilm.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YearFilm.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A32 /* PdfPages.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PdfPages.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A42 /* ComicFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicFiles.swift; sourceTree = "<group>"; };
 		C0A1B2C3D4E5F60718293A52 /* ComicPicker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComicPicker.swift; sourceTree = "<group>"; };
@@ -223,6 +225,7 @@
 				51D6E7000000000000000031 /* WidgetBridge.swift */,
 				C0A1B2C3D4E5F60718293A02 /* PanelBridge.swift */,
 				C0A1B2C3D4E5F60718293A22 /* PdfBridge.swift */,
+				F11A0E2B7C4D4A6E9B3D5C02 /* YearFilm.swift */,
 				C0A1B2C3D4E5F60718293A32 /* PdfPages.swift */,
 				C0A1B2C3D4E5F60718293A42 /* ComicFiles.swift */,
 				C0A1B2C3D4E5F60718293A52 /* ComicPicker.swift */,
@@ -527,6 +530,7 @@
 				51D6E7000000000000000030 /* WidgetBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A01 /* PanelBridge.swift in Sources */,
 				C0A1B2C3D4E5F60718293A21 /* PdfBridge.swift in Sources */,
+				F11A0E2B7C4D4A6E9B3D5C01 /* YearFilm.swift in Sources */,
 				C0A1B2C3D4E5F60718293A31 /* PdfPages.swift in Sources */,
 				C0A1B2C3D4E5F60718293A41 /* ComicFiles.swift in Sources */,
 				C0A1B2C3D4E5F60718293A51 /* ComicPicker.swift in Sources */,

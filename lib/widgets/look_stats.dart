@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../config/layout_breakpoint.dart';
 import '../config/scheme.dart';
@@ -13,6 +16,7 @@ import '../models/reading_session.dart';
 import '../models/series.dart';
 import '../models/stats_summary.dart';
 import '../providers/accent_provider.dart';
+import '../providers/comic_year_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/pro_provider.dart';
@@ -21,6 +25,9 @@ import '../providers/source_provider.dart';
 import '../providers/stats_provider.dart';
 import '../screens/read_screen.dart';
 import '../screens/series_detail_screen.dart';
+import '../services/comic_year.dart';
+import '../services/device_lock.dart' show canLockSeries;
+import '../services/film_writer.dart';
 import '../services/reading_panels.dart';
 import 'connectivity_overlay.dart';
 import 'focus_tap.dart';
@@ -35,6 +42,9 @@ import 'spinrack_mark.dart';
 import 'splash_cover.dart';
 import 'stats_share_card.dart';
 import 'this_week_card.dart';
+
+part 'look_year.dart';
+part 'look_year_film.dart';
 
 enum _Tab { week, month, all }
 
@@ -200,6 +210,11 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
             padding: side,
             child: _RecentHistory(onAll: () => _openHistory(context)),
           ),
+          Padding(
+            padding: side.copyWith(top: 14),
+            child: LookPlainButton('Your year in comics',
+                onTap: () => _openYear(context)),
+          ),
           if (_tab != _Tab.all)
             Padding(padding: side, child: _more(context, summary)),
         ],
@@ -307,6 +322,9 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
                 ],
                 LookPlainButton('Reading history',
                     onTap: () => _openHistory(context)),
+                const SizedBox(height: 10),
+                LookPlainButton('Your year in comics',
+                    onTap: () => _openYear(context)),
                 _more(context, summary),
               ],
             ),
@@ -396,6 +414,12 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
       Navigator.of(context).push(MaterialPageRoute<void>(
         settings: const RouteSettings(name: '/reading-history'),
         builder: (_) => const LookHistoryScreen(),
+      ));
+
+  void _openYear(BuildContext context) =>
+      Navigator.of(context).push(MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/year-in-comics'),
+        builder: (_) => const LookYearPage(),
       ));
 
   // -- Nothing read, and not Pro ----------------------------------------------
@@ -756,6 +780,9 @@ class PanelPage extends ConsumerWidget {
 class _Panel extends ConsumerWidget {
   final String label, short, semantics;
   final int pages;
+
+  /// In the box instead of [pages]; empty for no box.
+  final String? number;
   final double left, right;
   final bool big;
   final Widget art;
@@ -766,6 +793,7 @@ class _Panel extends ConsumerWidget {
       required this.short,
       required this.semantics,
       required this.pages,
+      this.number,
       required this.left,
       required this.right,
       required this.big,
@@ -775,8 +803,9 @@ class _Panel extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final fill = ref.watch(highlightProvider), ink = context.scheme.ink;
+    final words = number ?? '$pages';
     final panel = LayoutBuilder(builder: (context, box) {
-      final number = math.min(big ? 60.0 : 46.0, box.maxHeight * .36);
+      final size = math.min(big ? 60.0 : 46.0, box.maxHeight * .36);
       final text = box.maxWidth < 150 ? short : label;
       return Stack(
         fit: StackFit.expand,
@@ -806,17 +835,18 @@ class _Panel extends ConsumerWidget {
               ),
             ),
           ),
-          Positioned(
+          if (words.isNotEmpty)
+            Positioned(
             right: right,
             bottom: 0,
             child: CustomPaint(
               painter: const _NumberBox(),
               child: Padding(
-                padding: EdgeInsets.fromLTRB(number * .42, 3, 9, 1),
-                child: Text('$pages',
+                padding: EdgeInsets.fromLTRB(size * .42, 3, 9, 1),
+                child: Text(words,
                     textScaler: TextScaler.noScaling,
-                    style: lookDisplayStyle('$pages',
-                        fontSize: number, color: lookInk)),
+                    style: lookDisplayStyle(words,
+                        fontSize: size, color: lookInk)),
               ),
             ),
           ),
@@ -1633,85 +1663,108 @@ class LookShareCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pages = panels.fold(0, (n, p) => n + p.pages);
-    // Always the same picture, whatever the theme, text size or accent.
-    return Theme(
-      data: Theme.of(context)
-          .copyWith(extensions: const [Scheme.whitePaper]),
-      child: MediaQuery.withNoTextScaling(
-        child: SizedBox.fromSize(
-          size: StatsShareCard.size,
-          child: Material(
-            color: Colors.white,
-            child: Padding(
-              padding: const EdgeInsets.all(22),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('My week in comics',
-                      style: lookDisplayStyle('My week in comics',
-                          fontSize: 30, color: lookInk)),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: LayoutBuilder(
-                      builder: (context, box) => _PanelRows(
-                        pages: [for (final p in panels) p.pages],
-                        height: box.maxHeight,
-                        builder: (i, left, right) => _Panel(
-                          label: panels[i].label,
-                          short: panels[i].short,
-                          semantics: '',
-                          pages: panels[i].pages,
-                          left: left,
-                          right: right,
-                          big: false,
-                          art: ColoredBox(color: _colors[i % _colors.length]),
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      const SpinRackMark.icon(size: 30),
-                      const SizedBox(width: 8),
-                      const Text('SpinRack',
-                          style: TextStyle(
-                              fontFamily: 'Sora',
-                              fontSize: 18,
-                              fontWeight: FontWeight.w600,
-                              color: lookInk)),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: [
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text(
-                                  '${_grouped(pages)} '
-                                  '${pages == 1 ? 'page' : 'pages'}',
-                                  style: lookDisplayStyle('$pages pages',
-                                      fontSize: 25, color: lookInk)),
-                            ),
-                            if (streak > 1)
-                              Text('$streak days in a row',
-                                  style: const TextStyle(
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: Color(0xFF55555A))),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+    return _ShareFrame(
+      title: 'My week in comics',
+      foot: Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+                '${_grouped(pages)} '
+                '${pages == 1 ? 'page' : 'pages'}',
+                style: lookDisplayStyle('$pages pages',
+                    fontSize: 25, color: lookInk)),
+          ),
+          if (streak > 1)
+            Text('$streak days in a row',
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: Color(0xFF55555A))),
+        ],
+      ),
+      child: LayoutBuilder(
+        builder: (context, box) => _PanelRows(
+          pages: [for (final p in panels) p.pages],
+          height: box.maxHeight,
+          builder: (i, left, right) => _Panel(
+            label: panels[i].label,
+            short: panels[i].short,
+            semantics: '',
+            pages: panels[i].pages,
+            left: left,
+            right: right,
+            big: false,
+            art: ColoredBox(color: _colors[i % _colors.length]),
           ),
         ),
       ),
     );
   }
+}
+
+/// A picture to share: [title], [child], and SpinRack's name beside [foot].
+/// Always the same, whatever the theme, text size or accent.
+class _ShareFrame extends StatelessWidget {
+  final String title;
+  final Widget child, foot;
+
+  /// Behind it all; plain white when null.
+  final Widget? back;
+  const _ShareFrame(
+      {required this.title,
+      required this.child,
+      required this.foot,
+      this.back});
+
+  @override
+  Widget build(BuildContext context) => Theme(
+        data: Theme.of(context)
+            .copyWith(extensions: const [Scheme.whitePaper]),
+        child: MediaQuery.withNoTextScaling(
+          child: SizedBox.fromSize(
+            size: StatsShareCard.size,
+            child: Material(
+              color: Colors.white,
+              child: Stack(fit: StackFit.expand, children: [
+                ?back,
+                Padding(
+                padding: const EdgeInsets.all(22),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: lookDisplayStyle(title,
+                            fontSize: 30, color: lookInk)),
+                    const SizedBox(height: 10),
+                    Expanded(child: child),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        const SpinRackMark.icon(size: 30),
+                        const SizedBox(width: 8),
+                        const Text('SpinRack',
+                            style: TextStyle(
+                                fontFamily: 'Sora',
+                                fontSize: 18,
+                                fontWeight: FontWeight.w600,
+                                color: lookInk)),
+                        const SizedBox(width: 10),
+                        Expanded(
+                            child: Align(
+                                alignment: Alignment.centerRight,
+                                child: foot)),
+                      ],
+                    ),
+                  ],
+                ),
+                ),
+              ]),
+            ),
+          ),
+        ),
+      );
 }
 
 class _ShareSheet extends ConsumerWidget {

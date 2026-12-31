@@ -119,7 +119,11 @@ class StatsShareCard extends StatelessWidget {
 }
 
 /// Paints [StatsShareCard] for one frame and returns it as PNG bytes.
-Future<Uint8List> renderStatsCardPng(BuildContext context, StatsSummary summary, Color accent, {Widget? card}) async {
+Future<Uint8List> renderStatsCardPng(BuildContext context, StatsSummary summary, Color accent, {Widget? card}) =>
+    renderCardPng(context, card ?? StatsShareCard(summary: summary, accent: accent));
+
+/// Paints [card], which is [StatsShareCard.size], for one frame.
+Future<Uint8List> renderCardPng(BuildContext context, Widget card) async {
   final key = GlobalKey();
   // ponytail: painted off the left edge of the overlay for one frame, not in a
   // separate render tree. An overlay child paints wherever it is placed.
@@ -129,7 +133,7 @@ Future<Uint8List> renderStatsCardPng(BuildContext context, StatsSummary summary,
       top: 0,
       width: StatsShareCard.size.width,
       height: StatsShareCard.size.height,
-      child: RepaintBoundary(key: key, child: card ?? StatsShareCard(summary: summary, accent: accent)),
+      child: RepaintBoundary(key: key, child: card),
     ),
   );
   Overlay.of(context, rootOverlay: true).insert(entry);
@@ -152,19 +156,37 @@ Future<Uint8List> renderStatsCardPng(BuildContext context, StatsSummary summary,
 /// iPad anchors the share sheet to its rect, and throws without one.
 /// [card] replaces the picture; it is [StatsShareCard.size] and keeps the same
 /// promise.
-Future<void> shareStatsCard(BuildContext context, StatsSummary summary, Color accent, {Widget? card}) async {
+Future<void> shareStatsCard(BuildContext context, StatsSummary summary, Color accent, {Widget? card}) =>
+    shareCard(context, card ?? StatsShareCard(summary: summary, accent: accent));
+
+/// [shareStatsCard] for any [card] of [StatsShareCard.size].
+Future<void> shareCard(BuildContext context, Widget card) => shareFile(
+    context,
+    () async {
+      final png = await renderCardPng(context, card);
+      final file =
+          File(p.join((await getTemporaryDirectory()).path, 'gutter-stats.png'));
+      await file.writeAsBytes(png);
+      return file.path;
+    },
+    mimeType: 'image/png',
+    text: 'Read with SpinRack: https://apps.apple.com/app/id6831270255');
+
+/// Shares the file [make] writes; null from it means the person stopped it.
+/// Leave [text] out for a video: some apps take a video or words, not both.
+Future<void> shareFile(BuildContext context, Future<String?> Function() make,
+    {required String mimeType, String? text}) async {
   final box = context.findRenderObject()! as RenderBox;
   final origin = box.localToGlobal(Offset.zero) & box.size;
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    final png = await renderStatsCardPng(context, summary, accent, card: card);
-    final file = File(p.join((await getTemporaryDirectory()).path, 'gutter-stats.png'));
-    await file.writeAsBytes(png);
-    await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
-        text: 'Read with SpinRack: https://apps.apple.com/app/id6831270255',
-        sharePositionOrigin: origin);
+    final path = await make();
+    if (path == null) return;
+    await Share.shareXFiles([XFile(path, mimeType: mimeType)],
+        text: text, sharePositionOrigin: origin);
   } catch (e) {
     debugPrint('share stats: $e');
-    messenger?.showSnackBar(const SnackBar(content: Text("Couldn't share your stats.")));
+    messenger?.showSnackBar(
+        const SnackBar(content: Text("Couldn't share your stats.")));
   }
 }
