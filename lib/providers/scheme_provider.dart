@@ -7,14 +7,15 @@ import 'providers.dart';
 
 const _prefsKey = 'theme_scheme';
 
-/// The theme choices, saved by name. Only look D offers [whitePaper] and
-/// [automatic]; under it [oledBlack] is its own dark page.
+/// The theme choices, saved by name. Only look D offers [whitePaper], and only
+/// it and the Mac [automatic]; under look D [oledBlack] is its own dark page.
 enum SchemeId {
   oledBlack,
   sepiaPaper,
   whitePaper,
 
-  /// White or dark, following the device.
+  /// The light or the dark one (White or Dark, on the Mac Sepia Paper or Ink),
+  /// following the device.
   automatic;
 
   /// The dark theme is Ink on the Mac ([Scheme.macInk]), saved under the same
@@ -22,6 +23,7 @@ enum SchemeId {
   Scheme get scheme => switch (this) {
         SchemeId.oledBlack => isMac ? Scheme.macInk : Scheme.oledBlack,
         SchemeId.sepiaPaper => Scheme.sepiaPaper,
+        SchemeId.automatic when isMac => Scheme.sepiaPaper,
         SchemeId.whitePaper || SchemeId.automatic => Scheme.whitePaper,
       };
 
@@ -36,7 +38,9 @@ enum SchemeId {
   /// What the Settings row cycles through.
   static List<SchemeId> choices({required bool newLook}) => newLook
       ? const [whitePaper, oledBlack, automatic, sepiaPaper]
-      : const [sepiaPaper, oledBlack];
+      : isMac
+          ? const [automatic, sepiaPaper, oledBlack]
+          : const [sepiaPaper, oledBlack];
 }
 
 class SchemeNotifier extends Notifier<SchemeId> {

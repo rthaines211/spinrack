@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rxdart/rxdart.dart';
 
 import '../config/sort_title.dart';
 import '../models/library_filter.dart';
@@ -80,6 +81,28 @@ final allSeriesProvider = Provider<List<Series>>((ref) => [
         m.series,
     ]);
 
+/// The comic read last and not finished, on any device; null without one.
+typedef Continue = ({SeriesDetail series, SeriesIssue issue});
+
+final continueProvider = StreamProvider.autoDispose<Continue?>((ref) {
+  if (ref.watch(macNoFoldersProvider)) return Stream.value(null);
+  final db = ref.watch(mirrorDbProvider);
+  return db
+      .watchReadingList(listedOnly: true)
+      // Opened and closed at the cover isn't reading yet.
+      .map((all) => all
+          .where((p) => p.currentPage > 0 && p.seriesId != null)
+          .firstOrNull)
+      .switchMap<Continue?>((p) => p == null
+          ? Stream.value(null)
+          : db.watchSeriesDetail(p.seriesId!).map((series) {
+              final issue = series?.inReadingOrder
+                  .where((i) => i.id == p.comicId)
+                  .firstOrNull;
+              return issue == null ? null : (series: series!, issue: issue);
+            }));
+});
+
 /// A series that came in, or got new issues: [news] says which, "#12" or
 /// "3 new". Null when the series itself is the news.
 typedef JustIn = ({Series series, String? news});
@@ -146,10 +169,10 @@ void showSeriesBy(WidgetRef ref,
   ref.read(libraryFilterProvider.notifier).show(LibraryFilter(
       sort: sorted.sort,
       order: sorted.order,
-      publisher: publisher,
-      genre: genre,
-      writer: writer,
-      penciller: penciller));
+      publishers: [?publisher],
+      genres: [?genre],
+      writers: [?writer],
+      pencillers: [?penciller]));
 }
 
 /// The last scan the server told of, in ms: it forgets when it restarts.

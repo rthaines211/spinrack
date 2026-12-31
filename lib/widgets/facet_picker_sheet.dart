@@ -5,17 +5,12 @@ import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/facet_provider.dart';
 import '../providers/library_provider.dart';
-import 'shop_parts.dart';
 
+/// SpinRack's; the Mac's is `MacFilterPanel`.
 class FacetPickerSheet extends ConsumerStatefulWidget {
   final Color accent;
 
-  /// On a card of its own (the Mac), not a sheet to drag: no handle, and a
-  /// Done button. It lists every name there is to pick, one kind at a time.
-  final bool panel;
-
-  const FacetPickerSheet(
-      {super.key, this.accent = AppTheme.accent, this.panel = false});
+  const FacetPickerSheet({super.key, this.accent = AppTheme.accent});
 
   @override
   ConsumerState<FacetPickerSheet> createState() => _FacetPickerSheetState();
@@ -58,47 +53,13 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.panel) return SizedBox(height: 480, child: _body(context, null));
+    final filter = ref.watch(libraryFilterProvider);
+
     return DraggableScrollableSheet(
       initialChildSize: 0.7,
       minChildSize: 0.4,
       maxChildSize: 0.9,
-      builder: _body,
-    );
-  }
-
-  /// [child] to press. In the Mac's panel Tab reaches it, Return and Space
-  /// press it, and VoiceOver hears [says] and that it is a button.
-  Widget _press(
-      {required String says,
-      required VoidCallback onTap,
-      required Widget child,
-      double radius = 0}) {
-    if (!widget.panel) {
-      return GestureDetector(
-          onTap: onTap, behavior: HitTestBehavior.opaque, child: child);
-    }
-    return Semantics(
-      container: true,
-      button: true,
-      label: says,
-      excludeSemantics: true,
-      onTap: onTap,
-      child: Material(
-        type: MaterialType.transparency,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(radius),
-          focusColor: widget.accent.withValues(alpha: 0.25),
-          onTap: onTap,
-          child: child,
-        ),
-      ),
-    );
-  }
-
-  Widget _body(BuildContext context, ScrollController? scrollController) {
-    final filter = ref.watch(libraryFilterProvider);
-    return Container(
+      builder: (context, scrollController) => Container(
         decoration: BoxDecoration(
           color: context.scheme.s2,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
@@ -106,7 +67,7 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
         child: Column(
           children: [
             // Handle
-            if (widget.panel) const SizedBox(height: 16) else Container(
+            Container(
               width: 36,
               height: 4,
               margin: const EdgeInsets.only(top: 12, bottom: 12),
@@ -127,9 +88,7 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
                           fontWeight: FontWeight.w600)),
                   const Spacer(),
                   if (filter.activeFilterCount > 0)
-                    _press(
-                      says: 'Clear All',
-                      radius: 8,
+                    GestureDetector(
                       onTap: () {
                         HapticFeedback.selectionClick();
                         ref.read(libraryFilterProvider.notifier).clearMetadataFilters();
@@ -151,19 +110,16 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
                                 color: widget.accent)),
                       ),
                     ),
-                  if (widget.panel) ...[
-                    const SizedBox(width: 10),
-                    ShopButton('Done', onPressed: () => Navigator.pop(context)),
-                  ],
                 ],
               ),
             ),
             Divider(color: context.scheme.hair, height: 1),
             // Facet sections
             Expanded(
-              child: CustomScrollView(
+              child: ListView(
                 controller: scrollController,
-                slivers: [
+                padding: const EdgeInsets.only(bottom: 40),
+                children: [
                   _buildFacetSection(
                     context,
                     label: 'Publisher',
@@ -206,13 +162,13 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
                       ref.read(libraryFilterProvider.notifier).setYearRange(year, year);
                     },
                   ),
-                  const SliverToBoxAdapter(child: SizedBox(height: 40)),
                 ],
               ),
             ),
           ],
         ),
-      );
+      ),
+    );
   }
 
   Widget _buildFacetSection(
@@ -224,20 +180,15 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
   }) {
     final isExpanded = _expanded[facetKey] ?? false;
 
-    final header = _press(
-          says: [
-            label,
-            if (currentValue != null) '$currentValue selected',
-            isExpanded ? 'open' : 'closed',
-          ].join(', '),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GestureDetector(
           onTap: () {
             HapticFeedback.selectionClick();
-            setState(() {
-              // A long list open above would push this one out of sight.
-              if (widget.panel) _expanded.updateAll((_, _) => false);
-              _expanded[facetKey] = !isExpanded;
-            });
+            setState(() => _expanded[facetKey] = !isExpanded);
           },
+          behavior: HitTestBehavior.opaque,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
             child: Row(
@@ -276,31 +227,27 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
               ],
             ),
           ),
-        );
-    final divider = SliverToBoxAdapter(
-        child: Divider(color: context.scheme.hair, height: 1));
-    if (!isExpanded) {
-      return SliverMainAxisGroup(
-          slivers: [SliverToBoxAdapter(child: header), divider]);
-    }
-    final top = Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [header, _searchBox(context, facetKey)]);
-    return SliverMainAxisGroup(slivers: [
-      // Pinned: closing the list or searching it takes no scrolling back.
-      widget.panel
-          ? PinnedHeaderSliver(
-              child: ColoredBox(color: context.scheme.s2, child: top))
-          : SliverToBoxAdapter(child: top),
-      _values(context, facetKey, currentValue, onSelect),
-      const SliverToBoxAdapter(child: SizedBox(height: 4)),
-      divider,
-    ]);
+        ),
+        if (isExpanded)
+          _buildFacetContent(context, facetKey, currentValue, onSelect),
+        Divider(color: context.scheme.hair, height: 1),
+      ],
+    );
   }
 
-  Widget _searchBox(BuildContext context, String facetKey) {
+  Widget _buildFacetContent(
+    BuildContext context,
+    String facetKey,
+    String? currentValue,
+    void Function(String?) onSelect,
+  ) {
+    final facetAsync = ref.watch(facetProvider(facetKey));
     final query = _queries[facetKey] ?? '';
-    return Padding(
+
+    return Column(
+      children: [
+        // Search box
+        Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
           child: Container(
             height: 36,
@@ -333,11 +280,9 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
                 ),
                 if (query.isNotEmpty)
                   Semantics(
-                    button: !widget.panel,
-                    label: widget.panel ? null : 'Clear search',
-                    child: _press(
-                    says: 'Clear search',
-                    radius: 14,
+                    button: true,
+                    label: 'Clear search',
+                    child: GestureDetector(
                     onTap: () {
                       _searchControllers[facetKey]?.clear();
                       setState(() => _queries[facetKey] = '');
@@ -351,99 +296,87 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
               ],
             ),
           ),
-        );
-  }
-
-  Widget _values(BuildContext context, String facetKey, String? currentValue,
-      void Function(String?) onSelect) {
-    // The panel goes on showing the rest once one is picked, to switch to.
-    final facetAsync = ref.watch(
-        widget.panel ? openFacetProvider(facetKey) : facetProvider(facetKey));
-    final query = (_queries[facetKey] ?? '').toLowerCase();
-    return facetAsync.when(
-      // Picking one counts again: the list stays where it is meanwhile.
-      skipLoadingOnReload: widget.panel,
-      loading: () => SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
-          child: Center(
-            child: SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                  strokeWidth: 2, color: widget.accent),
+        ),
+        // Values
+        facetAsync.when(
+          loading: () => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
+            child: Center(
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2, color: widget.accent),
+              ),
             ),
           ),
-        ),
-      ),
-      error: (e, st) => _note(context, 'Failed to load'),
-      data: (values) {
-        final filtered = query.isEmpty
-            ? values
-            : [
-                for (final v in values)
-                  if (v.value.toLowerCase().contains(query)) v
-              ];
-        if (filtered.isEmpty) return _note(context, 'No results');
+          error: (e, st) => Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+            child: Text('Failed to load',
+                style: TextStyle(color: context.scheme.t3, fontSize: 12)),
+          ),
+          data: (values) {
+            final filtered = query.isEmpty
+                ? values
+                : values
+                    .where((v) =>
+                        v.value.toLowerCase().contains(query.toLowerCase()))
+                    .toList();
 
-        final shown =
-            widget.panel ? filtered : filtered.take(_sheetValues).toList();
-        final any = currentValue == null ? 0 : 1;
-        final more = filtered.length - shown.length;
-        // Built as they scroll in: a big library has thousands of names.
-        return SliverList.builder(
-          itemCount: any + shown.length + (more > 0 ? 1 : 0),
-          itemBuilder: (context, i) {
-            if (i < any) {
-              return _facetValueRow(
-                context,
-                label: 'Any',
-                count: null,
-                selected: false,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onSelect(null);
-                },
-                isAny: true,
-              );
-            }
-            if (i - any == shown.length) {
+            if (filtered.isEmpty) {
               return Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                child: Text(
-                  '+$more more — search to narrow',
-                  style: TextStyle(fontSize: 11, color: context.scheme.t3),
-                ),
+                padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
+                child: Text('No results',
+                    style: TextStyle(color: context.scheme.t3, fontSize: 12)),
               );
             }
-            final fv = shown[i - any];
-            final selected = currentValue == fv.value;
-            return _facetValueRow(
-              context,
-              label: fv.value,
-              count: fv.count,
-              selected: selected,
-              onTap: () {
-                HapticFeedback.selectionClick();
-                onSelect(selected ? null : fv.value);
-              },
+
+            final displayValues =
+                filtered.length > 8 ? filtered.take(8).toList() : filtered;
+            final truncated = filtered.length > 8;
+
+            return Column(
+              children: [
+                if (currentValue != null)
+                  _facetValueRow(
+                    context,
+                    label: 'Any',
+                    count: null,
+                    selected: false,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onSelect(null);
+                    },
+                    isAny: true,
+                  ),
+                ...displayValues.map((fv) {
+                  final selected = currentValue == fv.value;
+                  return _facetValueRow(
+                    context,
+                    label: fv.value,
+                    count: fv.count,
+                    selected: selected,
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      onSelect(selected ? null : fv.value);
+                    },
+                  );
+                }),
+                if (truncated)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                    child: Text(
+                      '+${filtered.length - 8} more — search to narrow',
+                      style: TextStyle(fontSize: 11, color: context.scheme.t3),
+                    ),
+                  ),
+              ],
             );
           },
-        );
-      },
+        ),
+        const SizedBox(height: 4),
+      ],
     );
   }
-
-  /// How many the bottom sheet lists before it says to search.
-  static const _sheetValues = 8;
-
-  Widget _note(BuildContext context, String text) => SliverToBoxAdapter(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 20),
-          child: Text(text,
-              style: TextStyle(color: context.scheme.t3, fontSize: 12)),
-        ),
-      );
 
   Widget _facetValueRow(
     BuildContext context, {
@@ -453,14 +386,9 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
     required VoidCallback onTap,
     bool isAny = false,
   }) {
-    return _press(
-      // In words: as a state of the button VoiceOver would say it twice.
-      says: [
-        label,
-        if (count != null) count == 1 ? '1 series' : '$count series',
-        if (selected) 'selected',
-      ].join(', '),
+    return GestureDetector(
       onTap: onTap,
+      behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: Row(

@@ -25,6 +25,7 @@ import '../widgets/connect_device.dart';
 import '../widgets/mac_actions.dart' show diagnosticsHold;
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 import '../widgets/save_details.dart';
+import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
 /// The server's scan interval as it reports it ('' = only by hand).
@@ -447,6 +448,7 @@ class _Section extends ConsumerWidget {
             label: 'Theme',
             value: ref.watch(schemeProvider),
             options: const {
+              SchemeId.automatic: 'Automatic',
               SchemeId.sepiaPaper: 'Sepia Paper',
               SchemeId.oledBlack: 'Ink',
             },
@@ -523,8 +525,8 @@ class _Section extends ConsumerWidget {
                 ShopButton('Get a Key',
                     onPressed: () => mac.openUrl(comicVineKeyUrl)),
               ShopButton(hasKey ? 'Change…' : 'Add…',
-                  onPressed: () => showDialog<void>(
-                      context: context,
+                  onPressed: () => showShopDialog<void>(context,
+                      overWindow: true,
                       builder: (_) => const ComicVineKeyDialog())),
               if (hasKey) ShopButton('Remove', onPressed: removeKey),
             ],
@@ -568,8 +570,8 @@ class _Section extends ConsumerWidget {
               if (reading?.url == null && !readingState.hasError)
                 const _Value('Not set'),
               ShopButton('Change…',
-                  onPressed: () => showDialog<void>(
-                      context: context,
+                  onPressed: () => showShopDialog<void>(context,
+                      overWindow: true,
                       builder: (_) =>
                           _ReadingServerDialog(initial: reading?.url ?? ''))),
               if (reading?.url != null)
@@ -890,8 +892,10 @@ class _BackupRowState extends ConsumerState<BackupRow> {
 
 /// Says what restoring does. Null on Cancel, else whether reading places newer
 /// than the backup's stay.
-Future<bool?> askRestore(BuildContext context) => showDialog<bool>(
-    context: context, builder: (_) => const _RestoreDialog());
+Future<bool?> askRestore(BuildContext context) => showShopDialog<bool>(
+    context,
+    overWindow: true,
+    builder: (_) => const _RestoreDialog());
 
 class _RestoreDialog extends StatefulWidget {
   const _RestoreDialog();
@@ -1128,8 +1132,9 @@ Future<String?> _ask(
   required String? Function(String) check,
   String initial = '',
 }) =>
-    showDialog<String>(
-      context: context,
+    showShopDialog<String>(
+      context,
+      overWindow: true,
       builder: (_) => _AskDialog(
           title: title,
           note: note,

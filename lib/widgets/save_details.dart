@@ -6,6 +6,7 @@ import '../config/shop_colors.dart';
 import '../providers/providers.dart';
 import '../services/api_client.dart';
 import '../services/api_error.dart';
+import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
 /// Whether LCS writes details into the comic files, and how far it is
@@ -101,8 +102,8 @@ enum SavingChoice { all, onlyNew }
 /// Says what saving does, how many comics it changes at once and what that is
 /// in one of them. Null on Cancel.
 Future<SavingChoice?> askSaving(BuildContext context, SavingState state) =>
-    showDialog<SavingChoice>(
-        context: context, builder: (_) => _SavingDialog(state));
+    showShopDialog<SavingChoice>(context,
+        overWindow: true, builder: (_) => _SavingDialog(state));
 
 class _SavingDialog extends StatelessWidget {
   final SavingState state;

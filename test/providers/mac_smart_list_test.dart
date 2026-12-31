@@ -126,7 +126,7 @@ void main() {
     // The server's answer has no publisher or date: the mirror does.
     filters.show(const LibraryFilter(sort: 'recent', order: 'desc'));
     expect(shown(), startsWith('monstress akira'));
-    filters.show(const LibraryFilter(publisher: 'Image'));
+    filters.show(const LibraryFilter(publishers: ['Image']));
     expect(shown(), 'monstress saga');
     filters.setQuery('SAG');
     expect(shown(), 'saga');

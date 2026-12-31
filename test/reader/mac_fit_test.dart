@@ -13,6 +13,7 @@ import 'package:comic_reader_app/widgets/bedtime_card.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/end_card.dart';
 import 'package:comic_reader_app/widgets/get_spinrack.dart';
+import 'package:comic_reader_app/widgets/page_grid_overlay.dart';
 import 'package:comic_reader_app/widgets/reader_aa_panel.dart';
 import 'package:comic_reader_app/widgets/reader_settings_form.dart';
 import 'package:comic_reader_app/widgets/reader_toolbar.dart';
@@ -130,6 +131,41 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
   }
+
+  group('All Pages', () {
+    Future<Set<String>> asked(WidgetTester tester) async {
+      window(tester, const Size(1200, 800));
+      await pumpReader(tester, server: server, tempDir: env);
+      await settlePage(tester);
+      await openMore(tester);
+      await tester.tap(find.text('All pages'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      final urls = {
+        for (final i in tester.widgetList<Image>(find.descendant(
+            of: find.byType(PageGridOverlay), matching: find.byType(Image))))
+          if (imageUrlOf(i.image) case final url?) Uri.parse(url).path,
+      };
+      await settleImages(tester, rounds: 6);
+      Navigator.of(tester.element(find.byType(PageGridOverlay))).pop();
+      await settle(tester);
+      await disposeReader(tester);
+      return urls;
+    }
+
+    testWidgets("shows the server's small pictures", (tester) async {
+      final urls = await asked(tester);
+      expect(urls, hasLength(7));
+      expect(urls, everyElement(endsWith('/thumbnail')));
+    });
+
+    testWidgets('the iPad asks for what it always has', (tester) async {
+      isMac = false;
+      final urls = await asked(tester);
+      expect(urls, hasLength(7));
+      expect(urls, everyElement(isNot(contains('thumbnail'))));
+    });
+  });
 
   group('zoom keys', () {
     testWidgets('zoom in, out and to 100% on a single page', (tester) async {
