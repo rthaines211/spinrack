@@ -147,6 +147,15 @@ class ReaderScreen extends ConsumerStatefulWidget {
   final String? seriesId;
   final String? seriesName;
 
+  /// [seriesIssues] is a reading list of this name: comics of any series, so
+  /// each brings its own [seriesId] and [seriesName].
+  final String? listName;
+
+  /// Opened at a bookmark: the page this comic had been read to. It stays the
+  /// saved place until reading goes on from the bookmark, and there is a way
+  /// back to it.
+  final int? jumpedFrom;
+
   /// Keeps no history and tells no server ([PrivateReadingNotifier]). A comic
   /// left part way privately, or with every comic private, needs no asking.
   final bool private;
@@ -160,6 +169,8 @@ class ReaderScreen extends ConsumerStatefulWidget {
     this.currentIssueIndex,
     this.seriesId,
     this.seriesName,
+    this.listName,
+    this.jumpedFrom,
     this.private = false,
   });
 
@@ -419,6 +430,13 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     privacy.set(_comicId, _private);
     _startPage = (_private ? privacy.placeOf(_comicId) : null) ??
         widget.initialPage;
+    if (widget.jumpedFrom case final from?
+        when !_private &&
+            from != _startPage &&
+            ref.read(settingsProvider).value?.readingMode != 'scroll') {
+      _jumpOrigin = from;
+      _jumpTarget = _jumpAt = _startPage;
+    }
     _privateComics = ref.read(privateComicsProvider);
     if (_private) _privateComics.onScreen.value++;
     _places = ref.read(lockedPlacesProvider)..enter(this, () => _seriesId);
@@ -2040,6 +2058,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   Widget? _buildJumpChip() {
     final origin = _jumpOrigin;
     if (origin == null) return null;
+    // A finished comic opened at a bookmark stays finished, but has no page
+    // to go back to.
+    final pages = _lastReaderStateCapture?.info?.pageCount ?? 0;
+    if (pages > 0 && origin >= pages) return null;
     return JumpBackChip(
       page: (_jumpUndone ? _jumpTarget : origin) + 1,
       forward: _jumpUndone,
@@ -2146,13 +2168,21 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (issues == null || cur == null || cur + 1 >= issues.length) {
       return (issue: null, index: -1, skipped: null);
     }
+    // A list opened with the locks open can hold series that are locked again.
+    final hidden = ref.read(hiddenSeriesProvider).ids;
+    bool locked(SeriesIssue i) => hidden.contains(i.seriesId);
+    var first = cur + 1;
+    while (first < issues.length && locked(issues[first])) {
+      first++;
+    }
+    if (first >= issues.length) return (issue: null, index: -1, skipped: null);
     if (ref.read(connectivityProvider)) {
-      return (issue: issues[cur + 1], index: cur + 1, skipped: null);
+      return (issue: issues[first], index: first, skipped: null);
     }
     final onDevice = ref.read(onDeviceProvider).comicIds;
-    final skipped = onDevice.contains(issues[cur + 1].id) ? null : issues[cur + 1];
-    for (var i = cur + 1; i < issues.length; i++) {
-      if (onDevice.contains(issues[i].id)) {
+    final skipped = onDevice.contains(issues[first].id) ? null : issues[first];
+    for (var i = first; i < issues.length; i++) {
+      if (onDevice.contains(issues[i].id) && !locked(issues[i])) {
         return (issue: issues[i], index: i, skipped: skipped);
       }
     }
@@ -2181,7 +2211,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   WidgetBuilder? _buildEndCardBuilder(ReaderState state) {
     if (!state.hasSeriesContext) return null;
 
-    final run = state.seriesIssues!;
+    final hidden = ref.read(hiddenSeriesProvider).ids;
+    final run = [
+      for (final i in state.seriesIssues!)
+        if (!hidden.contains(i.seriesId)) i,
+    ];
     final current = state.currentIssue;
     // An arc's issues name their series, and all of them count there.
     final issues = ref.read(countAnnualsProvider) || current?.seriesId != null
@@ -2242,6 +2276,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               : 'Issue #${info!.number}',
       onPick: _openPick,
       proOffer: _proOffer(onScreen: onEndCard),
+      listName: widget.listName,
     );
   }
 
@@ -2369,7 +2404,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           comicId: _comicId,
           currentPage: pageCount,
           totalPages: pageCount,
-          bookmarks: state?.bookmarks,
+          bookmarks: state?.openBookmarks,
         );
       } catch (_) {
         // Offline (or PUT failed): queue the completion so the next sync push
@@ -2380,7 +2415,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             'comic_id': _comicId,
             'current_page': pageCount,
             'total_pages': pageCount,
-            'bookmarks': [...?state?.bookmarks.map((b) => b.toJson())],
+            'bookmarks': [...?state?.openBookmarks.map((b) => b.toJson())],
           },
         });
       }
@@ -2416,8 +2451,13 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           comicPath: next.name,
           seriesIssues: currentState.seriesIssues,
           currentIssueIndex: newIndex,
-          seriesId: _seriesId,
-          seriesName: _seriesName,
+          // A list or a story arc goes from series to series, and the lock
+          // goes by the one on screen.
+          seriesId: next.seriesId ?? _seriesId,
+          seriesName: widget.listName == null
+              ? _seriesName
+              : next.seriesName ?? _seriesName,
+          listName: widget.listName,
           private: _private,
         ),
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
@@ -3268,6 +3308,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         // jumping controller to provider's default (0)
         if (!_initialPageApplied) {
           _initialPageApplied = true;
+          if (_jumpOrigin != null && widget.jumpedFrom != null) {
+            ref
+                .read(readerProvider(_readerKey).notifier)
+                .holdProgressAt(_jumpOrigin);
+          }
           if (_startPage > 0 &&
               current == _startPage &&
               !_scrollReported) {

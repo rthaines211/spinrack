@@ -50,6 +50,10 @@ import 'riffle_entry.dart';
 import 'series_action_sheet.dart';
 import 'series_lock.dart';
 import 'splash_cover.dart';
+import '../models/reading_list.dart';
+import '../providers/private_reading_provider.dart';
+import '../providers/reading_list_provider.dart';
+import 'look_reading_lists.dart' show comicCount;
 
 /// Look D's series page, full screen or beside the Library: the cover of the
 /// issue you're on, one button, then every issue. `SeriesDetailPanel` hands
@@ -1428,6 +1432,10 @@ Future<void> markSeriesWithUndo(BuildContext context, SeriesDetail detail,
         action: 'Mark unread and remove them',
       );
       if (!ok) return;
+      await db.removeBookmarksIn([
+        for (final i in detail.issues)
+          if (i.status != 'unread') i.id,
+      ]);
     }
   }
   unawaited(HapticFeedback.mediumImpact());
@@ -1509,6 +1517,20 @@ class LookSeriesMenu extends ConsumerWidget {
           LookRow('Add to a queue',
               icon: Icons.playlist_add_rounded,
               onTap: () => _next(context, (_) => LookQueueSheet(seriesId: id))),
+          LookRow('Add to a reading list',
+              icon: Icons.format_list_numbered_rounded,
+              onTap: () async {
+                final nav = Navigator.of(context);
+                final db = ref.read(mirrorDbProvider);
+                nav.pop();
+                final detail = await db.watchSeriesDetail(id).first;
+                if (detail == null || !nav.mounted) return;
+                await showLookSheet<void>(
+                    nav.context,
+                    (_) => LookListSheet(comicIds: [
+                          for (final i in detail.inReadingOrder) i.id,
+                        ]));
+              }),
           if (ref.watch(isCustomSourceProvider) &&
               ref.watch(connectivityProvider))
             LookRow('Add to a collection',
@@ -1640,6 +1662,10 @@ class LookIssueMenu extends ConsumerWidget {
             LookRow('Mark as unread',
                 icon: Icons.replay_rounded,
                 onTap: () => then(() => mark(false))),
+          LookRow('Add to a reading list',
+              icon: Icons.playlist_add_rounded,
+              onTap: () => then(() => showLookSheet<void>(
+                  page, (_) => LookListSheet(comicIds: [issue.id])))),
           if (local)
             LookRow('Delete from this ${LayoutBreakpoint.deviceNoun}',
                 icon: Icons.delete_outline_rounded,
@@ -1724,6 +1750,47 @@ class LookQueueSheet extends ConsumerWidget {
       ],
       onNew: (name) async =>
           actions.addSeries(await actions.create(name), seriesId),
+    );
+  }
+}
+
+/// The reading lists, ticked where these comics are in one: one comic, or a
+/// whole series at once.
+class LookListSheet extends ConsumerWidget {
+  final List<String> comicIds;
+  const LookListSheet({super.key, required this.comicIds});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lists = ref.watch(readingListsProvider).value ?? const <ReadingList>[];
+    final actions = ref.watch(readingListActionsProvider);
+    // A comic read privately doesn't show in a list, so it can't be ticked.
+    final private = ref.watch(privateReadingProvider).places;
+    final shown = [
+      for (final id in comicIds)
+        if (!private.containsKey(id)) id,
+    ];
+    bool on(ReadingList l) {
+      final inIt = {for (final c in l.comics) c.issue.id};
+      return shown.isNotEmpty && shown.every(inIt.contains);
+    }
+
+    return _PickSheet(
+      title: 'Add to a reading list',
+      newLabel: 'New reading list',
+      options: [
+        for (final l in lists)
+          (
+            name: l.name,
+            line: comicCount(l.comics.length),
+            on: on(l),
+            toggle: () => on(l)
+                ? actions.removeAll(l.id, comicIds)
+                : actions.addAll(l.id, comicIds),
+          ),
+      ],
+      onNew: (name) async =>
+          actions.addAll(await actions.create(name), comicIds),
     );
   }
 }

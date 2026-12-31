@@ -7,6 +7,7 @@ import 'package:comic_reader_app/providers/download_provider.dart';
 import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/queue_provider.dart';
+import 'package:comic_reader_app/providers/reading_list_provider.dart';
 import 'package:comic_reader_app/screens/more_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:flutter/material.dart';
@@ -41,6 +42,8 @@ Future<void> _pump(WidgetTester t, int? status,
       connectivityProvider.overrideWith(online ? _Online.new : _Offline.new),
       apiClientProvider.overrideWithValue(_FakeApi(status)),
       queuesProvider.overrideWith((_) => Stream.value(const [])),
+      readingListsProvider.overrideWithValue(const AsyncData([])),
+      bookmarksProvider.overrideWithValue(const AsyncData([])),
       if (downloads != null)
         downloadStateProvider.overrideWith((_) => Stream.value(downloads)),
     ],
@@ -113,6 +116,8 @@ void main() {
           connectivityProvider.overrideWith(_Online.new),
           apiClientProvider.overrideWithValue(_FakeApi(200)),
           queuesProvider.overrideWith((_) => Stream.value(const [])),
+          readingListsProvider.overrideWithValue(const AsyncData([])),
+          bookmarksProvider.overrideWithValue(const AsyncData([])),
           readTabProvider.overrideWith((ref) => Stream.value(ReadTabData(
                 continueReading: const [],
                 recentSeries: const [],

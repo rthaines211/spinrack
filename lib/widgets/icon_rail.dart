@@ -23,6 +23,8 @@ class IconRail extends ConsumerWidget {
     (dest: NavDestination.review, icon: Icons.fact_check_rounded, label: 'Review'),
     (dest: NavDestination.downloads, icon: Icons.download_rounded, label: 'Downloads'),
     (dest: NavDestination.queues, icon: Icons.playlist_play_rounded, label: 'Queues'),
+    (dest: NavDestination.lists, icon: Icons.format_list_numbered_rounded, label: 'Lists'),
+    (dest: NavDestination.bookmarks, icon: Icons.bookmarks_rounded, label: 'Bookmarks'),
     (dest: NavDestination.arcs, icon: Icons.account_tree_rounded, label: 'Arcs'),
     (dest: NavDestination.stats, icon: Icons.bar_chart_rounded, label: 'Stats'),
   ];

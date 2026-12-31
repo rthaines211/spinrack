@@ -15,6 +15,10 @@ const _alwaysKey = 'private_reading';
 /// On this device only; goes when the source is forgotten.
 String privatePlacesKey(String sourceId) => 'private_places_$sourceId';
 
+/// The pages bookmarked while reading privately (JSON, comic id to pages).
+/// Kept and forgotten like the places.
+String privateMarksKey(String sourceId) => 'private_bookmarks_$sourceId';
+
 @immutable
 class PrivateReading {
   /// Every comic opens privately.
@@ -22,7 +26,15 @@ class PrivateReading {
 
   /// The page each comic was left on, for this source.
   final Map<String, int> places;
-  const PrivateReading({this.always = false, this.places = const {}});
+
+  /// The pages bookmarked privately, for this source. Shown only in the comic
+  /// itself, while it is read privately.
+  final Map<String, List<int>> marks;
+  const PrivateReading(
+      {this.always = false, this.places = const {}, this.marks = const {}});
+
+  /// The comics something is kept about.
+  int get kept => {...places.keys, ...marks.keys}.length;
 }
 
 /// Private reading: no history, stats or reading time, nothing on Read, and
@@ -33,7 +45,7 @@ class PrivateReading {
 /// A comic left part way privately opens privately again, at that page.
 class PrivateReadingNotifier extends Notifier<PrivateReading> {
   late SharedPreferences _prefs;
-  late String _key;
+  late String _key, _marksKey;
 
   late PrivateComics _comics;
 
@@ -41,10 +53,11 @@ class PrivateReadingNotifier extends Notifier<PrivateReading> {
   PrivateReading build() {
     _comics = ref.watch(privateComicsProvider);
     _prefs = ref.watch(sharedPrefsProvider);
-    _key = privatePlacesKey(ref.watch(activeSourceProvider.select((s) => s.id)));
+    final source = ref.watch(activeSourceProvider.select((s) => s.id));
+    _key = privatePlacesKey(source);
+    _marksKey = privateMarksKey(source);
     if (!canReadPrivately) return const PrivateReading();
-    return PrivateReading(
-        always: _prefs.getBool(_alwaysKey) ?? false, places: _saved);
+    return _now(_prefs.getBool(_alwaysKey) ?? false);
   }
 
   /// From the prefs, not [state]: the last page is saved as the reader closes,
@@ -55,9 +68,20 @@ class PrivateReadingNotifier extends Notifier<PrivateReading> {
         null => const {},
       };
 
+  Map<String, List<int>> get _savedMarks => switch (_prefs.getString(_marksKey)) {
+        final raw? => {
+            for (final e in (jsonDecode(raw) as Map<String, dynamic>).entries)
+              e.key: (e.value as List).cast<int>(),
+          },
+        null => const {},
+      };
+
+  PrivateReading _now(bool always) =>
+      PrivateReading(always: always, places: _saved, marks: _savedMarks);
+
   void setAlways(bool on) {
     _prefs.setBool(_alwaysKey, on);
-    state = PrivateReading(always: on, places: _saved);
+    state = _now(on);
   }
 
   /// Whether opening [comicId] reads it privately.
@@ -86,17 +110,44 @@ class PrivateReadingNotifier extends Notifier<PrivateReading> {
   }
 
   void forgetPlace(String comicId) => savePlace(comicId, 0, 0);
-  void forgetAll() => _places(const {});
+
+  List<int> marksOf(String comicId) => _savedMarks[comicId] ?? const [];
+
+  void saveMarks(String comicId, List<int> pages) {
+    final saved = _savedMarks;
+    if (listEquals(saved[comicId] ?? const [], pages)) return;
+    _marks({
+      for (final e in saved.entries)
+        if (e.key != comicId) e.key: e.value,
+      if (pages.isNotEmpty) comicId: pages,
+    });
+  }
+
+  void forgetAll() {
+    _places(const {});
+    _marks(const {});
+  }
+
+  void _marks(Map<String, List<int>> marks) {
+    marks.isEmpty
+        ? _prefs.remove(_marksKey)
+        : _prefs.setString(_marksKey, jsonEncode(marks));
+    _tell();
+  }
 
   void _places(Map<String, int> places) {
     places.isEmpty
         ? _prefs.remove(_key)
         : _prefs.setString(_key, jsonEncode(places));
+    _tell();
+  }
+
+  void _tell() {
     // After this turn: a closing reader saves while its provider goes away,
     // when no other provider may change. What is asked is read from the prefs.
     scheduleMicrotask(() {
       if (ref.mounted) {
-        state = PrivateReading(always: state.always, places: _saved);
+        state = _now(state.always);
       }
     });
   }

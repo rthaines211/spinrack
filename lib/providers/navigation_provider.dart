@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/platform.dart';
 import 'mac_server_provider.dart';
+import 'new_look_provider.dart';
 import 'providers.dart';
 
 /// Represents which screen is showing in the app shell.
@@ -16,7 +17,9 @@ enum NavDestination {
   settings,   // (phone: under More; iPad: sidebar gear)
   review,     // appended after settings so existing indices don't shift (phone: tab 3)
   creators,   // appended after review so existing indices don't shift (phone: tab 2)
-  server,     // appended last; Mac only: the server this app runs
+  lists,      // reading lists (phone: under More; iPad: sidebar row)
+  bookmarks,  // (phone: under More; iPad: sidebar row)
+  server,     // kept last; Mac only: the server this app runs
 }
 
 /// Where the app opens, and where a hidden destination lands.
@@ -37,6 +40,8 @@ const macHiddenDestinations = {
   NavDestination.read,
   NavDestination.downloads,
   NavDestination.queues,
+  NavDestination.lists,
+  NavDestination.bookmarks,
   NavDestination.arcs,
   NavDestination.stats,
   NavDestination.settings,
@@ -49,6 +54,11 @@ const macHiddenDestinations = {
 /// on, so also not before the server's first status.
 final hiddenDestinationsProvider = Provider<Set<NavDestination>>((ref) => {
       if (isMac) ...macHiddenDestinations else NavDestination.server,
+      // Look D only: the old screens have no page for them.
+      if (!ref.watch(newLookProvider)) ...{
+        NavDestination.lists,
+        NavDestination.bookmarks,
+      },
       if (!ref.watch(libraryFeaturesProvider)) ...storeHiddenDestinations,
       if (isMac && !ref.watch(macMatchingProvider)) NavDestination.review,
     });

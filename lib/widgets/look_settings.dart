@@ -55,6 +55,9 @@ import 'reader_settings_form.dart' show sleepSettingsRows;
 import 'series_lock.dart';
 import 'spinrack_mark.dart';
 import 'this_week_card.dart';
+import '../providers/reading_list_provider.dart';
+import 'look_bookmarks.dart';
+import 'look_reading_lists.dart';
 
 /// Look D's More and Settings: plain lists under ink lines. `MoreScreen` and
 /// `SettingsScreen` hand over to them.
@@ -106,6 +109,8 @@ class LookMorePage extends ConsumerWidget {
         .where((i) => i.status == DownloadStatus.completed)
         .length;
     final queues = ref.watch(queuesProvider).value?.length ?? 0;
+    final lists = ref.watch(readingListsProvider).value?.length ?? 0;
+    final marks = ref.watch(bookmarksProvider).value?.length ?? 0;
     final server = ref.watch(activeSourceProvider);
     final s = context.scheme;
     final rows = [
@@ -124,6 +129,22 @@ class LookMorePage extends ConsumerWidget {
               : '$queues ${queues == 1 ? 'queue' : 'queues'}',
           trailing: const _Next(),
           onTap: () => _push(context, const QueuesScreen(), '/queues')),
+      LookRow('Reading lists',
+          icon: Icons.format_list_numbered_rounded,
+          subtitle: lists == 0
+              ? 'Sort your comics your own way'
+              : '$lists ${lists == 1 ? 'list' : 'lists'}',
+          trailing: const _Next(),
+          onTap: () => _push(
+              context, const LookReadingListsPage(), '/reading-lists')),
+      LookRow('Bookmarks',
+          icon: Icons.bookmarks_rounded,
+          subtitle: marks == 0
+              ? 'The pages you marked'
+              : '$marks ${marks == 1 ? 'page' : 'pages'}',
+          trailing: const _Next(),
+          onTap: () =>
+              _push(context, const LookBookmarksPage(), '/bookmarks')),
       LookRow('Downloads',
           icon: Icons.download_rounded,
           subtitle: waiting > 0
@@ -453,7 +474,7 @@ class PrivacyRows extends ConsumerWidget {
     final locked = ref.watch(lockedCountProvider);
     final reading = ref.watch(privateReadingProvider);
     final name = ref.watch(unlockNameProvider).value ?? 'Face ID';
-    final kept = reading.places.length;
+    final kept = reading.kept;
     final opds = ref.watch(activeSourceProvider).type == SourceType.opds;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -482,12 +503,16 @@ class PrivacyRows extends ConsumerWidget {
         }),
         if (kept > 0)
           LookRow('Forget private places',
-              subtitle: '$kept ${kept == 1 ? 'comic' : 'comics'} left part '
-                  'way', onTap: () async {
+              subtitle: reading.marks.isEmpty
+                  ? '$kept ${kept == 1 ? 'comic' : 'comics'} left part way'
+                  : '$kept ${kept == 1 ? 'comic' : 'comics'}, with '
+                      'bookmarks', onTap: () async {
             final ok = await confirmLook(context,
                 title: 'Forget them?',
                 body: 'The comics you left part way in private reading open '
-                    'at the start again.',
+                    'at the start again.'
+                    '${reading.marks.isEmpty ? '' : ' Bookmarks you made in '
+                        'private reading go too.'}',
                 action: 'Forget private places');
             if (ok) ref.read(privateReadingProvider.notifier).forgetAll();
           }),
