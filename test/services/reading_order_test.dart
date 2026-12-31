@@ -34,6 +34,29 @@ SeriesIssue _issue(String id,
 List<String> _ids(Iterable<SeriesIssue> issues) => [for (final i in issues) i.id];
 
 void main() {
+  test('specials LCS puts in a series are called what they are', () {
+    for (final (file, number, name) in [
+      ('Giant-Size X-Men 001 (1975).cbz', '1', 'Giant-Size 1'),
+      ('Marvel/Giant Size X Men.cbr', null, 'Giant-Size'),
+      ('Spider-Man King-Size Special 002.cbz', '2', 'King-Size 2'),
+      ('Batman 80 Page Giant 1.cbz', '1', '80-Page Giant 1'),
+      ('Batman 100-Page Super Spectacular 014.cbz', '14', '100-Page Spectacular 14'),
+      ('Superman Special 001.cbz', '1', 'Special 1'),
+      ('Superman Special (1983).cbz', '', 'Special'),
+      // Annuals, and what LCS has among them under a plain name.
+      ('Spider-Man King-Size Annual 005.cbz', '5', 'Annual 5'),
+      ('Batman 001.cbz', '1', 'Annual 1'),
+      ('Special Forces 001.cbz', '1', 'Annual 1'),
+    ]) {
+      expect(annualNameOf(file, number), name, reason: file);
+    }
+    final all = groupAnnuals([
+      _issue('1', number: '1'),
+      _issue('s', name: 'X-Men Giant-Size 1.cbz', number: '1', annual: true),
+    ]);
+    expect(all.last.nameIn('X-Men'), 'X-Men Giant-Size 1');
+  });
+
   group('reading order, the cases LCS has too', () {
     final cases = jsonDecode(
         File('test/fixtures/reading_order.json').readAsStringSync()) as List;
