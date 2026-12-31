@@ -25,7 +25,7 @@ DART_DEFINES = --dart-define=FLAVOR=personal $(CLOUD_DEFINES) \
 	$(if $(PUSH_API_KEY),--dart-define=PUSH_API_KEY=$(PUSH_API_KEY)) \
 	$(if $(BACKEND_URL),--dart-define=DEFAULT_SERVER_URL=$(BACKEND_URL))
 
-.PHONY: ipad ipad-release ipad-debug iphone iphone-release iphone-debug store-ipad store-ipa dropbox-key mac mac-debug lcs-release-check lcs-trial lcs-release lcs-publish clean devices backend-check backend-deploy unlock check
+.PHONY: ipad ipad-release ipad-debug iphone iphone-release iphone-debug store-ipad store-ipa dropbox-key mac mac-debug lcs-release-check lcs-trial lcs-release lcs-publish clean devices backend-check backend-deploy unlock check pro-tests
 
 ## Install over the existing app instead of `flutter install`, which uninstalls
 ## first and wipes the app's data (server URL, mirror DB, downloads) every time.
@@ -77,6 +77,19 @@ unlock:
 check:
 	flutter analyze --no-fatal-infos
 	flutter test
+
+## Buying Pro against Apple's local test store, in a simulator: no Apple
+## Account, nothing charged (ios/RunnerTests/ProPurchaseTests.swift). Another
+## simulator: make pro-tests SIMULATOR='iPhone 16,OS=18.5'. If purchases hang,
+## try an older iOS: Apple's test store is broken in some iOS 26 and 27 ones.
+SIMULATOR ?= iPhone 16
+pro-tests:
+	$(personal_flavor)
+	flutter build ios --simulator --debug $(DART_DEFINES)
+	xcodebuild test -workspace ios/Runner.xcworkspace -scheme Runner \
+		-destination 'platform=iOS Simulator,name=$(SIMULATOR)' \
+		-only-testing:RunnerTests/ProPurchaseTests \
+		-test-timeouts-enabled YES -maximum-test-execution-time-allowance 180
 
 ## Install release build to iPad over WiFi
 ipad: ipad-release
