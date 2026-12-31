@@ -2520,7 +2520,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               : AppTheme.accent,
           totalPages: pageCount,
           currentPage: state.currentPage,
-          pageUrlBuilder: (p) => client.pageUrl(widget.comicId, p),
+          // LCS makes small pictures of its pages; the Mac asks for those.
+          pageUrlBuilder: isMac
+              ? (p) => ref
+                  .read(activeSourceProvider)
+                  .pageThumbnail(widget.comicId, p)
+              : (p) => client.pageUrl(widget.comicId, p),
           localPagesPath: _localPagesPath,
           bookmarkPages: state.bookmarks.map((b) => b.pageNum).toList(),
           chapters: mergeChapters(

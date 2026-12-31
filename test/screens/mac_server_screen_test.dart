@@ -18,7 +18,10 @@ import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/screens/mac_server_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
-import 'package:comic_reader_app/services/mirror/mirror_database.dart' show NewIssue;
+import 'package:comic_reader_app/services/mirror/mirror_database.dart'
+    show MirrorDatabase, NewIssue;
+import 'package:comic_reader_app/models/sync_response.dart';
+import 'package:drift/native.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/get_spinrack.dart';
 import 'package:comic_reader_app/services/connection_check.dart';
@@ -274,6 +277,7 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
     Map<String, List<NewIssue>> newIssues = const {},
     _Api? api,
     http.Client? connection,
+    Continue? last,
     Map<String, Object> saved = const {macFirstRunDonePref: true},
     Size size = const Size(1000, 1400)}) async {
   SharedPreferences.setMockInitialValues(saved);
@@ -289,6 +293,8 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
       macServerClientProvider.overrideWithValue(mac),
       macServerProvider.overrideWith(() => _FixedStatus(s)),
       reviewCountProvider.overrideWithValue(review),
+      issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
+      continueProvider.overrideWith((ref) => Stream.value(last)),
       allSeriesProvider.overrideWithValue(library),
       newIssuesProvider.overrideWith((ref) => Stream.value(newIssues)),
       apiClientProvider.overrideWithValue(api ?? _Api()),
@@ -1751,6 +1757,81 @@ void main() {
       await t.tap(find.widgetWithText(FilledButton, 'Remove'));
       await t.pumpAndSettle();
       expect(mac.calls, contains('remove /Users/me/Comics'));
+    });
+  });
+
+  group('the comic being read', () {
+    final series = SeriesDetail.fromJson({
+      'id': 's1',
+      'name': 'Saga',
+      'cover_url': '',
+      'issues': [
+        {
+          'id': 'c4', 'name': 'Saga 004.cbz', 'number': '4', 'cover_url': '',
+          'status': 'in_progress', 'current_page': 11, 'total_pages': 24,
+        },
+      ],
+    });
+
+    testWidgets('has a card with its page and Continue', (t) async {
+      await _pump(t, _status(), last: (series: series, issue: series.issues.single));
+      expect(find.text('Keep reading'), findsOneWidget);
+      expect(find.text('Saga #4'), findsOneWidget);
+      expect(find.text('Page 12 of 24'), findsOneWidget);
+      expect(find.text('Continue'), findsOneWidget);
+    });
+
+    testWidgets('none: no card', (t) async {
+      await _pump(t, _status());
+      expect(find.text('Keep reading'), findsNothing);
+      expect(find.text('Continue'), findsNothing);
+    });
+
+    test('is the last one with a page turned, and goes once finished', () async {
+      final db = MirrorDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      Map<String, Object> place(String id, int page, int day) => {
+            'comic_id': id, 'current_page': page, 'total_pages': 20,
+            'updated_at': '2026-12-0${day}T00:00:00Z',
+          };
+      Future<void> sync(List<Map<String, Object>> progress) =>
+          db.applySync(SyncResponse.fromJson({
+            'server_time': 5000,
+            'series': [
+              {
+                'id': 's1', 'name': 'Saga', 'cover_url': '',
+                'issues': [
+                  for (final n in [1, 2, 3])
+                    {'id': 'c$n', 'name': 'Saga $n.cbz', 'number': '$n', 'cover_url': '', 'status': 'unread'},
+                ],
+              }
+            ],
+            'progress': progress,
+            'series_ids': ['s1'],
+            'progress_ids': [for (final p in progress) p['comic_id']],
+          }));
+      await sync([place('c1', 4, 1), place('c2', 9, 2), place('c3', 0, 3)]);
+      final c = ProviderContainer(overrides: [
+        mirrorDbProvider.overrideWithValue(db),
+        macNoFoldersProvider.overrideWithValue(false),
+      ]);
+      addTearDown(c.dispose);
+      final seen = <String?>[];
+      c.listen(continueProvider, (_, v) => seen.add(v.value?.issue.id),
+          fireImmediately: true);
+      Future<void> until(String? id) async {
+        for (var i = 0; i < 100 && (seen.isEmpty || seen.last != id); i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        expect(seen.last, id);
+      }
+
+      await until('c2');
+      expect(c.read(continueProvider).value!.issue.currentPage, 9);
+      await sync([place('c1', 4, 1), place('c2', 20, 4)]);
+      await until('c1');
+      await sync([place('c1', 20, 5), place('c2', 20, 4)]);
+      await until(null);
     });
   });
 }

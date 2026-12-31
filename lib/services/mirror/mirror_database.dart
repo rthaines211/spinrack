@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:path/path.dart' as p;
 
 import '../../config/platform.dart';
 
@@ -13,6 +14,7 @@ import '../../models/series.dart';
 import '../../models/sync_response.dart';
 import '../library_search.dart' show IssueText;
 import '../reading_order.dart';
+import 'mirror_rescue.dart';
 
 part 'mirror_database.g.dart';
 
@@ -172,11 +174,28 @@ String serverTimestamp(DateTime t) {
 class MirrorDatabase extends _$MirrorDatabase {
   MirrorDatabase(super.e);
 
-  factory MirrorDatabase.open(String sourceId) =>
-      MirrorDatabase(driftDatabase(
-          name: 'mirror_$sourceId',
-          // drift_flutter defaults to the documents directory (~/Documents on the Mac).
+  factory MirrorDatabase.open(String sourceId) {
+    final name = 'mirror_$sourceId';
+    if (!isMac) {
+      return MirrorDatabase(driftDatabase(
+          name: name,
+          // drift_flutter defaults to the documents directory.
           native: const DriftNativeOptions(databaseDirectory: appDataDirectory)));
+    }
+    // LCS's server has everything in its mirror but the bookmarks, so a damaged
+    // one is made again. Other sources keep reading places only there.
+    late final MirrorDatabase db;
+    return db = MirrorDatabase(driftDatabase(
+        name: name,
+        native: DriftNativeOptions(databasePath: () async {
+          final path = p.join((await appDataDirectory()).path, '$name.sqlite');
+          db._rescued = await setAsideIfDamaged(path);
+          return path;
+        })));
+  }
+
+  /// Bookmarks out of a damaged file, for the new one.
+  List<Map<String, Object?>> _rescued = const [];
 
   @override
   int get schemaVersion => 9;
@@ -238,6 +257,17 @@ class MirrorDatabase extends _$MirrorDatabase {
           if (from < 9) {
             await m.createTable(bookmarkRows);
           }
+        },
+        beforeOpen: (_) async {
+          for (final r in _rescued) {
+            await customInsert(
+                'INSERT OR IGNORE INTO bookmark_rows '
+                '(comic_id, page_num, note, created_at) VALUES (?, ?, ?, ?)',
+                variables: [
+                  for (final c in rescuedBookmarkColumns) Variable(r[c]),
+                ]);
+          }
+          _rescued = const [];
         },
       );
 

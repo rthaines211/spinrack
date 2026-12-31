@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import '../config/app_theme.dart';
+import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/cache_providers.dart';
@@ -17,6 +18,7 @@ import 'look_controls.dart';
 import 'look_theme.dart';
 import 'metadata_edit_sheet.dart';
 import 'rename_preview_sheet.dart';
+import 'shop_dialog.dart';
 
 /// Shows the long-press action sheet for an issue (mark read/unread, rename).
 void showIssueActionSheet({
@@ -612,7 +614,7 @@ void _askNewName(
       onSave: onSave);
   lookOn(context)
       ? showLookSheet<void>(context, box)
-      : showDialog<void>(context: context, builder: box);
+      : showBox<void>(context, builder: box);
 }
 
 class _NewName extends StatefulWidget {
@@ -706,12 +708,9 @@ class _NewNameState extends State<_NewName> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text('Cancel', style: TextStyle(color: s.t2)),
+          child: Text('Cancel', style: isMac ? null : TextStyle(color: s.t2)),
         ),
-        TextButton(
-          onPressed: _save,
-          child: Text('Save', style: TextStyle(color: widget.accent)),
-        ),
+        boxAction('Save', _save, style: TextStyle(color: widget.accent)),
       ],
     );
   }

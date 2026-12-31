@@ -4,31 +4,57 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/list_colors.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
+import '../config/shop_colors.dart';
+import '../config/shop_theme.dart';
 import 'desktop_sidebar.dart';
 
 /// A dialog in the middle of the Mac's page. The middle of the window looks
 /// off to the left, because the sidebar takes that side of it (not in first
-/// run, which has none).
-Future<T?> showShopDialog<T>(BuildContext context, {required WidgetBuilder builder}) =>
+/// run, which has none). [overWindow] is for one over a page or panel that covers
+/// the sidebar. Its buttons look like `ShopButton`s; not with [plain], for what
+/// has its own.
+Future<T?> showShopDialog<T>(BuildContext context,
+        {required WidgetBuilder builder,
+        bool overWindow = false,
+        bool plain = false}) =>
     showDialog<T>(
       context: context,
       builder: (_) => Consumer(
         builder: (context, ref, _) => Padding(
           padding: EdgeInsets.only(
-              left: isMac && macInkWidth.value != null
+              left: isMac && !overWindow && macInkWidth.value != null
                   ? macSidebarWidth(context, ref)
                   : 0),
-          // Not the outer context: the dialog's own, so it can pop itself.
-          child: Builder(builder: builder),
+          child: Theme(
+            data: shopTheme(Theme.of(context), ShopColors.watch(ref, context),
+                buttons: !plain),
+            // Not the outer context: the dialog's own, so it can pop itself.
+            child: Builder(builder: builder),
+          ),
         ),
       ),
     );
+
+/// A box that the iPad's old look has too: [showDialog] there, in LCS's own look
+/// on the Mac.
+Future<T?> showBox<T>(BuildContext context, {required WidgetBuilder builder}) =>
+    isMac
+        ? showShopDialog<T>(context, builder: builder, overWindow: true)
+        : showDialog<T>(context: context, builder: builder);
+
+/// The button that does what a [showBox] asks for: LCS's main one on the Mac.
+Widget boxAction(String label, VoidCallback onPressed, {TextStyle? style}) =>
+    isMac
+        ? FilledButton(onPressed: onPressed, child: Text(label))
+        : TextButton(
+            onPressed: onPressed, child: Text(label, style: style));
 
 /// [child] on a card of its own, for what the iPad shows as a bottom sheet.
 Future<T?> showShopPanel<T>(BuildContext context,
         {required Widget child, double width = 480}) =>
     showShopDialog<T>(
       context,
+      plain: true,
       builder: (context) => Dialog(
         backgroundColor: context.scheme.s1,
         clipBehavior: Clip.antiAlias,
