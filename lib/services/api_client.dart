@@ -977,6 +977,31 @@ class ApiClient {
         .toList();
   }
 
+  /// The latest renames that can be undone, or null. Null too from an LCS that
+  /// can't undo any.
+  Future<({int id, int count})?> lastRenames() async {
+    final response = await _request(method: 'GET', path: '/renames/last');
+    if (response.statusCode != 200) return null;
+    final batch = (jsonDecode(response.body) as Map<String, dynamic>)['batch'];
+    if (batch is! Map<String, dynamic>) return null;
+    return (id: batch['id'] as int, count: batch['count'] as int);
+  }
+
+  /// Puts the old names of [batch] back. Returns how many, and a line for each
+  /// that couldn't be.
+  Future<({int undone, List<String> errors})> undoRenames(int batch) async {
+    final response = await _request(
+        method: 'POST', path: '/renames/undo', body: {'id': batch});
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      undone: data['undone'] as int,
+      errors: (data['errors'] as List<dynamic>).cast<String>(),
+    );
+  }
+
   Future<Map<String, String>> fetchRenameTemplates() async {
     final data =
         await _get('/rename-templates') as Map<String, dynamic>;

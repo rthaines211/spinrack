@@ -70,9 +70,17 @@ class _RequestLog {
   final List<String> urls = [];
 }
 
-Widget _buildSheet({required _RequestLog log}) {
+Widget _buildSheet({required _RequestLog log, int? undoable, String? undo, bool open = false}) {
   final mockClient = MockClient((req) async {
-    log.urls.add(req.url.toString());
+    log.urls.add('${req.url} ${req.body}');
+    if (req.url.path == '/renames/last') {
+      return undoable == null
+          ? http.Response('404 page not found', 404)
+          : http.Response('{"batch":{"id":7,"count":$undoable}}', 200);
+    }
+    if (req.url.path == '/renames/undo') {
+      return http.Response(undo!, undo.contains('error"') ? 409 : 200);
+    }
     if (req.url.queryParameters['dry_run'] == '1') {
       return _dryRunResponse();
     }
@@ -93,10 +101,16 @@ Widget _buildSheet({required _RequestLog log}) {
     ],
     child: MaterialApp(
       home: Scaffold(
-        body: RenamePreviewSheet(
-          seriesId: 's1',
-          accent: Colors.blue,
-        ),
+        body: open
+            ? Builder(
+                builder: (context) => TextButton(
+                    onPressed: () => showModalBottomSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        builder: (_) => const RenamePreviewSheet(
+                            seriesId: 's1', accent: Colors.blue)),
+                    child: const Text('Open')))
+            : const RenamePreviewSheet(seriesId: 's1', accent: Colors.blue),
       ),
     ),
   );
@@ -147,5 +161,45 @@ void main() {
     final nonDryRequests = log.urls.where((u) =>
         u.contains('apply-template') && !u.contains('dry_run=1'));
     expect(nonDryRequests, isNotEmpty);
+  });
+
+  group('undo', () {
+    Future<_RequestLog> apply(WidgetTester tester,
+        {int? undoable, String? undo}) async {
+      final log = _RequestLog();
+      await tester.pumpWidget(_buildSheet(
+          log: log, undoable: undoable, undo: undo, open: true));
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Apply 1 rename'));
+      await tester.pumpAndSettle();
+      expect(find.text('Renamed 1 files, skipped 1'), findsOneWidget);
+      return log;
+    }
+
+    testWidgets('puts the old names back', (tester) async {
+      final log = await apply(tester,
+          undoable: 1, undo: '{"undone":1,"errors":[]}');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(log.urls.last, endsWith('/renames/undo {"id":7}'));
+      expect(find.text('1 file has its old name back'), findsOneWidget);
+    });
+
+    testWidgets('says why it could not', (tester) async {
+      await apply(tester, undoable: 1, undo: '{"error":"undone already"}');
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(find.text('Undone already'), findsOneWidget);
+    });
+
+    testWidgets('is not offered by an older LCS, or for another rename',
+        (tester) async {
+      await apply(tester);
+      expect(find.text('Undo'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await apply(tester, undoable: 3);
+      expect(find.text('Undo'), findsNothing);
+    });
   });
 }
