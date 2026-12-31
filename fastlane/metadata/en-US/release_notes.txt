@@ -1,14 +1,14 @@
-SpinRack has a new look.
-
-Covers come first. Read opens on the comic you're in the middle of, as big as it fits, and every page takes a stripe of color from its cover. The Library, series pages, reader, queues, downloads and settings are redrawn to match. Pick white, dark or sepia, or let it follow your device.
-
-More ways to bring your comics, no server needed:
-• Import PDF and CBR files, not only CBZ
-• Import from Dropbox, Google Drive, OneDrive or iCloud Drive through the Files app
-• Import a whole folder at once, where your cloud allows it
-
-On iPad: read two pages side by side. Hold it sideways, tap Aa and pick Two Pages.
+SpinRack now cleans up your pages. It trims empty borders and sharpens blurry scans as you read, free for everyone. Your files aren't changed, and you can turn it off under Aa.
 
 Also new:
-• The Library and series pages show who made a comic, when it came out and its genres
-• With Pro, Stats draws your week as a comic page, a panel for each day you read
+• Browse your Dropbox inside SpinRack
+• Open comic ePUB files
+• Find annuals in their own tab inside a series
+• Works on iOS 17 and iPadOS 17 or later
+
+New in SpinRack Pro:
+• Lock any series behind Face ID, Touch ID or your passcode
+• Read privately, with no history or stats
+• Widgets for your Home Screen and Lock Screen
+
+Pro is one purchase, never a subscription. If you already have it, these are yours.
