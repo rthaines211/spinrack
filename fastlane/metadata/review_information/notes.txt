@@ -1,13 +1,14 @@
 1. Sign-in: SpinRack has no accounts of its own. To try a server, tap Connect a server, keep Komga selected, enter the demo details below and tap Connect. Then tap a series and an issue.
 2. No server needed: on the first screen, tap Try a sample comic, or Import comics from Files (.cbz, .cbr, .pdf, .epub).
 3. Content: this is a reader for people's own comic files and servers. It includes and sells no comics, except one free sample (CC BY).
-4. In-app purchase: "SpinRack Pro", one-time, non-consumable ($12.99). On iPhone: More > SpinRack Pro. On iPad: Settings > SpinRack Pro. Restore purchases is on that page. Reading, importing and progress sync are free.
+4. In-app purchase: "SpinRack Pro", one-time, non-consumable ($12.99). On iPhone: More > SpinRack Pro. On iPad: Settings > SpinRack Pro. Restore purchases is on that page. Reading, importing, and progress sync with Komga, Kavita and LCS are free.
 5. Privacy and network: no data is collected, with no analytics, ads or tracking. App Transport Security allows arbitrary loads because people type in their own servers, usually at home and often plain HTTP. The only other service is Dropbox, over HTTPS, if the user signs in.
 
 DEMO SERVER (read-only account, public-domain and CC BY comics; login also in Sign-In Information)
 - Address: TODO_DEMO_SERVER_URL
 - Username: TODO_DEMO_USERNAME
 - Password: TODO_DEMO_PASSWORD
+- Series with annuals: TODO_DEMO_ANNUALS_SERIES
 - For OPDS, add /opds/v1.2/catalog to the address. Same login.
 
 NEW IN 1.3 (in the reader, swipe up for the controls)
@@ -16,9 +17,11 @@ NEW IN 1.3 (in the reader, swipe up for the controls)
 - Locked series (Pro): open a series, then ... > Lock with Face ID. The passcode works too. The app only learns yes or no.
 - Private reading (Pro): the reader's More menu > Read privately. Nothing goes in history or stats.
 - Widgets (Pro): add them from the Home Screen or Lock Screen. Without Pro they show an example.
-- Also comic ePUB files, a tab for annuals, and iOS 17 as the minimum.
+- Comic ePUB files (free): Import comics from Files, then pick an .epub.
+- Annuals (free): a series that has annuals shows them in a tab beside Issues. The demo server has one, named above.
+- Works on iOS 17 and iPadOS 17 or later.
 
 THE REST
 - Pro also has offline downloads, guided zoom, page curl, more than one server or cloud drive, and reading stats. Free to try: guided zoom in three comics (Aa > ZOOM > Panels), page curl in one (Aa > More reader settings > Page turn), and three downloads.
 - Volume buttons (2.5.9): turning pages with them is off by default (Aa > More reader settings > Volume keys) and works only while a comic is open.
-- Camera, optional: only for Connect a server > LCS > Scan the code in LCS, our free server for a home computer. No picture is saved or sent.
+- Camera, optional: only for Connect a server > LCS > Scan the code in LCS, our free server for a home computer. It reads the server's address, and its password if the code includes one. No picture is saved or sent.
