@@ -16,6 +16,7 @@ import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/providers.dart';
 import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/api_error.dart';
@@ -23,6 +24,8 @@ import '../services/library_search.dart' show foldText;
 import 'accept_likely.dart';
 import 'data_file_problem.dart';
 import 'issues_table.dart';
+import 'mac_changes.dart';
+import 'mark_with_undo.dart';
 import 'match_key_form.dart';
 import 'match_picker.dart';
 import 'shop_parts.dart';
@@ -38,14 +41,23 @@ class MacInbox extends ConsumerStatefulWidget {
   ConsumerState<MacInbox> createState() => _MacInboxState();
 }
 
+enum _View {
+  inbox('Inbox'),
+  matched('Matched by LCS'),
+  aside('Set Aside');
+
+  final String title;
+  const _View(this.title);
+}
+
 class _MacInboxState extends ConsumerState<MacInbox> {
   String? _id;
 
   /// Where the chosen one stood, so the one after it is next.
   int _at = 0;
 
-  /// Showing what LCS matched by itself instead.
-  bool _matched = false;
+  /// What shows: the Inbox, or one of its other lists.
+  _View _view = _View.inbox;
 
   /// Has the keyboard while nobody types.
   final _keys = FocusNode(debugLabel: 'Inbox', skipTraversal: true);
@@ -136,7 +148,7 @@ class _MacInboxState extends ConsumerState<MacInbox> {
     if (e is KeyUpEvent ||
         st == null ||
         st.problem == 'key' ||
-        _matched ||
+        _view != _View.inbox ||
         ref.read(navigationProvider) != NavDestination.review ||
         board.isMetaPressed ||
         board.isControlPressed ||
@@ -204,7 +216,7 @@ class _MacInboxState extends ConsumerState<MacInbox> {
           !ref.read(reviewQueueProvider).isLoading) {
         _reload();
         ref.invalidate(matchedByItselfProvider);
-        if (_matched) setState(() => _matched = false);
+        if (_view != _View.inbox) setState(() => _view = _View.inbox);
       }
       if (next == NavDestination.review && prev != next) {
         if (_find.text.isNotEmpty) _clearFind();
@@ -244,35 +256,52 @@ class _MacInboxState extends ConsumerState<MacInbox> {
                 child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      ShopHeading(_matched ? 'Matched by LCS' : 'Inbox',
-                          size: 21),
+                      ShopHeading(_view.title, size: 21),
                       const SizedBox(height: 4),
                       Text(
-                        _matched
-                            ? 'LCS picked these by itself. Look at the cover '
-                                'and the year.'
-                            : st == null
-                                ? ''
-                                : _summary(st),
+                        switch (_view) {
+                          _View.matched => 'LCS picked these by itself. Look '
+                              'at the cover and the year.',
+                          _View.aside => 'You said these have no match. '
+                              'Return one to look at it again.',
+                          _View.inbox => st == null ? '' : _summary(st),
+                        },
                         style:
                             TextStyle(fontSize: 13, height: 1.35, color: c.t2),
                       ),
                     ]),
               ),
               // One is as quick to accept in the list.
-              if (likely.length > 1 && !_matched) ...[
+              if (likely.length > 1 && _view == _View.inbox) ...[
                 const SizedBox(width: 12),
                 ShopButton('Accept ${likely.length} Likely Matches…',
                     onPressed: () => showAcceptLikely(context, likely)),
               ],
               const SizedBox(width: 12),
-              ShopButton(_matched ? 'Back to Inbox' : 'Matched by LCS',
-                  onPressed: () => setState(() => _matched = !_matched)),
+              if (_view != _View.inbox)
+                ShopButton('Back to Inbox',
+                    onPressed: () => setState(() => _view = _View.inbox))
+              else
+                ShopButton('Matched by LCS',
+                    onPressed: () => setState(() => _view = _View.matched)),
             ]),
+            if (_view == _View.inbox) ...[
+              const SizedBox(height: 8),
+              Wrap(spacing: 16, runSpacing: 4, children: [
+                if (st != null && st.setAside > 0)
+                  ShopLink('Set aside, ${st.setAside}', onTap: () {
+                    ref.invalidate(setAsideProvider);
+                    setState(() => _view = _View.aside);
+                  }),
+                ShopLink('Recent changes', onTap: () => openMacChanges(context)),
+              ]),
+            ],
             const SizedBox(height: 16),
             Expanded(
-              child: _matched
+              child: _view == _View.matched
                   ? const _MatchedList()
+                  : _view == _View.aside
+                  ? const _SetAsideList()
                   : st?.problem == 'key'
                   ? _OnCard(
                       child: MatchKeyForm(
@@ -310,6 +339,13 @@ class _MacInboxState extends ConsumerState<MacInbox> {
 
   String _summary(ReviewQueueState st) {
     final n = _waiting(st).length;
+    final run = ref.watch(matchingNowProvider).value ?? st.matching;
+    if (run != null) {
+      return [
+        'Matched ${run.done} of ${run.total} series.',
+        if (n > 0) '$n ${n == 1 ? 'needs' : 'need'} you so far.',
+      ].join(' ');
+    }
     final waiting = st.waiting == 0
         ? ''
         : ' ${_lookingUp(st.waiting)}';
@@ -575,6 +611,110 @@ class _MatchedList extends ConsumerWidget {
       itemCount: items.length,
       itemBuilder: (_, i) =>
           _MatchedRow(items[i], key: ValueKey(items[i].seriesId)),
+    );
+  }
+}
+
+/// The series someone said have no match, each with the way back.
+class _SetAsideList extends ConsumerStatefulWidget {
+  const _SetAsideList();
+
+  @override
+  ConsumerState<_SetAsideList> createState() => _SetAsideListState();
+}
+
+class _SetAsideListState extends ConsumerState<_SetAsideList> {
+  String? _busy;
+
+  Future<void> _return(SetAsideItem item) async {
+    if (_busy != null) return;
+    setState(() => _busy = item.seriesId);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final sync = ref.read(syncEngineProvider);
+    try {
+      await ref.read(apiClientProvider).resetMatch(item.seriesId);
+      sayDone(messenger, '${item.name} is in the Inbox again.');
+    } catch (e) {
+      sayDone(messenger, "That didn't work. ${apiErrorText(e)}");
+    }
+    sync?.sync().ignore();
+    if (!mounted) return;
+    ref.invalidate(setAsideProvider);
+    ref.read(reviewQueueProvider.notifier).reload().ignore();
+    setState(() => _busy = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ShopColors.watch(ref, context);
+    final source = ref.watch(activeSourceProvider);
+    final covers = ref.watch(coversDirProvider);
+    final list = ref.watch(setAsideProvider);
+    final quiet = TextStyle(fontSize: 13, color: c.t2);
+    final items = list.value;
+    if (list.hasError || items == null || items.isEmpty) {
+      return Center(
+        child: Text(
+            list.hasError
+                ? apiErrorText(list.error!)
+                : items == null
+                    ? ''
+                    : 'Nothing is set aside.',
+            style: quiet),
+      );
+    }
+    return ListView.builder(
+      itemCount: items.length,
+      itemBuilder: (_, i) {
+        final item = items[i];
+        return Padding(
+          key: ValueKey(item.seriesId),
+          padding: const EdgeInsets.only(bottom: 8, right: 12),
+          child: ShopCard(
+            padding: const EdgeInsets.all(10),
+            child: Row(children: [
+              ShelfCover(
+                width: 40,
+                file: covers == null
+                    ? null
+                    : FileImage(File(p.join(covers, '${item.seriesId}.jpg'))),
+                url: item.localCoverUrl.isEmpty
+                    ? ''
+                    : '${source.baseUrl}${item.localCoverUrl}',
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(item.name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontSize: 13,
+                              height: 1.25,
+                              fontWeight: FontWeight.w600,
+                              color: c.tx)),
+                      const SizedBox(height: 2),
+                      Text(
+                          [
+                            if (item.year > 0) '${item.year}',
+                            '${item.issueCount} '
+                                '${item.issueCount == 1 ? 'issue' : 'issues'}',
+                          ].join(', '),
+                          style: quiet),
+                    ]),
+              ),
+              const SizedBox(width: 12),
+              Semantics(
+                label: item.name,
+                child: ShopButton('Return to Inbox',
+                    onPressed: _busy == null ? () => _return(item) : null),
+              ),
+            ]),
+          ),
+        );
+      },
     );
   }
 }

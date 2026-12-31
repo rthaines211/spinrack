@@ -1627,6 +1627,8 @@ class LookIssueMenu extends ConsumerWidget {
               LookFact(label, splitCreators(names!).join(', ')),
           if (issue.characters.isNotEmpty)
             LookFact('Characters', issue.characters.join(', ')),
+          if (issue.teams.isNotEmpty)
+            LookFact('Teams', issue.teams.join(', ')),
           const SizedBox(height: 8),
           const LookRule(),
           if (onPrivate case final open?)

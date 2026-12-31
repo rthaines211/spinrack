@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,9 +10,12 @@ import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../providers/collection_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/providers.dart';
 import '../screens/mac_settings_screen.dart';
+import '../services/api_client.dart';
 import 'lcs_mark.dart';
 import 'mac_licenses.dart';
+import 'mark_with_undo.dart';
 import 'privacy_sheet.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -65,6 +69,29 @@ const diagnosticsHold =
     'not your password or ComicVine key. Reports on GitHub are public.';
 
 bool _aboutOpen = false;
+
+/// Asks where to save the library as a table and saves it there. `savePage` of
+/// the reader's channel takes any file.
+Future<void> saveLibraryTable(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final bytes = await container.read(apiClientProvider).fetchLibraryTable();
+    final day = clock.now().toIso8601String().substring(0, 10);
+    final saved = await const MethodChannel('app.spinrack/reader')
+        .invokeMethod<bool>(
+            'savePage', {'bytes': bytes, 'name': 'LCS Library $day.xlsx'});
+    if (saved == true) sayDone(messenger, 'Saved your library as a table.');
+  } catch (e) {
+    sayDone(
+        messenger,
+        switch (e) {
+          PlatformException(message: final m?) => m,
+          ApiException(statusCode: 404) => 'This LCS server is too old for that.',
+          _ => "Couldn't save the table. Try again.",
+        });
+  }
+}
 
 /// The version, updates, reporting a problem, and the texts.
 Future<void> openMacAbout(BuildContext context) async {

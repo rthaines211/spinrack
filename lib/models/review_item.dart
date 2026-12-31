@@ -195,6 +195,138 @@ class MatchedItem {
         parentName = j['parent_name'] as String? ?? '';
 }
 
+/// A series a person said has no match.
+class SetAsideItem {
+  final String seriesId, name, localCoverUrl;
+
+  /// See [MatchedItem.year].
+  final int year;
+  final int issueCount;
+
+  SetAsideItem.fromJson(Map<String, dynamic> j)
+      : seriesId = j['series_id'] as String? ?? '',
+        name = j['name'] as String? ?? '',
+        localCoverUrl = j['local_cover_url'] as String? ?? '',
+        year = (j['year'] as num?)?.toInt() ?? 0,
+        issueCount = (j['issue_count'] as num?)?.toInt() ?? 0;
+}
+
+/// How far a run through the matching data file is.
+typedef MatchingNow = ({int done, int total});
+
+MatchingNow? matchingFrom(Object? j) => j is Map && j['total'] is num
+    ? (
+        done: (j['done'] as num?)?.toInt() ?? 0,
+        total: (j['total'] as num).toInt(),
+      )
+    : null;
+
+/// One of the last changes to a match, or to the details of several series.
+class LibraryChange {
+  final int id;
+  final DateTime at;
+
+  /// No person did it.
+  final bool byLcs;
+
+  /// The series a match is of; empty when it's about several series' details.
+  final String seriesId, name, localCoverUrl;
+
+  /// 'open', 'matched', 'skipped' or 'collection', and what to when matched.
+  final String wasState, nowState;
+  final VolumeHit? was, now;
+
+  /// How many series got other details, and which.
+  final int series;
+  final Map<String, String> fields;
+
+  final bool undone, canUndo;
+
+  bool get isDetails => seriesId.isEmpty;
+
+  LibraryChange.fromJson(Map<String, dynamic> j)
+      : id = (j['id'] as num).toInt(),
+        at = DateTime.fromMillisecondsSinceEpoch((j['at'] as num).toInt()),
+        byLcs = j['by_lcs'] == true,
+        seriesId = j['series_id'] as String? ?? '',
+        name = j['name'] as String? ?? '',
+        localCoverUrl = j['local_cover_url'] as String? ?? '',
+        wasState = _state(j['was']),
+        nowState = _state(j['now']),
+        was = _match(j['was']),
+        now = _match(j['now']),
+        series = (j['series'] as num?)?.toInt() ?? 0,
+        fields = {
+          for (final MapEntry(:key, :value)
+              in (j['fields'] as Map<String, dynamic>? ?? const {}).entries)
+            key: '$value',
+        },
+        undone = j['undone'] == true,
+        canUndo = j['can_undo'] == true;
+
+  static String _state(Object? j) =>
+      j is Map ? j['state'] as String? ?? 'open' : 'open';
+  static VolumeHit? _match(Object? j) => j is Map && j['match'] is Map
+      ? VolumeHit.fromJson((j['match'] as Map).cast<String, dynamic>())
+      : null;
+
+  static String _said(String state, VolumeHit? m) => switch (state) {
+        'matched' => m == null || m.name.isEmpty ? 'a match' : m.label,
+        'skipped' => 'No Match',
+        'collection' => 'separate books',
+        _ => 'not decided',
+      };
+
+  static const _fieldNames = {
+    'publisher': 'Publisher',
+    'writer': 'Writer',
+    'penciller': 'Artist',
+    'genres': 'Genres',
+  };
+
+  /// What it's about.
+  String get title => isDetails
+      ? 'Details of $series series'
+      : name;
+
+  /// What it was and what it became.
+  String get line => isDetails
+      ? [
+          for (final MapEntry(:key, :value) in fields.entries)
+            '${_fieldNames[key] ?? key}: ${value.isEmpty ? 'none' : value}',
+        ].join(', ')
+      : 'From ${_said(wasState, was)} to ${_said(nowState, now)}';
+}
+
+/// What the library doesn't say about its comics.
+class MissingDetails {
+  /// Series, by id and name.
+  final List<({String id, String name})> publisher, year;
+
+  /// Comics without a number, in a series that has more of them.
+  final List<({String id, String file, String seriesId, String series})> number;
+
+  bool get isEmpty => publisher.isEmpty && year.isEmpty && number.isEmpty;
+
+  MissingDetails.fromJson(Map<String, dynamic> j)
+      : publisher = _series(j['publisher']),
+        year = _series(j['year']),
+        number = [
+          for (final n in j['number'] as List? ?? const [])
+            (
+              id: n['id'] as String,
+              file: n['file'] as String? ?? '',
+              seriesId: n['series_id'] as String? ?? '',
+              series: n['series'] as String? ?? '',
+            ),
+        ];
+
+  static List<({String id, String name})> _series(Object? list) => [
+        for (final s in list as List? ?? const [])
+          (id: s['id'] as String, name: s['name'] as String? ?? ''),
+      ];
+}
+
 /// Where a series' details come from.
 class DetailSources {
   /// The match's page; empty without a match.
