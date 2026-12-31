@@ -240,8 +240,8 @@ void main() {
 
     expect(outcomes, [
       (fileName: 'Saga 001.cbz', problem: null),
-      (fileName: 'Bad.cbz', problem: 'Not a CBZ, CBR, PDF or ePUB file.'),
-      (fileName: 'Saga 001.cbz', problem: 'Already imported.'),
+      (fileName: 'Bad.cbz', problem: importProblem(LocalImportError.notAZip)),
+      (fileName: 'Saga 001.cbz', problem: importProblem(LocalImportError.alreadyImported)),
     ]);
     expect(seen.first, (done: 0, total: 3));
     expect(seen.last, isNull);
@@ -395,7 +395,7 @@ void main() {
           until: shows(find.text('Imported 1 of 2')));
 
       expect(find.text('Imported 1 of 2'), findsOneWidget);
-      expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
+      expect(find.text('Notes.cbz: ${importProblem(LocalImportError.noImages)}'), findsOneWidget);
       await t.tap(find.text('OK'));
       await settle(t, until: shows(find.text('Saga')));
       expect(find.text('Saga'), findsOneWidget);
@@ -461,9 +461,9 @@ void main() {
                         : const Scaffold(body: Text('shell'))))));
     await t.tap(find.text('Import comics from Files'));
     await choose(t, 'Choose comics',
-        until: shows(find.text('Notes.cbz: No pages found in it.')));
+        until: shows(find.text('Notes.cbz: ${importProblem(LocalImportError.noImages)}')));
     expect(find.text('shell'), findsOneWidget);
-    expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
+    expect(find.text('Notes.cbz: ${importProblem(LocalImportError.noImages)}'), findsOneWidget);
   });
 
   group('one comic opens', () {
@@ -663,7 +663,7 @@ void main() {
     final c = await container(picked: [good, bad]);
     await c.read(docsDirProvider.future);
     final outcomes = (await c.read(localImportProvider.notifier).pickAndImport())!.outcomes;
-    expect(outcomes.map((o) => o.problem), [null, 'Not a CBZ, CBR, PDF or ePUB file.']);
+    expect(outcomes.map((o) => o.problem), [null, importProblem(LocalImportError.notAZip)]);
     expect(Directory(p.join(tmp.path, 'fetched')).listSync(), isEmpty);
     expect(File(good).existsSync(), true);
     expect(File(bad).existsSync(), true);
@@ -684,7 +684,7 @@ void main() {
       final report = (await c.read(localImportProvider.notifier).pickAndImport())!;
       expect(report.outcomes, [
         (fileName: 'Saga 001.cbz', problem: null),
-        (fileName: 'Saga 002.cbz', problem: "Files couldn't open it."),
+        (fileName: 'Saga 002.cbz', problem: "Files couldn't open it. Check that it has finished downloading, then try again."),
       ]);
       expect(files.fetched, ['Saga 001.cbz', 'Saga 001.cbz', 'Saga 002.cbz']);
       expect((report.ended, report.notTried), (null, 0));
@@ -752,7 +752,7 @@ void main() {
       final import = c.read(localImportProvider.notifier);
       await import.pickAndImport();
       final again = (await import.pickAndImport())!;
-      expect(again.outcomes.single.problem, 'Already imported.');
+      expect(again.outcomes.single.problem, importProblem(LocalImportError.alreadyImported));
       expect(files.fetched, ['Saga 001.cbz']);
     });
   });
@@ -888,13 +888,13 @@ void main() {
       expect(await stop, true);
       showImportReport(
           const ImportReport(
-              outcomes: [(fileName: 'a.cbz', problem: 'No pages found in it.')]),
+              outcomes: [(fileName: 'a.cbz', problem: 'It is empty.')]),
           ScaffoldMessenger.of(context),
           context,
           look: true);
       await t.pumpAndSettle();
       expect(find.byType(LookSheet), findsOneWidget);
-      expect(find.text('a.cbz: No pages found in it.'), findsOneWidget);
+      expect(find.text('a.cbz: It is empty.'), findsOneWidget);
     });
 
     for (final (report, text) in [

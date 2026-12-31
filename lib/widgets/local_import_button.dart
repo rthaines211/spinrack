@@ -17,6 +17,7 @@ import 'desktop_series_detail.dart' show openSeriesIssue;
 import 'focus_tap.dart';
 import 'import_sheet.dart';
 import 'look_controls.dart';
+import 'look_parts.dart';
 
 /// Opens the comic just imported as [fileName], when the Library is what shows
 /// (someone who went on to something else is left there) and its series isn't
@@ -111,8 +112,12 @@ class LocalImportButton extends ConsumerWidget {
   /// The one-step entry from onboarding, Servers and a server's Library: see
   /// [LocalImportNotifier.pickAndImport].
   final bool intoLocal;
+
+  /// Look D, [intoLocal]: the page's main button.
+  final bool main;
   const LocalImportButton(
       {super.key,
+      this.main = false,
       this.compact = false,
       this.named = false,
       this.intoLocal = false});
@@ -287,6 +292,13 @@ class LocalImportButton extends ConsumerWidget {
                     value: pdf == null ? null : pdf.page / pdf.pages))
             : Icon(Icons.add, color: accent),
       );
+    }
+    if (main && ref.watch(newLookProvider)) {
+      return LookButton(
+          label: label,
+          colors: highlightStripe(ref),
+          icon: Icons.folder_open_rounded,
+          onTap: onPressed);
     }
     if (intoLocal && ref.watch(newLookProvider)) {
       return LookPlainButton(label,

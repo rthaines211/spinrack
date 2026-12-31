@@ -282,7 +282,15 @@ void main() {
       int? status = 401;
       await _pump(t, (_, _) async => status, gutter: false);
       await fill(t, 'komga.example.com');
-      expect(find.textContaining('Check the address and your login'),
+      expect(find.textContaining("didn't accept that username and password"),
+          findsOneWidget);
+      expect(find.text('Try http'), findsNothing);
+      status = 404;
+      await fill(t, 'komga.example.com');
+      expect(find.textContaining("it isn't Komga"), findsOneWidget);
+      status = 502;
+      await fill(t, 'komga.example.com');
+      expect(find.textContaining('answered with an error (502)'),
           findsOneWidget);
       expect(find.text('Try http'), findsNothing);
       status = null;

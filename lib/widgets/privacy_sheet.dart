@@ -22,6 +22,9 @@ const privacyPolicyText =
     'SpinRack does not send your page to your server. If the comic is on a '
     'server or in a cloud drive, its pages still come from there, so that '
     'service can see that they were asked for.\n\n'
+    "Send feedback in Settings opens a form or an email with SpinRack's "
+    'version, your device and iOS version, and the kind of library you use '
+    'filled in. It shows them first, and nothing is sent until you send it.\n\n'
     'Questions or problems: open an issue at '
     'https://github.com/rthaines211/spinrack/issues';
 

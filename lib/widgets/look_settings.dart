@@ -44,6 +44,7 @@ import '../services/device_lock.dart';
 import '../services/review_prompt.dart';
 import 'focus_tap.dart';
 import 'look_controls.dart';
+import 'look_help.dart';
 import 'look_library.dart' show lookMargin;
 import 'look_motion.dart';
 import 'look_parts.dart';
@@ -364,6 +365,7 @@ class LookSettingsPage extends ConsumerWidget {
                   : showProSheet(context,
                       reason: widgetsArePro, feature: ProFeature.widgets)),
         ]),
+      const LookGroup('Help', children: [HelpRows()]),
       LookGroup('About', children: [
         if (isStore)
           LookRow('SpinRack Pro',

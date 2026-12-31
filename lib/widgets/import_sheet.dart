@@ -7,6 +7,7 @@ import '../config/string_utils.dart';
 import '../providers/local_import_provider.dart';
 import '../services/comic_files.dart' show FetchProblem;
 import 'look_controls.dart';
+import 'look_help.dart';
 
 enum ImportFrom { files, folder }
 
@@ -218,11 +219,15 @@ void showImportReport(ImportReport report, ScaffoldMessengerState messenger,
     return;
   }
   if (context == null) return;
+  final tried = report.outcomes.length + report.notTried;
   _tell(
       context,
       look,
-      'Imported $n of ${report.outcomes.length + report.notTried}',
-      lines);
+      look && n == 0 && failed.length == 1 && tried == 1
+          ? "Couldn't add this comic"
+          : 'Imported $n of $tried',
+      lines,
+      help: failed.isNotEmpty);
 }
 
 /// Offers to end a running import.
@@ -256,10 +261,27 @@ Future<bool> _ask(
             false;
 
 Future<void> _tell(
-        BuildContext context, bool look, String title, List<String> lines) =>
+        BuildContext context, bool look, String title, List<String> lines,
+        {bool help = false}) =>
     look
         ? showLookSheet<void>(
-            context, (_) => LookSheet(title: title, child: _Lines(lines)))
+            context,
+            (sheet) => LookSheet(
+                title: title,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _Lines(lines),
+                    if (help) ...[
+                      const SizedBox(height: 10),
+                      LookPlainButton('What SpinRack can open', onTap: () {
+                        Navigator.pop(sheet);
+                        showAddComicsGuide(context);
+                      }),
+                    ],
+                  ],
+                )))
         : showDialog<void>(
             context: context,
             builder: (ctx) => AlertDialog(
