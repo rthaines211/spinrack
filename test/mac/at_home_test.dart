@@ -78,9 +78,9 @@ void main() {
         }),
       ));
       await t.pumpAndSettle();
-      expect(page, Scheme.sepiaPaper.bg);
+      expect(page, Scheme.macPaper.bg);
       expect((sent.last['right'], sent.last['dark']),
-          (Scheme.sepiaPaper.bg.toARGB32(), false));
+          (Scheme.macPaper.bg.toARGB32(), false));
 
       t.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
       await t.pumpAndSettle();
@@ -90,15 +90,15 @@ void main() {
 
       t.platformDispatcher.platformBrightnessTestValue = Brightness.light;
       await t.pumpAndSettle();
-      expect(page, Scheme.sepiaPaper.bg);
+      expect(page, Scheme.macPaper.bg);
       expect(sent.last['dark'], false);
     });
 
     test('a picked one stays, and without a choice it is still paper', () async {
       for (final (saved, mode, light) in [
         ('oledBlack', ThemeMode.light, Scheme.macInk),
-        ('sepiaPaper', ThemeMode.light, Scheme.sepiaPaper),
-        (null, ThemeMode.light, Scheme.sepiaPaper),
+        ('sepiaPaper', ThemeMode.light, Scheme.macPaper),
+        (null, ThemeMode.light, Scheme.macPaper),
       ]) {
         final p = await prefs({'theme_scheme': ?saved});
         final c = ProviderContainer(
@@ -126,7 +126,7 @@ void main() {
       messenger.setMockMethodCallHandler(channel,
           (c) async => c.method == 'reduceMotion' ? true : null);
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      await followMacReduceMotion();
+      await followMacDisplay();
       expect(macReduceMotion.value, true);
       late bool still;
       await t.pumpWidget(MaterialApp(
@@ -152,7 +152,7 @@ void main() {
     });
 
     test('an LCS that is not asked goes on moving', () async {
-      await followMacReduceMotion();
+      await followMacDisplay();
       expect(macReduceMotion.value, false);
     });
   });
@@ -163,7 +163,7 @@ void main() {
       await t.pumpWidget(ProviderScope(
         overrides: [sharedPrefsProvider.overrideWithValue(p)],
         child: MaterialApp(
-          theme: AppTheme.themeData(Scheme.sepiaPaper),
+          theme: AppTheme.themeData(Scheme.macPaper),
           builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(disableAnimations: still),
               child: LcsSplash(child: child!)),
@@ -229,7 +229,7 @@ void main() {
   });
 
   group('boxes', () {
-    for (final scheme in [Scheme.sepiaPaper, Scheme.macInk]) {
+    for (final scheme in [Scheme.macPaper, Scheme.macInk]) {
       for (final accent in AppTheme.accentPresets.entries) {
         test('${scheme.dark ? 'ink' : 'paper'}, ${accent.key}: buttons read', () {
           final c = ShopColors.of(scheme, accent.value);
@@ -254,13 +254,13 @@ void main() {
       await t.pumpWidget(ProviderScope(
         overrides: [sharedPrefsProvider.overrideWithValue(p)],
         child: MaterialApp(
-            theme: AppTheme.themeData(Scheme.sepiaPaper),
+            theme: AppTheme.themeData(Scheme.macPaper),
             home: const Scaffold(body: SizedBox())),
       ));
       final context = t.element(find.byType(Scaffold));
       confirmShop(context, title: 'Remove?', body: 'It goes.', action: 'Remove');
       await t.pumpAndSettle();
-      final c = ShopColors.of(Scheme.sepiaPaper, AppTheme.accentPresets['amber']!);
+      final c = ShopColors.of(Scheme.macPaper, AppTheme.accentPresets['amber']!);
       Material button(String label) => t.widget(find
           .ancestor(of: find.text(label), matching: find.byType(Material))
           .first);

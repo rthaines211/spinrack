@@ -1,5 +1,6 @@
 // lib/widgets/series_detail_panel.dart
 import 'dart:async';
+import 'desktop_series_detail.dart' show SeriesFailed;
 import 'pro_sheet.dart';
 import 'series_lock.dart' show privateReadingIsPro;
 import '../config/source_urls.dart';
@@ -8,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/layout_breakpoint.dart';
+import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/library_provider.dart';
@@ -102,7 +104,10 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
 
     return Container(
       color: context.scheme.bg,
-      child: detailAsync.when(
+      // On the Mac an error shows at once, not after Riverpod's own tries.
+      child: isMac && detailAsync.hasError
+          ? _buildErrorState(detailAsync.error!)
+          : detailAsync.when(
         loading: () => _buildLoadingState(),
         error: (err, _) => _buildErrorState(err),
         data: (detail) => _buildContent(context, detail, serverUrl),
@@ -234,6 +239,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
         ),
       );
     }
+    if (isMac) return SeriesFailed(id: widget.seriesId); // a narrow window
     return Center(
       child: Column(
         mainAxisSize: MainAxisSize.min,

@@ -119,6 +119,7 @@ class _PreviewState extends ConsumerState<_Preview> {
                       label: 'Cover of ${_title(i)}',
                       child: ShelfCover(
                           key: ValueKey('preview-${i.id}'),
+                          upTo: 360,
                           url: ref.watch(issueCoverUrlProvider(i.id))),
                     ),
                   ),

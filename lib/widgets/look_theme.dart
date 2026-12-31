@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/platform.dart';
 import '../config/scheme.dart';
+import '../config/shop_colors.dart';
 import '../providers/new_look_provider.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
@@ -160,6 +162,7 @@ Future<T?> showAppSheet<T>(BuildContext context, WidgetBuilder builder,
 SnackBar noteBar(BuildContext context, String text,
     {bool bad = false, VoidCallback? undo}) {
   final look = lookOn(context);
+  final themed = isMac && !bad; // lcsTheme's note
   final color = bad ? Colors.white : context.scheme.tx;
   return SnackBar(
     behavior: SnackBarBehavior.floating,
@@ -169,15 +172,17 @@ SnackBar noteBar(BuildContext context, String text,
     action: undo == null
         ? null
         : SnackBarAction(label: 'Undo', onPressed: undo),
-    backgroundColor: look
+    backgroundColor: themed
+        ? null
+        : look
         ? bad
             ? LookSign.red
             : null
         : bad
-            ? Colors.red.shade800
+            ? (isMac ? ShopColors.danger : Colors.red.shade800)
             : context.scheme.s2,
     content: Text(text,
-        style: look && !bad
+        style: themed || look && !bad
             ? null
             : TextStyle(
                 color: color, fontWeight: look ? FontWeight.w600 : null)),

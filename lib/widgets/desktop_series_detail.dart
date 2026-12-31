@@ -138,12 +138,18 @@ class DesktopSeriesDetail extends ConsumerWidget {
       ref.read(seriesFindProvider.notifier).set('');
     }
 
-    final body = ref.watch(seriesDetailProvider(seriesId)).when(
-          loading: () => const SizedBox.shrink(),
-          error: (e, _) => Center(
-              child: Text('Failed to load: $e', style: TextStyle(color: c.t2))),
-          data: (d) => _Page(detail: d, files: files),
-        );
+    // Not `when`: it calls Riverpod's own tries again loading, and the page
+    // would be blank for half a minute before it said anything.
+    final loaded = ref.watch(seriesDetailProvider(seriesId));
+    final Widget body;
+    if (loaded.hasError) {
+      debugPrint('series $seriesId: ${loaded.error}');
+      body = SeriesFailed(id: seriesId);
+    } else if (loaded.value case final d?) {
+      body = _Page(detail: d, files: files);
+    } else {
+      body = const SizedBox.shrink();
+    }
     // Back sits outside the data state so loading and errors can leave too.
     return CallbackShortcuts(
       bindings: {const SingleActivator(LogicalKeyboardKey.escape): escape},
@@ -1175,6 +1181,47 @@ class _Files extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A series' page that couldn't be shown, in a sentence, with what to do.
+class SeriesFailed extends ConsumerWidget {
+  final String id;
+  const SeriesFailed({super.key, required this.id});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // A scan can take a series away while its page is open.
+    final gone = ref.watch(mirrorLibraryProvider
+        .select((l) => l.value?.every((m) => m.series.id != id) ?? false));
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ShopHeading(
+              gone
+                  ? "This series isn't in your library any more"
+                  : "Couldn't open this series",
+              size: 20),
+          const SizedBox(height: 10),
+          Text(
+              gone
+                  ? 'Its folder was moved, renamed or removed. If the comics '
+                      'are still in one of your folders, the next scan finds '
+                      'them.'
+                  : 'Your comics are safe. Try again.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  height: 1.4,
+                  color: ShopColors.watch(ref, context).t2)),
+          const SizedBox(height: 16),
+          ShopButton('Try Again',
+              primary: true,
+              onPressed: () => ref.invalidate(seriesDetailProvider(id))),
+        ]),
       ),
     );
   }

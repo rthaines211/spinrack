@@ -3918,7 +3918,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             child: LookChrome(
                 builder: (_) => const CircularProgressIndicator())),
         // Store users get plain words; personal builds keep the raw error.
-        error: (e, _) => _deadEnd(context, e is ReaderOpenException
+        error: (e, _) => isMac
+            ? _macDeadEnd(context, null,
+                failed: e is ReaderOpenException ? e.message : null)
+            : _deadEnd(context, e is ReaderOpenException
             ? e.message
             : isStore
             ? 'Couldn\'t open this comic. Check your connection and try again.'
@@ -3966,7 +3969,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   /// Mac: why this comic has no pages to show, and what to do about it. It
   /// opens by itself once the server is back.
-  Widget _macDeadEnd(BuildContext context, ReaderState reader) {
+  Widget _macDeadEnd(BuildContext context, ReaderState? reader,
+      {String? failed}) {
     CoverReveal.of(context)?.ready();
     void again() => ref.invalidate(readerProvider(_readerKey));
     ref.listen(macServerProvider.select((s) => s?.isUp ?? false),
@@ -3977,8 +3981,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     VoidCallback? onPressed = again;
     final String why;
     if (server == null || server.isUp) {
-      why = reader.problem ??
-          (reader.info == null
+      why = failed ??
+          reader?.problem ??
+          (reader?.info == null
               ? "LCS couldn't open this comic. Try again in a moment."
               : "There are no pages in this comic's file.");
     } else if (server.state == 'starting') {
@@ -4021,6 +4026,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               runSpacing: 12,
               children: [
                 TextButton(
+                    // The card is dark in the light theme too.
+                    style: TextButton.styleFrom(foregroundColor: Colors.white),
                     onPressed: () => Navigator.of(context).pop(),
                     child: const Text('Back')),
                 FilledButton(onPressed: onPressed, child: Text(action)),

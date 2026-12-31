@@ -5,21 +5,37 @@ import 'package:flutter/services.dart';
 /// `AccessibilityFeatures` empty, so `MainFlutterWindow.swift` says it.
 final macReduceMotion = ValueNotifier(false);
 
-/// Asks for [macReduceMotion] and follows it. Await it before the first frame:
+/// Whether the Mac's Increase Contrast setting is on, which Flutter's Mac
+/// engine doesn't say either. `macIncreaseContrastProvider` reads it.
+final macIncreaseContrast = ValueNotifier(false);
+
+/// Runs when the window has been closed; LCS goes on in the menu bar.
+void Function()? onMacWindowClosed;
+
+/// Asks for [macReduceMotion] and [macIncreaseContrast] and follows them. Await it before the first frame:
 /// the opening picture looks only once.
-Future<void> followMacReduceMotion() async {
+Future<void> followMacDisplay() async {
   const channel = MethodChannel('app.spinrack/window');
   channel.setMethodCallHandler((call) async {
-    if (call.method == 'reduceMotion') {
-      macReduceMotion.value = call.arguments == true;
+    switch (call.method) {
+      case 'reduceMotion':
+        macReduceMotion.value = call.arguments == true;
+      case 'increaseContrast':
+        macIncreaseContrast.value = call.arguments == true;
+      case 'windowClosed':
+        onMacWindowClosed?.call();
     }
   });
-  try {
-    macReduceMotion.value =
-        await channel.invokeMethod<bool>('reduceMotion') ?? false;
-  } catch (_) {
-    // An older window doesn't know: everything moves, as before.
+  Future<bool> ask(String setting) async {
+    try {
+      return await channel.invokeMethod<bool>(setting) ?? false;
+    } catch (_) {
+      return false; // the window doesn't know: as if it were off
+    }
   }
+
+  macReduceMotion.value = await ask('reduceMotion');
+  macIncreaseContrast.value = await ask('increaseContrast');
 }
 
 /// Makes iOS's and the Mac's Reduce Motion read as [MediaQueryData.disableAnimations], the

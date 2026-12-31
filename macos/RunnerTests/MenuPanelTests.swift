@@ -64,6 +64,25 @@ final class MenuPanelTests: XCTestCase {
         }
     }
 
+    /// The Mac's Increase Contrast, and the outlines of what can be clicked with and without it.
+    func testOutlinesAndIncreaseContrast() {
+        for name in ["electric", "comic-red", "violet", "amber", "green", "cobalt", "navy"] {
+            let a = ShopPalette.accent(preset: name, hex: nil)
+            for dark in [false, true] {
+                let p = ShopPalette(dark: dark, accent: a), f = ShopPalette(dark: dark, accent: a, firm: true)
+                for on in [\ShopPalette.bg, \.card, \.button] {
+                    XCTAssertGreaterThanOrEqual(p.buttonBorder.contrast(p[keyPath: on]), 3, name)
+                    XCTAssertGreaterThanOrEqual(f.buttonBorder.contrast(f[keyPath: on]), 4.5, name)
+                }
+                XCTAssertEqual(f.bg, p.bg)
+                XCTAssertGreaterThanOrEqual(f.t2.contrast(f.card), 7, name)
+                XCTAssertGreaterThanOrEqual(f.onAccent.contrast(f.accent), 7, name)
+                XCTAssertGreaterThanOrEqual(ShopPalette.onSign.contrast(f.sign), 7, name)
+                XCTAssertGreaterThan(f.hair.contrast(f.card), p.hair.contrast(p.card))
+            }
+        }
+    }
+
     func testAccentFollowsSettings() {
         XCTAssertEqual(ShopPalette.accent(preset: nil, hex: nil).hex, 0x0A84FF)
         XCTAssertEqual(ShopPalette.accent(preset: "custom", hex: "12AB34").hex, 0x12AB34)
