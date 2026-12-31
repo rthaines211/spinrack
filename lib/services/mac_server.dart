@@ -87,6 +87,10 @@ class MacServerStatus {
   /// when they can, or when the user stopped the server.
   final String? problem;
 
+  /// The server failed to start five times in a row, and LCS stopped trying by
+  /// itself.
+  final bool gaveUp;
+
   /// The matching data file's path; null when matching is off.
   final String? matchingData;
 
@@ -104,6 +108,7 @@ class MacServerStatus {
     required this.launchAtLogin,
     required this.suggestedPort,
     this.problem,
+    this.gaveUp = false,
     this.matchingData,
   });
 
@@ -142,6 +147,7 @@ class MacServerStatus {
         launchAtLogin: m['launchAtLogin'] as bool? ?? false,
         suggestedPort: m['suggestedPort'] as int?,
         problem: m['problem'] as String?,
+        gaveUp: m['gaveUp'] as bool? ?? false,
         matchingData: m['matchingData'] as String?,
       );
 
