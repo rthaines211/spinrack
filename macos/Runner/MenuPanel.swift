@@ -563,7 +563,7 @@ private struct FoldersTab: View {
             .accessibilityElement(children: .combine)
         }
         HStack(spacing: 7) {
-            if !model.status.offline.isEmpty { PanelButton("Retry", p) { model.run(.retry) } }
+            if let retry = model.status.retry { PanelButton(retry.title, p) { model.run(retry.action) } }
             PanelButton("Add Folder…", p) { model.addFolder() }
         }
         .padding(.top, 7)

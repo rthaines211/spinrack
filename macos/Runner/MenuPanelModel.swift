@@ -100,8 +100,8 @@ final class MenuPanelModel: ObservableObject {
 
     func run(_ action: PanelAction) {
         switch action {
-        // Start and Retry: restart() also clears the failure count.
-        case .start, .retry: supervisor.restart()
+        case .start: supervisor.restart() // also clears the failure count
+        case .retry: supervisor.retry()
         case .stop: supervisor.stop()
         case .usePort(let p):
             supervisor.usePort(p)
@@ -123,11 +123,7 @@ final class MenuPanelModel: ObservableObject {
         close()
         NSApp.activate(ignoringOtherApps: true) // else the folder panel opens behind other apps
         ServerChannel.chooseFolders { [supervisor] urls in
-            do {
-                for url in urls { try supervisor.addFolder(url) }
-            } catch {
-                NSAlert(error: error).runModal()
-            }
+            for url in urls { ServerChannel.addAndSay(url, to: supervisor) }
         }
     }
 

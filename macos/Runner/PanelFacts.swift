@@ -118,18 +118,55 @@ struct PanelStatus: Equatable {
     var port = 8081
     var suggestedPort: Int?
     var urls: [String] = []
-    var folders: [(path: String, online: Bool, hasComics: Bool?, denied: Bool)] = []
+    var folders: [Folder] = []
     var scanned = 0, total = 0
+
+    /// A folder in `status()`. `why` it is offline: silent, login, unreachable, failed, ejected.
+    struct Folder: Equatable {
+        let path: String
+        let online: Bool
+        let hasComics: Bool?
+        let denied, share, connecting: Bool
+        let why: String?
+
+        init(_ f: [String: Any]) {
+            path = f["path"] as? String ?? ""
+            online = f["online"] as? Bool ?? false
+            hasComics = f["hasComics"] as? Bool
+            denied = f["denied"] is String
+            share = f["share"] as? Bool ?? false
+            connecting = f["connecting"] as? Bool ?? false
+            why = f["why"] as? String
+        }
+
+        /// What to do about it; `offlineAdvice` in server_problem.dart, shorter.
+        var advice: String {
+            if connecting { return "LCS is connecting it." }
+            switch why {
+            case "silent": return "It’s connected but isn’t answering. LCS keeps asking."
+            case "login": return "Connect it once in Finder, and let your Mac remember the password."
+            case "unreachable": return "Your Mac can’t reach it. Check that it’s on."
+            case "ejected": return share ? "It was ejected." : "It was ejected. Connect it when you want it back."
+            default:
+                if share { return "LCS tries to connect it again every few minutes." }
+                return path.hasPrefix("/Volumes/") ? "Connect the drive." : "Put the folder back."
+            }
+        }
+
+        var retry: PanelSign.Button? {
+            online || connecting ? nil : .init(title: share ? "Reconnect" : "Retry", action: .retry, filled: false)
+        }
+    }
 
     enum ServerState: String { case stopped, starting, running, scanning, offline }
 
     var isUp: Bool { state == .running || state == .scanning }
     var offline: [String] { folders.filter { !$0.online }.map(\.path) }
 
-    static func == (a: Self, b: Self) -> Bool {
-        a.state == b.state && a.problem == b.problem && a.detail == b.detail && a.port == b.port
-            && a.suggestedPort == b.suggestedPort && a.urls == b.urls && a.scanned == b.scanned && a.total == b.total
-            && a.folders.elementsEqual(b.folders, by: ==)
+    /// For every folder that is offline; Reconnect when a share is among them.
+    var retry: PanelSign.Button? {
+        let all = folders.compactMap(\.retry)
+        return all.first { $0.title == "Reconnect" } ?? all.first
     }
 
     init() {}
@@ -142,9 +179,7 @@ struct PanelStatus: Equatable {
         port = s["port"] as? Int ?? 8081
         suggestedPort = s["suggestedPort"] as? Int
         urls = s["urls"] as? [String] ?? []
-        folders = (s["folders"] as? [[String: Any]] ?? []).map {
-            ($0["path"] as? String ?? "", $0["online"] as? Bool ?? false, $0["hasComics"] as? Bool, $0["denied"] is String)
-        }
+        folders = (s["folders"] as? [[String: Any]] ?? []).map(Folder.init)
         scanned = s["scanned"] as? Int ?? 0
         total = s["total"] as? Int ?? 0
     }
@@ -171,7 +206,7 @@ struct PanelStatus: Equatable {
             return sign("Opening", "Starting the server…", [stop])
         case .offline:
             return sign("Closed", "Stopped until a comics folder is back.", open: false,
-                        [stop, .init(title: "Retry", action: .retry, filled: true)])
+                        [stop] + (retry.map { [.init(title: $0.title, action: .retry, filled: true)] } ?? []))
         case .stopped:
             if folders.isEmpty {
                 return sign("Closed", "Add a comics folder to start the server.", open: false,
@@ -202,15 +237,14 @@ struct PanelStatus: Equatable {
             out.append(PanelWarning(title: "The server can’t start", line: detail,
                                     button: .init(title: "Show Logs", action: .showLogs, filled: false)))
         }
-        for path in offline {
-            let name = (path as NSString).lastPathComponent
-            let kept = switch series[path] {
+        for f in folders where !f.online {
+            let name = (f.path as NSString).lastPathComponent
+            let kept = switch series[f.path] {
             case let n? where n > 0: "Its \(n) series stay listed, and your reading places are kept."
             default: "Its series stay listed, and your reading places are kept."
             }
             out.append(PanelWarning(title: "\(name) is offline",
-                                    line: "\(path.hasPrefix("/Volumes/") ? "Connect the drive." : "Put the folder back.") \(kept)",
-                                    button: .init(title: "Retry", action: .retry, filled: false)))
+                                    line: "\(f.advice) \(kept)", button: f.retry))
         }
         for f in folders where f.online && f.denied {
             out.append(PanelWarning(title: "LCS can’t read \((f.path as NSString).lastPathComponent)",

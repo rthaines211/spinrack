@@ -47,7 +47,15 @@ final class ServerChannel {
             }
         case "start": supervisor.boot(); result(nil)
         case "stop": supervisor.stop(); result(nil)
-        case "restart", "retry": supervisor.restart(); result(nil)
+        case "restart": supervisor.restart(); result(nil)
+        case "retry": supervisor.retry(); result(nil)
+        case "reconnect":
+            if let path = args["path"] as? String { supervisor.reconnect(path: path) }
+            result(nil)
+        case "connectInFinder":
+            if let path = args["path"] as? String { Self.connectInFinder(path, supervisor: supervisor) }
+            result(nil)
+        case "dismissFroze": supervisor.dismissFroze(); result(nil)
         case "addFolder": pickFolders(result)
         case "removeFolder":
             if let path = args["path"] as? String { supervisor.removeFolder(path: path) }
@@ -176,22 +184,49 @@ final class ServerChannel {
         NSWorkspace.shared.activateFileViewerSelecting([target])
     }
 
-    /// Directories only, several at once. Null when cancelled, else the new status.
+    /// Finder connects the share and asks for the login; it can keep it for the next time.
+    static func connectInFinder(_ path: String, supervisor: ServerSupervisor) {
+        if let share = supervisor.shareURL(path: path) { NSWorkspace.shared.open(share) }
+    }
+
+    /// Adds a folder from outside the window: the menu bar, Finder. Says so when it was here
+    /// already, or nothing would seem to happen.
+    static func addAndSay(_ url: URL, to supervisor: ServerSupervisor) {
+        do {
+            guard case .listed(let path, let online) = try supervisor.addFolder(url) else { return }
+            let alert = NSAlert()
+            alert.messageText = "This folder is already in LCS"
+            alert.informativeText = online ? path : "\(path)\n\nIts drive is offline."
+            if !online { alert.addButton(withTitle: "Reconnect") }
+            alert.addButton(withTitle: "OK")
+            if alert.runModal() == .alertFirstButtonReturn, !online { supervisor.reconnect(path: path) }
+        } catch {
+            NSAlert(error: error).runModal()
+        }
+    }
+
+    /// Directories only, several at once. Null when cancelled, else the new status, with the
+    /// folders among them that were here already as `listed`.
     private func pickFolders(_ result: @escaping FlutterResult) {
         Self.chooseFolders { [weak self] urls in
             guard let self, !urls.isEmpty else { return result(nil) }
             // One that is refused doesn't keep the others out.
             var refused: [String] = []
+            var listed: [[String: Any]] = []
             // ponytail: each folder restarts a running helper; batch if picking many hurts.
             for url in urls {
-                do { try self.supervisor.addFolder(url) } catch {
+                do {
+                    if case .listed(let path, let online) = try self.supervisor.addFolder(url) {
+                        listed.append(["path": path, "online": online])
+                    }
+                } catch {
                     refused.append("\(url.lastPathComponent): \(error.localizedDescription)")
                 }
             }
             guard refused.isEmpty else {
                 return result(FlutterError(code: "addFolder", message: refused.joined(separator: "\n"), details: nil))
             }
-            result(self.supervisor.status())
+            result(self.supervisor.status().merging(["listed": listed]) { a, _ in a })
         }
     }
 

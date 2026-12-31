@@ -43,16 +43,23 @@ final class ServerSupervisor {
     private var urls: [String] { Self.useFirst(networks, picked: pickedNetwork).map(\.url) }
     private static let networkKey = "network"
     private var pickedNetwork: String? { defaults.string(forKey: Self.networkKey) }
-    private var folders: [(path: String, online: Bool)] = []
+    private var folders: [Folder] = [] // one for each bookmark, in their order
     private var scanned = 0, total = 0
     private var tuckedAnnuals: Int? // nil until the server says
     private var suggestedPort: Int?
     /// Background folder checks by path; cleared when the folder list changes.
     private var checks: [String: FolderCheck] = [:]
     private var checking: Set<String> = []
+    private var checkStops: [String: StopFlag] = [:]
     private var checkGeneration = 0
 
     private var proc: Process?
+    /// Stopped helpers that are still there: one waiting for a drive that doesn't answer
+    /// only ends when the drive lets go of it. No new one starts before that, because
+    /// they hold the port and the library.
+    private var leaving: [Process] = []
+    private var waitingSince: Date?
+    private var willTryAgain = false
     private var wantRunning = false
     private var failures = 0
     private(set) var startedAt = Date()
@@ -61,13 +68,67 @@ final class ServerSupervisor {
     private var scoped: [URL] = [] // security scope held while the helper runs
     private var poller: Timer?
     private var observers: [() -> Void] = []
+    private var polling = false
+    private var unanswered = 0
+    private var hasAnswered = false // this helper, so far
+    /// When a server that had stopped answering was last started again; nil once the user said OK.
+    private var frozeAt: Date?
 
     private let readPassword: (String) -> (password: String?, status: OSStatus)
     private let writePassword: (_ password: String, _ service: String) -> Bool
+    private let drives: Drives
+    private let isOldHelper: (pid_t) -> Bool
+
+    /// A comics folder, as it was found the last time.
+    private struct Folder {
+        let bookmark: Data
+        var found: FoundFolder
+        var online: Bool
+        var path: String { found.path }
+    }
+
+    // MARK: drives, what is known of them
+
+    /// How long things may take. Tests shorten them.
+    struct Patience {
+        var look = 0.25          // the main thread waits this long for the folders, so that a start is one step
+        var slowDrive = 12.0     // a sleeping disk needs a while; then the others are served without it
+        var silent = 25.0        // a share that hasn't answered for this long is offline
+        var error = 15.0         // and one that gives errors for this long; after a sleep the first ones do
+        var askEvery = 20.0
+        var mind = 10.0
+        var reconnect = 180.0
+        var eject = 15.0         // an eject that hasn't happened by then isn't going to
+        var poll = 5.0
+        var frozenPolls = 8      // unanswered in a row
+    }
+    var patience = Patience()
+
+    private var finding: [Data: Asking<FoundFolder>] = [:] // not answered yet, so asked once
+    private var probes: [String: (since: Date, asking: Asking<Bool>)] = [:] // by folder path, the same
+    private var lastAnswer: [String: Date] = [:]
+    private var silent: Set<String> = []     // connected, but doesn't answer
+    private var ejecting: Set<String> = []   // drives, from the request until it's done
+    private var ejected: Set<String> = []    // folders someone put away: not reconnected unasked
+    private var connecting: Set<String> = []
+    private var badSince: [String: Date] = [:]    // answers, but with an error
+    private var reconnectAfter: [String: Date] = [:]
+    private var trouble: [String: Drives.Trouble] = [:]
+    private var nextReconnect = Date.distantPast
+    private var lookID = 0
+    private var startAfterLook = false
+    /// The folders the running helper was given, or the last start was tried with.
+    private var servedOnline: [Bool] = []
+    private var minder: Timer?
+    private var asleep = false
+    private var ejectWatch: EjectWatch?
 
     init(support: URL, defaults: UserDefaults, helperURL: URL?, keychainService: String = Keychain.service,
+         drives: Drives = Drives(), isOldHelper: ((pid_t) -> Bool)? = nil,
          readPassword: @escaping (String) -> (password: String?, status: OSStatus) = { Keychain.read(service: $0) },
          writePassword: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.setPassword($0, service: $1) }) {
+        self.drives = drives
+        self.isOldHelper = isOldHelper ?? { Self.isOrphan($0, named: helperURL?.lastPathComponent ?? "") }
         self.support = support
         self.defaults = defaults
         self.helperURL = helperURL
@@ -76,37 +137,21 @@ final class ServerSupervisor {
         self.writePassword = writePassword
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         password = readPassword(keychainService).password
-        _ = resolveFolders()
-        // A share unmounting under a running helper: restart, which passes it as offline.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didUnmountNotification, object: nil, queue: .main
-        ) { [weak self] n in
-            let vol = (n.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.resolvingSymlinksInPath().path
-            MainActor.assumeIsolated { self?.volumeUnmounted(vol) }
+        look()
+        let center = NSWorkspace.shared.notificationCenter
+        func on(_ name: Notification.Name, _ f: @escaping @MainActor (ServerSupervisor, String?) -> Void) {
+            center.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
+                let vol = (n.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL)?.path
+                MainActor.assumeIsolated { if let self { f(self, vol) } }
+            }
         }
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didMountNotification, object: nil, queue: .main
-        ) { [weak self] _ in MainActor.assumeIsolated { self?.volumeMounted() } }
-    }
-
-    private func volumeUnmounted(_ vol: String?) {
-        guard let vol, wantRunning,
-              folders.contains(where: { $0.online && ($0.path == vol || $0.path.hasPrefix(vol.hasSuffix("/") ? vol : vol + "/")) })
-        else { return }
-        note("volume unmounted: \(vol)")
-        restart()
-    }
-
-    /// Restarts only if a folder came back: the helper keeps an `-offline` folder offline
-    /// until it restarts. The volume's own path isn't compared, since a share can come
-    /// back under another name (Comics-1).
-    private func volumeMounted() {
-        guard wantRunning, folders.contains(where: { !$0.online }) else { return }
-        let before = folders
-        _ = resolveFolders()
-        guard !folders.elementsEqual(before, by: ==) else { return }
-        note("a comics folder is back")
-        restart()
+        on(NSWorkspace.willUnmountNotification) { s, vol in if let vol { s.volumeLeaving(vol) } }
+        on(NSWorkspace.didUnmountNotification) { s, vol in if let vol { s.volumeUnmounted(vol) } }
+        on(NSWorkspace.didMountNotification) { s, _ in s.volumeMounted() }
+        on(NSWorkspace.willSleepNotification) { s, _ in s.asleep = true }
+        on(NSWorkspace.didWakeNotification) { s, _ in s.woke() }
+        // willUnmount alone isn't promised to come in time; this is asked, and waited for.
+        ejectWatch = EjectWatch { [weak self] vol in MainActor.assumeIsolated { self?.volumeLeaving(vol) } }
     }
 
     /// The port saved in settings; takes effect on the next start.
@@ -136,6 +181,10 @@ final class ServerSupervisor {
             "folders": folders.map { f -> [String: Any] in
                 let c = checks[f.path]
                 return ["path": f.path, "online": f.online,
+                        // Only of a folder that is offline.
+                        "share": f.found.share != nil,
+                        "connecting": connecting.contains(f.path),
+                        "why": f.online ? NSNull() : why(f).map { $0 as Any } ?? NSNull(),
                         // Unknown until the background check is done: never stat a share here.
                         "writable": c?.writable ?? true,
                         "hasComics": c.map { $0.hasComics as Any } ?? NSNull(),
@@ -147,6 +196,7 @@ final class ServerSupervisor {
             "suggestedPort": suggestedPort.map { $0 as Any } ?? NSNull(),
             "problem": problem.map { $0.rawValue as Any } ?? NSNull(),
             "matchingData": matchingData.map { $0 as Any } ?? NSNull(),
+            "frozeAt": frozeAt.map { Int($0.timeIntervalSince1970 * 1000) as Any } ?? NSNull(),
         ]
     }
 
@@ -163,23 +213,49 @@ final class ServerSupervisor {
         launch()
     }
 
-    func stop() {
+    /// `quitting`: LCS is about to be gone, so this waits longer for the helper, though never
+    /// past five seconds. One that is still there then has been told to end and does so when
+    /// its drive lets go; the next LCS waits for it.
+    func stop(quitting: Bool = false) {
         wantRunning = false
         if proc != nil { stoppedAt = Date() }
-        killHelper()
+        startAfterLook = false
+        waitingSince = nil
+        minder?.invalidate()
+        killHelper(quitting: quitting)
         state = .stopped
         detail = ""
         problem = nil
         changed()
     }
 
-    func addFolder(_ url: URL) throws {
+    enum Added: Equatable { case added, listed(path: String, online: Bool) }
+
+    /// `listed`: it was here already. One that was offline is taken up again when what was
+    /// picked is the folder itself, not the empty one a lost drive leaves in its place.
+    @discardableResult
+    func addFolder(_ url: URL) throws -> Added {
         let key = url.resolvingSymlinksInPath().path
-        guard !folders.contains(where: { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path == key }) else { return }
+        if let i = folders.firstIndex(where: { $0.path == url.path || $0.path == key || $0.found.key == key }) {
+            let f = folders[i]
+            guard !f.online else { return .listed(path: f.path, online: true) }
+            let recorded = URL.resourceValues(forKeys: [.volumeURLKey], fromBookmarkData: f.bookmark)?.volume
+            let current = try? url.resourceValues(forKeys: [.volumeURLKey]).volume
+            guard FileManager.default.fileExists(atPath: url.path), !silent.contains(f.path),
+                  !Drives.leftoverMountPoint(recorded: recorded, current: current, path: url)
+            else { return .listed(path: f.path, online: false) }
+            var bms = bookmarks
+            bms[i] = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+            bookmarks = bms
+            note("comics folder is back: \(url.path)")
+            folderListChanged()
+            return .listed(path: url.path, online: true)
+        }
         let bm = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
         bookmarks.append(bm)
         note("comics folder added: \(url.path)")
         folderListChanged()
+        return .added
     }
 
     func removeFolder(path: String) {
@@ -187,6 +263,8 @@ final class ServerSupervisor {
         var bms = bookmarks
         bms.remove(at: i)
         bookmarks = bms
+        shares[path] = nil
+        silent.remove(path); ejected.remove(path); trouble[path] = nil
         note("comics folder removed: \(path)")
         folderListChanged()
     }
@@ -197,7 +275,7 @@ final class ServerSupervisor {
         let above = URL(fileURLWithPath: path).deletingLastPathComponent()
         let key = above.resolvingSymlinksInPath().path
         var bms = bookmarks
-        if folders.contains(where: { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path == key }) {
+        if folders.contains(where: { $0.found.key == key }) {
             bms.remove(at: i)
         } else {
             bms[i] = try above.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
@@ -220,6 +298,7 @@ final class ServerSupervisor {
         guard now != networks else { return }
         networks = now
         note("addresses: \(urls.joined(separator: " "))")
+        nextReconnect = .distantPast // another network, or the first one after a sleep
         changed()
     }
 
@@ -327,6 +406,8 @@ final class ServerSupervisor {
         ]
         for f in folders {
             var flags = [f.online ? "online" : "offline"]
+            if f.found.network || f.found.share != nil { flags.append("network share") }
+            if !f.online, let why = why(f) { flags.append(why) }
             if let c = checks[f.path] {
                 flags.append(c.writable ? "writable" : "read-only")
                 flags.append(c.hasComics ? "has comics" : "no comics")
@@ -376,7 +457,7 @@ final class ServerSupervisor {
         checks = [:]
         checking = []
         checkGeneration += 1
-        if wantRunning { restart() } else { _ = resolveFolders(); changed() }
+        if wantRunning { restart() } else { look(); changed() }
     }
 
     /// Starts a background check for every online folder not checked yet.
@@ -385,18 +466,28 @@ final class ServerSupervisor {
         for f in folders where f.online && checks[f.path] == nil && !checking.contains(f.path) {
             checking.insert(f.path)
             let path = f.path
-            Task.detached(priority: .utility) { [weak self] in
-                let r = ServerSupervisor.checkFolder(URL(fileURLWithPath: path))
-                await self?.checked(path, r, gen)
-            }
+            let stop = StopFlag()
+            checkStops[path] = stop
+            // Its own thread: one that waits for a drive would hold up everybody else's work.
+            Asking { ServerSupervisor.checkFolder(URL(fileURLWithPath: path), stop: stop) }
+                .then { [weak self] r in MainActor.assumeIsolated { self?.checked(path, r, gen) } }
         }
     }
 
     private func checked(_ path: String, _ r: FolderCheck, _ gen: Int) {
         guard gen == checkGeneration else { return }
         checking.remove(path)
+        guard checkStops.removeValue(forKey: path)?.on == false else { return } // cut short: it says nothing
         checks[path] = r
         changed()
+    }
+
+    /// Set from the main thread, read by a check on another.
+    final class StopFlag: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value = false
+        var on: Bool { lock.lock(); defer { lock.unlock() }; return value }
+        func set() { lock.lock(); value = true; lock.unlock() }
     }
 
     struct FolderCheck {
@@ -405,10 +496,10 @@ final class ServerSupervisor {
         let loose: Bool
     }
 
-    nonisolated static func checkFolder(_ url: URL) -> FolderCheck {
+    nonisolated static func checkFolder(_ url: URL, stop: StopFlag = StopFlag()) -> FolderCheck {
         let readOnly = (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
         return FolderCheck(writable: FileManager.default.isWritableFile(atPath: url.path) && !readOnly,
-                           hasComics: folderHasComics(url), loose: folderIsLoose(url))
+                           hasComics: folderHasComics(url, stop: stop), loose: folderIsLoose(url))
     }
 
     private nonisolated static let comicExtensions: Set<String> = ["cbz", "cbr", "cb7", "cbt", "pdf", "epub"]
@@ -425,12 +516,15 @@ final class ServerSupervisor {
     }
 
     /// True at the first comic file at any depth; hidden files and packages are skipped.
-    nonisolated static func folderHasComics(_ url: URL) -> Bool {
+    nonisolated static func folderHasComics(_ url: URL, stop: StopFlag = StopFlag()) -> Bool {
         guard let e = FileManager.default.enumerator(
             at: url, includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return false }
-        for case let f as URL in e where comicExtensions.contains(f.pathExtension.lowercased())
-            && (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true { return true }
+        for case let f as URL in e {
+            if stop.on { return false }
+            if comicExtensions.contains(f.pathExtension.lowercased()),
+               (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true { return true }
+        }
         return false
     }
 
@@ -439,12 +533,25 @@ final class ServerSupervisor {
     }
 
     private func launch() {
+        guard proc == nil, wantRunning else { return }
+        startAfterLook = true
+        silent.forEach(probe)
+        look()
+        guard startAfterLook else { return } // it is done
+        state = .starting
+        detail = "Checking your comics folders…"
+        changed()
+    }
+
+    /// The rest of `launch`, once the folders have been looked at.
+    private func launchLooked() {
         defer { changed() }
         guard proc == nil, wantRunning else { return }
         suggestedPort = nil
         if problem != .crash { problem = nil }
-        let resolved = resolveFolders()
-        guard !resolved.isEmpty else {
+        servedOnline = folders.map(\.online)
+        startMinding()
+        guard !folders.isEmpty else {
             state = .stopped; detail = "Add a comics folder to start the server."; problem = nil; return
         }
         // The helper keeps an offline folder's series only if it is told the folder's path;
@@ -452,7 +559,7 @@ final class ServerSupervisor {
         // whose path isn't known holds the start, as does having nothing to serve.
         let offline = folders.filter { !$0.online }.map(\.path)
         let unknown = offline.filter { !$0.hasPrefix("/") }
-        let folderURLs = resolved.compactMap { $0 }
+        let folderURLs = folders.compactMap { $0.online ? $0.found.url : nil }
         guard unknown.isEmpty, !folderURLs.isEmpty else {
             let waiting = (unknown.isEmpty ? offline : unknown).joined(separator: ", ")
             state = .offline
@@ -461,6 +568,7 @@ final class ServerSupervisor {
             note("not starting: offline \(waiting)")
             return
         }
+        guard oldHelpersGone() else { return }
         let p = port
         if Self.portInUse(p) {
             state = .stopped
@@ -519,6 +627,8 @@ final class ServerSupervisor {
             pr.terminationHandler = { [weak self] done in Task { @MainActor in self?.exited(done) } }
             try pr.run()
             proc = pr
+            try? "\(pr.processIdentifier)\n".write(to: pidURL, atomically: true, encoding: .utf8)
+            unanswered = 0; hasAnswered = false
             activePort = p
             startedAt = Date()
             networks = Self.lanNetworks(port: p)
@@ -555,6 +665,11 @@ final class ServerSupervisor {
         releaseScope()
         stoppedAt = Date()
         note("helper exited with status \(p.terminationStatus)")
+        failed("Server exited (\(p.terminationStatus))")
+    }
+
+    /// The helper ended by itself, or had to be ended: starts it again, later each time.
+    private func failed(_ what: String) {
         state = .stopped
         defer { changed() }
         guard wantRunning else { return }
@@ -562,27 +677,80 @@ final class ServerSupervisor {
         failures += 1
         problem = .crash
         let delay = Self.backoff(failures: failures)
-        detail = "Server exited (\(p.terminationStatus)); restarting in \(Int(delay))s. See logs."
+        detail = "\(what); restarting in \(Int(delay))s. See logs."
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.launch() }
     }
 
-    /// SIGTERM, then SIGKILL after 3s. Synchronous so quit never leaves an orphan.
-    private func killHelper() {
+    /// SIGTERM, then SIGKILL. Waits for the helper to be gone, but only for so long: one that
+    /// waits for a drive can't end before the drive answers, SIGKILL or not.
+    private func killHelper(quitting: Bool = false) {
         poller?.invalidate()
         defer { releaseScope() }
-        guard let p = proc else { return }
-        proc = nil
-        p.terminationHandler = nil
-        p.terminate()
-        let deadline = Date().addingTimeInterval(3)
-        while p.isRunning && Date() < deadline { usleep(50_000) }
-        if p.isRunning {
-            // isRunning is still true, so Foundation hasn't reaped it and the pid should still be ours.
-            kill(p.processIdentifier, SIGKILL)
-            // Not waitUntilExit: it spins the run loop and channel calls could re-enter here.
-            while p.isRunning { usleep(10_000) }
+        if let p = proc {
+            proc = nil
+            p.terminationHandler = nil
+            p.terminate()
+            // A healthy one is gone at once.
+            if Self.gone(p, within: quitting ? 3 : 1) { note("helper stopped") } else { leaving.append(p) }
         }
-        note("helper stopped")
+        leaving.removeAll { !$0.isRunning }
+        guard !leaving.isEmpty else { return }
+        // isRunning is still true, so Foundation hasn't reaped them and the pids should still be ours.
+        if quitting {
+            leaving.forEach { kill($0.processIdentifier, SIGKILL) }
+            leaving.removeAll { Self.gone($0, within: 1) }
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                self?.leaving.filter(\.isRunning).forEach { kill($0.processIdentifier, SIGKILL) }
+            }
+        }
+        if !leaving.isEmpty { note("helper is still waiting for a drive") }
+    }
+
+    /// Not waitUntilExit: it spins the run loop and channel calls could re-enter here.
+    private static func gone(_ p: Process, within seconds: TimeInterval) -> Bool {
+        let limit = Date().addingTimeInterval(seconds)
+        while p.isRunning && Date() < limit { usleep(20_000) }
+        return !p.isRunning
+    }
+
+    private var pidURL: URL { support.appendingPathComponent("helper.pid") }
+
+    /// Whether every earlier helper has ended: the ones stopped here, and the one an LCS that
+    /// crashed left behind, which ends within two seconds of it. When not, this tries again
+    /// until they have.
+    private func oldHelpersGone() -> Bool {
+        leaving.removeAll { !$0.isRunning }
+        let old = (try? String(contentsOf: pidURL, encoding: .utf8))
+            .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        guard !leaving.isEmpty || old.map(isOldHelper) == true else {
+            waitingSince = nil
+            return true
+        }
+        if waitingSince == nil {
+            waitingSince = Date()
+            note("not starting yet: the last helper is still there")
+        }
+        state = .starting
+        detail = Date().timeIntervalSince(waitingSince ?? Date()) < 5 ? "Waiting for the last server to finish…"
+            : "Waiting for the last server to finish. A drive that isn't answering holds it up."
+        if !willTryAgain {
+            willTryAgain = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                self?.willTryAgain = false
+                if self?.waitingSince != nil { self?.launch() } // else it was stopped meanwhile
+            }
+        }
+        return false
+    }
+
+    /// A process of this name whose parent is gone.
+    nonisolated static func isOrphan(_ pid: pid_t, named name: String) -> Bool {
+        var info = proc_bsdinfo()
+        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
+        guard pid > 1, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_ppid == 1 else { return false }
+        let comm = withUnsafeBytes(of: info.pbi_comm) { String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self) }
+        return !comm.isEmpty && name.hasPrefix(comm) // macOS keeps the first 15 letters
     }
 
     private func releaseScope() {
@@ -590,44 +758,280 @@ final class ServerSupervisor {
         scoped = []
     }
 
-    /// Resolves every bookmark without UI or mounting; nil = offline. Refreshes stale ones.
-    private func resolveFolders() -> [URL?] {
+    // MARK: drives
+
+    /// Looks where every comics folder is. A short look is done when this returns; a drive
+    /// that takes longer doesn't hold up the window, and `looked` runs when it has answered,
+    /// or without it after `patience.slowDrive`.
+    private func look() {
+        lookID += 1
+        let id = lookID
+        let bms = bookmarks
+        let known = Dictionary(folders.map { ($0.bookmark, $0) }, uniquingKeysWith: { a, _ in a })
+        // Shown until it's known better. Whether it's there isn't said before that.
+        folders = bms.map { known[$0] ?? Folder(bookmark: $0, found: Drives.away($0), online: true) }
+        // One that is known not to answer, or is being ejected, is left alone.
+        let asked = folders.filter { !keptAway($0.path) }.map(\.bookmark)
+        for bm in asked where finding[bm] == nil || finding[bm]?.answer != nil { // an old answer may be out of date
+            let find = drives.find
+            finding[bm] = Asking { find(bm) }
+        }
+        let waiting = asked.compactMap { finding[$0] }
+        let soon = Date().addingTimeInterval(patience.look)
+        if waiting.allSatisfy({ $0.wait(until: soon) != nil }) { return looked() }
+        let limit = Date().addingTimeInterval(patience.slowDrive)
+        Asking { waiting.forEach { $0.wait(until: limit) } }.then { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.lookID == id else { return } // a newer look has taken over
+                self.looked()
+            }
+        }
+    }
+
+    private func keptAway(_ path: String) -> Bool {
+        silent.contains(path) || ejecting.contains { Drives.inside(path, $0) }
+    }
+
+    private func looked() {
         var bms = bookmarks
-        var out: [URL?] = []
-        var list: [(path: String, online: Bool)] = []
-        for (i, bm) in bms.enumerated() {
-            var stale = false
-            if let u = try? URL(resolvingBookmarkData: bm, options: [.withSecurityScope, .withoutUI, .withoutMounting],
-                                bookmarkDataIsStale: &stale),
-               FileManager.default.fileExists(atPath: u.path) {
-                let recorded = URL.resourceValues(forKeys: [.volumeURLKey], fromBookmarkData: bm)?.volume
-                let current = try? u.resourceValues(forKeys: [.volumeURLKey]).volume
-                // An unmounted share can leave its empty mount point behind: same path, other volume.
-                if Self.leftoverMountPoint(recorded: recorded, current: current, path: u) {
-                    out.append(nil)
-                    list.append((u.path, false))
-                    continue
-                }
-                // A share that remounted elsewhere (Comics-1) gets a fresh bookmark, so the
-                // recorded volume follows it.
-                let moved = recorded != nil && current != nil
-                    && recorded?.resolvingSymlinksInPath().path != current?.resolvingSymlinksInPath().path
-                if stale || moved, let fresh = try? u.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil) {
-                    bms[i] = fresh
-                    note("refreshed bookmark for \(u.path)")
-                }
-                out.append(u)
-                list.append((u.path, true))
+        for i in folders.indices {
+            let was = folders[i]
+            guard !keptAway(was.path) else { folders[i].online = false; continue }
+            guard let asking = finding[was.bookmark] else { continue }
+            guard let found = asking.answer else {
+                // The drive is there, but doesn't say anything. Asked again below.
+                folders[i].online = false
+                goneSilent(was.path)
+                asking.then { [weak self] _ in MainActor.assumeIsolated { self?.probe(was.path) } }
+                continue
+            }
+            finding[was.bookmark] = nil
+            folders[i] = Folder(bookmark: found.fresh ?? was.bookmark, found: found, online: found.url != nil)
+            if let fresh = found.fresh, bms.indices.contains(i), bms[i] == was.bookmark {
+                bms[i] = fresh
+                note("refreshed bookmark for \(found.path)")
+            }
+            if found.url != nil {
+                ejected.remove(found.path)
+                trouble[found.path] = nil
+                if let share = found.share?.absoluteString, shares[found.path] != share { shares[found.path] = share }
             } else {
-                let path = URL.resourceValues(forKeys: [.pathKey], fromBookmarkData: bm)?.path ?? "a comics folder"
-                out.append(nil)
-                list.append((path, false))
+                folders[i].found.share = shares[found.path].flatMap(URL.init(string:))
             }
         }
         if bms != bookmarks { bookmarks = bms }
-        folders = list
         checkFolders()
-        return out
+        if startAfterLook {
+            startAfterLook = false
+            launchLooked()
+        } else if wantRunning, folders.map(\.online) != servedOnline {
+            // The helper keeps an `-offline` folder offline until it restarts.
+            note(zip(folders, servedOnline).contains { $0.online && !$1 } ? "a comics folder is back" : "a comics folder is offline")
+            restart()
+        } else {
+            changed()
+        }
+    }
+
+    /// The addresses of the network shares the folders are on, by folder.
+    private var shares: [String: String] {
+        get { defaults.dictionary(forKey: "folderShares") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "folderShares") }
+    }
+
+    /// Why a folder is offline, for the page to explain. nil: its drive isn't connected.
+    private func why(_ f: Folder) -> String? {
+        if silent.contains(f.path) { return "silent" }
+        if let t = trouble[f.path] { return t.rawValue }
+        return ejected.contains(f.path) ? "ejected" : nil
+    }
+
+    private func startMinding() {
+        minder?.invalidate()
+        minder = Timer.scheduledTimer(withTimeInterval: patience.mind, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.mind() }
+        }
+    }
+
+    /// Now and then: do the shares still answer, and is a lost one back?
+    private func mind() {
+        guard wantRunning, !asleep else { return }
+        let now = Date()
+        for f in folders where silent.contains(f.path) || (f.online && f.found.network) {
+            if let bad = badSince[f.path], now.timeIntervalSince(bad) >= patience.error { lost(f.path) }
+            if let p = probes[f.path] {
+                if now.timeIntervalSince(p.since) >= patience.silent { lost(f.path) }
+            } else if silent.contains(f.path) || badSince[f.path] != nil
+                        || now.timeIntervalSince(lastAnswer[f.path] ?? .distantPast) >= patience.askEvery {
+                probe(f.path)
+            }
+        }
+        guard now >= nextReconnect else { return }
+        nextReconnect = now.addingTimeInterval(patience.reconnect)
+        for f in folders where !f.online && f.found.share != nil && !keptAway(f.path)
+            && !ejected.contains(f.path) && trouble[f.path] != .login
+            && now >= reconnectAfter[f.path] ?? .distantPast {
+            connectShare(f.path)
+        }
+        // Mostly macOS says that a drive is back; this is for when it didn't.
+        if folders.contains(where: { !$0.online && !connecting.contains($0.path) }) { look() }
+    }
+
+    private func probe(_ path: String) {
+        guard probes[path] == nil else { return }
+        let answers = drives.answers
+        let asking = Asking { answers(path) }
+        probes[path] = (Date(), asking)
+        asking.then { [weak self] ok in
+            MainActor.assumeIsolated {
+                guard let self, self.probes[path]?.asking === asking else { return }
+                self.probes[path] = nil
+                guard ok else {
+                    if self.badSince[path] == nil { self.badSince[path] = Date() }
+                    return
+                }
+                self.badSince[path] = nil
+                self.lastAnswer[path] = Date()
+                if self.silent.remove(path) != nil {
+                    self.note("\(path) answers again")
+                    self.look()
+                }
+            }
+        }
+    }
+
+    /// Goes on without a share that no longer answers. It stays connected: letting go of it
+    /// is for the user, and it may well come back.
+    private func lost(_ path: String) {
+        guard !silent.contains(path), folders.contains(where: { $0.path == path && $0.online }) else { return }
+        goneSilent(path)
+        look()
+    }
+
+    private func goneSilent(_ path: String) {
+        guard silent.insert(path).inserted else { return }
+        checkStops[path]?.set()
+        note("\(path) isn't answering")
+    }
+
+    /// Connects the folder's share again, because the user asked.
+    func reconnect(path: String) {
+        guard let f = folders.first(where: { $0.path == path }), !f.online else { return }
+        ejected.remove(path)
+        trouble[path] = nil
+        note("reconnecting \(path)")
+        if silent.contains(path) { probe(path) } else { connectShare(path) }
+        changed()
+    }
+
+    /// Every folder that is offline: connects what can be connected, and looks again.
+    func retry() {
+        // Also one whose address isn't known: its bookmark may lead to a share.
+        for f in folders where !f.online { reconnect(path: f.path) }
+        if proc == nil { restart() } else { look() }
+    }
+
+    /// One at a time for each share, with the login macOS has saved.
+    private func connectShare(_ path: String) {
+        guard let f = folders.first(where: { $0.path == path }), !connecting.contains(path) else { return }
+        let share = f.found.share
+        let paths = folders.filter { !$0.online && ($0.path == path || (share != nil && $0.found.share == share)) }.map(\.path)
+        connecting.formUnion(paths)
+        let connect = drives.connect
+        Asking { connect(share, f.bookmark) }.then { [weak self] status in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.connecting.subtract(paths)
+                let trouble = Drives.trouble(status)
+                for p in paths where self.trouble[p] != trouble || trouble == nil {
+                    self.note(trouble == nil ? "connected \(p)" : "can't connect \(p): \(status)")
+                }
+                for p in paths {
+                    // Without an address it may as well be a disk that isn't plugged in.
+                    self.trouble[p] = share == nil ? nil : trouble
+                    // Nobody knows what this one does with a computer that keeps trying.
+                    self.reconnectAfter[p] = trouble == .failed ? Date().addingTimeInterval(self.patience.reconnect * 5) : nil
+                }
+                // Not only when it worked: someone may have connected it meanwhile.
+                self.look()
+            }
+        }
+        changed()
+    }
+
+    /// The share's address, for Finder to connect it and ask for the login itself.
+    func shareURL(path: String) -> URL? { folders.first { $0.path == path }?.found.share }
+
+    /// macOS is about to take the drive away: lets go of it before this returns, because one
+    /// open comic is enough for macOS to refuse.
+    private func volumeLeaving(_ vol: String) {
+        guard vol != "/", !ejecting.contains(vol) else { return }
+        let on = folders.filter { Drives.inside($0.path, vol) }.map(\.path)
+        // Other things the helper can have open there.
+        let more = matchingData.map { Drives.inside($0, vol) } == true || folders.contains { $0.online && Drives.inside(vol, $0.path) }
+        for (path, stop) in checkStops where Drives.inside(path, vol) || Drives.inside(vol, path) { stop.set() }
+        guard more || !on.isEmpty else { return }
+        ejecting.insert(vol)
+        DispatchQueue.main.asyncAfter(deadline: .now() + patience.eject) { [weak self] in self?.ejectOver(vol, gone: false) }
+        guard wantRunning, more || folders.contains(where: { $0.online && on.contains($0.path) }) else { return }
+        note("letting go of \(vol): it is being ejected")
+        killHelper()
+        if more {
+            // A new helper would open it again.
+            state = .starting
+            detail = "Waiting for \((vol as NSString).lastPathComponent) to be ejected…"
+            changed()
+        } else {
+            launch()
+        }
+    }
+
+    /// The drive is gone, or something else kept macOS from ejecting it.
+    private func ejectOver(_ vol: String, gone: Bool) {
+        guard ejecting.remove(vol) != nil else { return }
+        if gone { ejected.formUnion(folders.map(\.path).filter { Drives.inside($0, vol) }) }
+        guard wantRunning else { return look() }
+        if proc == nil, waitingSince == nil, !startAfterLook { launch() } else { look() }
+    }
+
+    private func volumeUnmounted(_ vol: String) {
+        let on = folders.map(\.path).filter { Drives.inside($0, vol) }
+        // A share that was fine until now was taken away by someone; a lost one is silent first.
+        for path in on where Date().timeIntervalSince(lastAnswer[path] ?? .distantPast) < patience.askEvery + patience.mind + 2 {
+            ejected.insert(path)
+        }
+        on.forEach { silent.remove($0); probes[$0] = nil; lastAnswer[$0] = nil; badSince[$0] = nil }
+        if ejecting.contains(vol) { return ejectOver(vol, gone: true) }
+        guard !on.isEmpty else { return }
+        note("volume unmounted: \(vol)")
+        look()
+    }
+
+    /// The volume's own path isn't compared, since a share can come back under another
+    /// name (Comics-1).
+    private func volumeMounted() {
+        guard folders.contains(where: { !$0.online }) else { return }
+        look()
+    }
+
+    /// The network needs a few seconds after a sleep, so everything is asked more than once.
+    private func woke() {
+        asleep = false
+        unanswered = 0
+        lastAnswer = [:]
+        probes = probes.mapValues { (Date(), $0.asking) } // the sleep doesn't count
+        badSince = [:]
+        guard wantRunning else { return }
+        note("the Mac woke up")
+        for delay in [0.0, 5, 15, 40] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, !self.asleep, self.wantRunning else { return }
+                self.lastAnswer = [:]
+                self.nextReconnect = .distantPast
+                self.mind()
+                Task { await self.poll() }
+            }
+        }
     }
 
     // MARK: pure helpers
@@ -683,16 +1087,6 @@ final class ServerSupervisor {
         return String(decoding: try e.encode(s), as: UTF8.self)
     }
 
-    /// True when `path` sits inside the bookmark's recorded mount point but that path is
-    /// now on another volume: the share is gone and only its empty directory is left.
-    /// No recorded volume, or the boot volume (it can't unmount), is never a leftover.
-    nonisolated static func leftoverMountPoint(recorded: URL?, current: URL?, path: URL) -> Bool {
-        guard let r = recorded?.resolvingSymlinksInPath().path, r != "/",
-              r != current?.resolvingSymlinksInPath().path else { return false }
-        let p = path.resolvingSymlinksInPath().path
-        return p == r || p.hasPrefix(r + "/")
-    }
-
     static func backoff(failures: Int) -> TimeInterval { min(pow(2, Double(failures)), 60) }
 
     static func helperArguments(config: URL, bookmarkFiles: [URL], offline: [String]) -> [String] {
@@ -744,21 +1138,25 @@ final class ServerSupervisor {
 
     private func startPolling() {
         poller?.invalidate()
-        poller = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.checkNetworks()
-                await self?.poll()
-            }
+        poller = Timer.scheduledTimer(withTimeInterval: patience.poll, repeats: true) { [weak self] _ in
+            Task { @MainActor in await self?.poll() }
         }
         Task { await poll() }
     }
 
     private func poll() async {
-        guard proc != nil, let p = activePort else { return }
-        guard let req = localRequest("library/refresh/status", port: p, timeout: 2),
-              let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200,
-              let s = try? JSONDecoder().decode(ScanStatus.self, from: data), proc != nil else { return }
+        guard let mine = proc, let p = activePort, !polling, !asleep else { return }
+        polling = true
+        defer { polling = false }
+        checkNetworks()
+        guard let req = localRequest("library/refresh/status", port: p, timeout: 4) else { return }
+        let answer = try? await URLSession.shared.data(for: req)
+        guard proc === mine, !asleep else { return }
+        guard let (data, resp) = answer else { return unansweredPoll() }
+        unanswered = 0
+        hasAnswered = true
+        guard (resp as? HTTPURLResponse)?.statusCode == 200,
+              let s = try? JSONDecoder().decode(ScanStatus.self, from: data) else { return }
         tuckedAnnuals = s.tucked_annuals
         let next: State = s.is_scanning ? .scanning : .running
         let recovered = problem != folderProblem
@@ -793,6 +1191,24 @@ final class ServerSupervisor {
               let (_, resp) = try? await URLSession.shared.data(for: req) else { return false }
         await poll()
         return (resp as? HTTPURLResponse)?.statusCode == 202
+    }
+
+    /// A server that runs but no longer answers is as good as closed. Not one that hasn't
+    /// answered yet: an update of a large library takes its time before that.
+    private func unansweredPoll() {
+        unanswered += 1
+        guard hasAnswered, unanswered >= patience.frozenPolls else { return }
+        note("the server stopped answering; starting it again")
+        frozeAt = Date()
+        stoppedAt = Date()
+        killHelper()
+        failed("The server stopped answering")
+    }
+
+    /// The user has seen that the server was started again.
+    func dismissFroze() {
+        frozeAt = nil
+        changed()
     }
 
     /// One of the Mac's networks, with this server's address on it.

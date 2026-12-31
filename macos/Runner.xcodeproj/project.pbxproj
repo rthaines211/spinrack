@@ -27,6 +27,7 @@
 		5A1E0000000000000000000A /* StatusMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000009 /* StatusMenu.swift */; };
 		5A1E00000000000000000006 /* ServerSupervisorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000005 /* ServerSupervisorTests.swift */; };
 		5A1E0000000000000000000C /* LCSMigration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000000B /* LCSMigration.swift */; };
+		5A1E000000000000000000D2 /* Drives.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000D1 /* Drives.swift */; };
 		5A1E00000000000000000016 /* ReadingServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000015 /* ReadingServer.swift */; };
 		5A1E0000000000000000001C /* ClaudeExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001B /* ClaudeExtension.swift */; };
 		5A1E0000000000000000001E /* ClaudeExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001D /* ClaudeExtensionTests.swift */; };
@@ -91,6 +92,7 @@
 		5A1E00000000000000000009 /* StatusMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusMenu.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000005 /* ServerSupervisorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServerSupervisorTests.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000000B /* LCSMigration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LCSMigration.swift; sourceTree = "<group>"; };
+		5A1E000000000000000000D1 /* Drives.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Drives.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000015 /* ReadingServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingServer.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001B /* ClaudeExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeExtension.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001F /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
@@ -239,6 +241,7 @@
 				5A1E00000000000000000029 /* MenuPanel.swift */,
 				5A1E0000000000000000002B /* StatusPanel.swift */,
 				5A1E0000000000000000000B /* LCSMigration.swift */,
+				5A1E000000000000000000D1 /* Drives.swift */,
 				5A1E00000000000000000015 /* ReadingServer.swift */,
 				5A1E0000000000000000001B /* ClaudeExtension.swift */,
 				5A1E0000000000000000001F /* Updater.swift */,
@@ -543,6 +546,7 @@
 				5A1E0000000000000000002A /* MenuPanel.swift in Sources */,
 				5A1E0000000000000000002C /* StatusPanel.swift in Sources */,
 				5A1E0000000000000000000C /* LCSMigration.swift in Sources */,
+				5A1E000000000000000000D2 /* Drives.swift in Sources */,
 				5A1E00000000000000000016 /* ReadingServer.swift in Sources */,
 				5A1E0000000000000000001C /* ClaudeExtension.swift in Sources */,
 				5A1E00000000000000000020 /* Updater.swift in Sources */,

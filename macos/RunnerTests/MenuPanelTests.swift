@@ -189,6 +189,19 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(w.first?.button?.action, .openServer)
     }
 
+    func testALostShareReconnects() {
+        func one(_ f: [String: Any]) -> PanelStatus {
+            status(["state": "offline", "problem": "offline",
+                    "folders": [["path": "/Volumes/NAS", "online": false, "share": true].merging(f) { $1 }]])
+        }
+        XCTAssertEqual(one([:]).sign.buttons.map(\.title), ["Stop", "Reconnect"])
+        XCTAssertEqual(one([:]).warnings(series: [:]).first?.button?.title, "Reconnect")
+        XCTAssertEqual(one(["why": "unreachable"]).warnings(series: ["/Volumes/NAS": 9]).first?.line,
+                       "Your Mac can’t reach it. Check that it’s on. Its 9 series stay listed, and your reading places are kept.")
+        XCTAssertNil(one(["connecting": true]).warnings(series: [:]).first?.button)
+        XCTAssertEqual(one(["connecting": true]).sign.buttons.map(\.title), ["Stop"])
+    }
+
     func testScanLine() throws {
         func line(_ json: String) throws -> String? { try JSONDecoder().decode(ScanFacts.self, from: Data(json.utf8)).line }
         XCTAssertEqual(try line(#"{"new_count":4,"removed_count":1}"#), "4 new series, 1 removed")
