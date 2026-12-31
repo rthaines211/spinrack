@@ -57,6 +57,17 @@ final class ServerSupervisorTests: XCTestCase {
                        "a: 1\nb: 3\nc: 4\n")
     }
 
+    /// The helper has to see the damage, to put a copy aside and say so.
+    func testMergeConfigKeepsDamagedBytes() {
+        let damaged = Data("port: 1\nx: ".utf8) + Data([0xFF, 0x80]) + Data("\n".utf8)
+        XCTAssertEqual(
+            ServerSupervisor.mergeConfig(damaged, setting: [("port", "2"), ("db_path", "\"/Us\u{e9}/a.db\"")]),
+            Data("port: 2\nx: ".utf8) + Data([0xFF, 0x80]) + Data("\ndb_path: \"/Us\u{e9}/a.db\"\n".utf8))
+        XCTAssertEqual(ServerSupervisor.mergeConfig(Data("a: \u{e9}".utf8), setting: [("b", "1")]),
+                       Data("a: \u{e9}\nb: 1\n".utf8))
+        XCTAssertEqual(ServerSupervisor.mergeConfig(Data(), setting: [("b", "1")]), Data("b: 1\n".utf8))
+    }
+
     func testSetPortIgnoresOutOfRange() {
         let s = make()
         let before = s.status()["port"] as? Int

@@ -180,7 +180,8 @@ class KavitaClient extends ApiClient with LocalReaderData {
 
   /// One mark-multiple-unread per series.
   @override
-  Future<void> batchDeleteProgress(List<String> comicIds) async {
+  Future<void> batchDeleteProgress(List<String> comicIds,
+      {int? readAtMs}) async {
     final bySeries = <int, List<int>>{};
     for (final id in comicIds) {
       final p = await _parentsOf(id);

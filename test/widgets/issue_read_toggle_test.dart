@@ -24,7 +24,8 @@ class _FakeApi extends ApiClient {
   Future<void> batchUpdateProgress(List<Map<String, dynamic>> items) async =>
       offline ? throw const SocketException('offline') : calls.add('read ${items.single['current_page']}/${items.single['total_pages']}');
   @override
-  Future<void> batchDeleteProgress(List<String> comicIds) async =>
+  Future<void> batchDeleteProgress(List<String> comicIds,
+      {int? readAtMs}) async =>
       offline ? throw const SocketException('offline') : calls.add('unread');
 }
 
