@@ -6,6 +6,12 @@
 # Sorted in the C locale, so the list is the same whoever builds it.
 set -eu
 SRC="$1"; COMMIT="$2"; OUT="$3"; shift 3
+# The app reads the list as UTF-8. One other byte once left LCS > Licenses with
+# only an error, so name the file and stop.
+utf8() {
+	perl -0777 -ne 'exit(utf8::decode($_) ? 0 : 1)' "$1" ||
+		{ echo "error: $1 isn't UTF-8 (or perl is missing)" >&2; exit 1; }
+}
 cd "$SRC"
 [ -f LICENSE ] || { echo "error: no LICENSE in $SRC" >&2; exit 1; }
 TMP="$OUT.new"
@@ -20,6 +26,7 @@ TMP="$OUT.new"
 	# Code the server embeds without its being a Go module: LICENSE-pdfium.txt.
 	for f in LICENSE-*.txt; do
 		[ -f "$f" ] || continue
+		utf8 "$f"
 		name=${f#LICENSE-}
 		echo "=== LCS server (${name%.txt})"
 		cat "$f"
@@ -35,6 +42,7 @@ echo "$MODS" | while read -r mod dir; do
 	echo "$found" | while read -r f; do
 		sub=${f#"$dir"/}
 		case "$sub" in */*) echo "=== $mod ($(dirname "$sub"))" ;; *) echo "=== $mod" ;; esac
+		utf8 "$f"
 		cat "$f"
 		echo
 	done
@@ -48,4 +56,5 @@ for extra in "$@"; do
 	cat "${extra#*=}"
 	echo
 done >>"$TMP"
+utf8 "$TMP"
 mv "$TMP" "$OUT"

@@ -97,7 +97,8 @@ port 8081. With the real LCS running, the test also shows what a taken port look
    "damaged" or "unidentified developer" message.
 3. Go through first run with a few comics. Connect an iPad to it and read a page.
 4. Quit and open it again: no keychain question, same password.
-5. LCS > Licenses lists "LCS server" and "Sparkle". LCS > Privacy is about LCS.
+5. LCS > Licenses lists "LCS server", "LCS server (pdfium)" and "Sparkle", and each opens. LCS > Privacy is about LCS.
+   Do this for every build that goes out: the 1.2.0 of Dec 30, 2026 had only an error there, and nobody had looked.
 6. **An update, before the first release:** on a throwaway branch raise the build number, then run
    `LCS_DOWNLOAD_PREFIX=http://127.0.0.1:8765/ make lcs-trial` and serve that folder. In the test account run
    `defaults write com.ryanhaines.spinrack SUFeedURL http://127.0.0.1:8765/appcast.xml`, then
