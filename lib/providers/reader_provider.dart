@@ -428,12 +428,13 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     final existing =
         current.bookmarks.where((b) => b.pageNum == pageNum).toList();
     final List<Bookmark> updated;
+    Bookmark? added;
     if (existing.isNotEmpty) {
       updated = current.bookmarks.where((b) => b.pageNum != pageNum).toList();
     } else {
       updated = [
         ...current.bookmarks,
-        Bookmark(
+        added = Bookmark(
           id: DateTime.now().millisecondsSinceEpoch.toString(),
           comicId: current.comicId,
           pageNum: pageNum,
@@ -443,9 +444,26 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       ];
     }
     state = AsyncData(current.copyWith(bookmarks: updated));
-    // The mirror is what the next open reads; the PUT below is a copy.
-    unawaited(_mirrorDb.saveBookmarks(current.comicId, updated));
+    // The mirror is what the next open reads. Only this one is written: another
+    // device can have changed others since the comic was opened.
+    unawaited(_mirrorDb.saveBookmark(current.comicId, pageNum, added));
+    if (ref.read(isCustomSourceProvider) && !_privacy.covers(current.comicId)) {
+      unawaited(_shareBookmark({
+        'comic_id': current.comicId,
+        'page_num': pageNum,
+        'note': note ?? '',
+        'at': DateTime.now().millisecondsSinceEpoch,
+        'gone': added == null,
+      }));
+    }
     _scheduleSave();
+  }
+
+  /// Through the outbox, so that two quick taps arrive in order.
+  Future<void> _shareBookmark(Map<String, dynamic> change) async {
+    final engine = ref.read(syncEngineProvider);
+    await _syncQueue?.enqueue({'type': 'bookmark', 'payload': change});
+    await engine?.sync().catchError((_) {});
   }
 
   bool isBookmarked(int pageNum) =>
@@ -559,7 +577,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     );
     // Auto-remove a series from queues once it's fully read.
     for (final q in await _mirrorDb.autoRemoveOnComplete(comicId)) {
-      await _syncQueue?.enqueue({'type': 'queue_upsert', 'payload': q.toSyncJson()});
+      await _syncQueue?.enqueue({'type': 'queue_upsert', 'payload': q});
     }
     try {
       await _client.updateProgress(

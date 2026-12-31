@@ -60,15 +60,18 @@ class QueueActions {
 
   Future<void> _commit(ReadingQueue q) async {
     final locked = hidden();
+    final saved =
+        (await db.watchQueues().first).where((x) => x.id == q.id).firstOrNull;
     if (locked.isNotEmpty) {
-      final saved =
-          (await db.watchQueues().first).where((x) => x.id == q.id).firstOrNull;
       q = q.copyWith(
           seriesIds: withHidden(
               q.seriesIds, saved?.seriesIds ?? const [], locked.contains));
     }
     await db.upsertQueueLocal(q);
-    await outbox?.enqueue({'type': 'queue_upsert', 'payload': q.toSyncJson()});
+    await outbox?.enqueue({
+      'type': 'queue_upsert',
+      'payload': {...q.toSyncJson(), 'base': ?saved?.toSyncJson()},
+    });
     unawaited(syncEngine?.sync().catchError((_) {}));
   }
 

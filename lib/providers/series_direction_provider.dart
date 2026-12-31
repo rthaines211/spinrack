@@ -24,6 +24,13 @@ class SeriesDirectionNotifier extends Notifier<Map<String, String>> {
     }
   }
 
+  /// Series were renamed on the server.
+  Future<void> follow(Map<String, String> moved) async {
+    if (!state.keys.any(moved.containsKey)) return;
+    state = {for (final e in state.entries) moved[e.key] ?? e.key: e.value};
+    await ref.read(sharedPrefsProvider).setString(_prefsKey, jsonEncode(state));
+  }
+
   Future<void> set(String seriesId, String direction) async {
     state = {...state, seriesId: direction};
     await ref.read(sharedPrefsProvider).setString(_prefsKey, jsonEncode(state));

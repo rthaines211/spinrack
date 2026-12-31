@@ -12,7 +12,7 @@ class _FakeApi extends ApiClient {
   final deletes = <String>[];
 
   @override
-  Future<void> putQueue(ReadingQueue queue) async => upserts.add(queue.id);
+  Future<void> putQueue(ReadingQueue queue, {ReadingQueue? base}) async => upserts.add(queue.id);
 
   @override
   Future<void> deleteQueue(String id) async => deletes.add(id);

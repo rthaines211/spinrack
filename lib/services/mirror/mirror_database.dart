@@ -124,8 +124,8 @@ class PanelRows extends Table {
   Set<Column> get primaryKey => {comicId, page};
 }
 
-/// Reader bookmarks. Local is the source of truth: no server returns them, and
-/// Komga and Kavita have nowhere to keep them.
+/// Reader bookmarks. LCS shares them between devices (`SyncResponse.bookmarks`);
+/// with any other server they are only here.
 class BookmarkRows extends Table {
   TextColumn get comicId => text()();
   IntColumn get pageNum => integer()();
@@ -281,6 +281,97 @@ class MirrorDatabase extends _$MirrorDatabase {
         }
       });
 
+  /// Adds one bookmark, or removes the one on [page].
+  Future<void> saveBookmark(String comicId, int page, Bookmark? bookmark) async {
+    if (bookmark == null) {
+      await (delete(bookmarkRows)
+            ..where((t) => t.comicId.equals(comicId) & t.pageNum.equals(page)))
+          .go();
+      return;
+    }
+    await into(bookmarkRows).insertOnConflictUpdate(BookmarkRowsCompanion.insert(
+      comicId: comicId,
+      pageNum: page,
+      note: Value(bookmark.note),
+      createdAt: bookmark.createdAt.toUtc().toIso8601String(),
+    ));
+  }
+
+  /// Every bookmark as `ApiClient.changeBookmarks` sends it.
+  Future<List<Map<String, dynamic>>> allBookmarks() async => [
+        for (final b in await select(bookmarkRows).get())
+          {
+            'comic_id': b.comicId,
+            'page_num': b.pageNum,
+            'note': b.note ?? '',
+            'at': DateTime.tryParse(b.createdAt)?.millisecondsSinceEpoch ?? 0,
+            'gone': false,
+          },
+      ];
+
+  /// Every reading place as `ApiClient.batchUpdateProgress` sends it.
+  Future<List<Map<String, dynamic>>> allPlaces() async => [
+        for (final p in await select(progressRows).get())
+          if (p.totalPages > 0 && p.currentPage >= 0)
+            {
+              'comic_id': p.comicId,
+              'current_page': p.currentPage,
+              'total_pages': p.totalPages,
+              'read_at':
+                  ?DateTime.tryParse(p.updatedAt)?.millisecondsSinceEpoch,
+            },
+      ];
+
+  /// The user's own reading orders: id, name and `issue_ids`.
+  Future<List<Map<String, dynamic>>> userArcs() async {
+    final arcs = await (select(arcRows)..where((t) => t.source.equals('user')))
+        .get();
+    return [
+      for (final a in arcs)
+        {
+          'id': a.id,
+          'name': a.name,
+          'issue_ids': [
+            for (final i in await (select(arcItemRows)
+                  ..where((t) => t.arcId.equals(a.id))
+                  ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+                .get())
+              i.issueId,
+          ],
+        },
+    ];
+  }
+
+  /// Puts what is kept here by a comic's or series' id under its new one.
+  Future<void> _applyMoved(
+      Map<String, String> comics, Map<String, String> series) async {
+    Future<void> move(TableInfo<Table, Object?> table,
+        GeneratedColumn<String> column, Map<String, String> ids) async {
+      if (ids.isEmpty) return;
+      final t = table.actualTableName, c = column.name;
+      // In two steps, because two comics can have swapped names. No id has a
+      // colon in it.
+      await customUpdate(
+        "UPDATE OR REPLACE $t SET $c = ':' || (SELECT value FROM json_each(?1) "
+        'WHERE key = $t.$c) WHERE $c IN (SELECT key FROM json_each(?1))',
+        variables: [Variable.withString(jsonEncode(ids))],
+        updates: {table},
+        updateKind: UpdateKind.update,
+      );
+      await customUpdate(
+        "UPDATE OR REPLACE $t SET $c = substr($c, 2) WHERE $c LIKE ':%'",
+        updates: {table},
+        updateKind: UpdateKind.update,
+      );
+    }
+
+    await move(progressRows, progressRows.comicId, comics);
+    await move(bookmarkRows, bookmarkRows.comicId, comics);
+    await move(panelRows, panelRows.comicId, comics);
+    await move(arcItemRows, arcItemRows.issueId, comics);
+    await move(queueItemRows, queueItemRows.seriesId, series);
+  }
+
   /// Applies a /sync delta inside one transaction: upsert changed series
   /// (replacing their issue lists), upsert pulled progress, then prune
   /// anything absent from the full ID lists. Progress rows whose comic_id is
@@ -292,8 +383,12 @@ class MirrorDatabase extends _$MirrorDatabase {
   Future<void> applySync(SyncResponse resp,
       {Set<String> protectedComicIds = const {},
       Set<String> protectedQueueIds = const {},
-      Set<String> protectedSeriesIds = const {}}) async {
+      Set<String> protectedSeriesIds = const {},
+      Set<String> protectedBookmarks = const {},
+      Map<String, String> movedComics = const {},
+      Map<String, String> movedSeries = const {}}) async {
     await transaction(() async {
+      await _applyMoved(movedComics, movedSeries);
       for (final s in resp.series) {
         await _upsertSeriesFromMap(s,
             protectedComicIds: protectedComicIds,
@@ -427,6 +522,27 @@ class MirrorDatabase extends _$MirrorDatabase {
             position: pos++,
           ));
         }
+      }
+
+      for (final MapEntry(key: id, value: list)
+          in (resp.bookmarks ?? const {}).entries) {
+        if (protectedBookmarks.contains(id)) continue;
+        await saveBookmarks(id, [
+          for (final b in list)
+            Bookmark(
+              id: '',
+              comicId: id,
+              pageNum: b['page_num'] as int,
+              note: (b['note'] as String?)?.isEmpty ?? true
+                  ? null
+                  : b['note'] as String,
+              createdAt:
+                  DateTime.fromMillisecondsSinceEpoch(b['at'] as int? ?? 0),
+            ),
+        ]);
+      }
+      if (resp.lists case final lists?) {
+        await setSyncState(listsKey, jsonEncode(lists));
       }
 
       if (!resp.complete) return;
@@ -767,6 +883,17 @@ class MirrorDatabase extends _$MirrorDatabase {
   Future<void> setSyncState(String key, String value) =>
       into(syncState).insertOnConflictUpdate(
           SyncStateCompanion.insert(key: key, value: value));
+
+  /// Where the collections and smart lists of the last sync are kept, as JSON.
+  static const listsKey = 'lists';
+
+  Stream<Map<String, dynamic>?> watchLists() => (select(syncState)
+            ..where((t) => t.key.equals(listsKey)))
+          .watchSingleOrNull()
+          .map((r) => r?.value)
+          .distinct()
+          .map((v) =>
+              v == null ? null : jsonDecode(v) as Map<String, dynamic>);
 
   /// All mirrored series with progress-derived read counts and last-read
   /// timestamps. Single SQL statement so drift re-emits on any change to
@@ -1251,9 +1378,9 @@ class MirrorDatabase extends _$MirrorDatabase {
   }
 
   /// If [comicId]'s series is now fully read, remove that series from every
-  /// queue containing it. Returns the updated queues (empty when nothing
-  /// changed) so the caller can enqueue outbox snapshots.
-  Future<List<ReadingQueue>> autoRemoveOnComplete(String comicId) async {
+  /// queue containing it. Returns the outbox payloads of the changed queues,
+  /// each with the queue before as its `base`.
+  Future<List<Map<String, dynamic>>> autoRemoveOnComplete(String comicId) async {
     final issue = await (select(issueRows)
           ..where((t) => t.id.equals(comicId)))
         .getSingleOrNull();
@@ -1280,14 +1407,14 @@ class MirrorDatabase extends _$MirrorDatabase {
     final queues = await watchQueues().first;
     final affected =
         queues.where((q) => q.seriesIds.contains(seriesId)).toList();
-    final updated = <ReadingQueue>[];
+    final updated = <Map<String, dynamic>>[];
     for (final q in affected) {
       final next = q.copyWith(
         seriesIds: q.seriesIds.where((s) => s != seriesId).toList(),
         updatedAt: DateTime.now(),
       );
       await upsertQueueLocal(next);
-      updated.add(next);
+      updated.add({...next.toSyncJson(), 'base': q.toSyncJson()});
     }
     return updated;
   }

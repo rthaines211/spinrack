@@ -63,7 +63,13 @@ class ApiClient {
     this.authHeaders = const {},
   }) : _httpClient = httpClient ?? http.Client();
 
+  /// The digest of the collections and smart lists the mirror has: LCS sends
+  /// them with a sync only when it has others.
+  String listsDigest = '';
+
   Map<String, String> get _headers => {
+        // So that LCS can put right a time from a clock that is wrong.
+        'X-Device-Time': '${DateTime.now().millisecondsSinceEpoch}',
         'Content-Type': 'application/json',
         'X-Device-ID': deviceId,
         'X-Device-Name': ?deviceName,
@@ -402,7 +408,10 @@ class ApiClient {
     // issues in one payload, which can take well over the default 60s on a
     // large library. Incremental syncs (since>0) return quickly, so the long
     // ceiling only ever applies to the one-time bootstrap.
-    final data = await _get('/sync?since=$since',
+    // An older LCS ignores the rest, and leaves its answers out.
+    final data = await _get(
+        '/sync?since=$since&with=moved,bookmarks,lists,restore'
+        '&lists=$listsDigest',
         timeout: const Duration(minutes: 4)) as Map<String, dynamic>;
     return SyncResponse.fromJson(data);
   }
@@ -715,13 +724,17 @@ class ApiClient {
   }
 
   // Reading Queues (snapshot upsert; id is client-generated)
-  Future<void> putQueue(ReadingQueue queue) async {
+
+  /// [base]: the queue before this change. LCS then does only what is
+  /// different to its own, which another device may have changed too.
+  Future<void> putQueue(ReadingQueue queue, {ReadingQueue? base}) async {
     await _put('/queues/${Uri.encodeComponent(queue.id)}', {
       'name': queue.name,
       'icon': queue.icon,
       'color': queue.color,
       'position': queue.position,
       'series_ids': queue.seriesIds,
+      'base': ?base?.toSyncJson(),
     });
   }
 
@@ -730,12 +743,21 @@ class ApiClient {
   }
 
   // User-made arcs (reading orders); id is client-generated.
-  Future<void> putUserArc(String id, String name, List<String> issueIds) async {
+  /// [base]: the name and `issue_ids` before this change, as in [putQueue].
+  Future<void> putUserArc(String id, String name, List<String> issueIds,
+      {Map<String, dynamic>? base}) async {
     await _put('/arcs/${Uri.encodeComponent(id)}', {
       'name': name,
       'issue_ids': issueIds,
+      'base': ?base,
     });
   }
+
+  /// Bookmarks that were added or removed: `comic_id`, `page_num`, `note`, `at`
+  /// (unix ms) and `gone`. The later of two changes counts, so sending one again
+  /// does no harm.
+  Future<void> changeBookmarks(List<Map<String, dynamic>> items) =>
+      _postWithBody('/bookmarks', {'items': items});
 
   Future<void> deleteUserArc(String id) async {
     await _delete('/arcs/${Uri.encodeComponent(id)}');

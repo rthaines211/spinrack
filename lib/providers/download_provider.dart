@@ -45,7 +45,7 @@ CloudFileResolver cloudFileResolver(Ref ref) =>
     };
 
 /// Provides the DownloadManager instance, initialized with the documents directory.
-final downloadManagerProvider = Provider<DownloadManager?>((ref) {
+final Provider<DownloadManager?> downloadManagerProvider = Provider<DownloadManager?>((ref) {
   final docsDir = ref.watch(_docsDirProvider).value;
   if (docsDir == null) return null;
   final client = http.Client();

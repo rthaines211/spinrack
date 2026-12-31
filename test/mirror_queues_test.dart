@@ -134,7 +134,7 @@ void main() {
     // Second issue read -> series complete -> removed from queue.
     await db.saveProgressLocal(comicId: 'i2', currentPage: 8, totalPages: 8);
     changed = await db.autoRemoveOnComplete('i2');
-    expect(changed.map((q) => q.id), ['q1']);
+    expect(changed.map((q) => q["id"]), ['q1']);
     expect((await db.watchQueues().first).single.seriesIds, ['s2']);
   });
 }

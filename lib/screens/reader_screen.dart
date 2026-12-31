@@ -2361,7 +2361,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             totalPages: pageCount,
           );
       for (final q in await mirror.autoRemoveOnComplete(_comicId)) {
-        await syncQueue?.enqueue({'type': 'queue_upsert', 'payload': q.toSyncJson()});
+        await syncQueue?.enqueue({'type': 'queue_upsert', 'payload': q});
       }
       try {
         // The cancelled debounce may have been carrying a fresh bookmark.

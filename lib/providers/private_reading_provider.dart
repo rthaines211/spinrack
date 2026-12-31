@@ -85,6 +85,13 @@ class PrivateReadingNotifier extends Notifier<PrivateReading> {
     });
   }
 
+  /// Comics were renamed on the server.
+  void follow(Map<String, String> moved) {
+    final saved = _saved;
+    if (!saved.keys.any(moved.containsKey)) return;
+    _places({for (final e in saved.entries) moved[e.key] ?? e.key: e.value});
+  }
+
   void forgetPlace(String comicId) => savePlace(comicId, 0, 0);
   void forgetAll() => _places(const {});
 

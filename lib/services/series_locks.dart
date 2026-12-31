@@ -132,6 +132,17 @@ class SeriesLocks {
   SeriesLocks withoutRule(LockRule rule) =>
       copyWith(rules: [...rules.where((r) => !r.sameAs(rule))]);
 
+  /// The same locks after series got other ids ([ids]: old to new).
+  SeriesLocks moved(Map<String, String> ids) {
+    Set<String> now(Set<String> all) => {for (final id in all) ids[id] ?? id};
+    return SeriesLocks(
+      ids: now(this.ids),
+      except: now(except),
+      rules: [for (final r in rules) r.withMembers(now(r.members))],
+      matched: now(matched),
+    );
+  }
+
   SeriesLocks copyWith(
           {Set<String>? ids,
           Set<String>? except,

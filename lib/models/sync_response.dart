@@ -26,6 +26,23 @@ class SyncResponse {
   /// because an older SpinRack locks by that.
   final Map<String, String> publisherNames;
 
+  /// Comics and series that have another id now, under the old one. This and the
+  /// three below are only from an LCS that knows several devices share it.
+  final Map<String, String> movedComics;
+  final Map<String, String> movedSeries;
+
+  /// All the bookmarks of each comic in which one was added or removed; null
+  /// from a server that doesn't share them.
+  final Map<String, List<Map<String, dynamic>>>? bookmarks;
+
+  /// The collections and smart lists, with their `digest`; null when they are
+  /// as they were.
+  final Map<String, dynamic>? lists;
+
+  /// The library was put back from an older copy than the last sync, and
+  /// nothing else is in this answer: see `SyncEngine`.
+  final bool wentBack;
+
   const SyncResponse({
     required this.serverTime,
     required this.series,
@@ -40,10 +57,24 @@ class SyncResponse {
     this.complete = true,
     this.serverId,
     this.publisherNames = const {},
+    this.movedComics = const {},
+    this.movedSeries = const {},
+    this.bookmarks,
+    this.lists,
+    this.wentBack = false,
   });
 
   factory SyncResponse.fromJson(Map<String, dynamic> json) {
+    final moved = json['moved'] as Map<String, dynamic>? ?? const {};
     return SyncResponse(
+      movedComics: (moved['comics'] as Map<String, dynamic>? ?? const {})
+          .cast<String, String>(),
+      movedSeries: (moved['series'] as Map<String, dynamic>? ?? const {})
+          .cast<String, String>(),
+      bookmarks: (json['bookmarks'] as Map<String, dynamic>?)?.map((id, list) =>
+          MapEntry(id, (list as List<dynamic>).cast<Map<String, dynamic>>())),
+      lists: json['lists'] as Map<String, dynamic>?,
+      wentBack: json['went_back'] as bool? ?? false,
       serverId: json['server_id'] as String?,
       publisherNames:
           (json['publisher_names'] as Map<String, dynamic>? ?? const {})

@@ -92,6 +92,11 @@ class SeriesLocksNotifier extends Notifier<SeriesLocks> {
   void setLocked(Series s, bool locked) =>
       _save(state.withSeries(s, locked: locked));
 
+  /// Series were renamed on the server. Before the mirror shows the new ones.
+  void follow(Map<String, String> moved) {
+    if (!state.isEmpty || state.except.isNotEmpty) _save(state.moved(moved));
+  }
+
   void addRule(LockRule rule) => _save(state.withRule(rule));
   void removeRule(LockRule rule) => _save(state.withoutRule(rule));
 }
