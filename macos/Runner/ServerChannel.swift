@@ -224,6 +224,11 @@ final class ServerChannel {
     /// Selects the file in Finder, or opens its folder when the file is gone.
     static func reveal(_ path: String) {
         let u = URL(fileURLWithPath: path)
+        // Finder can't point at a hidden folder (.lcs-originals), but it can open it.
+        if u.lastPathComponent == ".lcs-originals" {
+            NSWorkspace.shared.open(u)
+            return
+        }
         let target = FileManager.default.fileExists(atPath: path) ? u : u.deletingLastPathComponent()
         NSWorkspace.shared.activateFileViewerSelecting([target])
     }

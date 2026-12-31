@@ -69,6 +69,8 @@ class _Mac extends MacServer {
   @override
   Future<void> clearMatchingData() => _call('clear');
   @override
+  Future<void> revealInFinder(String path) => _call('reveal $path');
+  @override
   Future<void> showLogs() => _call('logs');
   @override
   Future<void> copyDiagnostics() => _call('diagnostics');
@@ -203,6 +205,10 @@ class _Api extends ApiClient {
   bool fail = false;
   String? badFile;
 
+  // What saves details in the comics.
+  bool saving = false, writable = true;
+  int waiting = 0, failedFiles = 0, copies = 0;
+
   @override
   Future<dynamic> requestJson(String method, String path,
       {Object? body, Duration timeout = const Duration(seconds: 60)}) async {
@@ -211,6 +217,46 @@ class _Api extends ApiClient {
     if (path == '/enrichment/status') return lookups;
     if (path == '/admin/match/data') {
       return {'path': '/x', if (badFile != null) 'text': badFile};
+    }
+    if (path == '/admin/writeback') {
+      if (body is Map) {
+        saving = body['enabled'] as bool;
+        if (saving) waiting = 0;
+      }
+      return {
+        'enabled': saving,
+        'writable': writable,
+        'counts': {'error': failedFiles},
+        'waiting': {'comics': waiting, 'series': 2},
+      };
+    }
+    if (path == '/admin/writeback/originals') {
+      return {
+        'comics': copies,
+        'bytes': copies * 1024 * 1024 * 50,
+        'folders': [if (copies > 0) '/c/.lcs-originals'],
+      };
+    }
+    if (path.startsWith('/admin/writeback/waiting')) {
+      return {
+        'items': [
+          for (var i = 1; i <= waiting; i++)
+            {'comic_id': 'c$i', 'filename': 'Saga 00$i.cbr'}
+        ]
+      };
+    }
+    if (path == '/admin/writeback/preview/c1') {
+      return {
+        'filename': 'Saga 001.cbr',
+        'new_filename': 'Saga 001.cbz',
+        'changes': [
+          {'field': 'Title', 'old': 'Old', 'new': 'New'},
+          {'field': 'Penciller', 'old': '', 'new': 'Ann Artist'},
+        ],
+      };
+    }
+    if (path.startsWith('/admin/writeback/preview/')) {
+      throw ApiException(409, '{"error":"The comic isn\'t there."}');
     }
     if (body is Map) {
       interval = body['interval'] == 'off' ? '' : body['interval'] as String;
@@ -634,16 +680,115 @@ void main() {
     final api = _Api()..fail = true;
     await pump(t, section: SettingsSection.metadata, api: api);
     api.fail = false;
-    await t.tap(find.text('Retry'));
+    await t.tap(inRow('Scan for new comics', find.text('Retry')));
     await t.pumpAndSettle();
     expect(find.text('Every hour'), findsOneWidget);
+    await t.tap(inRow('Comic files', find.text('Retry')));
+    await t.pumpAndSettle();
+    expect(find.text('Save details in the comics'), findsOneWidget);
+  });
+
+  group('Save details in the comics', () {
+    const box = 'Save details in the comics';
+    Iterable<String> puts(_Api api) =>
+        api.requests.where((r) => r.startsWith('PUT /admin/writeback'));
+
+    testWidgets('is off, and Cancel leaves it off', (t) async {
+      final api = _Api()..waiting = 3;
+      await pump(t, section: SettingsSection.metadata, api: api);
+      expect(find.textContaining("doesn't change your comics"), findsOneWidget);
+      await t.tap(find.text(box));
+      await t.pumpAndSettle();
+      expect(find.textContaining('This changes your comic files.'),
+          findsOneWidget);
+      expect(find.textContaining('first kept as it was'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(puts(api), isEmpty);
+    });
+
+    testWidgets('says how many comics, and shows one before it saves', (t) async {
+      final api = _Api()..waiting = 3;
+      await pump(t, section: SettingsSection.metadata, api: api);
+      await t.tap(find.text(box));
+      await t.pumpAndSettle();
+      expect(find.text('3 comics in 2 series have details waiting.'),
+          findsOneWidget);
+      expect(find.text('Saga 001.cbr'), findsOneWidget);
+      expect(find.textContaining('Old  →  New'), findsOneWidget);
+      expect(find.text('Pencils'), findsOneWidget);
+      expect(find.text('The file becomes Saga 001.cbz.'), findsOneWidget);
+      await t.tap(find.text('Next Comic'));
+      await t.pumpAndSettle();
+      expect(find.text("The comic isn't there."), findsOneWidget);
+      await t.tap(find.text('Save 3 Comics'));
+      await t.pumpAndSettle();
+      expect(puts(api).single,
+          'PUT /admin/writeback {enabled: true, keep_originals: true}');
+      expect(find.textContaining('Every match and edit'), findsOneWidget);
+    });
+
+    testWidgets('New Edits Only leaves the ones that wait', (t) async {
+      final api = _Api()..waiting = 1;
+      await pump(t, section: SettingsSection.metadata, api: api);
+      await t.tap(find.text(box));
+      await t.pumpAndSettle();
+      expect(find.text('Save 1 Comic'), findsOneWidget);
+      await t.tap(find.text('New Edits Only'));
+      await t.pumpAndSettle();
+      expect(puts(api).single, contains('only_new: true'));
+    });
+
+    testWidgets('nothing waits: no preview, just Turn On', (t) async {
+      final api = _Api();
+      await pump(t, section: SettingsSection.metadata, api: api);
+      await t.tap(find.text(box));
+      await t.pumpAndSettle();
+      expect(find.text('New Edits Only'), findsNothing);
+      await t.tap(find.text('Turn On'));
+      await t.pumpAndSettle();
+      expect(puts(api), hasLength(1));
+    });
+
+    testWidgets('on: what waits, what failed and the copies; off asks nothing',
+        (t) async {
+      final api = _Api()
+        ..saving = true
+        ..waiting = 4
+        ..failedFiles = 1
+        ..copies = 2;
+      final (mac, _, _) =
+          await pump(t, section: SettingsSection.metadata, api: api);
+      for (final said in [
+        '4 comics still to be written.',
+        "1 comic couldn't be written.",
+        '2 comics kept as they were, 100 MB.',
+      ]) {
+        expect(find.textContaining(said), findsOneWidget, reason: said);
+      }
+      await t.tap(find.text('Show Copies'));
+      await t.pumpAndSettle();
+      expect(mac.calls, ['reveal /c/.lcs-originals']);
+      await t.tap(find.text(box));
+      await t.pumpAndSettle();
+      expect(puts(api).single, 'PUT /admin/writeback {enabled: false}');
+    });
+
+    testWidgets("a folder that can't be written says so", (t) async {
+      final api = _Api()..writable = false;
+      await pump(t, section: SettingsSection.metadata, api: api);
+      expect(find.textContaining("LCS can't write in one of"), findsOneWidget);
+      await t.tap(find.text(box));
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
   });
 
   for (final state in ['stopped', 'offline', 'starting']) {
-    testWidgets('$state: the schedule says why it is off, asks nothing',
+    testWidgets('$state: the schedule and saving say why they are off, and ask nothing',
         (t) async {
       final (_, api, _) = await pump(t, section: SettingsSection.metadata, state: state);
-      expect(find.text('Available while the server is running.'), findsOneWidget);
+      expect(find.text('Available while the server is running.'), findsNWidgets(2));
       expect(api.requests, isEmpty);
     });
   }

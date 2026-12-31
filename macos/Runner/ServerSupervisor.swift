@@ -748,12 +748,13 @@ final class ServerSupervisor {
                 try u.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil).write(to: f)
                 files.append(f)
             }
-            // Only the keys the app owns are set; anything the status page saved stays.
+            // Only the keys the app owns are set; anything the status page saved stays, and so
+            // does whether details are written into the comics (off without `writeback_disabled:
+            // false`, which Settings has the server save).
             let cfg = configURL
             try Self.mergeConfig(try settingsFile(), setting: [
                 ("port", "\(p)"),
                 ("db_path", "\"\(support.appendingPathComponent("gutter.db").path)\""),
-                ("writeback_disabled", "true"),
             ]).write(to: cfg, options: .atomic)
 
             let pr = Process()

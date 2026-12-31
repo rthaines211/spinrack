@@ -10,6 +10,7 @@ import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/review_provider.dart';
 import '../services/api_error.dart';
+import 'save_details.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
@@ -156,7 +157,7 @@ class _AcceptLikelyState extends ConsumerState<_AcceptLikely> {
               Row(children: [
                 Expanded(
                   child: Text(
-                      "Your files and your place in each comic don't change.",
+                      matchLeavesAlone(ref),
                       style: TextStyle(fontSize: 12.5, color: c.t2)),
                 ),
                 const SizedBox(width: 12),

@@ -8,6 +8,7 @@ import '../config/app_theme.dart';
 import '../config/flavor.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
+import '../config/string_utils.dart';
 import '../models/reader_settings.dart';
 import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
@@ -23,6 +24,7 @@ import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/mac_actions.dart' show diagnosticsHold;
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
+import '../widgets/save_details.dart';
 import '../widgets/shop_parts.dart';
 
 /// The server's scan interval as it reports it ('' = only by hand).
@@ -547,6 +549,12 @@ class _Section extends ConsumerWidget {
             const _Row(
                 label: _ScheduleRow.label,
                 sub: 'Available while the server is running.'),
+          if (s?.isUp ?? false)
+            const _SavingRow()
+          else
+            const _Row(
+                label: _SavingRow.label,
+                sub: 'Available while the server is running.'),
         ],
       SettingsSection.claude => [
           _Row(
@@ -740,6 +748,85 @@ class _ScheduleRow extends ConsumerWidget {
         if (saved && context.mounted) ref.invalidate(_scheduleProvider);
       },
     );
+  }
+}
+
+/// Whether details are written into the comic files. Off until someone read what
+/// it does.
+class _SavingRow extends ConsumerWidget {
+  const _SavingRow();
+  static const label = 'Comic files';
+
+  static String _says(SavingState s) => [
+        if (!s.on && !s.writable)
+          "LCS can't write in one of your comics folders, so it can't be "
+              'turned on.'
+        else if (!s.on)
+          "Off: LCS keeps matches and edits in its own library and doesn't "
+              'change your comics.'
+        else if (s.waiting > 0)
+          '${comicsCount(s.waiting)} still to be written.'
+        else
+          'Every match and edit is written into the comic.',
+        if (s.on && s.failed > 0)
+          "${comicsCount(s.failed)} couldn't be written. The Files view of the "
+              'series says why.',
+        if (s.originals > 0)
+          '${comicsCount(s.originals)} kept as '
+              '${s.originals == 1 ? 'it was' : 'they were'}, '
+              '${formatBytes(s.originalBytes)}.',
+      ].join('\n');
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(savingStateProvider);
+    final s = state.value;
+    if (s == null) {
+      return _Row(
+        label: label,
+        sub: state.hasError ? "Couldn't ask the server about this." : 'Loading…',
+        trailing: [
+          if (state.hasError)
+            ShopButton('Retry',
+                onPressed: () => ref.invalidate(savingStateProvider)),
+        ],
+      );
+    }
+    Future<void> set(bool on) async {
+      SavingChoice? choice;
+      if (on) {
+        // As it is now: comics may have joined since this page opened.
+        final now = await ref.refresh(savingStateProvider.future).then<SavingState?>(
+            (v) => v, onError: (_) => null);
+        if (!context.mounted) return;
+        choice = await askSaving(context, now ?? s);
+        if (choice == null || !context.mounted) return;
+      }
+      await MacSettingsScreen._run(
+          context,
+          () => setSaving(ref.read(apiClientProvider), on,
+              onlyNew: choice == SavingChoice.onlyNew),
+          failed: "Couldn't change that. Try again.");
+      if (!context.mounted) return;
+      ref
+        ..invalidate(savingStateProvider)
+        ..invalidate(savingOnProvider);
+    }
+
+    return _Row(label: label, sub: _says(s), trailing: [
+      _Check(
+        label: 'Save details in the comics',
+        value: s.on,
+        onChanged: s.on || s.writable ? set : null,
+      ),
+      if (s.originals > 0)
+        ShopButton('Show Copies',
+            onPressed: () => MacSettingsScreen._run(context, () async {
+                  for (final f in s.originalFolders) {
+                    await ref.read(macServerClientProvider).revealInFinder(f);
+                  }
+                })),
+    ]);
   }
 }
 
