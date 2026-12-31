@@ -17,6 +17,7 @@ const _remembered = [
   'pro_offer_seen_at', 'pro_wanted_feature', 'pro_offer_after_finish_shown',
   'pro_offer_after_finish_feature', 'pro_offer_after_finish_count',
   'pro_offer_later_shown', 'pro_asked_to_buy_at', 'pro_found_said',
+  'pro_offer_passed_trial', 'pro_offer_passed_finish',
   'review_finished_count', 'review_finished_ids', 'review_prompt_asked',
   'review_asked_version', 'review_asked_at_count', usedKey,
 ];
@@ -33,6 +34,8 @@ enum ProTestState {
   noDownloads('No free downloads left', 'Downloads then ask for Pro'),
   finishOffer('Pro page after the next comic', 'Finish one, then close it'),
   laterOffer('Pro note after the next comic', 'Finish one, then close it'),
+  passedLine('Free zoom line passed with Next', 'Close any comic: the Pro page'),
+  passedPage('Pro page passed with Next', 'Close any comic: the Pro page'),
   rating('Rating ask at the next end page', 'TestFlight never shows it');
 
   final String title, note;
@@ -66,6 +69,13 @@ enum ProTestState {
       case laterOffer:
         await _finished(prefs, laterOfferAfter - 1);
         await prefs.setBool('pro_offer_after_finish_shown', true);
+      case passedLine:
+        await prefs.setStringList(zoomTrialKey, made(zoomTrialIssues));
+        await prefs.setBool('zoom_trial_offer_shown', true);
+        await prefs.setString('pro_offer_passed_trial', 'zoom');
+      case passedPage:
+        await _finished(prefs, finishOfferAfter);
+        await prefs.setInt('pro_offer_passed_finish', 1);
       case rating:
         await prefs.setInt('review_finished_count', ReviewPrompt.firstAsk - 1);
     }

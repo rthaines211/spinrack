@@ -94,6 +94,82 @@ FinishOffer? takeFinishOffer(SharedPreferences prefs, {required bool pro}) {
   return offer;
 }
 
+/// An offer that sits on the end page: a line, and the feature its Pro page
+/// leads with.
+typedef EndOffer = ({String text, ProFeature feature});
+
+const _passedTrialKey = 'pro_offer_passed_trial';
+const _trialDone = 'done';
+const _passedFinishKey = 'pro_offer_passed_finish';
+
+/// The line about the end of [feature]'s free issues was on the end page, and
+/// the person went on to the next issue. It comes back once, as the Pro page,
+/// the first time they leave the reader after [offerRest].
+void passTrialOffer(SharedPreferences prefs, ProFeature feature) {
+  if (prefs.getString(_passedTrialKey) == null) {
+    prefs.setString(_passedTrialKey, feature.name);
+  }
+}
+
+/// The person opened that line, so it wasn't passed over: it doesn't come back.
+void trialOfferOpened(SharedPreferences prefs) =>
+    prefs.setString(_passedTrialKey, _trialDone);
+
+/// The feature whose line comes back as the Pro page now, on leaving the
+/// reader, or null. Once.
+ProFeature? takePassedTrial(SharedPreferences prefs, {required bool pro}) {
+  if (!isStore || pro || !mayOffer(prefs)) return null;
+  final feature =
+      ProFeature.values.asNameMap()[prefs.getString(_passedTrialKey)];
+  if (feature == null) return null;
+  trialOfferOpened(prefs);
+  // They do close the reader, so the general offer can wait for that too.
+  if ((prefs.getInt(_passedFinishKey) ?? 0) > 1) {
+    prefs.setInt(_passedFinishKey, 1);
+  }
+  offerSeen(prefs);
+  return feature;
+}
+
+/// Next issues tapped past the first general offer before it stops waiting
+/// for the reader to be closed, and is a line on the end page instead.
+const passedFinishLimit = 10;
+
+/// Went on to the next issue where closing would have made the first general
+/// offer. Next never makes it: it would come between two issues.
+void passFinishOffer(SharedPreferences prefs) {
+  if (!mayOffer(prefs) ||
+      _finishOfferAt(prefs, ReviewPrompt.finishedCount(prefs)) !=
+          FinishOffer.page) {
+    return;
+  }
+  prefs.setInt(_passedFinishKey, (prefs.getInt(_passedFinishKey) ?? 0) + 1);
+}
+
+/// [takeFinishOffer] on leaving an issue part way: only for who passed it with
+/// Next, because everyone else gets it at the end of an issue.
+FinishOffer? takePassedFinish(SharedPreferences prefs, {required bool pro}) =>
+    (prefs.getInt(_passedFinishKey) ?? 0) > 0 &&
+            !(prefs.getBool(_finishOfferKey) ?? false)
+        ? takeFinishOffer(prefs, pro: pro)
+        : null;
+
+/// The first general offer as a line on the end page, for who always taps Next
+/// and is never seen to close the reader; or null. Used up only with [take].
+EndOffer? passedFinishLine(SharedPreferences prefs,
+    {required bool server, required bool zoomOffered, required bool take}) {
+  if (!isStore ||
+      (prefs.getInt(_passedFinishKey) ?? 0) < passedFinishLimit ||
+      (prefs.getBool(_finishOfferKey) ?? false) ||
+      !mayOffer(prefs)) {
+    return null;
+  }
+  if (take && takeFinishOffer(prefs, pro: false) == null) return null;
+  final feature = finishFeature(prefs, FinishOffer.page,
+      server: server, days: 0, zoomOffered: zoomOffered);
+  return (text: proLine(feature), feature: feature);
+}
+
 /// Whether the next finished issue makes a general offer.
 bool finishOfferNear(SharedPreferences prefs) =>
     _finishOfferAt(prefs, ReviewPrompt.finishedCount(prefs) + 1) != null;

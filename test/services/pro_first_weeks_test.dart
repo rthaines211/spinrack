@@ -177,6 +177,12 @@ void main() {
                       ? FinishOffer.page
                       : FinishOffer.note,
                   reason: why);
+            case ProTestState.passedLine:
+              expect(takePassedTrial(prefs, pro: false), ProFeature.zoom,
+                  reason: why);
+            case ProTestState.passedPage:
+              expect(takePassedFinish(prefs, pro: false), FinishOffer.page,
+                  reason: why);
             case ProTestState.rating:
               await ReviewPrompt.recordFinish('a');
               expect(

@@ -16,9 +16,9 @@ import '../providers/download_provider.dart';
 import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
-import '../providers/pro_provider.dart' show curlTrialLast;
 import '../providers/reading_pace_provider.dart';
 import '../services/chapter_merge.dart';
+import '../services/pro_offers.dart' show EndOffer, trialOfferOpened;
 import 'end_card.dart';
 import 'look_controls.dart';
 import 'look_cover_header.dart' show FitHeading;
@@ -460,29 +460,28 @@ class _NextPage extends ConsumerWidget {
   }
 }
 
-/// The end of a free trial, under the page's own button: a line and a way to
-/// the Pro page. It waits to be tapped, so it never stops the next issue.
-class _EndOffer extends StatelessWidget {
-  final String text;
-  const _EndOffer(this.text);
+/// The end of a free trial, or the general offer for who always taps Next,
+/// under the page's own button: a line and a way to the Pro page. It waits to be tapped, so it never stops the next issue.
+class _EndOffer extends ConsumerWidget {
+  final EndOffer offer;
+  const _EndOffer(this.offer);
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context, WidgetRef ref) => Column(
         key: const Key('endcard.pro'),
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(text,
+          Text(offer.text,
               style: const TextStyle(
                   fontSize: 15.5, height: 1.35, fontWeight: FontWeight.w600)),
           const SizedBox(height: 8),
           LookPlainButton('See SpinRack Pro',
               icon: Icons.chevron_right_rounded,
-              onTap: () => showProSheet(context,
-                  reason: text,
-                  feature: text == curlTrialLast
-                      ? ProFeature.curl
-                      : ProFeature.zoom,
-                  offered: true)),
+              onTap: () {
+                trialOfferOpened(ref.read(sharedPrefsProvider));
+                showProSheet(context,
+                    reason: offer.text, feature: offer.feature, offered: true);
+              }),
         ],
       );
 }

@@ -18,6 +18,8 @@ import '../models/reader_settings.dart';
 import '../services/page_sound.dart';
 import '../models/series.dart';
 import '../widgets/cover_flight_route.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
 import '../config/reading_estimate.dart';
 import '../providers/reading_pace_provider.dart';
 import '../widgets/look_controls.dart';
@@ -2167,12 +2169,13 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   /// The Pro offer this issue's end page showed, if it did: the free issues of
-  /// guided zoom or page curl ended with it. Nothing else is asked then, not
-  /// even for a rating, which stays due for the next finished issue.
-  String? _endOffer;
+  /// guided zoom or page curl ended with it, or the general offer was passed
+  /// with Next too often. Nothing else is asked then, not even for a rating,
+  /// which stays due for the next finished issue.
+  EndOffer? _endOffer;
 
   /// What the end page offers. Used up only once that page is [onScreen].
-  String? _proOffer({required bool onScreen}) {
+  EndOffer? _proOffer({required bool onScreen}) {
     if (!isStore || ref.read(proProvider) || !lookOn(context)) return null;
     if (_endOffer != null || _ratingAsked) return _endOffer;
     final settings = ref.read(settingsProvider).value;
@@ -2181,8 +2184,33 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final text = offer(prefs, _comicId,
         zoomOn: (settings?.zoomMode ?? 'off') != 'off',
         curlOn: settings?.pageAnimation == 'curl');
-    if (onScreen) _endOffer = text;
-    return text;
+    final shown = text != null
+        ? (
+            text: text,
+            feature: text == curlTrialLast ? ProFeature.curl : ProFeature.zoom
+          )
+        : _private
+            ? null
+            : passedFinishLine(prefs,
+                server: !ref.read(isLocalSourceProvider),
+                zoomOffered: zoomTrialOffered(prefs),
+                take: onScreen);
+    if (onScreen) _endOffer = shown;
+    return shown;
+  }
+
+  /// Going on to another issue from the end page: what it offered, or what
+  /// closing would have, is asked once more on leaving the reader.
+  void _notePassedOffers() {
+    if (!isStore || _private || ref.read(proProvider)) return;
+    final prefs = ref.read(sharedPrefsProvider);
+    if (_endOffer case final offer?) {
+      if (offer.text == zoomTrialLast || offer.text == curlTrialLast) {
+        passTrialOffer(prefs, offer.feature);
+      }
+    } else if (!_ratingAsked) {
+      passFinishOffer(prefs);
+    }
   }
 
   WidgetBuilder? _buildEndCardBuilder(ReaderState state) {
@@ -2256,6 +2284,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   Future<void> _openPick(ReadingProgress pick) async {
     await _markCurrentCompletedAndFlushSession();
     if (!mounted) return;
+    _notePassedOffers();
     final path = comicIdToPath(pick.comicId);
     unawaited(Navigator.of(context).pushReplacement(readerRoute(
       context,
@@ -2297,7 +2326,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// showed on its end page: first when this was the last free guided-zoom
   /// issue, then the free curl issue, else after the 3rd finished issue (a
   /// note, once more, from the 10th), and never soon after another. In
-  /// look D the end page made the trials' offers itself ([_endOffer]).
+  /// look D the end page made the trials' offers itself ([_endOffer]); one
+  /// that was passed with Next comes back here, or in [_exitReader].
   Future<void> _leaveFinished() async {
     await _markCurrentCompletedAndFlushSession();
     if (!mounted) return;
@@ -2312,21 +2342,41 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final trial = isStore && !pro
         ? trialExitOffer(prefs, _comicId, zoomOn: zoomOn, curlOn: curlOn)
         : null;
-    final offer = trial == null ? takeFinishOffer(prefs, pro: pro) : null;
-    if (trial == null && offer == null) return;
+    final again =
+        trial == null && !_private ? takePassedTrial(prefs, pro: pro) : null;
+    final offer = trial == null && again == null
+        ? takeFinishOffer(prefs, pro: pro)
+        : null;
+    await _offerAfterClosing(nav, prefs,
+        trial: again ??
+            (trial == null
+                ? null
+                : trial == curlTrialLast
+                    ? ProFeature.curl
+                    : ProFeature.zoom),
+        again: again != null,
+        finish: offer);
+  }
+
+  /// Shows what leaving the reader offers, over the page behind it.
+  static Future<void> _offerAfterClosing(
+      NavigatorState nav, SharedPreferences prefs,
+      {ProFeature? trial, bool again = false, FinishOffer? finish}) async {
+    if (trial == null && finish == null) return;
     final finished = ReviewPrompt.finishedCount(prefs);
     // After the closing cover flight (420ms) lands.
     await Future<void>.delayed(const Duration(milliseconds: 600));
     final host = nav.overlay?.context;
     if (host == null || !host.mounted) return;
-    if (offer != null) {
-      return showFinishOffer(host, offer, finished: finished);
+    if (finish != null) {
+      return showFinishOffer(host, finish, finished: finished);
     }
     unawaited(showProSheet(host,
         useRootNavigator: true,
-        reason: trial,
-        feature:
-            trial == curlTrialLast ? ProFeature.curl : ProFeature.zoom,
+        reason: trial == ProFeature.curl
+            ? (again ? curlTrialOver : curlTrialLast)
+            : (again ? zoomTrialOver : zoomTrialLast),
+        feature: trial,
         offered: true));
   }
 
@@ -2413,6 +2463,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     await _markCurrentCompletedAndFlushSession();
 
     if (!mounted) return;
+    _notePassedOffers();
 
     // Push a fresh ReaderScreen — guarantees clean state (controllers,
     // animations, tap zones) via the normal widget lifecycle.
@@ -2711,10 +2762,22 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         pageCount > 0 &&
         state.currentPage == pageCount - 1;
     final issueKey = '${ref.read(activeSourceProvider).id}/$_comicId';
-    Navigator.of(context).pop();
-    if (!finished) return;
-    await ReviewPrompt.recordFinish(issueKey);
-    await ReviewPrompt.maybeAsk();
+    final nav = Navigator.of(context);
+    final prefs = ref.read(sharedPrefsProvider);
+    final pro = ref.read(proProvider);
+    final asked = _private || _ratingAsked || _endOffer != null;
+    nav.pop();
+    if (finished) {
+      await ReviewPrompt.recordFinish(issueKey);
+      if (await ReviewPrompt.maybeAsk()) return;
+    }
+    if (asked) return;
+    // An offer passed with Next, now that they stop reading by themselves.
+    final again = takePassedTrial(prefs, pro: pro);
+    await _offerAfterClosing(nav, prefs,
+        trial: again,
+        again: again != null,
+        finish: again == null ? takePassedFinish(prefs, pro: pro) : null);
   }
 
 
