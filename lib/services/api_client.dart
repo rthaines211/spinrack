@@ -840,6 +840,27 @@ class ApiClient {
           // A long run's issues come from ComicVine a hundred at a time.
           const Duration(seconds: 90));
 
+  /// Accepts the guesses of [items] as they are here, at most 100, or with
+  /// [undo] takes that back. The ids of the series it was done for: one whose
+  /// guess changed since is left alone.
+  Future<Set<String>> acceptReviews(List<ReviewItem> items,
+      {bool undo = false}) async {
+    final r = await requestJson(
+        'POST', undo ? '/review/accept/undo' : '/review/accept',
+        body: {
+          'items': [
+            for (final i in items)
+              {
+                'series_id': i.seriesId,
+                'source': i.guessSource,
+                'volume_id': i.guessVolumeId,
+              },
+          ],
+        },
+        timeout: const Duration(seconds: 90)) as Map<String, dynamic>;
+    return {...(r['done'] as List).cast<String>()};
+  }
+
   Future<void> dontMatchReview(String seriesId) =>
       _postNoContent('/review/${Uri.encodeComponent(seriesId)}/dont-match');
 
