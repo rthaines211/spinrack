@@ -1,16 +1,15 @@
-1. Sign-in: SpinRack has no accounts of its own. To try a server, tap Connect a server, keep Komga selected, enter the demo details below and tap Connect. Then tap a series and an issue.
+1. Sign-in: SpinRack has no accounts, and no login is needed. Tap Connect a server, choose OPDS, enter getspinrack.app/demo.xml, leave the login empty and tap Connect. You get a small library of free comics (CC BY 4.0). Tap a series, then an issue. Spare address, same comics: spinrack.pages.dev/demo.xml
 2. No server needed: on the first screen, tap Try a sample comic, or Import comics from Files (.cbz, .cbr, .pdf, .epub).
 3. Content: this is a reader for people's own comic files and servers. It includes and sells no comics, except one free sample (CC BY).
 4. In-app purchase: "SpinRack Pro", one-time, non-consumable ($12.99). On iPhone: More > SpinRack Pro. On iPad: Settings > SpinRack Pro. Restore purchases is on that page. Reading, importing, and progress sync with Komga, Kavita and LCS are free.
 5. Privacy and network: no data is collected, with no analytics, ads or tracking. App Transport Security allows arbitrary loads because people type in their own servers, usually at home and often plain HTTP. The only other service is Dropbox, over HTTPS, if the user signs in.
 
-DEMO SERVER (read-only account, public-domain and CC BY comics; login also in Sign-In Information)
+SECOND DEMO, OPTIONAL: KOMGA (a server with a login; read-only account, public-domain and CC BY comics; login also in Sign-In Information)
+Connect a server > Komga. It adds progress sync and annuals.
 - Address: TODO_DEMO_SERVER_URL
 - Username: TODO_DEMO_USERNAME
 - Password: TODO_DEMO_PASSWORD
 - Series with annuals: TODO_DEMO_ANNUALS_SERIES
-- For OPDS, add /opds/v1.2/catalog to the address. Same login.
-- If the demo server doesn't answer: Connect a server > OPDS, enter spinrack.pages.dev/demo.xml, leave the login empty, and tap Connect.
 
 NEW IN 1.3 (in the reader, swipe up for the controls)
 - Page cleanup, on by default: Aa > More reader settings > Clean up. It changes the view, not the file.
@@ -19,7 +18,7 @@ NEW IN 1.3 (in the reader, swipe up for the controls)
 - Private reading (Pro): the reader's More menu > Read privately. Nothing goes in history or stats.
 - Widgets (Pro): add them from the Home Screen or Lock Screen. Without Pro they show an example.
 - Comic ePUB files (free): Import comics from Files, then pick an .epub.
-- Annuals (free): a series that has annuals shows them in a tab beside Issues. The demo server has one, named above.
+- Annuals (free): a series that has annuals shows them in a tab beside Issues. The Komga demo has one, named above.
 - Works on iOS 17 and iPadOS 17 or later.
 
 THE REST
