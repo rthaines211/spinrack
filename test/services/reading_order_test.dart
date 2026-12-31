@@ -127,6 +127,26 @@ void main() {
       expect(off.annuals.single.movable, isTrue);
     });
 
+    test('LCS sends an annual\'s number apart', () {
+      SeriesDetail read(Map<String, String> annual) => SeriesDetail.fromJson({
+            'id': 's',
+            'name': 'Batman',
+            'issue_count': 2,
+            'read_count': 0,
+            'issues': [
+              {'id': '1', 'name': 'Batman 001.cbz', 'number': '1'},
+              {'id': 'a', 'name': 'Batman Annual 001.cbz', 'annual': true, ...annual},
+            ],
+          });
+      for (final sent in [
+        {'number': '', 'annual_number': '1'}, // from LCS 1.3.0 (19)
+        {'number': '1'}, // before
+      ]) {
+        expect(read(sent).annuals.single.displayName, 'Annual 1');
+        expect(read(sent).annuals.single.number, '1');
+      }
+    });
+
     test('neither make nor hide a gap', () {
       final issues = groupAnnuals([
         for (final n in ['1', '2', '4', '5']) _issue(n),
