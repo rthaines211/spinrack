@@ -73,7 +73,7 @@ void main() async {
   CachedNetworkImageProvider.defaultCacheManager = SourceImageCacheManager();
 
   await AppLogger.init(
-    logDirFactory: () async => logHome(await appDataDirectory()),
+    logDirFactory: () async => appDataDirectory(),
   );
 
   final docsDir = await appDataDirectory();
@@ -144,7 +144,7 @@ void main() async {
     });
   }
 
-  // Comics opened with the app from Files, Mail or a share sheet.
+  // Comics opened with the app from outside, or dropped on the Library.
   if (!isAndroid && !isMac) {
     WidgetsBinding.instance.addPostFrameCallback(
         (_) => OpenedComics(container).start().ignore());

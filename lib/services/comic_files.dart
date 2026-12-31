@@ -54,8 +54,8 @@ class ComicFiles {
     return _picked(answer);
   }
 
-  /// The comics opened with the app from Files, Mail or a share sheet since
-  /// the last call. Null when there are none.
+  /// The comics opened with the app from Files, Mail or a share sheet, or
+  /// dropped on it, since the last call. Null when there are none.
   Future<ComicPick?> opened() async =>
       _picked(await _call(() => _channel.invokeMapMethod<String, Object?>(
           'openedComics', {'extensions': comicFileExtensions})));

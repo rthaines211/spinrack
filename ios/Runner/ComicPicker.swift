@@ -14,7 +14,7 @@ import UniformTypeIdentifiers
 /// `ComicFiles.Failure` as the code.
 ///
 /// `openedComics {extensions}` answers like a pick, with the comics opened with
-/// the app from somewhere else (`OpenedComics`), or nil when there are none.
+/// the app from somewhere else or dropped on it (`OpenedComics`), or nil when there are none.
 final class ComicPicker: NSObject, UIDocumentPickerDelegate {
   private var pending: FlutterResult?
   private var extensions: Set<String> = []

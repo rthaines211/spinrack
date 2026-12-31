@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:comic_reader_app/app.dart' show navigatorKey;
 import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
@@ -49,6 +50,7 @@ class Waiting extends FakeComicFiles {
 
 void main() {
   late Waiting files;
+  Object? started;
 
   setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
   setUp(() async {
@@ -57,9 +59,13 @@ void main() {
     final dir = await initReaderTestEnv();
     addTearDown(() => dir.deleteSync(recursive: true));
     files = Waiting();
+    started = null;
     final messenger =
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (_) async => files.lots.isNotEmpty);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      started = call.arguments;
+      return files.lots.isNotEmpty;
+    });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   });
   tearDown(() => tmp.deleteSync(recursive: true));
@@ -104,6 +110,7 @@ void main() {
     final c = await pump(t);
     OpenedComics(c).start().ignore();
     await settle(t, until: shows(find.byType(ReaderScreen)));
+    expect(started, {'extensions': comicFileExtensions});
     expect(read(t), 'Saga');
     expect(c.read(activeSourceProvider).type, SourceType.local);
     expect(files.closed, 1, reason: 'the native side can delete its copy');
@@ -166,6 +173,40 @@ void main() {
     await t.tap(find.text('Back to server'));
     await settle(t);
     expect(c.read(activeSourceProvider).id, 'kom');
+    await close(t);
+  });
+
+  testWidgets('comics can be dropped on the Library only', (t) async {
+    final c = await pump(t, start: const ServerSource.local(id: 'loc', isDefault: true));
+    await OpenedComics(c).start();
+    final nav = c.read(navigationProvider.notifier);
+    nav.go(NavDestination.read);
+    expect(await native(t, 'canDrop'), false);
+    nav.go(NavDestination.library);
+    expect(await native(t, 'canDrop'), true);
+
+    navigatorKey.currentState!
+        .push(MaterialPageRoute<void>(builder: (_) => const Text('reader')));
+    await t.pump();
+    expect(await native(t, 'canDrop'), false, reason: 'a page is over it');
+    navigatorKey.currentState!.pop();
+    await t.pump(const Duration(seconds: 1));
+
+    files
+      ..lots.add([comic('Saga 001.cbz')])
+      ..gate = Completer<void>();
+    await native(t, 'opened');
+    expect(await native(t, 'canDrop'), false, reason: 'an import runs');
+    files.gate!.complete();
+    await settle(t, until: shows(find.byType(ReaderScreen)));
+    await close(t);
+  });
+
+  testWidgets('no drop before there is a library', (t) async {
+    final c = await pump(t);
+    await OpenedComics(c).start();
+    c.read(navigationProvider.notifier).go(NavDestination.library);
+    expect(await native(t, 'canDrop'), false);
     await close(t);
   });
 

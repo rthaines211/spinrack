@@ -6,11 +6,14 @@ import '../app.dart' show navigatorKey;
 import '../config/layout_breakpoint.dart';
 import '../models/server_source.dart';
 import '../providers/local_import_provider.dart';
+import '../providers/navigation_provider.dart';
 import '../providers/source_provider.dart';
+import 'comic_files.dart' show comicFileExtensions;
 import '../widgets/local_import_button.dart';
 
-/// Comics opened with SpinRack from Files, Mail or a share sheet (iOS only;
-/// `OpenedComics` in OpenedComics.swift holds them until they're asked for).
+/// Comics opened with SpinRack from Files, Mail or a share sheet, or dropped on
+/// the Library (iOS only; `OpenedComics` in OpenedComics.swift holds them until
+/// they're asked for).
 /// They are imported like picked ones, and a single one opens.
 class OpenedComics {
   OpenedComics(this.container);
@@ -28,9 +31,23 @@ class OpenedComics {
   /// Call after the first frame: a comic can have opened the app.
   Future<void> start() async {
     _channel.setMethodCallHandler((call) async {
+      if (call.method == 'canDrop') return canDrop;
       if (call.method == 'opened') open().ignore();
     });
-    if (await _channel.invokeMethod<bool>('start') ?? false) await open();
+    final waiting = await _channel
+        .invokeMethod<bool>('start', {'extensions': comicFileExtensions});
+    if (waiting ?? false) await open();
+  }
+
+  /// Whether comics dragged over the app may be dropped now: on the Library,
+  /// with nothing open over it and no import running.
+  bool get canDrop {
+    final navigator = navigatorKey.currentState;
+    return navigator != null &&
+        !navigator.canPop() &&
+        container.read(navigationProvider) == NavDestination.library &&
+        container.read(activeSourceProvider).baseUrl.isNotEmpty &&
+        !container.read(localImportProvider.notifier).busy;
   }
 
   Future<void> open() async {
