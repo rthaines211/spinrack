@@ -18,6 +18,7 @@ import 'package:comic_reader_app/screens/mac_server_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/scan_report.dart';
 import 'package:comic_reader_app/widgets/server_problem.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -96,6 +97,9 @@ class _Mac extends MacServer {
   Future<void> removeFolder(String path) async => calls.add('remove $path');
   @override
   Future<void> revealInFinder(String path) async => calls.add('reveal $path');
+  String? picked;
+  @override
+  Future<String?> chooseComic() async => picked;
   @override
   Future<Uint8List> qrCode(String text) async {
     calls.add('qr $text');
@@ -111,6 +115,10 @@ class _Api extends ApiClient {
   List<UnreadableComic>? unreadable;
   int unreadableCount = 0;
   int tucked = 0;
+  ScanFound? found;
+  List<SkippedFolder> skipped = const [];
+  bool saysWhy = true;
+  NotListed why = const NotListed(text: 'There are no comics in this folder.');
   bool fail = false;
 
   /// Holds a started scan open.
@@ -143,7 +151,17 @@ class _Api extends ApiClient {
         lockedEpubs: locked,
         unreadable: unreadable,
         unreadableCount: unreadableCount,
-        tuckedAnnuals: tucked);
+        tuckedAnnuals: tucked,
+        found: found,
+        skippedFolders: skipped,
+        saysWhy: saysWhy);
+  }
+
+  @override
+  Future<NotListed> whyNotListed(String path) async {
+    calls.add('why $path');
+    if (fail) throw ApiException(500, 'no');
+    return why;
   }
 
   @override
@@ -454,6 +472,126 @@ void main() {
       expect(find.text('12 series need a look'), findsOneWidget);
       await t.tap(find.text('Review'));
       expect(c.read(navigationProvider), NavDestination.review);
+    });
+  });
+
+  group('what a scan found', () {
+    test('in words', () {
+      String line(int s, int i, [int rs = 0, int ri = 0]) => scanFoundLine(
+          ScanFound(
+              newSeries: s, newIssues: i, removedSeries: rs, removedIssues: ri));
+      expect(line(0, 0), 'The last scan found nothing new.');
+      expect(line(0, 1), 'The last scan found 1 new issue.');
+      expect(line(0, 3), 'The last scan found 3 new issues.');
+      expect(line(2, 14), 'The last scan found 2 new series and 14 new issues.');
+      expect(line(0, 0, 0, 1),
+          'The last scan found nothing new. 1 issue left the library.');
+      expect(line(0, 3, 1, 9),
+          'The last scan found 3 new issues. 1 series and 9 issues left the library.');
+    });
+
+    testWidgets('shows under the folders once there was a good scan', (t) async {
+      final api = _Api()..found = const ScanFound(newIssues: 3);
+      await _pump(t, _status(), api: api);
+      expect(find.text('The last scan found 3 new issues.'), findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      await _pump(t, _status());
+      expect(find.textContaining('The last scan found'), findsNothing);
+    });
+
+    test('comes from the status, which an older LCS sends without it', () {
+      final s = ScanStatus.fromJson({
+        'found': {'new_series': 1, 'new_issues': 2, 'removed_series': 3, 'removed_issues': 4},
+        'skipped_folders': [
+          {'path': '/c/Shut', 'code': 'no_access', 'text': "LCS isn't allowed in."}
+        ],
+      });
+      expect(scanFoundLine(s.found!),
+          'The last scan found 1 new series and 2 new issues. 3 series and 4 issues left the library.');
+      expect(s.skippedFolders.single.path, '/c/Shut');
+      expect(s.saysWhy, isTrue);
+      final notYet = ScanStatus.fromJson({'found': null, 'skipped_folders': []});
+      expect(notYet.found, isNull);
+      expect(notYet.saysWhy, isTrue);
+      final old = ScanStatus.fromJson({});
+      expect(old.found, isNull);
+      expect(old.skippedFolders, isEmpty);
+      expect(old.saysWhy, isFalse);
+    });
+
+    testWidgets('a skipped folder needs attention, with its path and reason',
+        (t) async {
+      final (mac, _) = await _pump(t, _status(),
+          size: const Size(960, 1400),
+          api: _Api()
+            ..skipped = [
+              for (var i = 1; i <= 5; i++)
+                SkippedFolder(path: '/Users/me/Comics/$i', text: 'Shut $i.')
+            ]);
+      expect(find.text('Needs attention'), findsOneWidget);
+      expect(find.text('The last scan skipped /Users/me/Comics/1'), findsOneWidget);
+      expect(find.text('Shut 3.'), findsOneWidget);
+      expect(find.text('Shut 4.'), findsNothing);
+      expect(find.text('It skipped 2 more folders.'), findsOneWidget);
+      await t.tap(find.text('Show in Finder').first);
+      expect(mac.calls, contains('reveal /Users/me/Comics/1'));
+      expect(t.takeException(), isNull);
+    });
+  });
+
+  group("why a comic isn't here", () {
+    const none = MacFolder(path: '/Users/me/Empty', online: true, hasComics: false);
+
+    testWidgets('a folder without series says why', (t) async {
+      final api = _Api();
+      await _pump(t, _status(folders: const [_on, none]),
+          api: api, library: [_series('Saga')]);
+      await t.tap(find.text('Why?')); // only the empty one has it
+      await t.pumpAndSettle();
+      expect(api.calls, contains('why /Users/me/Empty'));
+      expect(find.text('There are no comics in this folder.'), findsOneWidget);
+      expect(find.text('Open Series'), findsNothing);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(find.text('There are no comics in this folder.'), findsNothing);
+    });
+
+    testWidgets('a picked comic that has another file opens its series',
+        (t) async {
+      final api = _Api()
+        ..why = const NotListed(text: 'Listed from Saga 1.cbz.', seriesId: 's1');
+      final (mac, c) = await _pump(t, _status(), api: api);
+      await t.tap(find.text("Why isn't a comic here?")); // cancelled
+      await t.pumpAndSettle();
+      expect(api.calls, isEmpty);
+      mac.picked = '/Users/me/Comics/Saga 1.cbr';
+      await t.tap(find.text("Why isn't a comic here?"));
+      await t.pumpAndSettle();
+      expect(find.text('Saga 1.cbr'), findsOneWidget);
+      expect(find.text('Listed from Saga 1.cbz.'), findsOneWidget);
+      await t.tap(find.text('Open Series'));
+      await t.pumpAndSettle();
+      expect(c.read(navigationProvider), NavDestination.library);
+      expect(c.read(desktopSeriesProvider), 's1');
+    });
+
+    testWidgets('no answer says so', (t) async {
+      final api = _Api();
+      await _pump(t, _status(folders: const [none]), api: api);
+      api.fail = true;
+      await t.tap(find.text('Why?'));
+      await t.pumpAndSettle();
+      expect(find.text("The server didn't answer. Try again."), findsOneWidget);
+    });
+
+    testWidgets("isn't offered by an older LCS, or for a folder that is away",
+        (t) async {
+      await _pump(t, _status(folders: const [none]), api: _Api()..saysWhy = false);
+      expect(find.text('Why?'), findsNothing);
+      expect(find.text("Why isn't a comic here?"), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await _pump(t, _status(folders: const [_off]));
+      expect(find.text('Why?'), findsNothing);
     });
   });
 
