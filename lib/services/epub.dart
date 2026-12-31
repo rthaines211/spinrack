@@ -7,6 +7,8 @@ import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
+import 'zip_read.dart';
+
 // A comic ePUB is a zip of small web pages with one picture each. Nothing is
 // laid out here: the book's own reading order (the "spine" of its package
 // file) is followed, and each web page stands for the pictures in it. A book
@@ -198,19 +200,15 @@ class _Epub {
   /// A package file or web page as text. Counted, so a zip made to unpack to
   /// gigabytes isn't.
   String markup(ArchiveFile f) {
-    if (f.size > min(_maxFile, _budget)) {
-      throw const EpubException(EpubProblem.textBook); // no comic has this much
-    }
     final Uint8List bytes;
     try {
-      bytes = f.readBytes() ?? Uint8List(0);
+      bytes = readEntry(f, most: min(_maxFile, _budget));
+    } on ZipEntryTooLarge {
+      throw const EpubException(EpubProblem.textBook); // no comic has this much
     } catch (_) {
       throw const EpubException(EpubProblem.damaged);
-    } finally {
-      f.clear();
     }
     _budget -= bytes.length;
-    if (_budget < 0) throw const EpubException(EpubProblem.textBook);
     return utf8.decode(bytes, allowMalformed: true);
   }
 
@@ -374,8 +372,7 @@ class _Epub {
   /// A picture's gray values at 16x16, null when it can't be decoded.
   static List<double>? _thumb(ArchiveFile f) {
     try {
-      final bytes = f.readBytes();
-      if (bytes == null) return null;
+      final bytes = readEntry(f, most: maxPageBytes);
       final decoder = img.findDecoderForData(bytes);
       final size = decoder?.startDecode(bytes);
       if (size == null || size.width * size.height > _maxCoverPixels) {
@@ -390,8 +387,6 @@ class _Epub {
       return [for (final px in small) px.luminance.toDouble()];
     } catch (_) {
       return null;
-    } finally {
-      f.clear();
     }
   }
 
