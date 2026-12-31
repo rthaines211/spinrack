@@ -1,12 +1,16 @@
 name: Flutter
 description: Flutter itself, from Google, and the app's packages
+inputs:
+  app:
+    description: Where the app is, when the job has other repos too
+    default: .
 runs:
   using: composite
   steps:
     - uses: actions/cache@v4
       with:
         path: ~/.pub-cache
-        key: pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+        key: pub-${{ runner.os }}-${{ hashFiles(format('{0}/pubspec.lock', inputs.app)) }}
     - shell: bash
       run: |
         at=https://storage.googleapis.com/flutter_infra_release/releases/stable
@@ -26,6 +30,7 @@ runs:
         [ -e /usr/lib/x86_64-linux-gnu/libsqlite3.so ] ||
           { sudo apt-get update -q && sudo apt-get install -qy libsqlite3-dev; }
     - shell: bash
+      working-directory: ${{ inputs.app }}
       run: |
         flutter config --no-analytics > /dev/null
         flutter pub get --enforce-lockfile
