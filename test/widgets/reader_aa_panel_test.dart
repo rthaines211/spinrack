@@ -24,6 +24,7 @@ void main() {
     bool gutterServer = true,
     String? comicId,
     Map<String, Object> prefsValues = const {},
+    double text = 1,
   }) async {
     SharedPreferences.setMockInitialValues(prefsValues);
     final prefs = await SharedPreferences.getInstance();
@@ -40,6 +41,10 @@ void main() {
           isCustomSourceProvider.overrideWithValue(gutterServer),
         ],
         child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(text)),
+              child: child!),
           home: Scaffold(
             body: Align(
               alignment: Alignment.topCenter,
@@ -379,4 +384,14 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('every background fits at the largest text', (t) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    await pump(t, text: 3.1);
+    // An overflow would have failed the test by now.
+    expect(t.getRect(find.text('Paper')).right, lessThanOrEqualTo(360));
+    expect(t.getSemantics(find.bySemanticsLabel('Black')),
+        isSemantics(isButton: true, isSelected: true, hasTapAction: true));
+  });
 }
