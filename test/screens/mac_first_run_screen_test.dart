@@ -260,7 +260,7 @@ void main() {
       expect(find.text('Choose your comics folders'), findsNothing);
       await t.tap(find.text('Continue'));
       await t.pump();
-      expect(find.text('Read on your iPad'), findsOneWidget);
+      expect(find.text('Read on your iPad or iPhone'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(macFirstRunStepPref), 'ipad');
     });
@@ -610,7 +610,7 @@ void main() {
       urls = ['http://127.0.0.1:18081', 'http://192.168.1.20:18081'];
       final fake = await pump(t, [_comics]);
       await toIpad(t, fake);
-      expect(find.text('Read on your iPad'), findsOneWidget);
+      expect(find.text('Read on your iPad or iPhone'), findsOneWidget);
       expect(find.text('http://192.168.1.20:18081'), findsNothing);
       await t.tap(find.text('Yes, connect it'));
       await t.pump();
@@ -639,7 +639,7 @@ void main() {
       await toIpad(t, fake);
       await t.tap(find.text('Yes, connect it'));
       await t.pump();
-      expect(find.text('Connect your iPad'), findsOneWidget);
+      expect(find.text('Connect your iPad or iPhone'), findsOneWidget);
       expect(find.text('Connected'), findsNothing);
 
       api.devices = [
@@ -650,7 +650,7 @@ void main() {
       expect(find.text('Connected'), findsOneWidget);
       expect(find.textContaining('Your iPad can read'), findsOneWidget);
       expect(find.text('iPad  Connected just now'), findsOneWidget);
-      expect(find.text('Read on your iPad'), findsNothing);
+      expect(find.text('Read on your iPad or iPhone'), findsNothing);
       expect(find.byType(ScanSteps), findsOneWidget); // for another device
       expect(continueButton(t).onPressed, isNotNull);
     });

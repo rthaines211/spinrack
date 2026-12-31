@@ -216,7 +216,7 @@ void main() {
     }
 
     for (final title in [
-      'Choose your comics folders', 'Your comics are in', 'Read on your iPad', //
+      'Choose your comics folders', 'Your comics are in', 'Read on your iPad or iPhone', //
       'Who made your comics?',
     ]) {
       await enter();
@@ -266,7 +266,7 @@ void main() {
     await t.tap(find.text('Start LCS when I log in'));
     await t.pump();
     await tap(t, 'Back');
-    expect(find.text('Connect your iPad'), findsOneWidget); // the answer stands
+    expect(find.text('Connect your iPad or iPhone'), findsOneWidget); // the answer stands
     await tap(t, 'Back'); // to the question
     expect(find.text('Yes, connect it'), findsOneWidget);
     await tap(t, 'Back');
