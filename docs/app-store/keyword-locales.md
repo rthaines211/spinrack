@@ -66,3 +66,11 @@ English Option A field or subtitle (`webtoon`, `library`, `opds`, `comics`). See
 place of `guided`, which `panel` covers), German (added) and Portuguese (in
 place of `nas`). French and Spanish (Mexico) stay: the US store reads them
 beside English, so a repeated word is wasted.
+
+2026-12-30 (1.3): the English subtitle is now "CBZ, CBR, PDF, Komga & Kavita", so
+`cbz`, `cbr` and `pdf` left the English field, and `opds` (no longer in the
+subtitle) and `epub` (1.3 opens comic ePUBs) went in. This replaces the notes
+above that keep `epub` out and say English has OPDS in the subtitle. On the day
+1.2 went live, Apple's search API (US, iPhone) listed SpinRack for komga (75),
+kavita (77) and opds (73), words in the subtitle, but not for cbz or cbr, words
+only in the keyword field. The other four languages did not change.
