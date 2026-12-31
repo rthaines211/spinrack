@@ -118,12 +118,30 @@ const curlTrialOver = 'Page curl was free for one issue. It is part of Pro.';
 const curlTrialLast =
     'That was your free issue of page curl. Pro keeps it in every comic.';
 
+const _curlOfferKey = 'curl_trial_offer_shown';
+
 /// True once: the first time the curl trial ends.
 bool takeCurlTrialOffer(SharedPreferences prefs) {
-  const key = 'curl_trial_offer_shown';
-  if (prefs.getBool(key) ?? false) return false;
-  prefs.setBool(key, true);
+  if (prefs.getBool(_curlOfferKey) ?? false) return false;
+  prefs.setBool(_curlOfferKey, true);
   return true;
+}
+
+/// The trial offer finished issue [comicId] is due, or null. Marks nothing as
+/// shown: [trialExitOffer] does.
+String? trialOfferDue(SharedPreferences prefs, String comicId,
+    {required bool zoomOn, required bool curlOn}) {
+  if (zoomOn &&
+      isLastZoomTrialIssue(prefs, comicId) &&
+      !(prefs.getBool(_trialOfferKey) ?? false)) {
+    return zoomTrialLast;
+  }
+  if (curlOn &&
+      isLastCurlTrialIssue(prefs, comicId) &&
+      !(prefs.getBool(_curlOfferKey) ?? false)) {
+    return curlTrialLast;
+  }
+  return null;
 }
 
 /// The trial offer for leaving finished issue [comicId], or null. One per

@@ -332,6 +332,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// Reset to false implicitly when a fresh ReaderScreen mounts for the next comic.
   bool _completionFlushed = false;
 
+  /// The rating ask came up on this issue's end page: no Pro offer as well.
+  bool _ratingAsked = false;
+
   // Captured values for safe access in dispose() — ref is invalid after unmount
   bool _autoCleanupCapture = false;
   bool _isLocalCapture = false;
@@ -1985,7 +1988,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         hideChrome();
         // The end card (series context): finished, as in single pages.
         if (p == pageCount) {
-          _markCurrentCompletedAndFlushSession();
+          _onEndPage(pageCount);
           return;
         }
         _prefetcher?.onPageChanged(
@@ -2224,10 +2227,33 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     )));
   }
 
-  /// Leaves a finished issue, then asks for a rating when due, or else
-  /// offers Pro once (never both on one exit): first when this was the last
-  /// free guided-zoom issue, then the free curl issue, else after the 3rd
-  /// finished issue.
+  /// The end page came up: the issue is finished. The one moment to ask for a
+  /// rating, when due: nobody is mid-page, and it comes before any button.
+  /// One ask per finished issue: a trial's Pro offer goes first, and the
+  /// rating then waits for the next issue.
+  Future<void> _onEndPage(int endPage) async {
+    // Not awaited: it ends with the server, which can be slow or away. The
+    // count the ask reads is written first, well within the wait below.
+    unawaited(_markCurrentCompletedAndFlushSession());
+    if (!isStore || _private || _ratingAsked) return;
+    // Let the page land and be seen first.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    // Turned back or already leaving: it stays due for the next issue.
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (ref.read(readerProvider(_readerKey)).value?.currentPage != endPage) return;
+    if (isStore && !ref.read(proProvider)) {
+      final settings = ref.read(settingsProvider).value;
+      final due = trialOfferDue(ref.read(sharedPrefsProvider), _comicId,
+          zoomOn: (settings?.zoomMode ?? 'off') != 'off',
+          curlOn: settings?.pageAnimation == 'curl');
+      if (due != null) return;
+    }
+    if (await ReviewPrompt.maybeAsk()) _ratingAsked = true;
+  }
+
+  /// Leaves a finished issue, then offers Pro once, unless the rating ask
+  /// showed on its end page: first when this was the last free guided-zoom
+  /// issue, then the free curl issue, else after the 3rd finished issue.
   Future<void> _leaveFinished() async {
     await _markCurrentCompletedAndFlushSession();
     if (!mounted) return;
@@ -2238,7 +2264,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final zoomOn = (settings?.zoomMode ?? 'off') != 'off';
     final curlOn = settings?.pageAnimation == 'curl';
     nav.pop();
-    if (await ReviewPrompt.maybeAsk()) return;
+    if (_ratingAsked) return;
     final String reason;
     final trial = isStore && !pro
         ? trialExitOffer(prefs, _comicId, zoomOn: zoomOn, curlOn: curlOn)
@@ -2276,23 +2302,24 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final state = ref.read(readerProvider(_readerKey)).value;
     final pageCount = state?.info?.pageCount ?? 0;
     if (pageCount > 0) {
+      // Read before the first wait: the reader may close during it, and the
+      // rest must still be saved.
+      final sourceId = ref.read(activeSourceProvider).id;
+      final mirror = ref.read(mirrorDbProvider);
+      final syncQueue = ref.read(syncQueueProvider);
+      final client = ref.read(apiClientProvider);
       // Awaited: the rating check right after this reads the count.
-      await ReviewPrompt.recordFinish('${ref.read(activeSourceProvider).id}/$_comicId');
+      await ReviewPrompt.recordFinish('$sourceId/$_comicId');
       // Local-first: mark completed in the mirror so shelves update instantly
       // even if the network write fails.
-      await ref.read(mirrorDbProvider).saveProgressLocal(
+      await mirror.saveProgressLocal(
             comicId: _comicId,
             currentPage: pageCount,
             totalPages: pageCount,
           );
-      for (final q in await ref
-          .read(mirrorDbProvider)
-          .autoRemoveOnComplete(_comicId)) {
-        await ref
-            .read(syncQueueProvider)
-            ?.enqueue({'type': 'queue_upsert', 'payload': q.toSyncJson()});
+      for (final q in await mirror.autoRemoveOnComplete(_comicId)) {
+        await syncQueue?.enqueue({'type': 'queue_upsert', 'payload': q.toSyncJson()});
       }
-      final client = ref.read(apiClientProvider);
       try {
         // The cancelled debounce may have been carrying a fresh bookmark.
         await client.updateProgress(
@@ -2304,7 +2331,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       } catch (_) {
         // Offline (or PUT failed): queue the completion so the next sync push
         // delivers it — and so the sync pull won't revert the local row.
-        await ref.read(syncQueueProvider)?.enqueue({
+        await syncQueue?.enqueue({
           'type': 'progress',
           'payload': {
             'comic_id': _comicId,
@@ -2330,9 +2357,6 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
     // Mark current comic as completed + flush session via the shared helper.
     await _markCurrentCompletedAndFlushSession();
-    // Readers who always tap Next never use Close: ask here too. The dialog
-    // is Apple's overlay and shows over the next issue as it opens.
-    unawaited(ReviewPrompt.maybeAsk());
 
     if (!mounted) return;
 
@@ -2622,7 +2646,21 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     await ref.read(readerProvider(_readerKey).notifier).saveProgressNow();
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    // No series around it means no end page: leaving from the last page is
+    // the only sign it's finished, so it counts and asks here.
+    final state = ref.read(readerProvider(_readerKey)).value;
+    final pageCount = state?.info?.pageCount ?? 0;
+    final finished = !_private &&
+        state != null &&
+        !state.hasSeriesContext &&
+        pageCount > 0 &&
+        state.currentPage == pageCount - 1;
+    final issueKey = '${ref.read(activeSourceProvider).id}/$_comicId';
+    Navigator.of(context).pop();
+    if (!finished) return;
+    await ReviewPrompt.recordFinish(issueKey);
+    await ReviewPrompt.maybeAsk();
   }
 
 
@@ -3326,6 +3364,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               onPageChanged: (page) {
                 _scrollReported = true;
                 ref.read(readerProvider(_readerKey).notifier).goToPage(page);
+                if (pageCount > 0 && page == pageCount) _onEndPage(pageCount);
               },
             ),
           )
@@ -3352,9 +3391,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             onPageChanged: (page) {
               ref.read(readerProvider(_readerKey).notifier).goToPage(page);
               _countTurn(page);
-              if (pageCount > 0 && page == pageCount) {
-                _markCurrentCompletedAndFlushSession();
-              }
+              if (pageCount > 0 && page == pageCount) _onEndPage(pageCount);
               if (!_placing) hideChrome();
               _panController.reset();
               _evictBubbleMasks(page);
