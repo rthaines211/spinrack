@@ -1,7 +1,7 @@
 import 'package:screen_brightness/screen_brightness.dart';
-import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../config/platform.dart';
+import 'keep_awake.dart';
 
 class ReaderScreenController {
   ReaderScreenController();
@@ -14,9 +14,9 @@ class ReaderScreenController {
 
   void setKeepScreenOn(bool enabled) {
     if (enabled) {
-      WakelockPlus.enable();
+      KeepAwake.hold(KeepAwake.reader);
     } else {
-      WakelockPlus.disable();
+      KeepAwake.release(KeepAwake.reader);
     }
   }
 
@@ -48,7 +48,7 @@ class ReaderScreenController {
   }
 
   void dispose() {
-    WakelockPlus.disable();
+    KeepAwake.release(KeepAwake.reader);
     if (isMac) return;
     try {
       ScreenBrightness.instance.resetScreenBrightness();

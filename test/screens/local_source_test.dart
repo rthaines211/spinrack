@@ -10,6 +10,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+// ignore: depend_on_referenced_packages
+import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -47,6 +49,7 @@ import 'package:comic_reader_app/widgets/series_detail_header.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
 import '../reader/harness.dart' show initReaderTestEnv;
+import '../services/keep_awake_test.dart' show FakeWakelock;
 import '../services/local_import_test.dart'
     show FakePdfPages, writePdf, writeZip;
 
@@ -317,6 +320,25 @@ void main() {
     expect(series.map((s) => s.series.name), ['Pepper&Carrot']);
   });
 
+  test('the screen stays on for as long as an import runs', () async {
+    final lock = FakeWakelock();
+    final was = WakelockPlusPlatformInterface.instance;
+    WakelockPlusPlatformInterface.instance = lock;
+    addTearDown(() => WakelockPlusPlatformInterface.instance = was);
+    final bad = p.join(tmp.path, 'Bad.cbz');
+    File(bad).writeAsStringSync('not a zip');
+    final c = await container(
+        picked: [writeZip(tmp, 'Saga 001.cbz', {'1.png': png}), bad]);
+    final during = <bool>[];
+    c.listen(localImportProvider, (_, next) {
+      if (next != null && next.done > 0) during.add(lock.on);
+    });
+    await c.read(localImportProvider.notifier).pickAndImport();
+    expect(during, isNotEmpty);
+    expect(during, everyElement(isTrue));
+    expect(lock.on, isFalse);
+  });
+
   test('every import problem has its own message', () {
     expect({for (final e in LocalImportError.values) importProblem(e)}.length,
         LocalImportError.values.length);
@@ -385,9 +407,9 @@ void main() {
       String fixture(String name, String as) => File('test/fixtures/rar/$name')
           .copySync(p.join(tmp.path, as))
           .path;
-      final good = writeZip(tmp, 'Saga 001.cbz', {'1.png': png});
+      final good = writeZip(tmp, 'Synthetic 001.cbz', {'1.png': png});
       final locked = fixture('encrypted.rar', 'Locked 001.cbr');
-      final cbr = fixture('synthetic_comic.cbr', 'Saga 002.cbr');
+      final cbr = fixture('synthetic_comic.cbr', 'Synthetic 002.cbr');
       final c = await pumpLibrary(t, picked: [good, locked, cbr]);
 
       await t.tap(find.widgetWithText(FilledButton, 'Import comics'));

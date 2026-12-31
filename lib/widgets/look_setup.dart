@@ -87,6 +87,13 @@ class LookWelcomePage extends ConsumerWidget {
       );
 }
 
+/// OPDS's switch for the books a catalog doesn't call comics.
+String get allBooksTitle =>
+    isAndroid || isMac ? 'Show all ePUBs' : 'Show all PDFs and ePUBs';
+const allBooksNote =
+    'When off, only those your catalog tags as comics or manga show. '
+    "An ePUB with only text can't be opened.";
+
 /// A field of [LookServerForm].
 class LookFormField {
   final TextEditingController controller;
@@ -111,6 +118,10 @@ class LookServerForm extends ConsumerWidget {
   /// The other way to sign in, when there is one.
   final String? keyLabel;
   final VoidCallback onKey;
+
+  /// OPDS's [allBooksTitle] switch; null for the other servers.
+  final bool? allBooks;
+  final ValueChanged<bool>? onAllBooks;
   final bool busy;
 
   /// Scans the code LCS shows; null where there is none to scan.
@@ -138,6 +149,8 @@ class LookServerForm extends ConsumerWidget {
       this.error,
       this.keyLabel,
       required this.onKey,
+      this.allBooks,
+      this.onAllBooks,
       this.onScan,
       this.onCameraSettings,
       this.onHttp,
@@ -199,6 +212,11 @@ class LookServerForm extends ConsumerWidget {
                             height: 1.35,
                             color: s.t2)),
                   ),
+                if (allBooks case final on?)
+                  LookSwitchRow(allBooksTitle,
+                      subtitle: allBooksNote,
+                      value: on,
+                      onChanged: onAllBooks),
                 if (keyLabel != null)
                   Align(
                     alignment: Alignment.centerLeft,

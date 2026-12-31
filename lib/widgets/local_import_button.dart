@@ -11,7 +11,7 @@ import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/new_look_provider.dart';
-import '../services/local_import.dart' show LocalImportError, importedComicId;
+import '../services/local_import.dart' show LocalImportError, sampleComicId;
 import '../models/server_source.dart';
 import '../providers/source_provider.dart';
 import 'desktop_series_detail.dart' show openSeriesIssue;
@@ -20,19 +20,18 @@ import 'import_sheet.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
 
-/// Opens the comic just imported as [fileName], when the Library is what shows
+/// Opens the comic just imported, when the Library is what shows
 /// (someone who went on to something else is left there) and its series isn't
 /// locked away. False when it stays in the Library. [onClosed]: once the
 /// person has left the comic.
 Future<bool> _openImported(
-    ProviderContainer container, NavigatorState navigator, String fileName,
+    ProviderContainer container, NavigatorState navigator, String comicId,
     {VoidCallback? onClosed}) async {
   bool atLibrary() =>
       navigator.mounted &&
       !navigator.canPop() &&
       container.read(navigationProvider) == NavDestination.library;
   if (!atLibrary()) return false;
-  final comicId = importedComicId(fileName);
   final db = container.read(mirrorDbProvider);
   final seriesId = await db.seriesIdForComic(comicId);
   if (seriesId == null) return false;
@@ -83,10 +82,12 @@ Future<void> importOpened(
   final only = report.outcomes.length == 1 && report.ended == null
       ? report.outcomes.single
       : null;
+  final comicId = report.comicId;
   if (only != null &&
+      comicId != null &&
       (only.problem == null ||
           only.problem == importProblem(LocalImportError.alreadyImported)) &&
-      await _openImported(container, navigator, only.fileName, onClosed: () {
+      await _openImported(container, navigator, comicId, onClosed: () {
         if (back == null || !messenger.mounted) return;
         messenger.showSnackBar(SnackBar(
             duration: const Duration(seconds: 8),
@@ -168,12 +169,13 @@ class LocalImportButton extends ConsumerWidget {
     // way back is what matters, so that stays there.
     if (!fromServer &&
         report.outcomes.length == 1 &&
-        report.imported == 1 &&
+        report.outcomes.single.problem == null &&
+        report.comicId != null &&
         report.alreadyHere == 0 &&
         report.ended == null &&
         report.unread.isEmpty &&
         await _openImported(
-            container, navigator, report.outcomes.single.fileName)) {
+            container, navigator, report.comicId!)) {
       return;
     }
     showImportReport(
@@ -350,7 +352,7 @@ class SampleComicButton extends ConsumerWidget {
       messenger.showSnackBar(
           SnackBar(content: Text(words.sampleFailed)));
     } else if (outcomes.isNotEmpty) {
-      await _openImported(container, navigator, outcomes.single.fileName);
+      await _openImported(container, navigator, sampleComicId);
     }
   }
 

@@ -74,6 +74,7 @@ ApiClient clientFor(ServerSource source,
       SourceType.opds => OpdsClient(
           baseUrl: source.baseUrl,
           catalogPath: source.catalogPath ?? '',
+          allBooks: source.allBooks,
           deviceId: deviceId,
           authHeaders: source.authHeaders,
           onRequestOutcome: onRequestOutcome,

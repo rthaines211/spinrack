@@ -26,7 +26,8 @@ const _roles = {
 };
 
 /// What the ComicInfo.xml inside the CBZ at [path] says, in the `/sync` issue
-/// shape plus `series`, `publisher`, `genres`, `creators` and `start_year`. Empty when
+/// shape plus `series`, `publisher`, `genres`, `creators` and `start_year`.
+/// Empty when
 /// there is none or it can't be read: an import never fails over it.
 /// Synchronous: run it in an isolate.
 Map<String, dynamic> readComicInfo(String path) {
@@ -82,9 +83,9 @@ Map<String, dynamic> parseComicInfo(String xml) {
       for (final name in list(key)) {'name': name, 'role': value},
   ];
   return {
-    'title': ?text('Title'),
     'series': ?text('Series'),
     'number': ?text('Number'),
+    'title': ?text('Title'),
     'summary': ?text('Summary'),
     'format': ?text('Format'),
     'writer': ?text('Writer'),
