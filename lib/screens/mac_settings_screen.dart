@@ -365,12 +365,15 @@ class _Section extends ConsumerWidget {
               'while LCS is running.',
           action: 'Change Port',
           initial: '${s?.port ?? ''}',
-          check: (v) => _port(v) == null ? 'Enter a port from 1 to 65535.' : null);
+          check: (v) => _port(v) == null ? 'Enter a port from 1 to 65535.' : null,
+          // Refused while the form is open when another app has the port.
+          save: (v) async {
+            final port = _port(v)!;
+            if (port != s?.port) await mac.setPort(port);
+          });
       final port = v == null ? null : _port(v);
       if (port == null || port == s?.port || !context.mounted) return;
-      if (await _run(context, () => mac.setPort(port)) && context.mounted) {
-        await showScanCode(context, changed: 'address');
-      }
+      await showScanCode(context, changed: 'address');
     }
 
     Future<void> removeKey() async {
@@ -1130,6 +1133,7 @@ Future<String?> _ask(
   required String note,
   required String action,
   required String? Function(String) check,
+  Future<void> Function(String)? save,
   String initial = '',
 }) =>
     showShopDialog<String>(
@@ -1140,18 +1144,23 @@ Future<String?> _ask(
           note: note,
           action: action,
           check: check,
+          save: save,
           initial: initial),
     );
 
 class _AskDialog extends StatefulWidget {
   final String title, note, action, initial;
   final String? Function(String) check;
+
+  /// Done before the dialog closes; what it throws is shown in the form.
+  final Future<void> Function(String)? save;
   const _AskDialog({
     required this.title,
     required this.note,
     required this.action,
     required this.check,
     required this.initial,
+    this.save,
   });
 
   @override
@@ -1168,9 +1177,25 @@ class _AskDialogState extends State<_AskDialog> {
     super.dispose();
   }
 
-  void _submit() {
-    final error = widget.check(_text.text);
-    if (error == null) return Navigator.pop(context, _text.text);
+  bool _saving = false;
+
+  Future<void> _submit() async {
+    if (_saving) return;
+    final value = _text.text;
+    var error = widget.check(value);
+    if (error == null && widget.save != null) {
+      _saving = true;
+      try {
+        await widget.save!(value);
+      } catch (e) {
+        debugPrint('mac settings: $e');
+        error = (e is PlatformException ? e.message : null) ??
+            "That didn't work. Try again.";
+      }
+      _saving = false;
+      if (!mounted) return;
+    }
+    if (error == null) return Navigator.pop(context, value);
     setState(() => _error = error);
   }
 
@@ -1193,7 +1218,7 @@ class _AskDialogState extends State<_AskDialog> {
                 autocorrect: false,
                 enableSuggestions: false,
                 style: TextStyle(color: context.scheme.tx),
-                decoration: InputDecoration(errorText: _error),
+                decoration: InputDecoration(errorText: _error, errorMaxLines: 3),
                 onSubmitted: (_) => _submit(),
               ),
             ],

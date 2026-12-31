@@ -132,6 +132,10 @@ class MacServerStatus {
   final String? settingsAside;
   final int? suggestedPort;
 
+  /// Who has the port, when that is another LCS on this Mac: the person in
+  /// whose account it runs, or '' when that isn't known.
+  final String? portHolder;
+
   /// Why comics can't be served: 'offline', 'port', 'crash',
   /// 'password' (the keychain won't give it) or 'other'; null
   /// when they can, or when the user stopped the server.
@@ -151,6 +155,10 @@ class MacServerStatus {
   /// After [MacServer.addFolder]: the picked folders LCS had already.
   final List<({String path, bool online})> listed;
 
+  /// After [MacServer.addFolder]: what to say when some couldn't be added. The
+  /// others were.
+  final ({String title, String text})? refused;
+
   const MacServerStatus({
     required this.state,
     required this.detail,
@@ -168,11 +176,13 @@ class MacServerStatus {
     this.loginNeedsApproval = false,
     this.settingsAside,
     required this.suggestedPort,
+    this.portHolder,
     this.problem,
     this.gaveUp = false,
     this.matchingData,
     this.frozeAt,
     this.listed = const [],
+    this.refused,
   });
 
   factory MacServerStatus.fromMap(Map<Object?, Object?> m) => MacServerStatus(
@@ -218,12 +228,20 @@ class MacServerStatus {
         loginNeedsApproval: m['loginNeedsApproval'] as bool? ?? false,
         settingsAside: m['settingsAside'] as String?,
         suggestedPort: m['suggestedPort'] as int?,
+        portHolder: m['portHolder'] as String?,
         problem: m['problem'] as String?,
         gaveUp: m['gaveUp'] as bool? ?? false,
         matchingData: m['matchingData'] as String?,
         frozeAt: m['frozeAt'] == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch((m['frozeAt'] as num).toInt()),
+        refused: switch (m['refused']) {
+          {'title': final String title, 'text': final String text} => (
+              title: title,
+              text: text
+            ),
+          _ => null,
+        },
         listed: [
           for (final f in m['listed'] as List? ?? const [])
             (
@@ -383,6 +401,8 @@ class MacServer {
   /// `firewallBlocks`.
   Future<String> firewall() async =>
       await _channel.invokeMethod<String>('firewall') ?? '';
+  /// Throws, with the reason, when another app has it; the server then goes on
+  /// where it is.
   Future<void> setPort(int port) =>
       _channel.invokeMethod('setPort', {'port': port});
   /// Throws a [PlatformException] if the keychain refused; the old one stays.

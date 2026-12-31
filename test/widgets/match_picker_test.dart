@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/review_item.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/providers/mac_data_file_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
@@ -646,6 +647,23 @@ void main() {
       final n = w.c.read(macServerProvider.notifier) as _Status;
       n.state = n.to('/new.db');
       await t.pumpAndSettle();
+      expect(find.textContaining('Every series has been decided.'), findsOneWidget);
+    });
+
+    testWidgets('its drive comes back: nobody has to do a thing', (t) async {
+      final s = _BadQueue()..dataFile = bad().dataFile;
+      await _pump(t, (_) => const MacInbox(),
+          server: s, key: '', file: '/Volumes/Data/localcv.db');
+      expect(named, findsOneWidget);
+      await t.pump(dataFileAskAgain);
+      await t.pumpAndSettle();
+      expect(named, findsOneWidget);
+      s
+        ..works = true
+        ..dataFile = {'path': '/Volumes/Data/localcv.db'};
+      await t.pump(dataFileAskAgain);
+      await t.pumpAndSettle();
+      expect(named, findsNothing);
       expect(find.textContaining('Every series has been decided.'), findsOneWidget);
     });
   });

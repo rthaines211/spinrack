@@ -20,6 +20,7 @@ import '../providers/series_selection.dart';
 import '../providers/smart_filter_provider.dart';
 import '../models/smart_filter.dart';
 import '../providers/source_provider.dart';
+import 'mac_actions.dart';
 import 'mac_filter_panel.dart';
 import 'mac_smart_list_editor.dart';
 import 'series_drag.dart';
@@ -277,7 +278,7 @@ class SeriesEmpty extends ConsumerWidget {
       body = line;
       action = (
         'Add Folder…',
-        () => ref.read(macServerClientProvider).addFolder()
+        () => addComicsFolder(context)
       );
     } else if (filter.narrows) {
       final search = filter.query;

@@ -9,6 +9,9 @@ enum StopReason {
     static let mistake = "The server ran into a mistake in LCS. If it keeps happening, report it from About LCS."
     static let unknown = "The server stopped without saying why. If it keeps happening, report it from About LCS."
 
+    /// Another app has the port (portReason in the server's stopreason.go).
+    static func isPort(_ why: String) -> Bool { why.hasPrefix("Another app uses port ") }
+
     /// `log` is what was written since the server started, `signal` what ended it, if one did.
     static func text(log: String, signal: Int32?) -> String {
         let lines = log.split(whereSeparator: \.isNewline)

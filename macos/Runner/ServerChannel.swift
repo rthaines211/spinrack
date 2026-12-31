@@ -62,8 +62,12 @@ final class ServerChannel {
             if let path = args["path"] as? String { supervisor.removeFolder(path: path) }
             result(nil)
         case "setPort":
-            if let port = args["port"] as? Int { supervisor.setPort(port) }
-            result(nil)
+            do {
+                if let port = args["port"] as? Int { try supervisor.choosePort(port) }
+                result(nil)
+            } catch {
+                result(FlutterError(code: "port", message: error.localizedDescription, details: nil))
+            }
         case "setPassword":
             result(supervisor.setPassword(args["password"] as? String ?? "")
                 ? nil
@@ -238,44 +242,62 @@ final class ServerChannel {
         if let share = supervisor.shareURL(path: path) { NSWorkspace.shared.open(share) }
     }
 
-    /// Adds a folder from outside the window: the menu bar, Finder. Says so when it was here
-    /// already, or nothing would seem to happen.
-    static func addAndSay(_ url: URL, to supervisor: ServerSupervisor) {
-        do {
-            guard case .listed(let path, let online) = try supervisor.addFolder(url) else { return }
+    /// Adds folders from outside the window: the menu bar, Finder. Says so, once for all of
+    /// them, when one was here already or couldn't be added, or nothing would seem to happen.
+    static func addAndSay(_ urls: [URL], to supervisor: ServerSupervisor) {
+        guard !urls.isEmpty else { return }
+        BroadFolder.ask(urls) { urls in
+            let picked = supervisor.addFolders(urls)
+            guard let (title, text) = say(picked) else { return }
+            let offline = picked.listed.filter { !$0.online }.map(\.path)
             let alert = NSAlert()
-            alert.messageText = "This folder is already in LCS"
-            alert.informativeText = online ? path : "\(path)\n\nIts drive is offline."
-            if !online { alert.addButton(withTitle: "Reconnect") }
+            alert.messageText = title
+            alert.informativeText = text
+            if !offline.isEmpty { alert.addButton(withTitle: "Reconnect") }
             alert.addButton(withTitle: "OK")
-            if alert.runModal() == .alertFirstButtonReturn, !online { supervisor.reconnect(path: path) }
-        } catch {
-            NSAlert(error: error).runModal()
+            if alert.runModal() == .alertFirstButtonReturn { offline.forEach(supervisor.reconnect) }
         }
     }
 
+    /// What isn't as someone who picked folders expects. The window has the same words
+    /// (addComicsFolder in mac_actions.dart).
+    static func say(_ p: ServerSupervisor.Picked) -> (title: String, text: String)? {
+        let offline = p.listed.filter { !$0.online }.map(\.path)
+        var parts: [String] = []
+        if !p.refused.isEmpty { parts.append(p.refused.map { "\($0.name): \($0.why)" }.joined(separator: "\n")) }
+        if !p.refused.isEmpty, !p.added.isEmpty {
+            parts.append(p.added.count == 1 ? "The other folder was added." : "The other \(p.added.count) folders were added.")
+        }
+        if !p.listed.isEmpty {
+            parts.append((p.refused.isEmpty ? "" : "Already in LCS:\n") + p.listed.map(\.path).joined(separator: "\n"))
+        }
+        if !offline.isEmpty { parts.append(offline.count == 1 ? "Its drive is offline." : "\(offline.count) of them are offline.") }
+        let title: String
+        switch (p.refused.count, p.listed.count) {
+        case (0, 0): return nil
+        case (0, 1): title = "This folder is already in LCS"
+        case (0, _): title = "These folders are already in LCS"
+        case (1, _): title = "One folder couldn’t be added"
+        default: title = "\(p.refused.count) folders couldn’t be added"
+        }
+        return (title, parts.joined(separator: "\n\n"))
+    }
+
     /// Directories only, several at once. Null when cancelled, else the new status, with the
-    /// folders among them that were here already as `listed`.
+    /// folders that were here already as `listed`, and in `refused` what to say when some
+    /// couldn't be added.
     private func pickFolders(_ result: @escaping FlutterResult) {
-        Self.chooseFolders { [weak self] urls in
-            guard let self, !urls.isEmpty else { return result(nil) }
-            // One that is refused doesn't keep the others out.
-            var refused: [String] = []
-            var listed: [[String: Any]] = []
-            // ponytail: each folder restarts a running helper; batch if picking many hurts.
-            for url in urls {
-                do {
-                    if case .listed(let path, let online) = try self.supervisor.addFolder(url) {
-                        listed.append(["path": path, "online": online])
-                    }
-                } catch {
-                    refused.append("\(url.lastPathComponent): \(error.localizedDescription)")
-                }
+        Self.chooseFolders { urls in
+            BroadFolder.ask(urls) { [weak self] urls in
+                guard let self, !urls.isEmpty else { return result(nil) }
+                let picked = self.supervisor.addFolders(urls)
+                result(self.supervisor.status().merging([
+                    "added": picked.added.count,
+                    "listed": picked.listed.map { ["path": $0.path, "online": $0.online] as [String: Any] },
+                    "refused": picked.refused.isEmpty ? NSNull()
+                        : Self.say(picked).map { ["title": $0.title, "text": $0.text] as Any } ?? NSNull(),
+                ]) { a, _ in a })
             }
-            guard refused.isEmpty else {
-                return result(FlutterError(code: "addFolder", message: refused.joined(separator: "\n"), details: nil))
-            }
-            result(self.supervisor.status().merging(["listed": listed]) { a, _ in a })
         }
     }
 
