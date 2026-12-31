@@ -45,8 +45,17 @@ class OnboardingScreen extends ConsumerStatefulWidget {
   /// Edit/add mode: called with the server once it answers.
   final Future<void> Function(ServerSource found)? onConnected;
 
+  /// An LCS address to start with, from a link. Treated like a scanned one: it
+  /// can be anyone's, so no saved login is sent to it.
+  final String? address;
+
   const OnboardingScreen(
-      {super.key, this.probe, this.kavitaLogin, this.initial, this.onConnected});
+      {super.key,
+      this.probe,
+      this.kavitaLogin,
+      this.initial,
+      this.address,
+      this.onConnected});
 
   @override
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
@@ -85,6 +94,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
+    if (widget.address case final address?) {
+      _type = SourceType.custom;
+      _urlCtrl.text = address;
+      _scanned = true;
+    }
     final s = widget.initial;
     if (s == null) return;
     _type = s.type == SourceType.komga ||

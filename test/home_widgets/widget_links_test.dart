@@ -15,6 +15,8 @@ import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/widget_sync.dart';
+import 'package:comic_reader_app/providers/source_provider.dart';
+import 'package:comic_reader_app/screens/onboarding_screen.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/screens/series_detail_screen.dart';
 import 'package:comic_reader_app/screens/stats_screen.dart';
@@ -25,6 +27,7 @@ import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/series_locks.dart';
 import 'package:comic_reader_app/services/widgets/widget_links.dart';
 import 'package:comic_reader_app/services/widgets/widget_snapshot.dart';
+import 'package:comic_reader_app/widgets/cloud_button.dart';
 import 'package:comic_reader_app/widgets/pro_sheet.dart';
 import 'package:comic_reader_app/widgets/series_lock.dart';
 import 'package:drift/native.dart';
@@ -217,6 +220,55 @@ void main() {
     expect(find.byType(ProSheet), findsNothing);
     expect(find.text('Shell'), findsOneWidget);
     await done(t);
+  });
+
+  group("LCS's welcome page in Safari", () {
+    final link = Uri.parse(
+        'lcs://connect?url=${Uri.encodeQueryComponent('http://nas.local:8081')}&password=x');
+
+    testWidgets('fills in the address and waits for Connect', (t) async {
+      await pump(t,
+          pro: false,
+          source: const ServerSource(
+              id: 'new',
+              name: '',
+              type: SourceType.custom,
+              baseUrl: '',
+              authType: AuthType.none));
+      await tap(t, link);
+      final form = t.widget<OnboardingScreen>(find.byType(OnboardingScreen));
+      expect(form.address, 'http://nas.local:8081');
+      expect(find.text('http://nas.local:8081'), findsOneWidget);
+      expect(find.text('Connect'), findsOneWidget, reason: 'not trying yet');
+      expect(find.byType(ProSheet), findsNothing);
+      expect(c.read(sourceListProvider), hasLength(1));
+      await done(t);
+    });
+
+    testWidgets('one more server is part of Pro', (t) async {
+      await pump(t, pro: false);
+      await tap(t, link);
+      expect(find.byType(OnboardingScreen), findsNothing);
+      expect(find.text(moreServersArePro), findsOneWidget);
+      await done(t);
+    });
+
+    testWidgets('a server that is here already just opens', (t) async {
+      await pump(t);
+      await tap(t, Uri.parse('lcs://connect?url=http%3A%2F%2Flcs'));
+      expect(find.byType(OnboardingScreen), findsNothing);
+      expect(c.read(navigationProvider), NavDestination.library);
+      await done(t);
+    });
+
+    testWidgets('anything else does nothing', (t) async {
+      await pump(t);
+      for (final bad in ['lcs://other?url=http%3A%2F%2Fa', 'lcs://connect', 'lcs://connect?url=javascript%3Aa']) {
+        await tap(t, Uri.parse(bad));
+        expect(find.byType(OnboardingScreen), findsNothing, reason: bad);
+      }
+      await done(t);
+    });
   });
 
   testWidgets('other addresses do nothing', (t) async {

@@ -17,6 +17,7 @@ import '../../screens/read_screen.dart';
 import '../../screens/series_detail_screen.dart';
 import '../../screens/stats_screen.dart';
 import '../../widgets/pro_sheet.dart';
+import '../connect_link.dart';
 
 const widgetsArePro = 'Put your own comics in the widgets with Pro.';
 
@@ -44,6 +45,7 @@ class WidgetLinks {
     _last = url;
     _at = now;
     final link = Uri.tryParse(url);
+    if (link?.scheme == 'lcs') return openConnectLink(container, url);
     if (link == null || link.scheme != 'spinrack') return;
     final source = container.read(activeSourceProvider);
     // Nothing set up yet: the first screen is the right one.
