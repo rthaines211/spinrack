@@ -113,10 +113,10 @@ void main() {
     Map<String, dynamic> issue(String series) =>
         (all.firstWhere((s) => s['name'] == series)['issues'] as List).single
             as Map<String, dynamic>;
-    // Still filed under its file name, so nothing moves.
-    expect((issue('Night Boat')['number'], issue('Night Boat')['own_series']),
+    // What the comic says wins over its file name.
+    expect((issue('Moth')['number'], issue('Moth')['own_series']),
         ('12', 'Moth'));
-    expect(issue('Lamp')['number'], '3');
+    expect(issue('Lamp')['number'], '99');
   });
 
   test('fetchSync groups imports by series, issues in number order', () async {
