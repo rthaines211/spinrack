@@ -349,6 +349,40 @@ void main() {
     expect(c.read(desktopSeriesProvider), isNull);
   });
 
+  shellTest("a row's menu by Control-click, by keyboard and by VoiceOver",
+      (t) async {
+    final semantics = t.ensureSemantics();
+    await pump(t);
+    Future<void> closeMenu() async {
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Edit…'), findsOneWidget);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 300));
+      await t.pump(const Duration(milliseconds: 300));
+      expect(find.text('Edit…'), findsNothing);
+    }
+
+    final c = ProviderScope.containerOf(t.element(find.byType(AppShell)));
+    await t.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await t.tap(row('Unread Marvel'));
+    await t.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await closeMenu();
+    expect(c.read(navigationProvider), NavDestination.server);
+
+    Focus.of(t.element(row('Unread Marvel'))).requestFocus();
+    await t.pump();
+    await t.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await t.sendKeyEvent(LogicalKeyboardKey.f10);
+    await t.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await closeMenu();
+
+    t.semantics.tap(find.semantics.byLabel('Menu for Unread Marvel'));
+    await closeMenu();
+    semantics.dispose();
+  });
+
   shellTest('a smart list can be edited or deleted, and deleting asks first',
       (t) async {
     await pump(t);

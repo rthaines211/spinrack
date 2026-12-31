@@ -15,11 +15,13 @@ import '../services/reader_intents.dart';
 import 'connect_device.dart';
 import 'desktop_sidebar.dart';
 import 'mac_actions.dart';
+import 'mac_help.dart';
 
 /// What the Mac menus do; [macMenus] only lays them out.
 class MacMenuActions {
   final VoidCallback about, checkForUpdates, settings, privacy, licenses, scanCode;
   final VoidCallback addFolder, closeWindow, toggleSidebar;
+  final VoidCallback help, shortcuts, report, getSpinRack;
   final void Function(NavDestination) go;
 
   /// Null dims them: collections and smart lists live on the server.
@@ -41,6 +43,10 @@ class MacMenuActions {
     required this.addFolder,
     required this.closeWindow,
     required this.toggleSidebar,
+    required this.help,
+    required this.shortcuts,
+    required this.report,
+    required this.getSpinRack,
     required this.go,
     this.newCollection,
     this.newSmartList,
@@ -57,7 +63,8 @@ const _goItems = [
   (dest: NavDestination.library, label: 'Series', key: LogicalKeyboardKey.digit3),
 ];
 
-/// The Mac menu bar: LCS (the app menu), File, Edit, View, Go, Window.
+/// The Mac menu bar: LCS (the app menu), File, Edit, View, Go, Window,
+/// Help.
 List<PlatformMenuItem> macMenus(MacMenuActions a) {
   List<PlatformMenuItem> provided(List<PlatformProvidedMenuItemType> types) => [
         for (final t in types)
@@ -171,6 +178,19 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
       ]),
       ...group(provided([PlatformProvidedMenuItemType.arrangeWindowsInFront])),
     ]),
+    // macOS adds its search field to a menu with this name.
+    PlatformMenu(label: 'Help', menus: [
+      PlatformMenuItem(
+        label: '$appName Help',
+        shortcut: const SingleActivator(LogicalKeyboardKey.slash, meta: true, shift: true),
+        onSelected: a.help,
+      ),
+      PlatformMenuItem(label: 'Keyboard Shortcuts…', onSelected: a.shortcuts),
+      PlatformMenuItem(label: 'Report a Problem…', onSelected: a.report),
+      PlatformMenuItemGroup(members: [
+        PlatformMenuItem(label: 'Get SpinRack…', onSelected: a.getSpinRack),
+      ]),
+    ]),
   ];
 }
 
@@ -215,6 +235,10 @@ MacMenuActions macMenuActions(WidgetRef ref) {
       closeWindow: () => inMacSettings(navigatorKey.currentState)
           ? navigatorKey.currentState?.pop()
           : ref.read(macServerClientProvider).closeWindow(),
+      help: () => _inFront(openMacHelp),
+      shortcuts: () => _inFront(openMacShortcuts),
+      report: () => _inFront(openMacReport),
+      getSpinRack: () => _inFront(openGetSpinRack),
       toggleSidebar: () => ref.read(sidebarVisibleProvider.notifier).toggle(),
       go: (d) {
         if (_atRoot()) {
