@@ -11,6 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/platform.dart';
@@ -189,7 +190,22 @@ Future<void> choose(WidgetTester t, String what,
 }
 
 void main() {
-  setUpAll(() => driftRuntimeOptions.dontWarnAboutMultipleDatabases = true);
+  // Where the image cache keeps its files. Without it a cover that starts to
+  // load fails the test it's in, when no earlier one has opened the cache.
+  late Directory imageCache;
+  setUpAll(() {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+    imageCache = Directory.systemTemp.createTempSync('local_source_cache');
+    TestWidgetsFlutterBinding.ensureInitialized();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      const MethodChannel('plugins.flutter.io/path_provider'),
+      (_) async => imageCache.path,
+    );
+  });
+  tearDownAll(() => imageCache.deleteSync(recursive: true));
   setUp(() async {
     await AppLogger.init(logDirFactory: () async => null);
     tmp = Directory.systemTemp.createTempSync('local_source');
@@ -1074,6 +1090,8 @@ void main() {
               c.read(downloadManagerProvider)!.currentState.completed.isEmpty);
       expect(dir.parent.existsSync(), false);
       expect(c.read(downloadManagerProvider)!.currentState.completed, isEmpty);
+      // The cover's cache tidies up 10 s after its first use.
+      await t.pump(const Duration(seconds: 11));
     });
 
     testWidgets('the series header can leave out the Download action',
