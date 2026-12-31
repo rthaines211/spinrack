@@ -1,4 +1,5 @@
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/get_spinrack.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/models/seen_device.dart';
 import 'dart:async';
@@ -481,11 +482,34 @@ void main() {
       await t.pump();
     }
 
+    testWidgets('loose comics are explained, with the folder around them',
+        (t) async {
+      const loose = MacFolder(
+          path: '/Volumes/NAS/Comics/Saga', online: true, hasComics: true, loose: true);
+      final fake = await pump(t, [loose]);
+      expect(find.textContaining('Only comics in here, no folders'), findsOneWidget);
+      expect(continueButton(t).onPressed, isNotNull);
+      await t.tap(find.text('Use “Comics” Instead'));
+      expect(fake.calls, ['above /Volumes/NAS/Comics/Saga']);
+
+      // No library is the whole home folder or disk.
+      fake.push(macStatus(folders: [
+        const MacFolder(path: '/Users/me/Comics', online: true, hasComics: true, loose: true)
+      ]));
+      await t.pump();
+      await t.pump();
+      expect(find.textContaining('Only comics in here, no folders'), findsOneWidget);
+      expect(find.textContaining('Instead'), findsNothing);
+    });
+
     testWidgets('ipad step shows LAN address, QR and hidden password', (t) async {
       urls = ['http://127.0.0.1:18081', 'http://192.168.1.20:18081'];
       final fake = await pump(t, [_comics]);
       await toIpad(t, fake);
       expect(find.text('Read on your iPad'), findsOneWidget);
+      expect(find.text('http://192.168.1.20:18081'), findsNothing);
+      await t.tap(find.text('Yes, connect it'));
+      await t.pump();
       expect(find.text('http://192.168.1.20:18081'), findsOneWidget);
       expect(find.byType(Image), findsNothing); // it holds the password
       await t.tap(find.text('Show Code'));
@@ -509,6 +533,8 @@ void main() {
             lastSeen: DateTime.now().subtract(const Duration(days: 3))),
       ];
       await toIpad(t, fake);
+      await t.tap(find.text('Yes, connect it'));
+      await t.pump();
       expect(find.text('Read on your iPad'), findsOneWidget);
       expect(find.text('Connected'), findsNothing);
 
@@ -526,21 +552,31 @@ void main() {
     });
 
     testWidgets('ipad step offers SpinRack to someone who lacks it', (t) async {
+      urls = ['http://192.168.1.20:18081'];
       final fake = await pump(t, [_comics]);
       await toIpad(t, fake);
-      await t.ensureVisible(find.text('Get SpinRack'));
-      await t.tap(find.text('Get SpinRack'));
+      expect(continueButton(t).onPressed, isNotNull); // nobody has to answer
+      await t.tap(find.text('Not yet'));
       await t.pump();
       await t.pump();
       expect(find.text('Get SpinRack on your iPad or iPhone'), findsOneWidget);
-      expect(find.byType(Image), findsOneWidget);
+      expect(find.bySemanticsLabel('QR code for SpinRack in the App Store'),
+          findsOneWidget);
+      expect(find.text(spinRackNeeds), findsOneWidget);
       expect(find.text('Continue'), findsOneWidget);
+      // This way ends at the connect code too.
+      await t.tap(find.text('I Have It Now'));
+      await t.pump();
+      expect(find.text(scanCodeSteps), findsOneWidget);
+      expect(find.text('http://192.168.1.20:18081'), findsOneWidget);
     });
 
     testWidgets('ipad step without LAN', (t) async {
       urls = ['http://127.0.0.1:18081'];
       final fake = await pump(t, [_comics]);
       await toIpad(t, fake);
+      await t.tap(find.text('Yes, connect it'));
+      await t.pump();
       expect(
           find.textContaining("This Mac isn't on a network right now"),
           findsOneWidget);

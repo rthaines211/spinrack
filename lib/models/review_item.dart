@@ -15,6 +15,10 @@ class ReviewItem {
   /// guess.
   final List<VolumeHit> candidates;
 
+  /// The server is nearly sure of its guess, so it can be accepted together
+  /// with others. False from a server that doesn't say.
+  final bool likely;
+
   const ReviewItem({
     required this.seriesId,
     required this.name,
@@ -28,22 +32,23 @@ class ReviewItem {
     required this.guessIssueCount,
     required this.guessCoverUrl,
     this.candidates = const [],
+    this.likely = false,
   });
+
+  VolumeHit get guess => VolumeHit(
+        source: guessSource,
+        volumeId: guessVolumeId,
+        name: guessName,
+        year: guessYear,
+        publisher: guessPublisher,
+        issueCount: guessIssueCount,
+        coverUrl: guessCoverUrl,
+      );
 
   /// What to offer before anyone searches.
   List<VolumeHit> get choices => candidates.isNotEmpty || !hasGuess
       ? candidates
-      : [
-          VolumeHit(
-            source: guessSource,
-            volumeId: guessVolumeId,
-            name: guessName,
-            year: guessYear,
-            publisher: guessPublisher,
-            issueCount: guessIssueCount,
-            coverUrl: guessCoverUrl,
-          ),
-        ];
+      : [guess];
 
   bool get hasGuess => guessVolumeId.isNotEmpty;
   bool get isCollection => state == 'collection';
@@ -64,6 +69,7 @@ class ReviewItem {
           for (final c in j['candidates'] as List? ?? const [])
             VolumeHit.fromJson(c as Map<String, dynamic>),
         ],
+        likely: j['likely'] == true,
       );
 }
 
