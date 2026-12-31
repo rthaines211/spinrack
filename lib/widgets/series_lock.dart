@@ -275,7 +275,10 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
       return;
     }
     if (was != true) return;
-    final hidden = ref.read(hiddenSeriesProvider);
+    // Not hiddenSeriesProvider: it also follows the locks, and can still give
+    // its answer from while they were open, which is nothing.
+    final hidden = HiddenSeries(
+        ref.read(lockedSeriesIdsProvider), ref.read(seriesLocksProvider));
     if (hidden.isEmpty) return;
     if (ref.read(lockedPlacesProvider).showsAny(hidden.ids)) {
       setState(() => _covered = true);
