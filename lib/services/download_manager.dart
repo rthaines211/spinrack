@@ -14,6 +14,7 @@ import 'local_import.dart'
         isPdf,
         unpackCbzSync;
 import 'local_pages.dart';
+import 'opened_comic.dart' show openedNow;
 import 'page_fetcher.dart';
 import 'pdf_pages.dart';
 import 'rar_unpack.dart';
@@ -167,6 +168,7 @@ class DownloadManager {
         if (comicDir is! Directory) continue;
         try {
           final comicId = p.basename(comicDir.path);
+          if (openedNow.contains(comicId)) continue;
           final hasPages = _isDownloadedOnDisk(comicId, sourceId);
           final inQueue = _queue.any(
               (i) => i.comicId == comicId && i.sourceId == sourceId);

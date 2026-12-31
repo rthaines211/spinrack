@@ -467,6 +467,37 @@ class _Section extends ConsumerWidget {
                   ShopButton('Open Login Items',
                       onPressed: () => mac.openSettings(MacSettingsPane.login)),
               ]),
+          _Row(label: 'Dock', trailing: [
+            _Check(
+              label: 'Keep $appName in the Dock when its window is closed',
+              value: s?.keepDockIcon ?? false,
+              onChanged: (on) => _run(context, () => mac.setKeepDockIcon(on)),
+            ),
+          ]),
+          _Row(
+              label: 'Notifications',
+              sub: s?.notificationsDenied ?? false
+                  ? "macOS doesn't show them. Allow notifications for $appName "
+                      'in System Settings.'
+                  : null,
+              trailing: [
+                _Check(
+                  label: 'New comics',
+                  value: s?.notifyNewComics ?? true,
+                  onChanged: (on) => _run(
+                      context, () => mac.setNotify(MacNotice.newComics, on)),
+                ),
+                _Check(
+                  label: "Comics can't be read",
+                  value: s?.notifyProblems ?? true,
+                  onChanged: (on) => _run(
+                      context, () => mac.setNotify(MacNotice.problems, on)),
+                ),
+                if (s?.notificationsDenied ?? false)
+                  ShopButton('Open Settings',
+                      onPressed: () =>
+                          mac.openSettings(MacSettingsPane.notifications)),
+              ]),
           _Choice(
             label: 'Theme',
             value: ref.watch(schemeProvider),
@@ -759,6 +790,9 @@ class _ScheduleRow extends ConsumerWidget {
     }
     return _Choice(
       label: label,
+      sub: value.isEmpty
+          ? null
+          : 'On battery, LCS waits until the Mac is plugged in.',
       value: value,
       // config.yaml can hold an interval that isn't one of ours.
       options: {if (!_intervals.containsKey(value)) value: value, ..._intervals},

@@ -1071,6 +1071,9 @@ final class ServerSupervisorTests: XCTestCase {
         private var _told: [[String: Any]] = [], _keys: [String] = []
         var told: [[String: Any]] { lock.lock(); defer { lock.unlock() }; return _told }
         var keys: [String] { lock.lock(); defer { lock.unlock() }; return _keys }
+        private var _asked = 0
+        /// How often it was asked for its state.
+        var asked: Int { lock.lock(); defer { lock.unlock() }; return _asked }
 
         init(_ fd: Int32, folders code: Int) {
             Thread.detachNewThread { [self] in
@@ -1093,6 +1096,7 @@ final class ServerSupervisorTests: XCTestCase {
                         let key = text.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("x-lcs-app-key:") } ?? ""
                         lock.lock(); _told.append(json); _keys.append(String(key.dropFirst(14)).trimmingCharacters(in: .whitespaces)); lock.unlock()
                     }
+                    if text.hasPrefix("GET /library/refresh/status ") { lock.lock(); _asked += 1; lock.unlock() }
                     let body = change ? "" : #"{"is_scanning":false,"scanned":0,"total":0}"#
                     let r = "HTTP/1.1 \(change ? code : 200) X\r\n" + (change && code == 204 ? "" : "Content-Length: \(body.utf8.count)\r\n")
                         + "Connection: close\r\n\r\n\(body)"
@@ -1129,6 +1133,41 @@ final class ServerSupervisorTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(s.helperPID, pid)
         XCTAssertEqual(server.told.count, 2)
+    }
+
+    /// Only the menu bar icon is there: it is asked less often, and at once when someone looks.
+    func testNobodyLookingMeansFewerQuestions() async throws {
+        let s = make()
+        s.patience.poll = 0.2
+        s.patience.pollHidden = 600
+        s.patience.mindHidden = 600
+        try s.addFolder(try folder("a"))
+        let server = try await running(s)
+        XCTAssertTrue(s.isWatched)
+        s.sees(.panel, true)
+        s.sees(.window, false)
+        XCTAssertTrue(s.isWatched, "the panel is open")
+        s.sees(.panel, false)
+        try await Task.sleep(nanoseconds: 500_000_000) // one that was on its way
+        let before = server.asked
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(server.asked, before)
+        s.sees(.window, true)
+        try await until("it's asked at once, and goes on") { server.asked > before + 2 }
+    }
+
+    func testNotificationAndDockSettings() throws {
+        let s = make()
+        XCTAssertEqual(s.noticeFacts.offline, [])
+        XCTAssertNil(s.noticeFacts.server)
+        for key in ["notifyProblems", "notifyNewComics"] {
+            XCTAssertEqual(s.status()[key] as? Bool, true)
+            s.setNotify(key, false)
+            XCTAssertEqual(s.status()[key] as? Bool, false)
+        }
+        XCTAssertEqual(s.status()["keepDockIcon"] as? Bool, false)
+        s.setKeepDockIcon(true)
+        XCTAssertEqual(s.status()["keepDockIcon"] as? Bool, true)
     }
 
     func testAServerThatWontTakeThemIsStartedAgain() async throws {

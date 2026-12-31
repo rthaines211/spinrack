@@ -86,9 +86,9 @@ enum Ports {
     }
 
     /// nil: some other app, or nobody. It asks the port, so not on the main thread.
-    static func holder(of port: Int, helper: String = "gutter-server") -> Holder? {
+    static func holder(of port: Int, helpers: [String] = ServerSupervisor.helperNames) -> Holder? {
         guard answersAsLCS(port) else { return nil }
-        guard let uid = otherUsers(running: helper).first else { return .lcs }
+        guard let uid = helpers.flatMap(otherUsers).first else { return .lcs }
         return .account(name(of: uid) ?? "another person")
     }
 

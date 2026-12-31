@@ -23,5 +23,5 @@ for code in "$F"/*.dylib "$F"/*.framework; do
 	[ -e "$code" ] || continue
 	sign "$code"
 done
-sign --entitlements "$RUNNER/Helper.entitlements" "$APP/Contents/MacOS/gutter-server"
+sign --identifier com.ryanhaines.spinrack.server --entitlements "$RUNNER/Helper.entitlements" "$APP/Contents/MacOS/LCS Server"
 sign --entitlements "$RUNNER/Release.entitlements" "$APP"

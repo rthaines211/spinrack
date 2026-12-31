@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../config/mac_window.dart';
+
 /// Whether the Mac's Reduce Motion setting is on. Flutter's Mac engine leaves
 /// `AccessibilityFeatures` empty, so `MainFlutterWindow.swift` says it.
 final macReduceMotion = ValueNotifier(false);
@@ -12,7 +14,8 @@ final macIncreaseContrast = ValueNotifier(false);
 /// Runs when the window has been closed; LCS goes on in the menu bar.
 void Function()? onMacWindowClosed;
 
-/// Asks for [macReduceMotion] and [macIncreaseContrast] and follows them. Await it before the first frame:
+/// Asks for [macReduceMotion] and [macIncreaseContrast] and follows them, and
+/// [macWindowSeen]. Await it before the first frame:
 /// the opening picture looks only once.
 Future<void> followMacDisplay() async {
   const channel = MethodChannel('app.spinrack/window');
@@ -24,6 +27,8 @@ Future<void> followMacDisplay() async {
         macIncreaseContrast.value = call.arguments == true;
       case 'windowClosed':
         onMacWindowClosed?.call();
+      case 'visible':
+        macWindowSeen.value = call.arguments == true;
     }
   });
   Future<bool> ask(String setting) async {
