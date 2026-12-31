@@ -80,14 +80,10 @@ final shelfSeriesProvider = Provider.autoDispose<List<Series>?>((ref) {
       .value
       ?.where((c) => c.id == collection)
       .firstOrNull
-      ?.seriesIds
-      .toSet();
+      ?.seriesIds;
   return ids == null
       ? null
-      : [
-          for (final s in list)
-            if (ids.contains(s.id)) s,
-        ];
+      : inCollection(list, ids, own: ref.watch(inOwnOrderProvider));
 });
 
 /// The selected series that are on the shelves: a filter can hide some.
