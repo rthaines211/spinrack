@@ -3508,6 +3508,632 @@ class BookmarkRowsCompanion extends UpdateCompanion<BookmarkRow> {
   }
 }
 
+class $ReadingListRowsTable extends ReadingListRows
+    with TableInfo<$ReadingListRowsTable, ReadingListRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ReadingListRowsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta(
+    'position',
+  );
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<String> createdAt = GeneratedColumn<String>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<String> updatedAt = GeneratedColumn<String>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    name,
+    position,
+    createdAt,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'reading_list_rows';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ReadingListRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('position')) {
+      context.handle(
+        _positionMeta,
+        position.isAcceptableOrUnknown(data['position']!, _positionMeta),
+      );
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  ReadingListRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ReadingListRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      position: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}position'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_at'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $ReadingListRowsTable createAlias(String alias) {
+    return $ReadingListRowsTable(attachedDatabase, alias);
+  }
+}
+
+class ReadingListRow extends DataClass implements Insertable<ReadingListRow> {
+  final String id;
+  final String name;
+  final int position;
+  final String createdAt;
+  final String updatedAt;
+  const ReadingListRow({
+    required this.id,
+    required this.name,
+    required this.position,
+    required this.createdAt,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['position'] = Variable<int>(position);
+    map['created_at'] = Variable<String>(createdAt);
+    map['updated_at'] = Variable<String>(updatedAt);
+    return map;
+  }
+
+  ReadingListRowsCompanion toCompanion(bool nullToAbsent) {
+    return ReadingListRowsCompanion(
+      id: Value(id),
+      name: Value(name),
+      position: Value(position),
+      createdAt: Value(createdAt),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory ReadingListRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ReadingListRow(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      position: serializer.fromJson<int>(json['position']),
+      createdAt: serializer.fromJson<String>(json['createdAt']),
+      updatedAt: serializer.fromJson<String>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'position': serializer.toJson<int>(position),
+      'createdAt': serializer.toJson<String>(createdAt),
+      'updatedAt': serializer.toJson<String>(updatedAt),
+    };
+  }
+
+  ReadingListRow copyWith({
+    String? id,
+    String? name,
+    int? position,
+    String? createdAt,
+    String? updatedAt,
+  }) => ReadingListRow(
+    id: id ?? this.id,
+    name: name ?? this.name,
+    position: position ?? this.position,
+    createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  ReadingListRow copyWithCompanion(ReadingListRowsCompanion data) {
+    return ReadingListRow(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      position: data.position.present ? data.position.value : this.position,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReadingListRow(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('position: $position, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, position, createdAt, updatedAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ReadingListRow &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.position == this.position &&
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
+}
+
+class ReadingListRowsCompanion extends UpdateCompanion<ReadingListRow> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<int> position;
+  final Value<String> createdAt;
+  final Value<String> updatedAt;
+  final Value<int> rowid;
+  const ReadingListRowsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.position = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ReadingListRowsCompanion.insert({
+    required String id,
+    required String name,
+    this.position = const Value.absent(),
+    required String createdAt,
+    required String updatedAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       createdAt = Value(createdAt),
+       updatedAt = Value(updatedAt);
+  static Insertable<ReadingListRow> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<int>? position,
+    Expression<String>? createdAt,
+    Expression<String>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (position != null) 'position': position,
+      if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ReadingListRowsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<int>? position,
+    Value<String>? createdAt,
+    Value<String>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return ReadingListRowsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      position: position ?? this.position,
+      createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<String>(createdAt.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<String>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReadingListRowsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('position: $position, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ReadingListItemRowsTable extends ReadingListItemRows
+    with TableInfo<$ReadingListItemRowsTable, ReadingListItemRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ReadingListItemRowsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _listIdMeta = const VerificationMeta('listId');
+  @override
+  late final GeneratedColumn<String> listId = GeneratedColumn<String>(
+    'list_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _comicIdMeta = const VerificationMeta(
+    'comicId',
+  );
+  @override
+  late final GeneratedColumn<String> comicId = GeneratedColumn<String>(
+    'comic_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _positionMeta = const VerificationMeta(
+    'position',
+  );
+  @override
+  late final GeneratedColumn<int> position = GeneratedColumn<int>(
+    'position',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [listId, comicId, position];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'reading_list_item_rows';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ReadingListItemRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('list_id')) {
+      context.handle(
+        _listIdMeta,
+        listId.isAcceptableOrUnknown(data['list_id']!, _listIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_listIdMeta);
+    }
+    if (data.containsKey('comic_id')) {
+      context.handle(
+        _comicIdMeta,
+        comicId.isAcceptableOrUnknown(data['comic_id']!, _comicIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_comicIdMeta);
+    }
+    if (data.containsKey('position')) {
+      context.handle(
+        _positionMeta,
+        position.isAcceptableOrUnknown(data['position']!, _positionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_positionMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {listId, comicId};
+  @override
+  ReadingListItemRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ReadingListItemRow(
+      listId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}list_id'],
+      )!,
+      comicId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}comic_id'],
+      )!,
+      position: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}position'],
+      )!,
+    );
+  }
+
+  @override
+  $ReadingListItemRowsTable createAlias(String alias) {
+    return $ReadingListItemRowsTable(attachedDatabase, alias);
+  }
+}
+
+class ReadingListItemRow extends DataClass
+    implements Insertable<ReadingListItemRow> {
+  final String listId;
+  final String comicId;
+  final int position;
+  const ReadingListItemRow({
+    required this.listId,
+    required this.comicId,
+    required this.position,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['list_id'] = Variable<String>(listId);
+    map['comic_id'] = Variable<String>(comicId);
+    map['position'] = Variable<int>(position);
+    return map;
+  }
+
+  ReadingListItemRowsCompanion toCompanion(bool nullToAbsent) {
+    return ReadingListItemRowsCompanion(
+      listId: Value(listId),
+      comicId: Value(comicId),
+      position: Value(position),
+    );
+  }
+
+  factory ReadingListItemRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ReadingListItemRow(
+      listId: serializer.fromJson<String>(json['listId']),
+      comicId: serializer.fromJson<String>(json['comicId']),
+      position: serializer.fromJson<int>(json['position']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'listId': serializer.toJson<String>(listId),
+      'comicId': serializer.toJson<String>(comicId),
+      'position': serializer.toJson<int>(position),
+    };
+  }
+
+  ReadingListItemRow copyWith({
+    String? listId,
+    String? comicId,
+    int? position,
+  }) => ReadingListItemRow(
+    listId: listId ?? this.listId,
+    comicId: comicId ?? this.comicId,
+    position: position ?? this.position,
+  );
+  ReadingListItemRow copyWithCompanion(ReadingListItemRowsCompanion data) {
+    return ReadingListItemRow(
+      listId: data.listId.present ? data.listId.value : this.listId,
+      comicId: data.comicId.present ? data.comicId.value : this.comicId,
+      position: data.position.present ? data.position.value : this.position,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReadingListItemRow(')
+          ..write('listId: $listId, ')
+          ..write('comicId: $comicId, ')
+          ..write('position: $position')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(listId, comicId, position);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ReadingListItemRow &&
+          other.listId == this.listId &&
+          other.comicId == this.comicId &&
+          other.position == this.position);
+}
+
+class ReadingListItemRowsCompanion extends UpdateCompanion<ReadingListItemRow> {
+  final Value<String> listId;
+  final Value<String> comicId;
+  final Value<int> position;
+  final Value<int> rowid;
+  const ReadingListItemRowsCompanion({
+    this.listId = const Value.absent(),
+    this.comicId = const Value.absent(),
+    this.position = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ReadingListItemRowsCompanion.insert({
+    required String listId,
+    required String comicId,
+    required int position,
+    this.rowid = const Value.absent(),
+  }) : listId = Value(listId),
+       comicId = Value(comicId),
+       position = Value(position);
+  static Insertable<ReadingListItemRow> custom({
+    Expression<String>? listId,
+    Expression<String>? comicId,
+    Expression<int>? position,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (listId != null) 'list_id': listId,
+      if (comicId != null) 'comic_id': comicId,
+      if (position != null) 'position': position,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ReadingListItemRowsCompanion copyWith({
+    Value<String>? listId,
+    Value<String>? comicId,
+    Value<int>? position,
+    Value<int>? rowid,
+  }) {
+    return ReadingListItemRowsCompanion(
+      listId: listId ?? this.listId,
+      comicId: comicId ?? this.comicId,
+      position: position ?? this.position,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (listId.present) {
+      map['list_id'] = Variable<String>(listId.value);
+    }
+    if (comicId.present) {
+      map['comic_id'] = Variable<String>(comicId.value);
+    }
+    if (position.present) {
+      map['position'] = Variable<int>(position.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ReadingListItemRowsCompanion(')
+          ..write('listId: $listId, ')
+          ..write('comicId: $comicId, ')
+          ..write('position: $position, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$MirrorDatabase extends GeneratedDatabase {
   _$MirrorDatabase(QueryExecutor e) : super(e);
   $MirrorDatabaseManager get managers => $MirrorDatabaseManager(this);
@@ -3521,6 +4147,11 @@ abstract class _$MirrorDatabase extends GeneratedDatabase {
   late final $ArcItemRowsTable arcItemRows = $ArcItemRowsTable(this);
   late final $PanelRowsTable panelRows = $PanelRowsTable(this);
   late final $BookmarkRowsTable bookmarkRows = $BookmarkRowsTable(this);
+  late final $ReadingListRowsTable readingListRows = $ReadingListRowsTable(
+    this,
+  );
+  late final $ReadingListItemRowsTable readingListItemRows =
+      $ReadingListItemRowsTable(this);
   late final Index idxIssueSeries = Index(
     'idx_issue_series',
     'CREATE INDEX idx_issue_series ON issue_rows (series_id)',
@@ -3548,6 +4179,8 @@ abstract class _$MirrorDatabase extends GeneratedDatabase {
     arcItemRows,
     panelRows,
     bookmarkRows,
+    readingListRows,
+    readingListItemRows,
     idxIssueSeries,
     idxQueueItemQueue,
     idxArcItemArc,
@@ -5509,6 +6142,390 @@ typedef $$BookmarkRowsTableProcessedTableManager =
       BookmarkRow,
       PrefetchHooks Function()
     >;
+typedef $$ReadingListRowsTableCreateCompanionBuilder =
+    ReadingListRowsCompanion Function({
+      required String id,
+      required String name,
+      Value<int> position,
+      required String createdAt,
+      required String updatedAt,
+      Value<int> rowid,
+    });
+typedef $$ReadingListRowsTableUpdateCompanionBuilder =
+    ReadingListRowsCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<int> position,
+      Value<String> createdAt,
+      Value<String> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$ReadingListRowsTableFilterComposer
+    extends Composer<_$MirrorDatabase, $ReadingListRowsTable> {
+  $$ReadingListRowsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ReadingListRowsTableOrderingComposer
+    extends Composer<_$MirrorDatabase, $ReadingListRowsTable> {
+  $$ReadingListRowsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ReadingListRowsTableAnnotationComposer
+    extends Composer<_$MirrorDatabase, $ReadingListRowsTable> {
+  $$ReadingListRowsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+
+  GeneratedColumn<String> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  GeneratedColumn<String> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$ReadingListRowsTableTableManager
+    extends
+        RootTableManager<
+          _$MirrorDatabase,
+          $ReadingListRowsTable,
+          ReadingListRow,
+          $$ReadingListRowsTableFilterComposer,
+          $$ReadingListRowsTableOrderingComposer,
+          $$ReadingListRowsTableAnnotationComposer,
+          $$ReadingListRowsTableCreateCompanionBuilder,
+          $$ReadingListRowsTableUpdateCompanionBuilder,
+          (
+            ReadingListRow,
+            BaseReferences<
+              _$MirrorDatabase,
+              $ReadingListRowsTable,
+              ReadingListRow
+            >,
+          ),
+          ReadingListRow,
+          PrefetchHooks Function()
+        > {
+  $$ReadingListRowsTableTableManager(
+    _$MirrorDatabase db,
+    $ReadingListRowsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ReadingListRowsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ReadingListRowsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ReadingListRowsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<String> createdAt = const Value.absent(),
+                Value<String> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReadingListRowsCompanion(
+                id: id,
+                name: name,
+                position: position,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                Value<int> position = const Value.absent(),
+                required String createdAt,
+                required String updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => ReadingListRowsCompanion.insert(
+                id: id,
+                name: name,
+                position: position,
+                createdAt: createdAt,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ReadingListRowsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$MirrorDatabase,
+      $ReadingListRowsTable,
+      ReadingListRow,
+      $$ReadingListRowsTableFilterComposer,
+      $$ReadingListRowsTableOrderingComposer,
+      $$ReadingListRowsTableAnnotationComposer,
+      $$ReadingListRowsTableCreateCompanionBuilder,
+      $$ReadingListRowsTableUpdateCompanionBuilder,
+      (
+        ReadingListRow,
+        BaseReferences<_$MirrorDatabase, $ReadingListRowsTable, ReadingListRow>,
+      ),
+      ReadingListRow,
+      PrefetchHooks Function()
+    >;
+typedef $$ReadingListItemRowsTableCreateCompanionBuilder =
+    ReadingListItemRowsCompanion Function({
+      required String listId,
+      required String comicId,
+      required int position,
+      Value<int> rowid,
+    });
+typedef $$ReadingListItemRowsTableUpdateCompanionBuilder =
+    ReadingListItemRowsCompanion Function({
+      Value<String> listId,
+      Value<String> comicId,
+      Value<int> position,
+      Value<int> rowid,
+    });
+
+class $$ReadingListItemRowsTableFilterComposer
+    extends Composer<_$MirrorDatabase, $ReadingListItemRowsTable> {
+  $$ReadingListItemRowsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get listId => $composableBuilder(
+    column: $table.listId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get comicId => $composableBuilder(
+    column: $table.comicId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$ReadingListItemRowsTableOrderingComposer
+    extends Composer<_$MirrorDatabase, $ReadingListItemRowsTable> {
+  $$ReadingListItemRowsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get listId => $composableBuilder(
+    column: $table.listId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get comicId => $composableBuilder(
+    column: $table.comicId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get position => $composableBuilder(
+    column: $table.position,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$ReadingListItemRowsTableAnnotationComposer
+    extends Composer<_$MirrorDatabase, $ReadingListItemRowsTable> {
+  $$ReadingListItemRowsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get listId =>
+      $composableBuilder(column: $table.listId, builder: (column) => column);
+
+  GeneratedColumn<String> get comicId =>
+      $composableBuilder(column: $table.comicId, builder: (column) => column);
+
+  GeneratedColumn<int> get position =>
+      $composableBuilder(column: $table.position, builder: (column) => column);
+}
+
+class $$ReadingListItemRowsTableTableManager
+    extends
+        RootTableManager<
+          _$MirrorDatabase,
+          $ReadingListItemRowsTable,
+          ReadingListItemRow,
+          $$ReadingListItemRowsTableFilterComposer,
+          $$ReadingListItemRowsTableOrderingComposer,
+          $$ReadingListItemRowsTableAnnotationComposer,
+          $$ReadingListItemRowsTableCreateCompanionBuilder,
+          $$ReadingListItemRowsTableUpdateCompanionBuilder,
+          (
+            ReadingListItemRow,
+            BaseReferences<
+              _$MirrorDatabase,
+              $ReadingListItemRowsTable,
+              ReadingListItemRow
+            >,
+          ),
+          ReadingListItemRow,
+          PrefetchHooks Function()
+        > {
+  $$ReadingListItemRowsTableTableManager(
+    _$MirrorDatabase db,
+    $ReadingListItemRowsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ReadingListItemRowsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ReadingListItemRowsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$ReadingListItemRowsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> listId = const Value.absent(),
+                Value<String> comicId = const Value.absent(),
+                Value<int> position = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => ReadingListItemRowsCompanion(
+                listId: listId,
+                comicId: comicId,
+                position: position,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String listId,
+                required String comicId,
+                required int position,
+                Value<int> rowid = const Value.absent(),
+              }) => ReadingListItemRowsCompanion.insert(
+                listId: listId,
+                comicId: comicId,
+                position: position,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$ReadingListItemRowsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$MirrorDatabase,
+      $ReadingListItemRowsTable,
+      ReadingListItemRow,
+      $$ReadingListItemRowsTableFilterComposer,
+      $$ReadingListItemRowsTableOrderingComposer,
+      $$ReadingListItemRowsTableAnnotationComposer,
+      $$ReadingListItemRowsTableCreateCompanionBuilder,
+      $$ReadingListItemRowsTableUpdateCompanionBuilder,
+      (
+        ReadingListItemRow,
+        BaseReferences<
+          _$MirrorDatabase,
+          $ReadingListItemRowsTable,
+          ReadingListItemRow
+        >,
+      ),
+      ReadingListItemRow,
+      PrefetchHooks Function()
+    >;
 
 class $MirrorDatabaseManager {
   final _$MirrorDatabase _db;
@@ -5533,4 +6550,8 @@ class $MirrorDatabaseManager {
       $$PanelRowsTableTableManager(_db, _db.panelRows);
   $$BookmarkRowsTableTableManager get bookmarkRows =>
       $$BookmarkRowsTableTableManager(_db, _db.bookmarkRows);
+  $$ReadingListRowsTableTableManager get readingListRows =>
+      $$ReadingListRowsTableTableManager(_db, _db.readingListRows);
+  $$ReadingListItemRowsTableTableManager get readingListItemRows =>
+      $$ReadingListItemRowsTableTableManager(_db, _db.readingListItemRows);
 }

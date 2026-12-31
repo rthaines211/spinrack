@@ -5,12 +5,17 @@ class Bookmark {
   final String? note;
   final DateTime createdAt;
 
+  /// Made while reading privately: kept in the prefs of this device, shown
+  /// only in the comic itself, never sent ([PrivateReadingNotifier]).
+  final bool private;
+
   const Bookmark({
     required this.id,
     required this.comicId,
     required this.pageNum,
     this.note,
     required this.createdAt,
+    this.private = false,
   });
 
   factory Bookmark.fromJson(Map<String, dynamic> json) {

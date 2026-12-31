@@ -7,6 +7,7 @@ import '../../config/platform.dart';
 
 import '../../models/arc.dart';
 import '../../models/bookmark.dart';
+import '../../models/reading_list.dart';
 import '../../models/reading_progress.dart';
 import '../../models/reading_queue.dart';
 import '../../models/series.dart';
@@ -135,6 +136,30 @@ class BookmarkRows extends Table {
   Set<Column> get primaryKey => {comicId, pageNum};
 }
 
+/// Reading lists: single comics, of any series, in the reader's own order.
+/// On this device only, like bookmarks: no server knows them, so no sync
+/// touches these two tables. A comic that has left the library keeps its row
+/// and shows again once it is back.
+class ReadingListRows extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text()();
+  IntColumn get position => integer().withDefault(const Constant(0))();
+  TextColumn get createdAt => text()(); // RFC3339 UTC
+  TextColumn get updatedAt => text()(); // RFC3339 UTC
+
+  @override
+  Set<Column> get primaryKey => {id};
+}
+
+class ReadingListItemRows extends Table {
+  TextColumn get listId => text()();
+  TextColumn get comicId => text()();
+  IntColumn get position => integer()();
+
+  @override
+  Set<Column> get primaryKey => {listId, comicId};
+}
+
 /// A series plus progress-derived aggregates the Series payload can't carry.
 class MirrorSeries {
   final Series series;
@@ -162,7 +187,8 @@ String serverTimestamp(DateTime t) {
 
 @DriftDatabase(tables: [
   SeriesRows, IssueRows, ProgressRows, SyncState, QueueRows, QueueItemRows,
-  ArcRows, ArcItemRows, PanelRows, BookmarkRows,
+  ArcRows, ArcItemRows, PanelRows, BookmarkRows, ReadingListRows,
+  ReadingListItemRows,
 ])
 class MirrorDatabase extends _$MirrorDatabase {
   MirrorDatabase(super.e);
@@ -174,7 +200,7 @@ class MirrorDatabase extends _$MirrorDatabase {
           native: const DriftNativeOptions(databaseDirectory: appDataDirectory)));
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -233,6 +259,10 @@ class MirrorDatabase extends _$MirrorDatabase {
           if (from < 9) {
             await m.createTable(bookmarkRows);
           }
+          if (from < 10) {
+            await m.createTable(readingListRows);
+            await m.createTable(readingListItemRows);
+          }
         },
       );
 
@@ -274,6 +304,187 @@ class MirrorDatabase extends _$MirrorDatabase {
             createdAt: b.createdAt.toUtc().toIso8601String(),
           ));
         }
+      });
+
+  /// Every bookmark in a comic the library has now, newest first. The caller
+  /// leaves out what is locked ([MarkedPage.series] says which that is).
+  Stream<List<MarkedPage>> watchBookmarks() => customSelect('''
+      SELECT b.comic_id AS comic_id, b.page_num AS page_num, b.note AS note,
+             b.created_at AS created_at, $_comicColumns
+      FROM bookmark_rows b
+      JOIN issue_rows i ON i.id = b.comic_id
+      JOIN series_rows s ON s.id = i.series_id
+      LEFT JOIN progress_rows p ON p.comic_id = i.id
+      ORDER BY b.created_at DESC, b.comic_id, b.page_num
+    ''', readsFrom: {bookmarkRows, issueRows, seriesRows, progressRows})
+          .watch()
+          .map((rows) {
+        final series = <String, Series>{};
+        return [
+          for (final r in rows)
+            MarkedPage(
+              bookmark: Bookmark(
+                id: '',
+                comicId: r.read<String>('comic_id'),
+                pageNum: r.read<int>('page_num'),
+                note: r.read<String?>('note'),
+                createdAt: DateTime.tryParse(r.read<String>('created_at')) ??
+                    DateTime.now(),
+              ),
+              comic: _listedComic(r, series),
+            ),
+        ];
+      });
+
+  Future<void> setBookmarkNote(String comicId, int page, String? note) =>
+      (update(bookmarkRows)
+            ..where((t) => t.comicId.equals(comicId) & t.pageNum.equals(page)))
+          .write(BookmarkRowsCompanion(note: Value(note)));
+
+  Future<void> addBookmark(Bookmark b) =>
+      into(bookmarkRows).insertOnConflictUpdate(BookmarkRowsCompanion.insert(
+        comicId: b.comicId,
+        pageNum: b.pageNum,
+        note: Value(b.note),
+        createdAt: b.createdAt.toUtc().toIso8601String(),
+      ));
+
+  Future<void> removeBookmark(String comicId, int page) =>
+      (delete(bookmarkRows)
+            ..where((t) => t.comicId.equals(comicId) & t.pageNum.equals(page)))
+          .go();
+
+  Future<void> removeBookmarksIn(Iterable<String> comicIds) =>
+      (delete(bookmarkRows)..where((t) => t.comicId.isIn(comicIds))).go();
+
+  /// What [_listedComic] reads.
+  static const _comicColumns = '''
+             i.payload AS issue_payload, s.payload AS series_payload,
+             p.current_page AS current_page, p.total_pages AS total_pages''';
+
+  /// A comic with its series, which [seen] keeps: many comics share one.
+  static ListedComic _listedComic(QueryRow r, Map<String, Series> seen) {
+    final m =
+        jsonDecode(r.read<String>('issue_payload')) as Map<String, dynamic>;
+    final raw = r.read<String>('series_payload');
+    final series = seen[raw] ??=
+        Series.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+    final at = r.read<int?>('current_page'), of = r.read<int?>('total_pages');
+    m['series_id'] = series.id;
+    m['series_name'] = series.name;
+    if (at != null && of != null) {
+      m['current_page'] = at;
+      m['total_pages'] = of;
+      m['status'] = of > 0 && at >= of
+          ? 'completed'
+          : at > 0
+              ? 'in_progress'
+              : 'unread';
+    } else {
+      m['status'] = 'unread';
+      m.remove('current_page');
+    }
+    return ListedComic(issue: SeriesIssue.fromJson(m), series: series);
+  }
+
+  /// Every reading list in order, each with the comics the library has now.
+  /// The caller leaves out what is locked.
+  Stream<List<ReadingList>> watchReadingLists() => customSelect('''
+      SELECT l.id AS id, l.name AS name, l.position AS l_pos, $_comicColumns
+      FROM reading_list_rows l
+      LEFT JOIN reading_list_item_rows li ON li.list_id = l.id
+      LEFT JOIN issue_rows i ON i.id = li.comic_id
+      LEFT JOIN series_rows s ON s.id = i.series_id
+      LEFT JOIN progress_rows p ON p.comic_id = i.id
+      ORDER BY l.position, l.created_at, l.id, li.position
+    ''', readsFrom: {
+        readingListRows,
+        readingListItemRows,
+        issueRows,
+        seriesRows,
+        progressRows
+      }).watch().map((rows) {
+        final series = <String, Series>{};
+        final names = <String, String>{};
+        final comics = <String, List<ListedComic>>{};
+        for (final r in rows) {
+          final id = r.read<String>('id');
+          names[id] = r.read<String>('name');
+          final inIt = comics[id] ??= [];
+          if (r.read<String?>('series_payload') != null) {
+            inIt.add(_listedComic(r, series));
+          }
+        }
+        return [
+          for (final e in names.entries)
+            ReadingList(id: e.key, name: e.value, comics: comics[e.key]!),
+        ];
+      });
+
+  Future<void> createReadingList(String id, String name) =>
+      transaction(() async {
+        final last = await customSelect(
+                'SELECT MAX(position) AS last FROM reading_list_rows')
+            .getSingle();
+        final now = serverTimestamp(DateTime.now());
+        await into(readingListRows).insert(ReadingListRowsCompanion.insert(
+          id: id,
+          name: name,
+          position: Value((last.read<int?>('last') ?? -1) + 1),
+          createdAt: now,
+          updatedAt: now,
+        ));
+      });
+
+  Future<void> renameReadingList(String id, String name) =>
+      (update(readingListRows)..where((t) => t.id.equals(id))).write(
+          ReadingListRowsCompanion(
+              name: Value(name),
+              updatedAt: Value(serverTimestamp(DateTime.now()))));
+
+  Future<void> deleteReadingList(String id) => transaction(() async {
+        await (delete(readingListItemRows)..where((t) => t.listId.equals(id)))
+            .go();
+        await (delete(readingListRows)..where((t) => t.id.equals(id))).go();
+      });
+
+  /// Saves the order of the lists themselves.
+  Future<void> orderReadingLists(List<String> ids) => transaction(() async {
+        for (final (i, id) in ids.indexed) {
+          await (update(readingListRows)..where((t) => t.id.equals(id)))
+              .write(ReadingListRowsCompanion(position: Value(i)));
+        }
+      });
+
+  /// Everything in a list by id, also what is locked or gone from the library.
+  Future<List<String>> readingListComicIds(String listId) async => [
+        for (final r in await (select(readingListItemRows)
+              ..where((t) => t.listId.equals(listId))
+              ..orderBy([(t) => OrderingTerm(expression: t.position)]))
+            .get())
+          r.comicId,
+      ];
+
+  /// Changes what is in a list: [change] gets everything in it.
+  Future<void> editReadingList(
+          String listId, List<String> Function(List<String> all) change) =>
+      transaction(() async {
+        final list = await (select(readingListRows)
+              ..where((t) => t.id.equals(listId)))
+            .getSingleOrNull();
+        if (list == null) return; // deleted meanwhile
+        final ids = change(await readingListComicIds(listId));
+        await (delete(readingListItemRows)
+              ..where((t) => t.listId.equals(listId)))
+            .go();
+        await batch((b) => b.insertAll(readingListItemRows, [
+              for (final (i, id) in ids.toSet().indexed)
+                ReadingListItemRowsCompanion.insert(
+                    listId: listId, comicId: id, position: i),
+            ]));
+        await (update(readingListRows)..where((t) => t.id.equals(listId)))
+            .write(ReadingListRowsCompanion(
+                updatedAt: Value(serverTimestamp(DateTime.now()))));
       });
 
   /// Applies a /sync delta inside one transaction: upsert changed series

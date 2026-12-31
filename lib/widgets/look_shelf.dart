@@ -42,7 +42,10 @@ class LookPicture extends StatelessWidget {
 
   /// The copy on the device, tried first.
   final File? file;
-  const LookPicture(this.url, {super.key, this.file});
+
+  /// Decodes it no wider than this: for whole pages, many at once.
+  final int? width;
+  const LookPicture(this.url, {super.key, this.file, this.width});
 
   @override
   Widget build(BuildContext context) {
@@ -56,6 +59,7 @@ class LookPicture extends StatelessWidget {
         ? blank
         : CachedNetworkImage(
             imageUrl: url,
+            memCacheWidth: width,
             httpHeaders: imageHeadersOf(context, url),
             fit: BoxFit.cover,
             alignment: Alignment.topCenter,

@@ -21,6 +21,7 @@ WidgetBuilder buildEndCardPageBuilder({
   String? currentIssueName,
   ValueChanged<ReadingProgress>? onPick,
   String? proOffer,
+  String? listName,
 }) {
   return (context) => EndCard(
         currentIssueTitle: currentIssueTitle,
@@ -37,5 +38,6 @@ WidgetBuilder buildEndCardPageBuilder({
         currentIssueName: currentIssueName,
         onPick: onPick,
         proOffer: proOffer,
+        listName: listName,
       );
 }

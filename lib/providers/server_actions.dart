@@ -249,6 +249,7 @@ class ServerActions {
     final prefs = _ref.read(sharedPrefsProvider);
     await prefs.remove(seriesLocksKey(id));
     await prefs.remove(privatePlacesKey(id));
+    await prefs.remove(privateMarksKey(id));
     try {
       await _ref.read(downloadManagerProvider)?.deleteSource(id);
     } catch (e) {

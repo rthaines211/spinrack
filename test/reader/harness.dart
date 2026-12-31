@@ -215,6 +215,9 @@ Future<ReaderHarness> pumpReader(
   Map<String, Object> extraPrefs = const {},
   bool overRoute = false,
   bool private = false,
+  String? seriesName,
+  String? listName,
+  int? jumpedFrom,
 }) async {
   // The first-run tap-zone hint is covered by its own widget test; mark it
   // already-shown here so it never overlays the reader in these tests. The
@@ -239,6 +242,9 @@ Future<ReaderHarness> pumpReader(
     seriesIssues: seriesIssues,
     currentIssueIndex: currentIssueIndex,
     private: private,
+    seriesName: seriesName,
+    listName: listName,
+    jumpedFrom: jumpedFrom,
   );
   await tester.pumpWidget(ProviderScope(
     overrides: [

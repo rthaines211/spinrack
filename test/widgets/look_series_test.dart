@@ -266,6 +266,7 @@ void main() {
     await t.tap(find.text('Mark unread and remove them'));
     await _settle(t);
     expect(await _pages(db), isEmpty);
+    expect(await db.bookmarksFor('c0'), isEmpty);
   });
 
   testWidgets('a hold on an issue marks it, and hides server-only rows',

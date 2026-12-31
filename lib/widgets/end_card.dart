@@ -55,6 +55,10 @@ class EndCard extends StatefulWidget {
   /// Look D: why Pro is offered here, or null for no offer.
   final String? proOffer;
 
+  /// Look D: the reading list this comic was opened from. Its comics are of
+  /// any series, so the next one brings its own series' name.
+  final String? listName;
+
   const EndCard({
     super.key,
     required this.currentIssueTitle,
@@ -71,6 +75,7 @@ class EndCard extends StatefulWidget {
     this.currentIssueName,
     this.onPick,
     this.proOffer,
+    this.listName,
   });
 
   @override
