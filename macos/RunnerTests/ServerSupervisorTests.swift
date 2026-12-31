@@ -85,13 +85,13 @@ final class ServerSupervisorTests: XCTestCase {
         let u = { URL(fileURLWithPath: $0) }
         let share = u("/Volumes/Comics")
         // Mounted.
-        XCTAssertFalse(ServerSupervisor.leftoverMountPoint(recorded: share, current: u("/Volumes/Comics/"), path: u("/Volumes/Comics/DC")))
+        XCTAssertFalse(Drives.leftoverMountPoint(recorded: share, current: u("/Volumes/Comics/"), path: u("/Volumes/Comics/DC")))
         // Unmounted: the leftover mount point sits on the boot volume.
-        XCTAssertTrue(ServerSupervisor.leftoverMountPoint(recorded: share, current: u("/"), path: u("/Volumes/Comics/DC")))
+        XCTAssertTrue(Drives.leftoverMountPoint(recorded: share, current: u("/"), path: u("/Volumes/Comics/DC")))
         // Remounted elsewhere: the bookmark followed the volume.
-        XCTAssertFalse(ServerSupervisor.leftoverMountPoint(recorded: share, current: u("/Volumes/Comics-1"), path: u("/Volumes/Comics-1/DC")))
-        XCTAssertFalse(ServerSupervisor.leftoverMountPoint(recorded: nil, current: u("/"), path: u("/Volumes/Comics/DC")))
-        XCTAssertFalse(ServerSupervisor.leftoverMountPoint(recorded: u("/"), current: u("/Volumes/X"), path: u("/Volumes/X/a")))
+        XCTAssertFalse(Drives.leftoverMountPoint(recorded: share, current: u("/Volumes/Comics-1"), path: u("/Volumes/Comics-1/DC")))
+        XCTAssertFalse(Drives.leftoverMountPoint(recorded: nil, current: u("/"), path: u("/Volumes/Comics/DC")))
+        XCTAssertFalse(Drives.leftoverMountPoint(recorded: u("/"), current: u("/Volumes/X"), path: u("/Volumes/X/a")))
     }
 
     func testPasswordUpdateKeepsOneItem() {
@@ -562,6 +562,388 @@ final class ServerSupervisorTests: XCTestCase {
                 close(c)
             }
         }
+    }
+
+    // MARK: drives that go away
+
+    /// Drives under the test's control. `find` is the real one, but says that everything in
+    /// `shares` is on a network share.
+    private final class FakeDrives: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _shares: [String: String] = [:], _hanging: Set<String> = [], _status: Int32 = 0
+        private var _connects = 0, _onConnect: (() -> Void)?
+        private func locked<T>(_ f: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return f() }
+
+        /// Folder name to address.
+        var shares: [String: String] { get { locked { _shares } } set { locked { _shares = newValue } } }
+        /// Names of folders whose drive says nothing.
+        var hanging: Set<String> { get { locked { _hanging } } set { locked { _hanging = newValue } } }
+        var status: Int32 { get { locked { _status } } set { locked { _status = newValue } } }
+        var onConnect: (() -> Void)? { get { locked { _onConnect } } set { locked { _onConnect = newValue } } }
+        var connects: Int { locked { _connects } }
+
+        private func hang(_ path: String) {
+            while hanging.contains((path as NSString).lastPathComponent) { usleep(10_000) }
+        }
+
+        var drives: Drives {
+            var d = Drives()
+            d.find = { bm in
+                self.hang(Drives.away(bm).path)
+                var f = Drives.find(bm)
+                if f.url != nil, let share = self.shares[(f.path as NSString).lastPathComponent] {
+                    f.network = true
+                    f.share = URL(string: share)
+                }
+                return f
+            }
+            d.answers = { self.hang($0); return Drives.answers($0) }
+            d.connect = { _, _ in
+                self.locked { self._connects += 1 }
+                self.onConnect?()
+                return self.status
+            }
+            return d
+        }
+    }
+
+    private func make(_ fake: FakeDrives, oldHelper: ((pid_t) -> Bool)? = nil) -> ServerSupervisor {
+        let s = ServerSupervisor(support: tmp.appendingPathComponent("support"), defaults: defaults,
+                                 helperURL: helper, keychainService: service, drives: fake.drives, isOldHelper: oldHelper)
+        s.patience.slowDrive = 0.6
+        s.patience.silent = 0.5
+        s.patience.error = 0.2
+        s.patience.askEvery = 0.1
+        s.patience.mind = 0.1
+        s.patience.reconnect = 0.3
+        s.patience.eject = 1
+        sup = s
+        return s
+    }
+
+    private func until(_ what: String, _ seconds: Double = 5, _ f: () -> Bool) async throws {
+        let limit = Date().addingTimeInterval(seconds)
+        while !f() {
+            guard Date() < limit else { return XCTFail("never: \(what)") }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+
+    private func online(_ s: ServerSupervisor) -> [Bool] { folders(s).map { $0["online"] as? Bool ?? false } }
+
+    func testASlowDriveNeverHoldsUpTheWindow() async throws {
+        let fake = FakeDrives()
+        let s = make(fake)
+        try s.addFolder(try folder("local"))
+        try s.addFolder(try folder("slow"))
+        fake.hanging = ["slow"]
+        let began = Date()
+        s.boot()
+        XCTAssertLessThan(Date().timeIntervalSince(began), 0.5)
+        XCTAssertEqual(s.status()["state"] as? String, "starting")
+        XCTAssertNil(s.helperPID, "a disk that is only waking up gets its time")
+        try await until("the others are served") { s.helperPID != nil }
+        XCTAssertEqual(online(s), [true, false])
+        XCTAssertEqual(folders(s).last?["why"] as? String, "silent")
+        fake.hanging = []
+        try await until("served too, once it answers") { self.online(s) == [true, true] && s.helperPID != nil }
+    }
+
+    func testAShareThatStopsAnsweringIsOfflineUntilItAnswers() async throws {
+        try recordArguments()
+        let fake = FakeDrives()
+        fake.shares = ["share": "smb://nas/Comics"]
+        let s = make(fake)
+        try s.addFolder(try folder("local"))
+        try s.addFolder(try folder("share"))
+        s.boot()
+        _ = try await helperArgs()
+        let first = try XCTUnwrap(s.helperPID)
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(s.helperPID, first, "one that answers is left alone")
+
+        try FileManager.default.removeItem(at: argsFile)
+        fake.hanging = ["share"]
+        try await until("offline") { self.online(s) == [true, false] && s.helperPID != nil }
+        let args = try await helperArgs()
+        XCTAssertEqual(values("-offline", args).count, 1, "named, so its series stay")
+        XCTAssertEqual(fake.connects, 0, "it is still connected")
+
+        fake.hanging = []
+        try await until("online again") { self.online(s) == [true, true] && self.problem(s) == nil && s.helperPID != nil }
+    }
+
+    /// A supervisor serving "local" and a share that has just gone away.
+    private func makeWithLostShare(_ fake: FakeDrives) async throws -> (ServerSupervisor, URL) {
+        fake.shares = ["share": "smb://me@nas/Comics"]
+        let share = try folder("share")
+        let s = make(fake)
+        try s.addFolder(try folder("local"))
+        try s.addFolder(share)
+        try FileManager.default.removeItem(at: share)
+        s.boot()
+        return (s, share)
+    }
+
+    func testALostShareIsConnectedAgainByItself() async throws {
+        let fake = FakeDrives()
+        fake.status = EHOSTUNREACH
+        let (s, share) = try await makeWithLostShare(fake)
+        try await until("tried more than once") { fake.connects > 2 }
+        XCTAssertEqual(folders(s).last?["why"] as? String, "unreachable")
+        fake.onConnect = { try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true) }
+        fake.status = 0
+        try await until("back") { self.online(s) == [true, true] && self.problem(s) == nil }
+    }
+
+    /// One that was away since before LCS kept addresses: only its bookmark knows.
+    func testRetryAlsoTriesAFolderWhoseAddressIsNotKnown() async throws {
+        let fake = FakeDrives()
+        fake.status = EHOSTUNREACH
+        let old = try folder("share")
+        let s = make(fake)
+        try s.addFolder(try folder("local"))
+        try s.addFolder(old)
+        try FileManager.default.removeItem(at: old)
+        s.boot()
+        try await until("offline") { self.online(s) == [true, false] }
+        s.retry()
+        try await until("tried") { fake.connects == 1 && self.folders(s).last?["connecting"] as? Bool == false }
+        XCTAssertNil(folders(s).last?["why"] as? String, "it may be a disk that isn't plugged in")
+        fake.onConnect = { try? FileManager.default.createDirectory(at: old, withIntermediateDirectories: true) }
+        fake.status = 0
+        s.retry()
+        try await until("back") { self.online(s) == [true, true] }
+    }
+
+    /// Many a network drive shuts out a computer that keeps coming with a wrong password.
+    func testARefusedLoginIsTriedOnlyOnce() async throws {
+        let fake = FakeDrives()
+        fake.status = EAUTH
+        let (s, share) = try await makeWithLostShare(fake)
+        try await until("tried") { self.folders(s).last?["why"] as? String == "login" }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(fake.connects, 1)
+        fake.onConnect = { try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true) }
+        fake.status = 0
+        s.reconnect(path: try XCTUnwrap(folders(s).last?["path"] as? String))
+        try await until("back, because the user asked") { self.online(s) == [true, true] }
+        XCTAssertEqual(fake.connects, 2)
+    }
+
+    func testNothingIsReconnectedOnceTheServerIsStopped() async throws {
+        let fake = FakeDrives()
+        fake.status = EHOSTUNREACH
+        let (s, _) = try await makeWithLostShare(fake)
+        s.stop()
+        let before = fake.connects
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertLessThanOrEqual(fake.connects, before)
+        XCTAssertNil(s.helperPID)
+    }
+
+    func testAnEjectedDriveIsLetGoAtOnceAndLeftAlone() async throws {
+        try recordArguments()
+        let fake = FakeDrives()
+        fake.shares = ["share": "smb://nas/Comics"]
+        let vol = try folder("vol")
+        let s = make(fake)
+        try s.addFolder(try folder("local"))
+        try s.addFolder(try folder("vol/share"))
+        s.boot()
+        _ = try await helperArgs()
+        let first = try XCTUnwrap(s.helperPID)
+        let path = try XCTUnwrap(folders(s).last?["path"] as? String)
+        let at = URL(fileURLWithPath: path).deletingLastPathComponent()
+        try FileManager.default.removeItem(at: argsFile)
+
+        volume(NSWorkspace.willUnmountNotification, at)
+        XCTAssertNotEqual(kill(first, 0), 0, "gone before macOS looks whether the drive is in use")
+        let args = try await helperArgs()
+        XCTAssertEqual(values("-offline", args), [path])
+        let second = try XCTUnwrap(s.helperPID)
+
+        try FileManager.default.removeItem(at: vol)
+        volume(NSWorkspace.didUnmountNotification, at)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(s.helperPID, second, "nothing more to do")
+        XCTAssertEqual(folders(s).last?["why"] as? String, "ejected")
+        XCTAssertEqual(fake.connects, 0, "whoever ejected it doesn't want it back in three minutes")
+    }
+
+    func testADriveThatCouldNotBeEjectedIsServedAgain() async throws {
+        let s = make(FakeDrives())
+        try s.addFolder(try folder("local"))
+        try s.addFolder(try folder("vol/disk"))
+        s.boot()
+        let path = try XCTUnwrap(folders(s).last?["path"] as? String)
+        volume(NSWorkspace.willUnmountNotification, URL(fileURLWithPath: path).deletingLastPathComponent())
+        XCTAssertEqual(online(s), [true, false])
+        try await until("back") { self.online(s) == [true, true] && s.helperPID != nil }
+        XCTAssertNil(problem(s))
+    }
+
+    /// Matching data is open all the time, so a new helper would hold the drive again.
+    func testTheDriveWithTheMatchingDataIsLetGoToo() async throws {
+        let s = make(FakeDrives())
+        try s.addFolder(try folder("local"))
+        let vol = try folder("vol")
+        try s.setMatchingData(vol.appendingPathComponent("localcv.db"))
+        s.boot()
+        XCTAssertNotNil(s.helperPID)
+        volume(NSWorkspace.willUnmountNotification, vol)
+        XCTAssertNil(s.helperPID)
+        XCTAssertEqual(s.status()["state"] as? String, "starting")
+        volume(NSWorkspace.didUnmountNotification, vol)
+        XCTAssertNotNil(s.helperPID)
+    }
+
+    func testAnotherDriveIsEjectedWithoutLCS() throws {
+        let s = make(FakeDrives())
+        try s.addFolder(try folder("local"))
+        s.boot()
+        let pid = s.helperPID
+        volume(NSWorkspace.willUnmountNotification, try folder("other"))
+        XCTAssertEqual(s.helperPID, pid)
+    }
+
+    func testAddingAListedFolderSaysSo() async throws {
+        let fake = FakeDrives()
+        let s = make(fake)
+        let dir = try folder("comics")
+        XCTAssertEqual(try s.addFolder(dir), .added)
+        guard case .listed(_, true) = try s.addFolder(dir) else { return XCTFail("it is there") }
+
+        try FileManager.default.removeItem(at: dir)
+        s.boot()
+        XCTAssertEqual(online(s), [false])
+        guard case .listed(let path, false) = try s.addFolder(dir) else { return XCTFail("its drive is away") }
+        XCTAssertTrue(path.hasSuffix("/comics"))
+
+        // Picked in the folder panel, so it is there after all.
+        guard case .listed(_, true) = try s.addFolder(try folder("comics")) else { return XCTFail("it is back") }
+        XCTAssertEqual(folders(s).count, 1)
+        XCTAssertNotNil(s.helperPID)
+    }
+
+    func testReconnectingAfterAnErrorNumber() {
+        XCTAssertNil(Drives.trouble(0))
+        XCTAssertNil(Drives.trouble(EEXIST), "connected already")
+        XCTAssertEqual(Drives.trouble(EAUTH), .login)
+        XCTAssertEqual(Drives.trouble(EHOSTUNREACH), .unreachable)
+        XCTAssertEqual(Drives.trouble(-6600), .failed)
+        XCTAssertEqual(Drives.withoutPassword(URL(string: "smb://me:secret@nas/My%20Comics")!)?.absoluteString,
+                       "smb://me@nas/My%20Comics")
+    }
+
+    // MARK: a server that hangs
+
+    /// A helper that doesn't end when asked to.
+    private func stubbornHelper() throws {
+        try "#!/bin/sh\ntrap '' TERM\ntouch '\(argsFile.path)'\nwhile :; do sleep 0.1; done\n"
+            .write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+    }
+
+    func testRestartWaitsForAHelperThatWontEndWithoutHoldingUpTheWindow() async throws {
+        try stubbornHelper()
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        try await until("running") { FileManager.default.fileExists(atPath: self.argsFile.path) }
+        let first = try XCTUnwrap(s.helperPID)
+        let began = Date()
+        s.restart()
+        XCTAssertLessThan(Date().timeIntervalSince(began), 2)
+        XCTAssertNil(s.helperPID, "two would fight over the port and the library")
+        XCTAssertEqual(s.status()["state"] as? String, "starting")
+        try await until("a new one", 8) { s.helperPID != nil }
+        XCTAssertNotEqual(kill(first, 0), 0)
+    }
+
+    func testQuitNeverTakesMoreThanFiveSeconds() async throws {
+        try stubbornHelper()
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        try await until("running") { FileManager.default.fileExists(atPath: self.argsFile.path) }
+        let pid = try XCTUnwrap(s.helperPID)
+        let began = Date()
+        s.stop(quitting: true)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 5)
+        XCTAssertNotEqual(kill(pid, 0), 0)
+    }
+
+    func testStoppingWhileWaitingForAnOldHelperStaysStopped() async throws {
+        let s = make(FakeDrives(), oldHelper: { _ in true })
+        try "4242\n".write(to: tmp.appendingPathComponent("support/helper.pid"), atomically: true, encoding: .utf8)
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        XCTAssertEqual(s.status()["state"] as? String, "starting")
+        s.stop()
+        try await Task.sleep(nanoseconds: 800_000_000)
+        XCTAssertEqual(s.status()["state"] as? String, "stopped")
+    }
+
+    /// LCS crashed and was opened again before its server had noticed.
+    func testWaitsForTheHelperOfAnLCSThatCrashed() async throws {
+        let port = ServerSupervisor.nextFreePort(after: 18500)
+        defaults.set(port, forKey: "port")
+        listener = try listen(port)
+        var there = true
+        let s = make(FakeDrives(), oldHelper: { $0 == 4242 && there })
+        try "4242\n".write(to: tmp.appendingPathComponent("support/helper.pid"), atomically: true, encoding: .utf8)
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        XCTAssertNil(s.helperPID)
+        XCTAssertEqual(s.status()["state"] as? String, "starting")
+        XCTAssertNil(problem(s), "no other app has the port")
+        close(listener)
+        listener = -1
+        there = false
+        try await until("serves by itself") { s.helperPID != nil }
+    }
+
+    func testAnOrphanIsToldByItsParentAndName() {
+        XCTAssertFalse(ServerSupervisor.isOrphan(getpid(), named: ProcessInfo.processInfo.processName), "its parent is there")
+        XCTAssertFalse(ServerSupervisor.isOrphan(99_999_999, named: "gutter-server"))
+    }
+
+    func testAServerThatStopsAnsweringIsStartedAgain() async throws {
+        let s = make()
+        s.patience.poll = 0.2
+        s.patience.frozenPolls = 3
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        let first = try XCTUnwrap(s.helperPID)
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        XCTAssertEqual(s.helperPID, first, "one that has never answered may still be busy with an update")
+        listener = try listen(try XCTUnwrap(s.status()["port"] as? Int))
+        answerStatus(listener)
+        try await until("running") { s.status()["state"] as? String == "running" }
+        XCTAssertTrue(s.status()["frozeAt"] is NSNull)
+        shutdown(listener, SHUT_RDWR)
+        close(listener)
+        listener = -1
+        try await until("noticed") { s.status()["frozeAt"] is Int }
+        XCTAssertEqual(problem(s), "crash")
+        try await until("started again") { s.helperPID != nil && s.helperPID != first }
+        s.dismissFroze()
+        XCTAssertTrue(s.status()["frozeAt"] is NSNull)
+    }
+
+    func testWakingUpAsksEverythingAtOnce() async throws {
+        let fake = FakeDrives()
+        fake.status = EHOSTUNREACH
+        let (s, _) = try await makeWithLostShare(fake)
+        s.patience.reconnect = 600
+        try await until("tried") { self.folders(s).last?["why"] as? String == "unreachable" }
+        try await Task.sleep(nanoseconds: 500_000_000)
+        let center = NSWorkspace.shared.notificationCenter
+        center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        let before = fake.connects
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        try await until("tried again") { fake.connects > before }
     }
 
     // MARK: matching data

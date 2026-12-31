@@ -118,7 +118,10 @@ final class StatusMenu: NSObject {
         } else {
             menu.addItem(action("Stop", #selector(stop)))
         }
-        if state == .offline || offline != nil { menu.addItem(action("Retry", #selector(start))) }
+        if state == .offline || offline != nil {
+            let shares = folders.contains { $0["online"] as? Bool == false && $0["share"] as? Bool == true }
+            menu.addItem(action(shares ? "Reconnect" : "Retry", #selector(reconnect)))
+        }
         menu.addItem(.separator())
         menu.addItem(action("Open LCS", #selector(open)))
         menu.addItem(action("Add Folder…", #selector(addFolder)))
@@ -150,6 +153,7 @@ final class StatusMenu: NSObject {
     // Start and Retry: restart() also clears the failure count.
     @objc private func start() { supervisor.restart() }
     @objc private func stop() { supervisor.stop() }
+    @objc private func reconnect() { supervisor.retry() }
     @objc private func open() { openApp() }
     @objc private func showLogs() { NSWorkspace.shared.open(supervisor.logURL) }
     @objc private func checkForUpdates() { Updater.shared.check() }
@@ -159,11 +163,7 @@ final class StatusMenu: NSObject {
         NSApp.activate(ignoringOtherApps: true) // else the panel opens behind other apps
         ServerChannel.chooseFolders { [weak self] urls in
             guard let self else { return }
-            do {
-                for url in urls { try self.supervisor.addFolder(url) }
-            } catch {
-                NSAlert(error: error).runModal()
-            }
+            for url in urls { ServerChannel.addAndSay(url, to: self.supervisor) }
         }
     }
 }

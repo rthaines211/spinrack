@@ -349,6 +349,8 @@ void main() {
       expect(find.textContaining("Let LCS read the folder it can't open"),
           findsOneWidget);
       await t.tap(find.text('Open Settings'));
+      await t.ensureVisible(find.text('Show in Finder'));
+      await t.pump();
       await t.tap(find.text('Show in Finder'));
       expect(fake.calls, ['settings folders', 'reveal /Users/Shared/Old']);
       // Nothing is being looked through.

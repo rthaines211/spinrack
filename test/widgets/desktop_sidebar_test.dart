@@ -301,6 +301,25 @@ void main() {
     expect(c.read(libraryFilterProvider).status, 'all');
   });
 
+  shellTest('every view opens whole, without a search or filters left on',
+      (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    for (final label in [
+      'Series', 'In Progress', 'Unread', 'Favourites', 'Unread Marvel',
+    ]) {
+      c.read(libraryFilterProvider.notifier)
+        ..setSort('year')
+        ..setQuery('zzz')
+        ..setPublisher('DC');
+      await t.pump();
+      await t.tap(row(label));
+      await t.pump();
+      final f = c.read(libraryFilterProvider);
+      expect((f.narrows, f.sort), (false, 'year'), reason: label);
+    }
+  });
+
   shellTest('exactly one row is selected, collections and lists too', (t) async {
     final h = t.ensureSemantics();
     await pump(t);
