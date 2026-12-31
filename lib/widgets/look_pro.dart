@@ -13,7 +13,7 @@ import 'guided_zoom_preview.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
 import 'look_wall.dart';
-import 'pro_sheet.dart' show ProFeature;
+import 'pro_sheet.dart' show ProFeature, proWaiting;
 
 /// A page that starts with a wall of covers: over [child] on a phone and an
 /// upright iPad, with the cut between them; beside it on an iPad on its side.
@@ -120,13 +120,14 @@ class LookProPage extends ConsumerWidget {
   final String? reason;
   final ProFeature? feature;
   final Future<ProductDetails?> product;
-  final VoidCallback onBuy, onRestore;
+  final VoidCallback onBuy, onRetry, onRestore;
   const LookProPage(
       {super.key,
       this.reason,
       this.feature,
       required this.product,
       required this.onBuy,
+      required this.onRetry,
       required this.onRestore});
 
   /// The rows, with what the person was after first. [unlock] is what opens
@@ -155,7 +156,7 @@ class LookProPage extends ConsumerWidget {
       if (hasWidgets)
         ProFeature.widgets: (
           Icons.widgets_rounded,
-          'Five widgets',
+          'Widgets',
           'For your Home and Lock Screen',
         ),
       ProFeature.downloads: (
@@ -211,6 +212,20 @@ class LookProPage extends ConsumerWidget {
                     onTap: onBuy);
               }
               final done = snap.connectionState == ConnectionState.done;
+              if (!pro && done) {
+                return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text("Can't reach $storeName. Are you online?",
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 15, color: s.t2)),
+                      const SizedBox(height: 8),
+                      LookButton(
+                          label: 'Try again',
+                          colors: highlightStripe(ref),
+                          onTap: onRetry),
+                    ]);
+              }
               return Container(
                 constraints: const BoxConstraints(minHeight: 58),
                 alignment: Alignment.center,
@@ -220,9 +235,7 @@ class LookProPage extends ConsumerWidget {
                 child: Text(
                     pro
                         ? 'Unlocked'
-                        : done
-                            ? "$storeName isn't answering"
-                            : 'Asking $storeName for the price…',
+                        : 'Asking $storeName for the price…',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 16.5,
@@ -234,7 +247,10 @@ class LookProPage extends ConsumerWidget {
           if (!pro)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Text('Pay once. No subscription, ever.',
+              child: Text(
+                  ref.watch(proWaitingProvider)
+                      ? proWaiting
+                      : 'Pay once. No subscription, ever.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: 15,
