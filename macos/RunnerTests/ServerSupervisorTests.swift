@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import Darwin
 import XCTest
 @testable import SpinRack
