@@ -5,7 +5,7 @@ import WidgetKit
 struct JustAddedWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "JustAdded", provider: SnapshotProvider(daily: false)) { entry in
-      JustAddedView(entry: entry).leftToRight()
+      JustAddedView(entry: entry)
     }
     .configurationDisplayName("Just added")
     .description("New comics in your library. It updates when you open SpinRack.")
