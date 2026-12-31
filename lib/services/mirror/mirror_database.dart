@@ -662,6 +662,19 @@ class MirrorDatabase extends _$MirrorDatabase {
     return {for (final r in rows) r.id};
   }
 
+  /// Every finished comic, with when its progress last changed.
+  Future<Map<String, DateTime>> finishedComics() async {
+    final rows = await (select(progressRows)
+          ..where((t) =>
+              t.totalPages.isBiggerThanValue(0) &
+              t.currentPage.isBiggerOrEqual(t.totalPages)))
+        .get();
+    return {
+      for (final r in rows)
+        r.comicId: ?DateTime.tryParse(r.updatedAt),
+    };
+  }
+
   /// The series a mirrored issue belongs to, or null if it isn't mirrored.
   Future<String?> seriesIdForComic(String comicId) async {
     final row = await (select(issueRows)..where((t) => t.id.equals(comicId)))
