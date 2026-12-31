@@ -326,6 +326,7 @@ void _tests() {
     await g.up();
     await t.pump(const Duration(milliseconds: 400));
     await t.tap(find.byKey(const Key('oneHand.panels')));
+    await t.pump();
     await t.pump(const Duration(milliseconds: 500));
     expect(find.byType(ProSheet), findsOneWidget);
     store.controller.add([purchase(PurchaseStatus.purchased)]);
