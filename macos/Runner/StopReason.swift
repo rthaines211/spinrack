@@ -24,11 +24,13 @@ enum StopReason {
     }
 
     /// The end of the log, from `start` on. Enough for the list of everything it was doing
-    /// that Go adds after a crash.
+    /// that Go adds after a crash. A log shorter than `start` was emptied by the server
+    /// meanwhile (it keeps helper.log small), so all of it is new.
     static func tail(of log: URL, from start: UInt64, limit: UInt64 = 1_000_000) -> String {
         guard let h = try? FileHandle(forReadingFrom: log) else { return "" }
         defer { try? h.close() }
-        guard let end = try? h.seekToEnd(), end > start else { return "" }
+        guard let end = try? h.seekToEnd() else { return "" }
+        let start = end < start ? 0 : start
         try? h.seek(toOffset: end - start > limit ? end - limit : start)
         return ((try? h.readToEnd()) ?? nil).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }

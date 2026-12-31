@@ -27,7 +27,8 @@ for carch in ${ARCHS:-arm64 x86_64}; do
 	arch=$carch; [ $carch = x86_64 ] && arch=amd64
 	CGO_ENABLED=1 GOOS=darwin GOARCH=$arch CC="clang -arch $carch" \
 		CGO_CFLAGS="-O2 $MIN" CGO_LDFLAGS="$MIN" \
-		go build -trimpath -ldflags "-s -w" -o "$OUT/gutter-server-$arch" .
+		go build -trimpath -ldflags "-s -w -X github.com/rthaines211/gutter-server/server/admin.Version=${FLUTTER_BUILD_NAME:-dev}" \
+		-o "$OUT/gutter-server-$arch" .
 	set -- "$@" "$OUT/gutter-server-$arch"
 done
 DEST="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/gutter-server"

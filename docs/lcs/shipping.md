@@ -106,6 +106,10 @@ that needs it. A release stops when that commit isn't on the server's `main`, or
 **Size.** Only the Apple silicon half is in the server, without its debug tables. Someone reading a crash
 of the server still gets its function names.
 
+After each release, add its library to the server's update tests, so that every later change is
+tried on it: build the released server and run, in the server's repo,
+`OLD_SERVER=<program> OLD_VERSION=<version> go test ./internal/wholeserver -run MakeOldLibrary`.
+
 ## Rehearse it
 
 `make lcs-rehearse` runs the real `publish.sh`, `take-back.sh`, `check_download.py` and `gh` with the
@@ -135,8 +139,12 @@ Then fix it, write the note, bring the branch into `main`, `make lcs-release`, `
   the fixed one when it's out, which is why its build number is higher.
 - **The first release has none before it.** Then step 1 stops all downloads, and the site's button leads
   nowhere: take the button off too.
-- **An older LCS can't always open a newer library.** Don't tell people to install the older one by hand.
 - Run it from a checkout of `roadmap-next` or `main` that has it; which branch doesn't matter.
+
+Someone who has to go back does it by hand, with the copy LCS made of their library before the
+update: [docs/GOING-BACK.md](https://github.com/rthaines211/local-comic-server/blob/roadmap-next/docs/GOING-BACK.md)
+in the server's repo. From the first version after 1.3.0 on, an older LCS that finds a newer
+library stops and changes nothing.
 
 ## A test copy
 
