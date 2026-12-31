@@ -1,21 +1,64 @@
 import 'dart:async';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/scheme.dart';
 
-/// A drawn picture of guided zoom for the Pro sheet: a page whose frame
-/// steps panel by panel, and the screen showing that panel big. Still when
-/// the system asks for reduced motion.
-class GuidedZoomPreview extends StatefulWidget {
+/// A page of the reader's own comic for [GuidedZoomPreview]: a small copy of
+/// it, and its panels in reading order as fractions of the page. Whoever asks
+/// for one disposes [page].
+class ZoomSample {
+  final ui.Image page;
+  final List<Rect> panels;
+  const ZoomSample(this.page, this.panels);
+
+  /// Copies [page] small enough to keep: a panel is shown about a third of a
+  /// phone's width across. Takes [page] over.
+  static Future<ZoomSample> of(ui.Image page, List<Rect> panels) async {
+    const tall = 1200.0;
+    final scale = page.height > tall ? tall / page.height : 1.0;
+    final size = Size(page.width * scale, page.height * scale);
+    final recorder = ui.PictureRecorder();
+    Canvas(recorder).drawImageRect(
+        page,
+        Offset.zero & Size(page.width.toDouble(), page.height.toDouble()),
+        Offset.zero & size,
+        Paint()..filterQuality = FilterQuality.medium);
+    final picture = recorder.endRecording();
+    try {
+      return ZoomSample(
+          await picture.toImage(size.width.round(), size.height.round()),
+          panels);
+    } finally {
+      picture.dispose();
+      page.dispose();
+    }
+  }
+}
+
+/// Where the Pro page asks for a page of the comic that is open. The reader
+/// leaves its answer here while it is on screen; null = no comic is open.
+class ZoomSampleSource {
+  Future<ZoomSample?> Function()? ask;
+}
+
+final zoomSampleProvider = Provider((_) => ZoomSampleSource());
+
+/// A picture of guided zoom for the Pro sheet: a page whose frame steps panel
+/// by panel, and the screen showing that panel big. The page is the one being
+/// read ([zoomSampleProvider]); without one, or until its panels are found, it
+/// is a drawing. Still when the system asks for reduced motion.
+class GuidedZoomPreview extends ConsumerStatefulWidget {
   final Color accent;
   const GuidedZoomPreview({super.key, required this.accent});
 
   @override
-  State<GuidedZoomPreview> createState() => _GuidedZoomPreviewState();
+  ConsumerState<GuidedZoomPreview> createState() => _GuidedZoomPreviewState();
 }
 
-/// The page's panels, in reading order, as fractions of the page.
+/// The drawn page's panels, in reading order, as fractions of the page.
 const _panels = [
   Rect.fromLTWH(0.07, 0.05, 0.86, 0.27),
   Rect.fromLTWH(0.07, 0.36, 0.41, 0.28),
@@ -26,9 +69,43 @@ const _panels = [
 const _pageSize = Size(92, 132);
 const _screenSize = Size(150, 104);
 
-class _GuidedZoomPreviewState extends State<GuidedZoomPreview> {
+class _GuidedZoomPreviewState extends ConsumerState<GuidedZoomPreview> {
   int _step = 0;
   Timer? _timer;
+  ZoomSample? _own;
+
+  List<Rect> get _shown => _own?.panels ?? _panels;
+
+  @override
+  void initState() {
+    super.initState();
+    _askForPage();
+  }
+
+  Future<void> _askForPage() async {
+    ZoomSample? own;
+    try {
+      own = await ref.read(zoomSampleProvider).ask?.call();
+    } catch (e) {
+      debugPrint('zoom preview: $e'); // the drawing stays
+    }
+    if (own == null) return;
+    if (!mounted) return own.page.dispose();
+    setState(() {
+      _own = own;
+      _step = 0;
+    });
+    // The first panel gets its full time.
+    if (_timer != null) {
+      _timer!.cancel();
+      _start();
+    }
+  }
+
+  void _start() =>
+      _timer = Timer.periodic(const Duration(milliseconds: 1600), (_) {
+        if (mounted) setState(() => _step = (_step + 1) % _shown.length);
+      });
 
   @override
   void didChangeDependencies() {
@@ -37,23 +114,35 @@ class _GuidedZoomPreviewState extends State<GuidedZoomPreview> {
     if (still) {
       _timer?.cancel();
       _timer = null;
-    } else {
-      _timer ??= Timer.periodic(const Duration(milliseconds: 1600), (_) {
-        if (mounted) setState(() => _step = (_step + 1) % _panels.length);
-      });
+    } else if (_timer == null) {
+      _start();
     }
   }
 
   @override
   void dispose() {
     _timer?.cancel();
+    _own?.page.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.scheme;
-    final panel = _panels[_step];
+    final own = _own;
+    final panels = _shown;
+    final panel = panels[_step];
+    // A page of its own shape, in the drawn one's place.
+    final page = own == null
+        ? _pageSize
+        : applyBoxFit(
+                BoxFit.contain,
+                Size(own.page.width.toDouble(), own.page.height.toDouble()),
+                _pageSize)
+            .destination;
+    Widget art(int i) => own == null
+        ? _PanelArt(index: i, accent: widget.accent)
+        : _OwnPanel(own.page, panels[i]);
     const motion = Duration(milliseconds: 350);
     return Semantics(
       label: 'Guided zoom: the reader steps through a page panel by panel.',
@@ -63,27 +152,37 @@ class _GuidedZoomPreviewState extends State<GuidedZoomPreview> {
           children: [
             // The page, with the current panel framed.
             Container(
-              width: _pageSize.width,
-              height: _pageSize.height,
+              width: page.width,
+              height: page.height,
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: scheme.s3,
                 borderRadius: BorderRadius.circular(4),
               ),
               child: Stack(
                 children: [
-                  for (var i = 0; i < _panels.length; i++)
+                  if (own != null)
+                    Positioned.fill(
+                      key: const Key('zoomPreview.ownPage'),
+                      child: Opacity(
+                        opacity: 0.35,
+                        child: _OwnPanel(
+                            own.page, const Rect.fromLTWH(0, 0, 1, 1)),
+                      ),
+                    ),
+                  for (var i = 0; i < panels.length; i++)
                     Positioned.fromRect(
-                      rect: _scale(_panels[i], _pageSize),
+                      rect: _scale(panels[i], page),
                       child: AnimatedOpacity(
                         duration: motion,
-                        opacity: i == _step ? 1 : 0.35,
-                        child: _PanelArt(index: i, accent: widget.accent),
+                        opacity: i == _step ? 1 : own == null ? 0.35 : 0,
+                        child: art(i),
                       ),
                     ),
                   AnimatedPositioned.fromRect(
                     duration: motion,
                     curve: Curves.easeInOut,
-                    rect: _scale(panel, _pageSize).inflate(2),
+                    rect: _scale(panel, page).inflate(own == null ? 2 : 0),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         border: Border.all(color: widget.accent, width: 2),
@@ -112,10 +211,10 @@ class _GuidedZoomPreviewState extends State<GuidedZoomPreview> {
                 child: AnimatedSwitcher(
                   duration: motion,
                   child: AspectRatio(
-                    key: ValueKey(_step),
-                    aspectRatio: (panel.width * _pageSize.width) /
-                        (panel.height * _pageSize.height),
-                    child: _PanelArt(index: _step, accent: widget.accent),
+                    key: ValueKey((own, _step)),
+                    aspectRatio: (panel.width * page.width) /
+                        (panel.height * page.height),
+                    child: art(_step),
                   ),
                 ),
               ),
@@ -129,6 +228,37 @@ class _GuidedZoomPreviewState extends State<GuidedZoomPreview> {
   static Rect _scale(Rect r, Size s) =>
       Rect.fromLTWH(r.left * s.width, r.top * s.height, r.width * s.width,
           r.height * s.height);
+}
+
+/// The [part] (fractions) of a page of the reader's own comic.
+class _OwnPanel extends StatelessWidget {
+  final ui.Image page;
+  final Rect part;
+  const _OwnPanel(this.page, this.part);
+
+  @override
+  Widget build(BuildContext context) => CustomPaint(
+        painter: _OwnPanelPainter(page, part),
+        child: const SizedBox.expand(),
+      );
+}
+
+class _OwnPanelPainter extends CustomPainter {
+  final ui.Image page;
+  final Rect part;
+  _OwnPanelPainter(this.page, this.part);
+
+  @override
+  void paint(Canvas canvas, Size size) => canvas.drawImageRect(
+      page,
+      _GuidedZoomPreviewState._scale(
+          part, Size(page.width.toDouble(), page.height.toDouble())),
+      Offset.zero & size,
+      Paint()..filterQuality = FilterQuality.medium);
+
+  @override
+  bool shouldRepaint(_OwnPanelPainter old) =>
+      old.page != page || old.part != part;
 }
 
 /// One panel's drawing: a sky, a figure, and a balloon in some.
