@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/flavor.dart';
+import '../config/platform.dart';
 import '../models/reader_settings.dart';
 import '../services/api_client.dart';
 import '../services/page_cleanup.dart' show pageCleanupDefault;
@@ -28,6 +29,8 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
   static const _thumbHandKey = 'reader_thumb_hand';
   // Single or double page layout: kept on the device like thumbHand.
   static const _pageLayoutKey = 'reader_page_layout';
+  // How wide Continuous is on the Mac: about this window, not the comics.
+  static const _scrollWidthKey = 'reader_scroll_width';
   // Page-curl sound: kept on the device for the same reason.
   static const _pageSoundKey = 'reader_page_sound';
   // Page cleanup: kept on the device for the same reason.
@@ -44,10 +47,20 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
       pageSound: prefs.getBool(_pageSoundKey) ?? s.pageSound,
       cropBorders: prefs.getBool(_cropKey) ?? pageCleanupDefault,
       sharpenPages: prefs.getBool(_sharpenKey) ?? pageCleanupDefault,
+      scrollWidth: prefs.getString(_scrollWidthKey),
     );
+    // Settings the Mac has no control for, so none may be on: they are for a
+    // device in the hand.
+    if (isMac) {
+      s = s.copyWith(
+        tapZoneLayout: s.tapZoneLayout == 'thumb' ? 'standard' : null,
+        volumeKeys: false,
+        pageSound: false,
+      );
+    }
     if (!isStore) return s;
     return s.copyWith(
-      volumeKeys: prefs.getBool(_volumeOptInKey) ?? false,
+      volumeKeys: !isMac && (prefs.getBool(_volumeOptInKey) ?? false),
       // Saved by 1.2, which offered Bubbles on LCS: it zoomed nothing, and
       // used up free issues.
       zoomMode: s.bubbleZoom && !offersBubbles(gutter: true) ? 'panels' : null,
@@ -87,6 +100,7 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
     await prefs.setString(_thumbHandKey, settings.thumbHand);
     await prefs.setString(_pageLayoutKey, settings.pageLayout);
     await prefs.setBool(_pageSoundKey, settings.pageSound);
+    if (isMac) await prefs.setString(_scrollWidthKey, settings.scrollWidth);
     await prefs.setBool(_cropKey, settings.cropBorders);
     await prefs.setBool(_sharpenKey, settings.sharpenPages);
     try {

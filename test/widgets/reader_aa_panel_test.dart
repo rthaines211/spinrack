@@ -26,6 +26,9 @@ void main() {
     String? comicId,
     Map<String, Object> prefsValues = const {},
     double text = 1,
+    bool hasBalloons = false,
+    bool? pairsShifted,
+    VoidCallback? onShiftPairs,
   }) async {
     SharedPreferences.setMockInitialValues(prefsValues);
     final prefs = await SharedPreferences.getInstance();
@@ -56,6 +59,9 @@ void main() {
                   comicId: comicId,
                   settings: settings,
                   onChanged: (s) => changed = s,
+                  hasBalloons: hasBalloons,
+                  pairsShifted: pairsShifted,
+                  onShiftPairs: onShiftPairs,
                   setBrightness: (v) async => brightnessSet.add(v),
                   readBrightness: () async => 0.5,
                 )),
@@ -173,7 +179,7 @@ void main() {
   });
 
   testWidgets('store on LCS: no Bubbles, which only the owner has; the Mac '
-      'keeps it', (t) async {
+      'shows it for a comic with balloon data', (t) async {
     isStore = true;
     addTearDown(() => isStore = isMac = false);
     await pump(t);
@@ -182,6 +188,14 @@ void main() {
     isMac = true;
     await t.pumpWidget(const SizedBox());
     await pump(t);
+    expect(find.text('Bubbles'), findsNothing);
+    // Saved on another device: shows as Off, never as nothing chosen.
+    await pump(t, settings: const ReaderSettings(zoomMode: 'bubbles'));
+    final zoom = t.widget<SettingsSegControl>(find.ancestor(
+        of: find.text('Panels'), matching: find.byType(SettingsSegControl)));
+    expect(zoom.selected, isNot('bubbles'));
+    expect(zoom.selected, isNotEmpty);
+    await pump(t, hasBalloons: true);
     expect(find.text('Bubbles'), findsOneWidget);
   });
 

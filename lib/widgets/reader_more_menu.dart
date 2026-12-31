@@ -34,6 +34,9 @@ class ReaderMoreMenu extends StatelessWidget {
   /// Null hides the item.
   final VoidCallback? onCredits;
 
+  /// Mac: shows how to go on in SpinRack. Null hides the item.
+  final VoidCallback? onReadOnIPad;
+
   /// Starts or ends private reading. Null hides the item.
   final VoidCallback? onPrivate;
   final bool private;
@@ -59,6 +62,7 @@ class ReaderMoreMenu extends StatelessWidget {
     this.onFixPanels,
     this.onFixBalloons,
     this.onCredits,
+    this.onReadOnIPad,
     this.onPrivate,
     this.private = false,
     this.sheetTitle,
@@ -82,6 +86,8 @@ class ReaderMoreMenu extends StatelessWidget {
         (Icons.info_outline, 'Issue details', details),
       if (onCredits case final credits?)
         (Icons.people_alt_outlined, 'Credits', credits),
+      if (onReadOnIPad case final onIPad?)
+        (Icons.tablet_mac_rounded, 'Read on iPad…', onIPad),
       if (onPrivate case final turn?)
         private
             ? (Icons.visibility_rounded, 'Stop reading privately', turn)

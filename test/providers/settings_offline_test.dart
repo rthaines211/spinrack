@@ -74,6 +74,27 @@ void main() {
     expect(next.thumbHand, 'left');
   });
 
+  test('Mac: nothing it has no switch for is on; the page width is kept',
+      () async {
+    SharedPreferences.setMockInitialValues({
+      'reader_volume_opt_in': true,
+      'reader_page_sound': true,
+      'reader_scroll_width': 'narrow',
+    });
+    server = {'tap_zone_layout': 'thumb', 'volume_keys': true};
+    addTearDown(() => isMac = false);
+    final iPad = await make(online: true).read(settingsProvider.future);
+    expect(iPad.tapZoneLayout, 'thumb');
+    expect(iPad.volumeKeys, isTrue);
+    expect(iPad.pageSound, isTrue);
+    isMac = true;
+    final mac = await make(online: true).read(settingsProvider.future);
+    expect(mac.tapZoneLayout, 'standard');
+    expect(mac.volumeKeys, isFalse);
+    expect(mac.pageSound, isFalse);
+    expect(mac.scrollWidth, 'narrow');
+  });
+
   test('page sound stays on the device, past a server that drops it', () async {
     final c = make(online: true);
     final s = await c.read(settingsProvider.future);

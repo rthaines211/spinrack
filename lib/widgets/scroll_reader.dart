@@ -1,6 +1,9 @@
 import 'dart:io';
+import 'dart:math' as math;
+import '../config/platform.dart';
 import '../providers/providers.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as p;
 import 'retry_page.dart';
@@ -36,6 +39,9 @@ class ScrollReader extends StatefulWidget {
   /// Cut borders and sharpen soft scans; null shows every page as it is.
   final PageCleanup? cleanup;
 
+  /// How much of the window's width the pages take, in the middle of it.
+  final double widthFactor;
+
   const ScrollReader({
     super.key,
     required this.pageCount,
@@ -48,6 +54,7 @@ class ScrollReader extends StatefulWidget {
     this.initialPage = 0,
     this.pageAspect = 2 / 3,
     this.cleanup,
+    this.widthFactor = 1,
   });
 
   @override
@@ -86,11 +93,42 @@ class ScrollReaderState extends State<ScrollReader> {
   void jumpToPage(int page) {
     final c = _effectiveController;
     if (!c.hasClients) return;
-    final pageHeight = (context.size?.width ?? 0) / widget.pageAspect;
+    final pageHeight =
+        (context.size?.width ?? 0) * widget.widthFactor / widget.pageAspect;
     if (pageHeight > 0) {
       c.jumpTo((page * pageHeight).clamp(0.0, c.position.maxScrollExtent));
     }
     _pinPage(page, 3);
+  }
+
+  /// Mac: how wide the pages were at the last build.
+  double? _lastWidth;
+
+  /// Mac: the window or the pages got another width, so every page gets
+  /// another height. Moves the list before it is laid out again, so the same
+  /// part of the same page stays at the top.
+  void _keepPlace() {
+    final width = MediaQuery.sizeOf(context).width * widget.widthFactor;
+    final before = _lastWidth;
+    _lastWidth = width;
+    final c = _effectiveController;
+    if (before == null || before <= 0 || before == width || !c.hasClients) return;
+    // The list lays its pages out from the first one it has built. Below them
+    // is the end page, whose height is its own.
+    double? first, end;
+    for (final key in _keys.values) {
+      final box = key.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null || !box.attached || !box.hasSize) continue;
+      final at = RenderAbstractViewport.maybeOf(box)?.getOffsetToReveal(box, 0).offset;
+      if (at == null) continue;
+      first = math.min(first ?? at, at);
+      end = math.max(end ?? 0, at + box.size.height);
+    }
+    if (first == null || end == null) return;
+    final pixels = c.position.pixels;
+    c.position.correctPixels(first +
+        (math.min(pixels, end) - first) * width / before +
+        math.max(0, pixels - end));
   }
 
   bool _topCheckScheduled = false;
@@ -122,7 +160,11 @@ class ScrollReaderState extends State<ScrollReader> {
   int? _pageAtTop() {
     final view = _viewKey.currentContext?.findRenderObject() as RenderBox?;
     if (view == null || !view.hasSize) return null;
-    final top = view.localToGlobal(Offset.zero).dy + 1;
+    return pageAt(view.localToGlobal(Offset.zero).dy + 1);
+  }
+
+  /// The page at height [top] on the screen, null when none is there.
+  int? pageAt(double top) {
     for (final e in _keys.entries) {
       final box = e.value.currentContext?.findRenderObject() as RenderBox?;
       if (box == null || !box.attached || !box.hasSize) continue;
@@ -153,6 +195,7 @@ class ScrollReaderState extends State<ScrollReader> {
 
   @override
   Widget build(BuildContext context) {
+    if (isMac) _keepPlace();
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         // The notification comes before the pages it scrolled to are laid
@@ -173,7 +216,7 @@ class ScrollReaderState extends State<ScrollReader> {
           if (widget.endCardBuilder != null && index == widget.pageCount) {
             return widget.endCardBuilder!(context);
           }
-          return ZoomWrapper(
+          final page = ZoomWrapper(
             key: _keys.putIfAbsent(index, GlobalKey.new),
             child: widget.localPagesPath != null
                 ? _buildLocalImage(index)
@@ -191,6 +234,13 @@ class ScrollReaderState extends State<ScrollReader> {
                     errorWidget: (_, _, _) => _broken(),
                   )),
           );
+          return widget.widthFactor >= 1
+              ? page
+              : Align(
+                  heightFactor: 1,
+                  child: FractionallySizedBox(
+                      widthFactor: widget.widthFactor, child: page),
+                );
         },
       ),
     );

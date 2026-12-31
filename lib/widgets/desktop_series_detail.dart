@@ -25,7 +25,7 @@ import 'cover_flight_route.dart';
 import 'issues_table.dart';
 import 'mac_details_editor.dart';
 import 'match_picker.dart';
-import 'series_shelves.dart';
+import 'series_menu.dart';
 import 'shelf_grid.dart';
 import 'shop_parts.dart';
 
