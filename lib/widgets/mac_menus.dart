@@ -38,6 +38,7 @@ import 'mac_smart_list_editor.dart';
 import 'mac_help.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
+import 'open_comic.dart';
 import 'quick_open.dart';
 import 'swipe_back.dart';
 
@@ -638,6 +639,8 @@ void openAsked(WidgetRef ref, MacMenuActions actions, MacPlaceAsked asked) {
     case 'scan':
       // The window follows it, and syncs once it's done.
       ref.read(scanStatusProvider.notifier).watchIfBusy();
+    case 'comic':
+      if (asked.id case final path?) unawaited(openComicFile(ref, path));
   }
 }
 
