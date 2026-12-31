@@ -424,6 +424,20 @@ void main() {
       expect(w.server.did, isEmpty);
     });
 
+    testWidgets('says why a series could not be looked up', (t) async {
+      final items = [
+        ReviewItem.fromJson(const {
+          'series_id': 'x', 'name': 'Broken', 'state': 'no_match',
+          'reason': 'LCS tried five times (HTTP 404).',
+        }),
+        _item('y', 'Unknown', state: 'no_match'),
+      ];
+      await _pump(t, (_) => const MacInbox(), server: _Server()..inbox = items);
+      expect(find.text('LCS tried five times (HTTP 404).'), findsOneWidget);
+      expect(find.text("Couldn't be looked up"), findsOneWidget);
+      expect(find.text('Nothing found'), findsOneWidget);
+    });
+
     testWidgets('a pick opens the next one, and Undo brings it back', (t) async {
       final s = three();
       final nc = s.inbox.first;
