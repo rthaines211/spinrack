@@ -294,6 +294,12 @@ struct Sheet {
   var page: some View { Color.clear.frame(width: w * k, height: h * k) }
 }
 
+extension View {
+  /// The widgets are in English and placed from the left, also on an iPhone set
+  /// to Arabic or Hebrew.
+  func leftToRight() -> some View { environment(\.layoutDirection, .leftToRight) }
+}
+
 /// Where a part goes, for a stack that lines up its `.topLeading`. A stack takes
 /// these over from what is in it, so one inside another needs its own.
 extension View {
