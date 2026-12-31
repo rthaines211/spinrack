@@ -38,6 +38,7 @@ import '../screens/rename_templates_screen.dart';
 import '../screens/servers_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/stats_screen.dart';
+import '../screens/test_menu_screen.dart';
 import '../services/widgets/widget_links.dart' show widgetsArePro;
 import '../services/widgets/widget_store.dart' show hasWidgets;
 import '../services/device_lock.dart';
@@ -350,6 +351,13 @@ class LookSettingsPage extends ConsumerWidget {
               trailing: const _Next(),
               onTap: () =>
                   _push(context, const LogViewerScreen(), '/log-viewer')),
+        ]),
+      if (!storeBuild)
+        LookGroup('Test build', children: [
+          LookRow('Pro and offers',
+              trailing: const _Next(),
+              onTap: () =>
+                  _push(context, const TestMenuScreen(), '/test-menu')),
         ]),
       if (canReadPrivately)
         const LookGroup('Privacy', children: [PrivacyRows()]),

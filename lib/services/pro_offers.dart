@@ -4,6 +4,7 @@ import '../config/flavor.dart';
 import '../config/platform.dart';
 import 'device_lock.dart';
 import 'review_prompt.dart';
+import 'use_clock.dart';
 import 'widgets/widget_store.dart' show hasWidgets;
 
 /// What Pro unlocks, in the order its page lists them.
@@ -19,8 +20,10 @@ const _seenKey = 'pro_offer_seen_at';
 /// The time, for tests to move.
 DateTime Function() offerClock = DateTime.now;
 
-/// Whether an offer nobody asked for may show now.
+/// Whether an offer nobody asked for may show now: not in the first ten
+/// minutes of use either, however fast someone flips through comics.
 bool mayOffer(SharedPreferences prefs) {
+  if (!settledIn(prefs)) return false;
   final at = prefs.getInt(_seenKey);
   if (at == null) return true;
   final since = offerClock().difference(DateTime.fromMillisecondsSinceEpoch(at));
