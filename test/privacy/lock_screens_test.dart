@@ -13,6 +13,7 @@ import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/private_reading_provider.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
+import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/library_screen.dart';
 import 'package:comic_reader_app/screens/locked_series_screen.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
@@ -812,6 +813,26 @@ void main() {
       expect(find.textContaining('2 comics'), findsNothing);
       await buy(t);
       expect(find.byType(LookSheet), findsOneWidget);
+      await done(t);
+    });
+
+    testWidgets('more picked than are free: exactly those start', (t) async {
+      final downloads = _Downloads();
+      await pump(t, const SeriesDetailScreen(seriesId: 'saga'),
+          pro: false,
+          downloads: downloads,
+          prefs: {
+            freeDownloadsKey: ['a', 'b']
+          },
+          size: const Size(700, 1400));
+      await tap(t, 'Download');
+      await tap(t, 'Every issue');
+      expect(find.byType(ProSheet), findsOneWidget);
+      expect(downloads.asked, isEmpty);
+      await buy(t);
+      expect(downloads.asked, ['saga-1', 'saga-2']);
+      expect(c.read(sharedPrefsProvider).getStringList(freeDownloadsKey),
+          ['a', 'b'], reason: 'uses no free ones');
       await done(t);
     });
 
