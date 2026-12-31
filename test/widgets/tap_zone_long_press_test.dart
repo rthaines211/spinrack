@@ -14,6 +14,9 @@ void main() {
       MaterialApp(
         home: TapZoneOverlay(
           layout: 'standard',
+          page: 0,
+          pageCount: 10,
+          onStep: (_) {},
           onRight: () => taps++,
           chromeVisible: () => false,
           scrollMode: () => false,

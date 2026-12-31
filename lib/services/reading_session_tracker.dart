@@ -14,6 +14,9 @@ class ReadingSessionTracker {
   /// Reading privately: nothing is timed or sent while this is set.
   bool private = false;
 
+  /// What this sitting has recorded so far: leaving the app ends a session.
+  final _recorded = <({DateTime startedAt, Future<void> saved})>[];
+
   ApiClient? client;
   SyncQueue? syncQueue;
   /// Called once a session is saved (not when it's queued offline).
@@ -49,6 +52,24 @@ class ReadingSessionTracker {
     _pagesBeforeJump = 0;
   }
 
+  /// Takes back what this sitting recorded: the comic is private now.
+  Future<void> takeBack() async {
+    final client = this.client, queue = syncQueue, told = onRecorded;
+    final sessions = [..._recorded];
+    _recorded.clear();
+    if (sessions.isEmpty) return;
+    for (final s in sessions) {
+      try {
+        await s.saved;
+        await queue?.removeSession(comicId, s.startedAt);
+        await client?.takeBackSession(comicId, s.startedAt);
+      } catch (_) {
+        // It stays recorded.
+      }
+    }
+    told?.call();
+  }
+
   void jumped(int from, int to) {
     _pagesBeforeJump += (from - _sessionStartPage).abs();
     _sessionStartPage = to;
@@ -68,14 +89,14 @@ class ReadingSessionTracker {
         _pagesBeforeJump + (currentPage - _sessionStartPage).abs();
     final seriesId = deriveSeriesId();
 
-    client!.postReadingSession(
+    final saved = client!.postReadingSession(
       comicId: comicId,
       seriesId: seriesId,
       startedAt: startedAt,
       pagesRead: pagesRead,
       durationS: durationS,
-    ).then((_) => onRecorded?.call()).catchError((_) {
-      syncQueue?.enqueue({
+    ).then((_) => onRecorded?.call()).catchError((_) async {
+      await syncQueue?.enqueue({
         'type': 'session',
         'payload': {
           'comic_id': comicId,
@@ -87,6 +108,7 @@ class ReadingSessionTracker {
       });
     });
 
+    _recorded.add((startedAt: startedAt, saved: saved));
     _sessionStart = null;
   }
 }

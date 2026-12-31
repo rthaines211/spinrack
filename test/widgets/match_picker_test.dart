@@ -25,7 +25,7 @@ const _old = VolumeHit(
     publisher: 'Old Press', issueCount: 4, coverUrl: '');
 const _new = VolumeHit(
     source: 'comicvine', volumeId: '12', name: 'Night Courier', year: '2019',
-    publisher: 'New Press', issueCount: 24, coverUrl: '');
+    publisher: 'New Press', issueCount: 24, coverUrl: '', likely: true);
 
 ReviewItem _item(String id, String name,
         {List<VolumeHit> could = const [], String state = 'ambiguous'}) =>
@@ -189,6 +189,27 @@ void main() {
       // The one it has now can't be picked again.
       expect(find.text('Your match now'), findsOneWidget);
       expect(find.text('Use This'), findsOneWidget);
+    });
+
+    testWidgets('only a clear first is pointed out', (t) async {
+      bool blue(ShopButton b) => b.primary;
+      final uses = find.widgetWithText(ShopButton, 'Use This');
+      final server = _Server()
+        ..now = const SeriesMatch(
+            seriesId: 'nc', name: 'Night Courier (2019)', state: 'no_match');
+      await _panel(t, server: server);
+      expect(t.widgetList<ShopButton>(uses).map(blue), [true, false]);
+
+      server.found = [
+        VolumeHit.fromJson(const {'volume_id': '12', 'name': 'Night Courier'}),
+        VolumeHit.fromJson(const {'volume_id': '11', 'name': 'Night Courier'}),
+      ];
+      await t.tap(find.text('Search'));
+      await t.pumpAndSettle();
+      expect(t.widgetList<ShopButton>(uses).map(blue), [false, false]);
+      expect(
+          VolumeHit.fromJson(const {'volume_id': '12', 'likely': true}).likely,
+          isTrue);
     });
 
     testWidgets('a pick replaces the match, and Undo puts the old one back',

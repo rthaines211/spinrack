@@ -81,6 +81,9 @@ class WidgetSync {
   final _subs = <ProviderSubscription<Object?>>[];
   AppLifecycleListener? _life;
 
+  /// The app is off the screen, and the widgets are what is seen.
+  bool _away = false;
+
   Future<void> start() async {
     final folder = await container.read(widgetBridgeProvider).folder();
     if (folder == null) return;
@@ -109,7 +112,12 @@ class WidgetSync {
       _weekIsOld = true; // what couldn't be asked while offline
       _schedule();
     });
-    _life = AppLifecycleListener(onHide: () => unawaited(flush()));
+    _life = AppLifecycleListener(
+        onHide: () {
+          _away = true;
+          unawaited(flush());
+        },
+        onShow: () => _away = false);
     await flush();
   }
 
@@ -125,6 +133,12 @@ class WidgetSync {
   }
 
   void _schedule() {
+    // A reader left open saves its page and its minutes only now, after
+    // onHide, and iOS may stop the app before a timer runs.
+    if (_away) {
+      unawaited(flush());
+      return;
+    }
     _timer?.cancel();
     _timer = Timer(wait, () {
       // The reader closing comes back here.

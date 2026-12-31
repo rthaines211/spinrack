@@ -5,13 +5,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/flavor.dart';
 import '../config/platform.dart';
 
-/// Asks for an App Store rating after the reader has finished [threshold]
-/// issues, then at most once per app version, after [threshold] more.
+/// Asks for an App Store rating after the reader has finished [firstAsk]
+/// issues, then at most once per app version, after [askAgain] more.
 /// Apple's dialog caps itself at 3 a year and may not show at all when
 /// asked, so a later version asks again rather than never.
 class ReviewPrompt {
-  // 3, not 10: few new readers finish 10 issues in their first weeks.
-  static const threshold = 3;
+  // 2: few new readers finish many issues in their first weeks, and it is one
+  // before the general Pro offer (finishOfferAfter).
+  static const firstAsk = 2;
+  static const askAgain = 3;
+
+  /// SpinRack's id on the App Store.
+  static const appStoreId = '6831270255';
   static const _countKey = 'review_finished_count';
   // 1.0.7 and earlier: asked once ever. Read only, to carry that ask over.
   static const _askedKey = 'review_prompt_asked';
@@ -32,8 +37,9 @@ class ReviewPrompt {
 
   static int finishedCount(SharedPreferences p) => p.getInt(_countKey) ?? 0;
 
-  /// Shows the rating dialog when it's due. Call it when the reader leaves a
-  /// finished issue (Close, Back to series or Next issue), never mid-page.
+  /// Shows the rating dialog when it's due. Call it on the end page of a
+  /// finished issue, never mid-page and never from a button: Apple may show
+  /// nothing, and asks not to be called from a tap.
   /// True when it asked. [request] and [version] are for tests.
   static Future<bool> maybeAsk(
       {Future<void> Function()? request, String? version}) async {
@@ -50,7 +56,7 @@ class ReviewPrompt {
       await p.setString(_askedVersionKey, askedVersion);
       await p.setInt(_askedAtCountKey, askedAt);
     }
-    final due = askedVersion == null ? threshold : askedAt + threshold;
+    final due = askedVersion == null ? firstAsk : askedAt + askAgain;
     if (count < due) return false;
     final current = version ?? await _appVersion();
     if (askedVersion == current) return false;
@@ -64,6 +70,11 @@ class ReviewPrompt {
     if (await review.isAvailable()) await review.requestReview();
     return true;
   }
+
+  /// Opens the App Store at SpinRack's review form. For a button: unlike
+  /// [maybeAsk], this always shows something.
+  static Future<void> openReviewPage() =>
+      InAppReview.instance.openStoreListing(appStoreId: appStoreId);
 
   static Future<String> _appVersion() async {
     try {

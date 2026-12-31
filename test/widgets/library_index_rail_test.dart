@@ -95,4 +95,24 @@ void main() {
 
     expect(fired, ['A'], reason: 'one letter should fire once per crossing');
   });
+
+  testWidgets('VoiceOver: one control that steps through the letters there are',
+      (t) async {
+    final fired = <String>[];
+    await t.pumpWidget(_host(present: {'#', 'A', 'C'}, onTap: fired.add));
+    final rail = find.semantics.byLabel('Jump to letter');
+    expect(find.bySemanticsLabel('B'), findsNothing);
+    expect(t.getSemantics(find.bySemanticsLabel('Jump to letter')),
+        isSemantics(value: 'Numbers', increasedValue: 'A'));
+    t.semantics.increase(rail);
+    await t.pump();
+    t.semantics.increase(rail);
+    await t.pump();
+    expect(
+        t.getSemantics(find.bySemanticsLabel('Jump to letter')),
+        isSemantics(
+            value: 'C', hasIncreaseAction: false, hasDecreaseAction: true));
+    t.semantics.decrease(rail);
+    expect(fired, ['A', 'C', 'A']);
+  });
 }

@@ -196,6 +196,7 @@ class ReaderTopBar extends ConsumerWidget {
         button: true,
         selected: isSettingsOpen,
         excludeSemantics: true,
+        onTap: onSettings,
         child: FocusTap(
           key: const Key('reader.aa'),
           ring: scheme.tx,
@@ -492,6 +493,7 @@ class _ActionButton extends StatelessWidget {
       label: label,
       button: true,
       excludeSemantics: true,
+      onTap: onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -577,6 +579,7 @@ class _SleepButtonState extends State<_SleepButton> {
       label: on ? 'Sleep timer, $mins minutes left' : 'Sleep timer off',
       button: true,
       excludeSemantics: true,
+      onTap: widget.onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {
