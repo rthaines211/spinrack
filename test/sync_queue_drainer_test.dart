@@ -5,6 +5,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
+import 'package:comic_reader_app/services/komga_client.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
 import 'package:comic_reader_app/services/sync_queue_drainer.dart';
 
@@ -85,23 +86,93 @@ void main() {
     expect(captured.first.url.path, '/reading/sessions');
   });
 
-  test('entry returning 404 is dropped and drain continues', () async {
+  // A 404 for [gone]; the server's own page list says it is awake.
+  http.Response answer(http.Request req, String gone) => req.method == 'GET'
+      ? http.Response('{"entries":[]}', 200)
+      : req.url.path.endsWith('/$gone')
+          ? http.Response('{"error":"not found"}', 404)
+          : http.Response('{}', 200);
+
+  test('a comic the server no longer has is dropped and the drain continues',
+      () async {
     await queue.enqueue(progressEntry('bad', 1));
     await queue.enqueue(progressEntry('good', 2));
 
-    var callIndex = 0;
-    final drainer = SyncQueueDrainer(
+    final sent = <String>[];
+    await SyncQueueDrainer(
       queue: queue,
-      client: clientWith((_) async {
-        callIndex++;
-        return callIndex == 1
-            ? http.Response('not found', 404)
-            : http.Response('{}', 200);
+      client: clientWith((req) async {
+        if (req.method == 'PUT') sent.add(req.url.pathSegments.last);
+        return answer(req, 'bad');
       }),
-    );
-    await drainer.drain();
+    ).drain();
     expect(await queue.pendingCount, 0);
-    expect(callIndex, 2);
+    // Asked once more, now that the server is known to be awake.
+    expect(sent, ['bad', 'bad', 'good']);
+  });
+
+  for (final (name, probe) in [
+    ('404 to everything', http.Response('404 page not found', 404)),
+    ('a "starting" page', http.Response('<html>Starting</html>', 200)),
+    ('a 502', http.Response('bad gateway', 502)),
+  ]) {
+    test('a 404 from a proxy that gives $name keeps every entry', () async {
+      await queue.enqueue(progressEntry('a', 1));
+      await queue.enqueue(progressEntry('b', 2));
+      var asleep = true;
+      final saved = <String>[];
+      final drainer = SyncQueueDrainer(
+        queue: queue,
+        client: clientWith((req) async {
+          if (asleep) {
+            return req.method == 'GET'
+                ? probe
+                : http.Response('404 page not found', 404);
+          }
+          saved.add(req.url.pathSegments.last);
+          return http.Response('{}', 200);
+        }),
+      );
+      await drainer.drain();
+      expect(await queue.pendingCount, 2);
+
+      asleep = false;
+      await drainer.drain();
+      expect(await queue.pendingCount, 0);
+      expect(saved, ['a', 'b']);
+    });
+  }
+
+  test('a server that wakes up right after the 404 gets the entry', () async {
+    await queue.enqueue(progressEntry('a', 7));
+    var puts = 0;
+    await SyncQueueDrainer(
+      queue: queue,
+      client: clientWith((req) async => req.method == 'PUT' && ++puts == 1
+          ? http.Response('404 page not found', 404)
+          : http.Response('{}', 200)),
+    ).drain();
+    expect(puts, 2);
+    expect(await queue.pendingCount, 0);
+  });
+
+  test('Komga: a proxy 404 keeps progress, a missing book drops it', () async {
+    for (final awake in [false, true]) {
+      await queue.clear();
+      await queue.enqueue(progressEntry('a', 1));
+      await SyncQueueDrainer(
+        queue: queue,
+        client: KomgaClient(
+          baseUrl: 'http://localhost:8080',
+          deviceId: 'test',
+          httpClient: MockClient((req) async =>
+              awake && req.url.path == '/api/v2/users/me'
+                  ? http.Response('{}', 200)
+                  : http.Response('not found', 404)),
+        ),
+      ).drain();
+      expect(await queue.pendingCount, awake ? 0 : 1);
+    }
   });
 
   test('entry returning 500 breaks drain (entry stays at head)', () async {
@@ -258,19 +329,18 @@ void main() {
     await queue.enqueue(progressEntry('bad', 2));
     await queue.enqueue(progressEntry('good2', 3));
 
-    var callIndex = 0;
-    final drainer = SyncQueueDrainer(
+    final sent = <String>{};
+    await SyncQueueDrainer(
       queue: queue,
-      client: clientWith((_) async {
-        callIndex++;
-        if (callIndex == 2) return http.Response('not found', 404);
-        return http.Response('{}', 200);
+      client: clientWith((req) async {
+        if (req.method == 'PUT') sent.add(req.url.pathSegments.last);
+        return answer(req, 'bad');
       }),
-    );
-    await drainer.drain();
+    ).drain();
     expect(await queue.pendingCount, 0);
-    expect(callIndex, 3);
+    expect(sent, {'good1', 'bad', 'good2'});
   });
+
   test('bubble_order entry replays as a PUT of the labels', () async {
     http.Request? sent;
     await queue.enqueue({

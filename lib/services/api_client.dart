@@ -552,6 +552,18 @@ class ApiClient {
         _ => false,
       };
 
+  /// Whether the server itself answers now, and not something in front of it:
+  /// a proxy can answer for a server that sleeps, with its own error or a
+  /// "starting" page.
+  Future<bool> answersItself() async {
+    try {
+      await requestJson('GET', '/browse', timeout: const Duration(seconds: 5));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// HTTP status of GET /browse, or null on a network error. A 401 means the
   /// server was reached but rejected our credentials.
   Future<int?> probeStatus() async {
