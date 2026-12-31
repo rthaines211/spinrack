@@ -780,8 +780,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   VoidCallback? _openPrivately(SeriesDetail detail, SeriesIssue issue) =>
       !canReadPrivately
           ? null
-          : () {
-              if (requirePro(context, ref,
+          : () async {
+              if (await requirePro(context, ref,
                 reason: privateReadingIsPro, feature: ProFeature.private)) {
                 _openIssue(detail, issue, private: true);
               }
@@ -820,11 +820,12 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   Future<void> _downloadSeries(SeriesDetail detail) async {
     // Without Pro and no free downloads left, ask before the picker.
     if (!ref.read(proProvider) &&
-        freeDownloadsLeft(ref.read(sharedPrefsProvider)) == 0) {
-      showProSheet(context,
-          reason: freeDownloadsUsed, feature: ProFeature.downloads);
+        freeDownloadsLeft(ref.read(sharedPrefsProvider)) == 0 &&
+        !await requirePro(context, ref,
+            reason: freeDownloadsUsed, feature: ProFeature.downloads)) {
       return;
     }
+    if (!mounted) return;
     HapticFeedback.mediumImpact();
     final source = ref.read(activeSourceProvider);
     final manager = ref.read(downloadManagerProvider);
@@ -856,7 +857,7 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
       look: ref.read(newLookProvider),
     );
     if (picked == null || !mounted) return;
-    if (!requireProDownloads(
+    if (!await requireProDownloads(
         context, ref, [for (final i in picked) '${source.id}/${i.id}'])) {
       return;
     }

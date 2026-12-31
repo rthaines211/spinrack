@@ -47,11 +47,12 @@ Future<bool> openLocks(BuildContext context, WidgetRef ref) async {
 Future<bool> readyToLock(BuildContext context, WidgetRef ref,
     {bool one = false}) async {
   final unlock = ref.read(unlockNameProvider).value ?? 'Face ID';
-  if (!requirePro(context, ref,
+  if (!await requirePro(context, ref,
       reason: locksArePro(unlock, one: one), feature: ProFeature.locks)) {
     return false;
   }
   if (!ref.read(seriesLocksProvider).isEmpty) return true;
+  if (!context.mounted) return false;
   final messenger = ScaffoldMessenger.maybeOf(context);
   final result = await ref
       .read(locksOpenProvider.notifier)

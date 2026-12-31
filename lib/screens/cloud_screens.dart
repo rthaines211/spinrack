@@ -346,8 +346,8 @@ class _CloudTile extends ConsumerWidget {
               issue: issue,
               seriesId: comic.seriesId,
               seriesName: comic.seriesName,
-              onPrivate: () {
-                if (requirePro(context, ref,
+              onPrivate: () async {
+                if (await requirePro(context, ref,
                 reason: privateReadingIsPro, feature: ProFeature.private)) {
                   open(private: true);
                 }

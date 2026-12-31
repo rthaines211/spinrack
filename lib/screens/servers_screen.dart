@@ -132,8 +132,8 @@ class ServersScreen extends ConsumerWidget {
               i.sourceId == s.id && i.status == DownloadStatus.completed)
           .length;
 
-  void _add(BuildContext context, WidgetRef ref) {
-    if (!mayAddServer(context, ref)) return;
+  Future<void> _add(BuildContext context, WidgetRef ref) async {
+    if (!await mayAddServer(context, ref) || !context.mounted) return;
     _pushForm(context, null, (ctx, found) async {
       await ref.read(serverActionsProvider).save(found: found);
       if (ctx.mounted) Navigator.pop(ctx);

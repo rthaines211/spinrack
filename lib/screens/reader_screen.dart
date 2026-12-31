@@ -564,15 +564,21 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         final prefs = ref.read(sharedPrefsProvider);
         final wasFree = inCurlTrial(prefs, _comicId);
         if (!curlTrialCovers(prefs, _comicId)) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
+          WidgetsBinding.instance.addPostFrameCallback((_) async {
             if (!mounted) return;
             final now = ref.read(settingsProvider).value ?? b;
             ref.read(settingsProvider.notifier).save(now.copyWith(pageAnimation: 'slide'));
             // One Pro sheet per open: after the zoom one, a note (and the
             // curl offer stays due).
             if (!_zoomSheetShown && takeCurlTrialOffer(prefs)) {
-              showProSheet(context,
-                  reason: curlTrialOver, feature: ProFeature.curl);
+              // Bought there: back to the curl that was just turned off.
+              if (await requirePro(context, ref,
+                      reason: curlTrialOver, feature: ProFeature.curl) &&
+                  mounted) {
+                final then = ref.read(settingsProvider).value ?? now;
+                ref.read(settingsProvider.notifier)
+                    .save(then.copyWith(pageAnimation: 'curl'));
+              }
             } else {
               _clipHint(curlTrialOver);
             }
@@ -2742,7 +2748,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   /// Private reading on or off, from here on in this comic.
   Future<void> _turnPrivate() async {
-    if (!_private && !requirePro(context, ref,
+    if (!_private && !await requirePro(context, ref,
                 reason: privateReadingIsPro, feature: ProFeature.private)) {
       return;
     }

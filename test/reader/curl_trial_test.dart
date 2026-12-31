@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:in_app_purchase/in_app_purchase.dart' show PurchaseStatus;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
@@ -7,7 +8,7 @@ import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/widgets/look_wall.dart';
 import 'package:comic_reader_app/widgets/pro_sheet.dart';
 
-import '../providers/pro_provider_test.dart' show FakeProStore;
+import '../providers/pro_provider_test.dart' show FakeProStore, purchase;
 import 'fake_comic_server.dart';
 import 'harness.dart';
 
@@ -77,6 +78,19 @@ void _tests() {
     expect(animOf(tester, h), 'slide');
     expect(find.byType(ProSheet), findsOneWidget);
     expect(find.textContaining(curlTrialOver), findsOneWidget);
+    await disposeReader(tester);
+  });
+
+  testWidgets('Pro bought on that offer turns curl back on', (tester) async {
+    final h = await open(tester, {curlTrialKey: ['a']});
+    await settleImages(tester);
+    expect(animOf(tester, h), 'slide');
+    (h.containerOf(tester).read(proStoreProvider) as FakeProStore)
+        .controller
+        .add([purchase(PurchaseStatus.purchased)]);
+    await settleImages(tester);
+    expect(find.byType(ProSheet), findsNothing);
+    expect(animOf(tester, h), 'curl');
     await disposeReader(tester);
   });
 

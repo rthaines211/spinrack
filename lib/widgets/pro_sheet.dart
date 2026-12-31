@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
@@ -53,12 +55,14 @@ class ProTag extends ConsumerWidget {
       ref.watch(proProvider) ? const SizedBox.shrink() : LookTag(text);
 }
 
-/// True when Pro is unlocked; otherwise opens the paywall and returns false.
-bool requirePro(BuildContext context, WidgetRef ref,
-    {required String reason, ProFeature? feature}) {
+/// True when Pro is unlocked; otherwise opens the paywall and waits for it to
+/// close. Then true when Pro was unlocked there, so that whoever asked goes on
+/// with what was tapped. Never true once [context] is gone.
+Future<bool> requirePro(BuildContext context, WidgetRef ref,
+    {required String reason, ProFeature? feature}) async {
   if (ref.read(proProvider)) return true;
-  showProSheet(context, reason: reason, feature: feature);
-  return false;
+  final pro = await showProSheet(context, reason: reason, feature: feature);
+  return pro && context.mounted;
 }
 
 /// Ask to Buy: the purchase is with a parent now.
@@ -71,15 +75,16 @@ const freeDownloadsUsed =
 /// Downloads without Pro: [freeDownloads] are free, then the paywall. True
 /// when the download of [keys] (source id + comic id each) may go ahead.
 /// The last free one opens the paywall right after it starts; the others
-/// say how many are left.
-bool requireProDownloads(
-    BuildContext context, WidgetRef ref, Iterable<String> keys) {
+/// say how many are left. Pro bought on a paywall that stopped a download
+/// lets it go ahead.
+Future<bool> requireProDownloads(
+    BuildContext context, WidgetRef ref, Iterable<String> keys) async {
   if (ref.read(proProvider)) return true;
   final prefs = ref.read(sharedPrefsProvider);
   final left = freeDownloadsLeft(prefs);
   switch (useFreeDownloads(prefs, keys)) {
     case FreeDownload.over:
-      showProSheet(context,
+      return requirePro(context, ref,
           feature: ProFeature.downloads,
           reason: left == 0
               ? freeDownloadsUsed
@@ -88,11 +93,11 @@ bool requireProDownloads(
                   'free download${left == 1 ? '' : 's'} left. Get Pro to '
                   'download them all, or download issues one at a time from '
                   'the list.');
-      return false;
     case FreeDownload.last:
-      showProSheet(context,
+      // The download doesn't wait for this one.
+      unawaited(showProSheet(context,
           feature: ProFeature.downloads,
-          reason: 'That was your last free download. Pro downloads as many as you like.');
+          reason: 'That was your last free download. Pro downloads as many as you like.'));
       return true;
     case FreeDownload.allowed:
       final now = freeDownloadsLeft(prefs);
@@ -127,9 +132,12 @@ bool takeFinishOffer(SharedPreferences prefs, {required bool pro}) {
 }
 
 /// The Pro page. [feature], what the person was after, comes first on it.
-Future<void> showProSheet(BuildContext context,
-        {String? reason, ProFeature? feature, bool useRootNavigator = false, bool buyNow = false}) =>
-    lookOn(context)
+/// Ends when it closes: true when Pro is unlocked by then.
+Future<bool> showProSheet(BuildContext context,
+    {String? reason, ProFeature? feature, bool useRootNavigator = false, bool buyNow = false}) async {
+  // The page under it can be gone by then.
+  final container = ProviderScope.containerOf(context, listen: false);
+  await (lookOn(context)
         ? Navigator.of(context, rootNavigator: useRootNavigator)
             .push(MaterialPageRoute<void>(
             fullscreenDialog: true,
@@ -142,7 +150,24 @@ Future<void> showProSheet(BuildContext context,
       isScrollControlled: true,
       backgroundColor: context.scheme.s2,
       builder: (_) => ProSheet(reason: reason, feature: feature, buyNow: buyNow),
-    );
+    ));
+  if (!container.read(proProvider)) return false;
+  await _inFront();
+  return true;
+}
+
+/// Waits while something of Apple's is over the app. Its "You're all set" can
+/// come after the purchase does, and Face ID can't ask under it.
+Future<void> _inFront() async {
+  final state = WidgetsBinding.instance.lifecycleState;
+  if (state == null || state == AppLifecycleState.resumed) return;
+  final front = Completer<void>();
+  final life = AppLifecycleListener(onResume: () {
+    if (!front.isCompleted) front.complete();
+  });
+  await front.future;
+  life.dispose();
+}
 
 /// The one-time Pro unlock: features, price, Buy and Restore Purchases.
 /// Closes itself once Pro unlocks.

@@ -24,9 +24,9 @@ bool hasServer(List<ServerSource> sources) =>
 
 /// Whether another server may be added: the first is free. "On this iPad" is
 /// not a server, so someone who started with an import still gets theirs.
-bool mayAddServer(BuildContext context, WidgetRef ref) =>
+Future<bool> mayAddServer(BuildContext context, WidgetRef ref) async =>
     !hasServer(ref.read(sourceListProvider)) ||
-    requirePro(context, ref, 
+    await requirePro(context, ref, 
         reason: 'Keep all your servers in one app with Pro.',
         feature: ProFeature.servers);
 
@@ -36,7 +36,7 @@ class CloudButton extends ConsumerWidget {
   const CloudButton({super.key});
 
   Future<void> _tap(BuildContext context, WidgetRef ref) async {
-    if (!mayAddServer(context, ref)) return;
+    if (!await mayAddServer(context, ref) || !context.mounted) return;
     final types = cloudTypes;
     final type = types.length == 1
         ? types.single

@@ -359,10 +359,13 @@ class LookSettingsPage extends ConsumerWidget {
               subtitle: 'Your comic, your week, your streak and what is new',
               trailing:
                   ref.watch(proProvider) ? const _Next() : const ProTag(),
-              onTap: () => ref.read(proProvider)
-                  ? showLookSheet<void>(context, (_) => const _WidgetsSheet())
-                  : showProSheet(context,
-                      reason: widgetsArePro, feature: ProFeature.widgets)),
+              onTap: () async {
+                if (await requirePro(context, ref,
+                        reason: widgetsArePro, feature: ProFeature.widgets) &&
+                    context.mounted) {
+                  showLookSheet<void>(context, (_) => const _WidgetsSheet());
+                }
+              }),
         ]),
       LookGroup('About', children: [
         if (isStore)
@@ -473,8 +476,8 @@ class PrivacyRows extends ConsumerWidget {
                 '${opds ? ' A Kavita catalog still counts the pages it '
                     'sends.' : ''}',
             tag: reading.always ? null : const ProTag(),
-            value: reading.always, onChanged: (on) {
-          if (on && !requirePro(context, ref,
+            value: reading.always, onChanged: (on) async {
+          if (on && !await requirePro(context, ref,
                 reason: privateReadingIsPro, feature: ProFeature.private)) {
             return;
           }

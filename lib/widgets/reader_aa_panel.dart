@@ -65,7 +65,7 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
   }
 
   /// Page curl: Pro, or this is the free curl issue; otherwise the paywall.
-  bool _curlAllowed() {
+  Future<bool> _curlAllowed() async {
     if (ref.read(proProvider)) return true;
     final id = widget.comicId;
     final prefs = ref.read(sharedPrefsProvider);
@@ -79,9 +79,8 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
     } else if (id != null && curlTrialCovers(prefs, id)) {
       return true;
     }
-    showProSheet(context,
+    return requirePro(context, ref,
         reason: curlTrialOver, feature: ProFeature.curl);
-    return false;
   }
 
   double _brightness = 0.5;
@@ -370,8 +369,8 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
                   values: const ['slide', 'curl', 'fade', 'none'],
                   selected: _s.pageAnimation,
                   accent: accent,
-                  onChanged: (v) {
-                    if (v == 'curl' && !_curlAllowed()) return;
+                  onChanged: (v) async {
+                    if (v == 'curl' && !await _curlAllowed()) return;
                     _update(_s.copyWith(pageAnimation: v));
                   },
                 ),

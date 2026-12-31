@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:in_app_purchase/in_app_purchase.dart' show PurchaseStatus;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/platform.dart';
@@ -12,7 +13,7 @@ import 'package:comic_reader_app/widgets/pro_sheet.dart' show ProTag;
 import 'package:comic_reader_app/widgets/reader_aa_panel.dart';
 import 'package:comic_reader_app/widgets/reader_settings_form.dart' show SettingsSegControl, SettingsSegRow, SettingsToggleRow;
 
-import '../providers/pro_provider_test.dart' show FakeProStore;
+import '../providers/pro_provider_test.dart' show FakeProStore, purchase;
 
 void main() {
   late ReaderSettings? changed;
@@ -321,6 +322,21 @@ void main() {
     await t.pumpAndSettle();
     expect(changed, isNull);
     expect(find.text(curlTrialOver), findsOneWidget);
+  });
+
+  testWidgets('Pro bought on that sheet picks Curl', (t) async {
+    isStore = true;
+    addTearDown(() => isStore = false);
+    await pump(t, comicId: 'c1', prefsValues: {curlTrialKey: ['a']});
+    await openPages(t);
+    await t.tap(find.text('Curl'));
+    await t.pumpAndSettle();
+    final c = ProviderScope.containerOf(t.element(find.byType(ReaderAaPanel)));
+    (c.read(proStoreProvider) as FakeProStore)
+        .controller
+        .add([purchase(PurchaseStatus.purchased)]);
+    await t.pumpAndSettle();
+    expect(changed?.pageAnimation, 'curl');
   });
 
   testWidgets('More reader settings reveals tap zones; sleep lives in Settings', (

@@ -13,6 +13,7 @@ import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/private_reading_provider.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
+import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/library_screen.dart';
 import 'package:comic_reader_app/screens/locked_series_screen.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
@@ -22,6 +23,7 @@ import 'package:comic_reader_app/services/device_lock.dart';
 import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/series_locks.dart';
+import 'package:comic_reader_app/widgets/look_controls.dart';
 import 'package:comic_reader_app/widgets/issue_list_view.dart';
 import 'package:comic_reader_app/widgets/look_series.dart';
 import 'package:comic_reader_app/widgets/look_settings.dart';
@@ -38,6 +40,26 @@ import 'privacy_fakes.dart';
 class _NoPro extends ProNotifier {
   @override
   bool build() => false;
+
+  /// Bought on the page that is up.
+  void unlock() => state = true;
+}
+
+/// Takes the downloads it is given, and starts none.
+class _Downloads implements DownloadManager {
+  final asked = <String>[];
+  @override
+  void enqueue(
+          {required String comicId,
+          required String sourceId,
+          required String seriesId,
+          required String seriesName,
+          required String comicName,
+          required String comicUrl,
+          required Map<String, String> headers}) =>
+      asked.add(comicId);
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
 
 const _saga = {'saga'};
@@ -67,6 +89,8 @@ void main() {
       ServerSource source = lcs,
       FakeServer? server,
       bool pro = true,
+      DownloadManager? downloads,
+      Map<String, Object> prefs = const {},
       Size size = const Size(834, 1194),
       double text = 1}) async {
     t.view.physicalSize = size;
@@ -83,9 +107,12 @@ void main() {
           sources: [source],
           prefs: {
             if (!locks.isEmpty) seriesLocksKey(source.id): locks.encode(),
+            ...prefs,
           },
           overrides: [
             if (!pro) proProvider.overrideWith(_NoPro.new),
+            if (downloads != null)
+              downloadManagerProvider.overrideWithValue(downloads),
             coverColorProvider.overrideWith((ref, id) => CoverColor.none),
             onDeviceProvider.overrideWithValue(
                 (comicIds: <String>{}, perSeries: <String, int>{})),
@@ -120,6 +147,14 @@ void main() {
     // The first cover asked for in a run has the image cache clean up 10
     // seconds later.
     await t.pump(const Duration(seconds: 11));
+  }
+
+  /// Pro is bought on the Pro page that is up, which closes it.
+  Future<void> buy(WidgetTester t) async {
+    expect(find.byType(ProSheet), findsOneWidget);
+    (c.read(proProvider.notifier) as _NoPro).unlock();
+    await settle(t);
+    expect(find.byType(ProSheet), findsNothing);
   }
 
   void life(WidgetTester t, List<AppLifecycleState> states) {
@@ -237,6 +272,10 @@ void main() {
       expect(find.byType(ProSheet), findsOneWidget);
       expect(find.text(locksArePro('Face ID')), findsWidgets);
       expect(lock.asked, isEmpty);
+      await buy(t);
+      expect(lock.asked, hasLength(1));
+      await tap(t, 'Image');
+      expect(c.read(seriesLocksProvider).rules, hasLength(1));
       await done(t);
     });
 
@@ -306,6 +345,42 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 400));
       expect(find.byType(ProSheet), findsOneWidget);
+      expect(c.read(seriesLocksProvider).isEmpty, isTrue);
+      await done(t);
+    });
+
+    testWidgets('bought there, locks what was tapped', (t) async {
+      await pump(t, menu('saga'), pro: false);
+      await tap(t, 'Lock with Face ID');
+      await buy(t);
+      expect(lock.asked, hasLength(1));
+      expect(c.read(seriesLocksProvider).ids, _saga);
+      await done(t);
+    });
+
+    testWidgets('Face ID waits while something of Apple\'s is over the app',
+        (t) async {
+      await pump(t, menu('saga'), pro: false);
+      await tap(t, 'Lock with Face ID');
+      life(t, [AppLifecycleState.inactive]);
+      await buy(t);
+      expect(lock.asked, isEmpty);
+      life(t, [AppLifecycleState.resumed]);
+      await settle(t);
+      expect(lock.asked, hasLength(1));
+      expect(c.read(seriesLocksProvider).ids, _saga);
+      await done(t);
+    });
+
+    testWidgets('closed without buying, a later unlock does nothing',
+        (t) async {
+      await pump(t, menu('saga'), pro: false);
+      await tap(t, 'Lock with Face ID');
+      navigator.currentState!.pop();
+      await settle(t);
+      (c.read(proProvider.notifier) as _NoPro).unlock();
+      await settle(t);
+      expect(lock.asked, isEmpty);
       expect(c.read(seriesLocksProvider).isEmpty, isTrue);
       await done(t);
     });
@@ -679,6 +754,103 @@ void main() {
       expect(lock.covers, isTrue);
       c.read(privateComicsProvider).onScreen.value--;
       expect(lock.covers, isFalse);
+      await done(t);
+    });
+  });
+
+  group('bought on the Pro page, the tap goes on:', () {
+    for (final look in [true, false]) {
+      testWidgets('Read Privately (new look: $look)', (t) async {
+        newLook = look;
+        await pump(t, const SeriesDetailScreen(seriesId: 'saga'),
+            pro: false, size: const Size(700, 1400));
+        final issue = find.byType(look ? LookIssueTile : IssueListRow).first;
+        await t.ensureVisible(issue);
+        await t.longPress(issue);
+        await settle(t);
+        await t.tap(find.text(look ? 'Read privately' : 'Read Privately'));
+        await settle(t);
+        expect(find.byType(ReaderScreen), findsNothing);
+        await buy(t);
+        expect(t.widget<ReaderScreen>(find.byType(ReaderScreen)).private,
+            isTrue);
+        await done(t);
+        await t.pump(const Duration(minutes: 2)); // the reader's own timers
+      });
+    }
+
+    testWidgets('one download', (t) async {
+      final downloads = _Downloads();
+      await pump(t, const SeriesDetailScreen(seriesId: 'saga'),
+          pro: false,
+          downloads: downloads,
+          prefs: {
+            freeDownloadsKey: ['a', 'b', 'c']
+          },
+          size: const Size(700, 1400));
+      final issue = find.byType(LookIssueTile).first;
+      await t.ensureVisible(issue);
+      await t.longPress(issue);
+      await settle(t);
+      await t.tap(find.text('Download').last);
+      await settle(t);
+      expect(downloads.asked, isEmpty);
+      await buy(t);
+      expect(downloads.asked, hasLength(1));
+      await done(t);
+    });
+
+    testWidgets("a series' downloads: on to the choice of comics", (t) async {
+      final downloads = _Downloads();
+      await pump(t, const SeriesDetailScreen(seriesId: 'saga'),
+          pro: false,
+          downloads: downloads,
+          prefs: {
+            freeDownloadsKey: ['a', 'b', 'c']
+          },
+          size: const Size(700, 1400));
+      await tap(t, 'Download');
+      expect(find.textContaining('2 comics'), findsNothing);
+      await buy(t);
+      expect(find.byType(LookSheet), findsOneWidget);
+      await done(t);
+    });
+
+    testWidgets('more picked than are free: exactly those start', (t) async {
+      final downloads = _Downloads();
+      await pump(t, const SeriesDetailScreen(seriesId: 'saga'),
+          pro: false,
+          downloads: downloads,
+          prefs: {
+            freeDownloadsKey: ['a', 'b']
+          },
+          size: const Size(700, 1400));
+      await tap(t, 'Download');
+      await tap(t, 'Every issue');
+      expect(find.byType(ProSheet), findsOneWidget);
+      expect(downloads.asked, isEmpty);
+      await buy(t);
+      expect(downloads.asked, ['saga-1', 'saga-2']);
+      expect(c.read(sharedPrefsProvider).getStringList(freeDownloadsKey),
+          ['a', 'b'], reason: 'uses no free ones');
+      await done(t);
+    });
+
+    testWidgets('widgets: on to how to add one', (t) async {
+      await pump(t, LookSettingsPage(onApiKey: () {}, onRefresh: () async {}), pro: false);
+      await tap(t, 'Home and Lock Screen widgets');
+      await buy(t);
+      expect(find.text('Add a widget'), findsOneWidget);
+      await done(t);
+    });
+
+    testWidgets('read everything privately', (t) async {
+      await pump(t,
+          const Scaffold(body: SingleChildScrollView(child: PrivacyRows())),
+          pro: false);
+      await tap(t, 'Read everything privately');
+      await buy(t);
+      expect(c.read(privateReadingProvider).always, isTrue);
       await done(t);
     });
   });

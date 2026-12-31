@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:in_app_purchase/in_app_purchase.dart' show PurchaseStatus;
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/flavor.dart';
@@ -23,7 +24,7 @@ import 'package:comic_reader_app/screens/servers_screen.dart';
 import 'package:comic_reader_app/widgets/import_sheet.dart';
 import 'package:comic_reader_app/widgets/pro_sheet.dart';
 
-import '../providers/pro_provider_test.dart' show FakeProStore;
+import '../providers/pro_provider_test.dart' show FakeProStore, purchase;
 
 const _one = ServerSource(
     id: 'one',
@@ -106,10 +107,17 @@ void main() {
       (t) async {
     isStore = true;
     addTearDown(() => isStore = false);
-    await _pump(t, [_one]);
+    final c = await _pump(t, [_one]);
     await t.tap(find.text('Add server'));
     await t.pumpAndSettle();
     expect(find.byType(ProSheet), findsOneWidget);
+    // Bought there: on to the form that was asked for.
+    (c.read(proStoreProvider) as FakeProStore)
+        .controller
+        .add([purchase(PurchaseStatus.purchased)]);
+    await t.pumpAndSettle();
+    expect(find.byType(ProSheet), findsNothing);
+    expect(find.byType(OnboardingScreen), findsOneWidget);
   });
 
   testWidgets('store build without Pro, only the local source: the first '
