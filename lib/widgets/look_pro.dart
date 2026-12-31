@@ -268,8 +268,6 @@ class LookProPage extends ConsumerWidget {
             alignment: WrapAlignment.center,
             children: [
               LookWord(words.proRestore, onTap: onRestore),
-              if (!pro && onRedeem != null)
-                LookWord('Redeem a code', onTap: onRedeem!),
               LookWord(words.proNotNow, onTap: () => Navigator.of(context).pop()),
             ],
           ),
@@ -307,6 +305,10 @@ class LookProPage extends ConsumerWidget {
           const SizedBox(height: 6),
           Text(words.proFuture,
               style: TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
+          // Here, not in the footer: few need it, and a third word there takes
+          // another row, too much for a phone with large text.
+          if (!pro && onRedeem != null)
+            Center(child: LookWord('Redeem a code', onTap: onRedeem!)),
         ],
       ),
     );
