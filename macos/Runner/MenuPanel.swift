@@ -647,13 +647,15 @@ private struct InfoRow<Trailing: View>: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: symbol).font(.system(size: 15)).foregroundColor(tint.color)
-                .frame(width: 18).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
-                if let line {
-                    Text(line).font(.system(size: 12)).foregroundColor(palette.t2.color)
-                        .fixedSize(horizontal: false, vertical: true)
+            HStack(alignment: .top, spacing: 10) { // the icon beside the title, however long the line
+                Image(systemName: symbol).font(.system(size: 15)).foregroundColor(tint.color)
+                    .frame(width: 18).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).fontWeight(.semibold).fixedSize(horizontal: false, vertical: true)
+                    if let line {
+                        Text(line).font(.system(size: 12)).foregroundColor(palette.t2.color)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
             Spacer(minLength: 0)
