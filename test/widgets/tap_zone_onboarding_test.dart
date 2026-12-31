@@ -55,8 +55,8 @@ void main() {
     isMac = true;
     addTearDown(() => isMac = false);
     await _pump(tester, onDismiss: () {});
-    expect(find.text('Move the pointer for controls'), findsOneWidget);
-    expect(find.text('Swipe up for controls'), findsNothing);
+    expect(find.textContaining('Move the pointer for controls'), findsOneWidget);
+    expect(find.textContaining('Swipe up'), findsNothing);
   });
 
   testWidgets('disabled layout shows only the swipe-up line, no zones', (tester) async {

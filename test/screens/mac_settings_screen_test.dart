@@ -202,6 +202,13 @@ class _Api extends ApiClient {
   Map<String, dynamic> lookups = {};
   bool fail = false;
   String? badFile;
+  String? quiet = ''; // null: a server without quiet hours
+  Map<String, dynamic>? storage = {
+    'covers': 3 << 20,
+    'pages': 800 << 20,
+    'reading': 0,
+    'limit_gb': 2,
+  };
 
   @override
   Future<dynamic> requestJson(String method, String path,
@@ -212,10 +219,19 @@ class _Api extends ApiClient {
     if (path == '/admin/match/data') {
       return {'path': '/x', if (badFile != null) 'text': badFile};
     }
-    if (body is Map) {
+    if (path == '/library/storage') {
+      if (storage == null) throw ApiException(404, 'not found');
+      if (body is Map) storage!['limit_gb'] = body['limit_gb'];
+      if (method == 'DELETE') storage!['pages'] = 0;
+      return storage;
+    }
+    if (body is Map && body['quiet_hours'] != null) {
+      quiet = body['quiet_hours'] as String;
+    }
+    if (body is Map && body['interval'] != null) {
       interval = body['interval'] == 'off' ? '' : body['interval'] as String;
     }
-    return {'interval': interval};
+    return {'interval': interval, 'quiet_hours': ?quiet};
   }
 }
 
@@ -645,6 +661,80 @@ void main() {
     await choose(t, 'Scan for new comics', 'Every day');
     expect(find.text("Couldn't change the scan schedule."), findsOneWidget);
     expect(find.text('Only when I ask'), findsOneWidget);
+  });
+
+  testWidgets('quiet hours: off, chosen, changed, and off again', (t) async {
+    final (_, api, _) = await pump(t, section: SettingsSection.metadata);
+    Finder popup(String name) => find.byWidgetPredicate(
+        (w) => w is ShopPopup && w.semanticLabel == name);
+    Future<void> pick(String name, String option) async {
+      await t.tap(popup(name));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text(option).last);
+      await t.tap(find.text(option).last);
+      await t.pumpAndSettle();
+    }
+
+    expect(find.text('to'), findsNothing);
+    await pick('Quiet hours', '1:00 AM');
+    expect(api.quiet, '01:00-09:00');
+    await pick('Quiet hours to', '7:00 AM');
+    expect(api.quiet, '01:00-07:00');
+    expect(find.text('1:00 AM'), findsOneWidget);
+    // Only those: the interval stays as it is.
+    expect(api.interval, '1h0m0s');
+    api.fail = true;
+    await pick('Quiet hours to', '6:00 AM');
+    expect(find.text("Couldn't change the quiet hours."), findsOneWidget);
+    expect(find.text('7:00 AM'), findsOneWidget);
+    api.fail = false;
+    await pick('Quiet hours from', 'Off');
+    expect(api.quiet, '');
+    expect(find.text('to'), findsNothing);
+  });
+
+  testWidgets('quiet hours written by hand show; an older server has none',
+      (t) async {
+    await pump(t,
+        section: SettingsSection.metadata, api: _Api()..quiet = '22:30-06:15');
+    expect(find.text('10:30 PM'), findsOneWidget);
+    expect(find.text('6:15 AM'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await pump(t, section: SettingsSection.metadata, api: _Api()..quiet = null);
+    expect(find.text('Every hour'), findsOneWidget);
+    expect(find.text('Quiet hours:'), findsNothing);
+  });
+
+  testWidgets('advanced: disk space has a limit and Clear', (t) async {
+    final (_, api, _) = await pump(t, section: SettingsSection.advanced);
+    expect(find.textContaining('unpacked pages 800'), findsOneWidget);
+    await choose(t, 'Disk space', 'Pages up to 5 GB');
+    expect(api.requests, contains('PUT /library/storage {limit_gb: 5}'));
+    expect(find.text('Pages up to 5 GB'), findsOneWidget);
+    await t.tap(find.text('Clear'));
+    await t.pumpAndSettle();
+    expect(api.requests, contains('DELETE /library/storage'));
+    expect(find.textContaining('unpacked pages 800'), findsNothing);
+    expect(find.textContaining('Cleared.'), findsOneWidget);
+    api.fail = true;
+    await t.tap(find.text('Clear'));
+    await t.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    api.fail = false;
+    await t.tap(find.text('Retry'));
+    await t.pumpAndSettle();
+    expect(find.text('Pages up to 5 GB'), findsOneWidget);
+  });
+
+  testWidgets('disk space: not from an older server, nor from a stopped one',
+      (t) async {
+    await pump(t, section: SettingsSection.advanced, api: _Api()..storage = null);
+    expect(find.text('Disk space:'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    final (_, api, _) =
+        await pump(t, section: SettingsSection.advanced, state: 'stopped');
+    expect(find.text('Available while the server is running.'), findsOneWidget);
+    expect(api.requests, isEmpty);
   });
 
   testWidgets('an interval written by hand still shows', (t) async {

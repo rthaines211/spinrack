@@ -60,7 +60,15 @@ class MainFlutterWindow: NSWindow {
     self.readerChannel = readerChannel
     // Copy Page and Save Page…, with the page's own file as LCS sent it.
     readerChannel.setMethodCallHandler { [weak self] call, result in
-      guard let self, let args = call.arguments as? [String: Any],
+      guard let self else { return result(nil) }
+      switch call.method {
+      case "isFullScreen": return result(self.styleMask.contains(.fullScreen))
+      case "toggleFullScreen":
+        self.toggleFullScreen(nil)
+        return result(nil)
+      default: break
+      }
+      guard let args = call.arguments as? [String: Any],
         let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data
       else { return result(FlutterMethodNotImplemented) }
       switch call.method {
@@ -88,6 +96,10 @@ class MainFlutterWindow: NSWindow {
       if call.method == "increaseContrast" {
         return result(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
       }
+      if call.method == "menuTicks" {
+        self?.menuTicks = call.arguments as? [String] ?? []
+        return result(nil)
+      }
       guard call.method == "titleBar", let args = call.arguments as? [String: Any] else {
         return result(FlutterMethodNotImplemented)
       }
@@ -107,6 +119,8 @@ class MainFlutterWindow: NSWindow {
     super.awakeFromNib()
   }
 
+  /// The View menu's items that have a tick (Dart's `menuTicks`).
+  private var menuTicks: [String] = []
   private var windowChannel: FlutterMethodChannel?
   private var readerChannel: FlutterMethodChannel?
 
@@ -169,6 +183,9 @@ class MainFlutterWindow: NSWindow {
     center.addObserver(
       self, selector: #selector(leftFullScreen), name: NSWindow.didExitFullScreenNotification,
       object: self)
+    center.addObserver(
+      self, selector: #selector(enteredFullScreen), name: NSWindow.didEnterFullScreenNotification,
+      object: self)
   }
 
   @objc private func placeChanged() {
@@ -178,9 +195,14 @@ class MainFlutterWindow: NSWindow {
 
   @objc private func entersFullScreen() { fillsScreen = true }
 
+  @objc private func enteredFullScreen() {
+    readerChannel?.invokeMethod("fullScreen", arguments: true)
+  }
+
   @objc private func leftFullScreen() {
     fillsScreen = false
     placeChanged()
+    readerChannel?.invokeMethod("fullScreen", arguments: false)
   }
 
   /// Puts a page's picture on the clipboard, for any app that takes one. False
@@ -219,6 +241,13 @@ class MainFlutterWindow: NSWindow {
   /// "Enter Full Screen". Done as the menu bar opens, since Dart rebuilds it.
   @objc private func menuBarOpened(_ note: Notification) {
     Self.nameFullScreenItem(in: NSApp.mainMenu, fullScreen: styleMask.contains(.fullScreen))
+    Self.tick(menuTicks, in: NSApp.mainMenu)
+  }
+
+  /// Flutter's menu items have no tick of their own.
+  static func tick(_ titles: [String], in menu: NSMenu?) {
+    let view = menu?.items.first { ($0.submenu?.title ?? $0.title) == "View" }?.submenu
+    for item in view?.items ?? [] { item.state = titles.contains(item.title) ? .on : .off }
   }
 
   static func nameFullScreenItem(in menu: NSMenu?, fullScreen: Bool) {

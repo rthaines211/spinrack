@@ -19,6 +19,10 @@ class PagePrefetcher {
   /// Auth headers for a page URL (`imageHeadersFor` the active source).
   final Map<String, String> Function(String url) headersFor;
 
+  /// How many pages before the one being read are kept ready too, for turning
+  /// back. LCS on the Mac sets it; elsewhere pages behind aren't loaded.
+  int behind = 0;
+
   int _prefetchCount = _defaultPrefetchCount;
   final List<DateTime> _recentPageTimes = [];
   Timer? _cooldownTimer;
@@ -30,7 +34,8 @@ class PagePrefetcher {
     this.headersFor = _noHeaders,
   });
 
-  /// The next pages in reading order. Indices run 0 → n in RTL too (only the
+  /// The next pages in reading order, with those [behind] right after the
+  /// nearest one. Indices run 0 → n in RTL too (only the
   /// PageView is reversed), so RTL needs no special case.
   List<int> prefetchRange({required int currentPage}) {
     final List<int> pages = [];
@@ -38,6 +43,11 @@ class PagePrefetcher {
       final target = currentPage + i;
       if (target >= 0 && target < totalPages) {
         pages.add(target);
+      }
+      if (i == 1) {
+        for (int b = 1; b <= behind && currentPage - b >= 0; b++) {
+          pages.add(currentPage - b);
+        }
       }
     }
     return pages;

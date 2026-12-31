@@ -2,7 +2,9 @@ import 'dart:io';
 import 'dart:math' as math;
 import '../config/platform.dart';
 import '../providers/providers.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as p;
@@ -61,7 +63,8 @@ class ScrollReader extends StatefulWidget {
   State<ScrollReader> createState() => ScrollReaderState();
 }
 
-class ScrollReaderState extends State<ScrollReader> {
+class ScrollReaderState extends State<ScrollReader>
+    with SingleTickerProviderStateMixin {
   int _lastPrefetchedPage = -1;
   int _lastReportedPage = -1;
   ScrollController? _internalController;
@@ -81,6 +84,10 @@ class ScrollReaderState extends State<ScrollReader> {
   @override
   void initState() {
     super.initState();
+    if (isMac) {
+      _zoomAnim = AnimationController(
+          vsync: this, duration: const Duration(milliseconds: 200));
+    }
     if (widget.scrollController == null && widget.initialPage > 0) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) jumpToPage(widget.initialPage);
@@ -169,26 +176,163 @@ class ScrollReaderState extends State<ScrollReader> {
       final box = e.value.currentContext?.findRenderObject() as RenderBox?;
       if (box == null || !box.attached || !box.hasSize) continue;
       final y = box.localToGlobal(Offset.zero).dy;
-      if (y <= top && y + box.size.height > top) return e.key;
+      final bottom = box.localToGlobal(Offset(0, box.size.height)).dy;
+      if (y <= top && bottom > top) return e.key;
     }
     return null;
   }
 
+  /// Where the keys are taking the list, until it's there. Another press on the
+  /// way goes on from here, so no press is lost.
+  double? _goal;
+  int _going = 0;
+
   /// Scroll [screens] viewports (negative = up): the Mac's space and arrows.
-  void scrollByScreens(double screens) {
+  /// A key held down ([again]) waits for each step to end.
+  void scrollByScreens(double screens, {bool again = false}) {
     final c = _effectiveController;
-    if (!c.hasClients) return;
+    if (!c.hasClients || (again && _goal != null)) return;
     final pos = c.position;
-    c.animateTo(
-      (pos.pixels + pos.viewportDimension * screens)
-          .clamp(pos.minScrollExtent, pos.maxScrollExtent),
-      duration: const Duration(milliseconds: 200),
-      curve: Curves.easeOut,
-    );
+    final to = ((_goal ?? pos.pixels) + pos.viewportDimension * screens)
+        .clamp(pos.minScrollExtent, pos.maxScrollExtent);
+    _goal = to;
+    final mine = ++_going;
+    c
+        .animateTo(to,
+            duration: const Duration(milliseconds: 200), curve: Curves.easeOut)
+        .whenComplete(() {
+      if (mine == _going) _goal = null;
+    });
   }
+
+  // Mac: all pages zoom together, as one long sheet. [_zoom] is how much larger
+  // than its width in the window it is, [_left] how far its left edge is out
+  // of view (0 or less). Up and down stays the list's own scrolling.
+  double _zoom = 1;
+  double _left = 0;
+  Size _view = Size.zero;
+  static const _maxZoom = 5.0;
+  late final AnimationController _zoomAnim;
+  VoidCallback? _zoomStep;
+
+  bool get zoomed => _zoom > 1.001;
+  @visibleForTesting
+  double get zoom => _zoom;
+
+  /// Makes the pages [zoom] times their width, with what is at [at] in the
+  /// window staying there.
+  void _setZoom(double zoom, Offset at) {
+    final to = zoom.clamp(1.0, _maxZoom).toDouble();
+    if (to == _zoom) return;
+    final c = _effectiveController;
+    if (c.hasClients) {
+      final pos = c.position;
+      if (pos.isScrollingNotifier.value) pos.jumpTo(pos.pixels); // ends it
+      pos.correctPixels(math.max(pos.minScrollExtent,
+          pos.pixels + at.dy / _zoom - at.dy / to));
+    }
+    setState(() {
+      _left = at.dx - (at.dx - _left) / _zoom * to;
+      _zoom = to;
+      _keepSides();
+    });
+    _scheduleTopCheck();
+  }
+
+  void _keepSides() => _left = _left.clamp(_view.width * (1 - _zoom), 0.0);
+
+  /// Moves zoomed pages by [by] on the screen.
+  void _move(Offset by) {
+    final c = _effectiveController;
+    if (by.dy != 0 && c.hasClients) c.position.pointerScroll(-by.dy / _zoom);
+    final was = _left;
+    _left += by.dx;
+    _keepSides();
+    if (_left != was) setState(() {});
+  }
+
+  void _stopZoom() {
+    _zoomAnim.stop();
+    if (_zoomStep case final step?) _zoomAnim.removeListener(step);
+    _zoomStep = null;
+    _zoomGoal = null;
+  }
+
+  double? _zoomGoal;
+
+  void zoomTo(double zoom, [Offset? at]) {
+    final to = zoom.clamp(1.0, _maxZoom).toDouble();
+    final where = at ?? _view.center(Offset.zero);
+    _stopZoom();
+    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+      return _setZoom(to, where);
+    }
+    final from = _zoom;
+    _zoomGoal = to;
+    void step() => _setZoom(
+        from + (to - from) * Curves.easeInOut.transform(_zoomAnim.value), where);
+    _zoomStep = step;
+    _zoomAnim.addListener(step);
+    _zoomAnim.forward(from: 0).whenComplete(_stopZoom);
+  }
+
+  void zoomBy(double factor) => zoomTo((_zoomGoal ?? _zoom) * factor);
+
+  /// A double click or a two-finger double tap at [at]: closer, or back.
+  void toggleZoom(Offset at) => zoomTo(zoomed ? 1 : 2, at);
+
+  double _pinchFrom = 1;
+
+  /// ⌘ and the wheel zoom; on zoomed pages the wheel alone goes sideways too,
+  /// at the speed the pages have on the screen.
+  void _onWheel(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final zooms = HardwareKeyboard.instance.isMetaPressed;
+    if (!zooms && !zoomed) return; // the list's own
+    // Asked before the list is, so it leaves this one alone.
+    GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+      if (!zooms) return _move(-event.scrollDelta);
+      _stopZoom();
+      final view = context.findRenderObject()! as RenderBox;
+      _setZoom(_zoom * math.exp(-event.scrollDelta.dy / 200),
+          view.globalToLocal(event.position));
+    });
+  }
+
+  /// Mac: [list] as one sheet to zoom.
+  Widget _zoomable(Widget list) => LayoutBuilder(builder: (context, box) {
+        _view = box.biggest;
+        _keepSides();
+        return GestureDetector(
+          onScaleStart: (_) {
+            _stopZoom();
+            _pinchFrom = _zoom;
+          },
+          onScaleUpdate: (d) {
+            if (d.scale != 1) _setZoom(_pinchFrom * d.scale, d.localFocalPoint);
+            if (zoomed) _move(d.focalPointDelta);
+          },
+          child: ClipRect(
+            child: Transform(
+              transform: Matrix4.identity()
+                ..translateByDouble(_left, 0, 0, 1)
+                ..scaleByDouble(_zoom, _zoom, 1, 1),
+              child: OverflowBox(
+                alignment: Alignment.topLeft,
+                minWidth: _view.width,
+                maxWidth: _view.width,
+                minHeight: _view.height / _zoom,
+                maxHeight: _view.height / _zoom,
+                child: list,
+              ),
+            ),
+          ),
+        );
+      });
 
   @override
   void dispose() {
+    if (isMac) _zoomAnim.dispose();
     _internalController?.dispose();
     super.dispose();
   }
@@ -196,7 +340,7 @@ class ScrollReaderState extends State<ScrollReader> {
   @override
   Widget build(BuildContext context) {
     if (isMac) _keepPlace();
-    return NotificationListener<ScrollNotification>(
+    final Widget list = NotificationListener<ScrollNotification>(
       onNotification: (notification) {
         // The notification comes before the pages it scrolled to are laid
         // out, so read the page at the top once the frame is done.
@@ -214,9 +358,9 @@ class ScrollReaderState extends State<ScrollReader> {
             : widget.pageCount,
         itemBuilder: (context, index) {
           if (widget.endCardBuilder != null && index == widget.pageCount) {
-            return widget.endCardBuilder!(context);
+            return _forWheel(widget.endCardBuilder!(context));
           }
-          final page = ZoomWrapper(
+          final page = _onePage(
             key: _keys.putIfAbsent(index, GlobalKey.new),
             child: widget.localPagesPath != null
                 ? _buildLocalImage(index)
@@ -234,17 +378,32 @@ class ScrollReaderState extends State<ScrollReader> {
                     errorWidget: (_, _, _) => _broken(),
                   )),
           );
-          return widget.widthFactor >= 1
+          return _forWheel(widget.widthFactor >= 1
               ? page
               : Align(
                   heightFactor: 1,
                   child: FractionallySizedBox(
                       widthFactor: widget.widthFactor, child: page),
-                );
+                ));
         },
       ),
     );
+    return isMac ? _zoomable(list) : list;
   }
+
+  /// On the Mac all pages zoom together; elsewhere each on its own.
+  Widget _onePage({required Key key, required Widget child}) => isMac
+      ? KeyedSubtree(key: key, child: child)
+      : ZoomWrapper(key: key, child: child);
+
+  /// Inside the list, so that the wheel is asked about here first.
+  Widget _forWheel(Widget item) => isMac
+      ? Listener(
+          behavior: HitTestBehavior.opaque,
+          onPointerSignal: _onWheel,
+          child: item,
+        )
+      : item;
 
   Widget _buildLocalImage(int index) {
     final dirPath = widget.localPagesPath!;

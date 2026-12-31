@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
+import '../config/platform.dart';
 import '../providers/providers.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../services/local_pages.dart';
@@ -60,6 +63,12 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
   static const double _padding = 16;
   static const double _aspectRatio = 2 / 3; // comic page width / height
 
+  /// Mac: the page the arrow keys are on, once they were used or from the
+  /// start: Return opens it.
+  late int _at = widget.currentPage.clamp(0, widget.totalPages - 1);
+  final FocusNode _keys = FocusNode(debugLabel: 'all pages');
+  final GlobalKey _atKey = GlobalKey();
+
   @override
   void initState() {
     super.initState();
@@ -72,13 +81,91 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
 
   @override
   void dispose() {
+    _keys.dispose();
     _controller.dispose();
     super.dispose();
+  }
+
+  /// The pages in rows, as they stand on screen: a chapter starts a new one.
+  List<List<int>> _rows(int columns) => [
+        for (final s in widget.chapters.isEmpty
+            ? [(start: 0, end: widget.totalPages, title: null)]
+            : _sections())
+          for (var i = s.start; i < s.end; i += columns)
+            [for (var p = i; p < s.end && p < i + columns; p++) p],
+      ];
+
+  KeyEventResult _onKey(FocusNode node, KeyEvent e, int columns) {
+    if (e is KeyUpEvent || !node.hasPrimaryFocus) return KeyEventResult.ignored;
+    final k = e.logicalKey;
+    if (k == LogicalKeyboardKey.enter ||
+        k == LogicalKeyboardKey.numpadEnter ||
+        k == LogicalKeyboardKey.space) {
+      if (e is KeyDownEvent) Navigator.of(context).pop(_at);
+      return KeyEventResult.handled;
+    }
+    final last = widget.totalPages - 1;
+    int rows(int by) {
+      final all = _rows(columns);
+      final row = all.indexWhere((r) => r.contains(_at));
+      final to = all[(row + by).clamp(0, all.length - 1)];
+      final column = all[row].indexOf(_at);
+      return to[column.clamp(0, to.length - 1)];
+    }
+
+    final to = switch (k) {
+      LogicalKeyboardKey.arrowLeft => _at - 1,
+      LogicalKeyboardKey.arrowRight => _at + 1,
+      LogicalKeyboardKey.arrowUp => rows(-1),
+      LogicalKeyboardKey.arrowDown => rows(1),
+      LogicalKeyboardKey.pageUp => rows(-3),
+      LogicalKeyboardKey.pageDown => rows(3),
+      LogicalKeyboardKey.home => 0,
+      LogicalKeyboardKey.end => last,
+      _ => null,
+    };
+    if (to == null) return KeyEventResult.ignored;
+    setState(() => _at = to.clamp(0, last));
+    _showAt(columns);
+    // The keyboard stays on the whole grid, so VoiceOver has to be told.
+    SemanticsService.sendAnnouncement(
+        View.of(context), 'Page ${_at + 1}', TextDirection.ltr);
+    return KeyEventResult.handled;
+  }
+
+  /// Brings the picked page into view: near it by its row, for a page that
+  /// isn't built yet, then exactly.
+  void _showAt(int columns) {
+    if (!_controller.hasClients) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _showExactly()) return;
+      final rows = _rows(columns);
+      final view = _controller.position;
+      final row = rows.indexWhere((r) => r.contains(_at));
+      final share = rows.length < 2 ? 0.0 : row / (rows.length - 1);
+      _controller.jumpTo(view.maxScrollExtent * share);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _showExactly();
+      });
+    });
+  }
+
+  bool _showExactly() {
+    final at = _atKey.currentContext;
+    if (at == null) return false;
+    for (final edge in [
+      ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+      ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+    ]) {
+      Scrollable.ensureVisible(at, alignmentPolicy: edge);
+    }
+    return true;
   }
 
   void _scrollToCurrent(double width, int columns) {
     if (_didInitialScroll || !_controller.hasClients) return;
     _didInitialScroll = true;
+    if (isMac) return _showAt(columns);
     final cellWidth =
         (width - 2 * _padding - (columns - 1) * _spacing) / columns;
     final cellHeight = cellWidth / _aspectRatio;
@@ -88,7 +175,23 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
   }
 
   @override
-  Widget build(BuildContext context) => LookChrome(builder: _build);
+  Widget build(BuildContext context) {
+    final grid = LookChrome(builder: _build);
+    if (!isMac) return grid;
+    final columns = pageGridColumns(MediaQuery.sizeOf(context).width);
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            Navigator.of(context).pop(),
+      },
+      child: Focus(
+        focusNode: _keys,
+        autofocus: true,
+        onKeyEvent: (node, e) => _onKey(node, e, columns),
+        child: grid,
+      ),
+    );
+  }
 
   Widget _build(BuildContext context) {
     final look = lookOn(context);
@@ -194,7 +297,8 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
     // index), so no cell is highlighted — intentional.
     final isCurrent = index == widget.currentPage;
     final isBookmarked = _bookmarkSet.contains(index);
-    return GestureDetector(
+    final picked = isMac && index == _at;
+    final tile = GestureDetector(
       onTap: () => Navigator.of(context).pop(index),
       onLongPress: widget.onAddChapter == null
           ? null
@@ -222,6 +326,20 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
                   border:
                       Border.all(color: widget.accent, width: look ? 5 : 3),
                 ),
+              ),
+            ),
+          // Where the arrow keys are: white, round the current page's color.
+          if (picked)
+            Positioned.fill(
+              child: DecoratedBox(
+                key: const Key('pageGrid.picked'),
+                decoration: BoxDecoration(
+                    border: Border.all(
+                        color: Colors.white,
+                        width: 3,
+                        strokeAlign: isCurrent
+                            ? BorderSide.strokeAlignOutside
+                            : BorderSide.strokeAlignInside)),
               ),
             ),
           if (isBookmarked)
@@ -261,6 +379,20 @@ class _PageGridOverlayState extends State<PageGridOverlay> {
           ),
         ],
       ),
+    );
+    if (!isMac) return tile;
+    return Semantics(
+      key: picked ? _atKey : null,
+      button: true,
+      selected: picked,
+      excludeSemantics: true,
+      label: [
+        'Page ${index + 1}',
+        if (isCurrent) 'open now',
+        if (isBookmarked) 'bookmarked',
+      ].join(', '),
+      onTap: () => Navigator.of(context).pop(index),
+      child: tile,
     );
   }
 }
