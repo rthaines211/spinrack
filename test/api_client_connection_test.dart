@@ -1,3 +1,5 @@
+import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/providers/providers.dart';
 import 'dart:async';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
@@ -68,6 +70,44 @@ void main() {
       await client.checkConnection();
       expect(seen.headers['Authorization'], 'Basic abc');
       expect(seen.headers['X-Device-ID'], 'dev1');
+    });
+
+    test('says which device it is to LCS, and to no other server', () {
+      ApiClient to(SourceType type) => clientFor(
+          ServerSource(
+              id: 's',
+              name: 's',
+              type: type,
+              baseUrl: 'http://localhost:8080',
+              authType: AuthType.none),
+          deviceId: 'dev1');
+      expect(to(SourceType.custom).deviceName, anyOf('iPad', 'iPhone'));
+      expect(to(SourceType.komga).deviceName, isNull);
+      expect(to(SourceType.kavita).deviceName, isNull);
+      expect(to(SourceType.opds).deviceName, isNull);
+    });
+
+    test('fetchSeenDevices sends the name and reads the list', () async {
+      late http.BaseRequest seen;
+      final client = ApiClient(
+        baseUrl: 'http://localhost:8080',
+        deviceId: 'dev1',
+        deviceName: 'iPad',
+        httpClient: MockClient((r) async {
+          seen = r;
+          return http.Response(
+              '{"devices":[{"id":"a","name":"Dart/3.11","user_agent":"Dart/3.11",'
+              '"ip":"192.168.1.9","first_seen":"2026-12-31T08:00:00-05:00",'
+              '"last_seen":"2026-12-31T08:15:00.123-05:00"}]}',
+              200);
+        }),
+      );
+      final d = (await client.fetchSeenDevices()).single;
+      expect(seen.url.path, '/devices/seen');
+      expect(seen.headers['X-Device-Name'], 'iPad');
+      expect(d.lastSeen.toUtc(), DateTime.utc(2026, 12, 31, 13, 15, 0, 123));
+      expect(d.shownName, 'SpinRack');
+      expect(d.isSpinRack, isTrue);
     });
 
     test('401 counts as server reached', () async {

@@ -1,3 +1,6 @@
+import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/services/api_client.dart';
+import 'package:comic_reader_app/models/seen_device.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -47,6 +50,13 @@ class _SlowMacServer extends FakeMacServer {
 
 const _comics = MacFolder(path: '/tmp/lib', online: true, hasComics: true);
 const _empty = MacFolder(path: '/tmp/empty', online: true, hasComics: false);
+
+class _Api extends ApiClient {
+  _Api() : super(baseUrl: 'http://t', deviceId: 'mac');
+  List<SeenDevice> devices = [];
+  @override
+  Future<List<SeenDevice>> fetchSeenDevices() async => devices;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -123,10 +133,12 @@ void main() {
   group('steps', () {
     late StreamController<List<Series>> library;
     late _FakeSync sync;
+    late _Api api;
     var urls = <String>[];
     setUp(() {
       library = StreamController<List<Series>>.broadcast();
       sync = _FakeSync();
+      api = _Api();
       urls = [];
     });
     tearDown(() => library.close());
@@ -144,6 +156,7 @@ void main() {
           macServerClientProvider.overrideWithValue(fake),
           libraryProvider.overrideWith((ref) => library.stream),
           syncEngineProvider.overrideWithValue(sync),
+          apiClientProvider.overrideWithValue(api),
           issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
           activeSourceProvider.overrideWithValue(const ServerSource(
             id: 'mac',
@@ -362,6 +375,33 @@ void main() {
       await t.tap(find.text('Show'));
       await t.pump();
       expect(find.text('secret-pw'), findsOneWidget);
+    });
+
+    testWidgets('ipad step turns to Connected once a device is in', (t) async {
+      urls = ['http://192.168.1.20:18081'];
+      final fake = await pump(t, [_comics]);
+      // From an earlier setup: it may not get in any more.
+      api.devices = [
+        SeenDevice(
+            id: 'a',
+            name: 'iPad',
+            lastSeen: DateTime.now().subtract(const Duration(days: 3))),
+      ];
+      await toIpad(t, fake);
+      expect(find.text('Read on your iPad'), findsOneWidget);
+      expect(find.text('Connected'), findsNothing);
+
+      api.devices = [
+        SeenDevice(id: 'a', name: 'iPad', lastSeen: DateTime.now()),
+      ];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('Connected'), findsOneWidget);
+      expect(find.textContaining('Your iPad can read'), findsOneWidget);
+      expect(find.text('iPad  Connected just now'), findsOneWidget);
+      expect(find.text('Read on your iPad'), findsNothing);
+      expect(find.text(scanCodeSteps), findsOneWidget); // for another device
+      expect(continueButton(t).onPressed, isNotNull);
     });
 
     testWidgets('ipad step offers SpinRack to someone who lacks it', (t) async {

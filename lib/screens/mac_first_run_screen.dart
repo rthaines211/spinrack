@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,7 @@ import '../config/comic_style.dart';
 import '../config/flavor.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
+import '../providers/connected_devices_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -380,27 +382,47 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
   }
 }
 
-class _IpadStep extends ConsumerWidget {
+class _IpadStep extends ConsumerStatefulWidget {
   final Color accent;
   final VoidCallback onContinue;
   const _IpadStep({required this.accent, required this.onContinue});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_IpadStep> createState() => _IpadStepState();
+}
+
+class _IpadStepState extends ConsumerState<_IpadStep> {
+  /// A device seen since just before this step opened is connected now; one
+  /// from an earlier setup may not get in any more.
+  final _since = clock.now().subtract(const Duration(minutes: 5));
+
+  @override
+  Widget build(BuildContext context) {
     final s = ref.watch(macServerProvider);
+    final device = ref
+        .watch(connectedDevicesProvider)
+        ?.where((d) => d.lastSeen.isAfter(_since))
+        .firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const FirstRunHeading('Read on your iPad', scanCodeSteps),
+        if (device == null)
+          const FirstRunHeading('Read on your iPad', scanCodeSteps)
+        else
+          FirstRunHeading(
+              'Connected',
+              '${device.named ? 'Your ${device.shownName}' : 'SpinRack'} can '
+                  'read the comics on this Mac. Continue, or connect another '
+                  'device.'),
         Expanded(
           child: SingleChildScrollView(
             child: s == null
                 ? const SizedBox.shrink()
-                : ConnectDevice(status: s, steps: false),
+                : ConnectDevice(status: s, steps: device != null),
           ),
         ),
         const SizedBox(height: 12),
-        _continue(accent, onContinue),
+        _continue(widget.accent, widget.onContinue),
       ],
     );
   }

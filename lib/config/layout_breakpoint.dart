@@ -60,6 +60,14 @@ class LayoutBreakpoint {
     return isTabletDevice ? tablet : phone;
   }
 
+  /// This device's name in LCS's list of connected devices: what it is, never
+  /// the name its owner gave it.
+  static String get deviceName => isMac
+      ? 'Mac'
+      : isAndroid
+          ? 'Android $deviceNoun'
+          : deviceNoun;
+
   /// Whether the screen in use is a tablet's, however wide the app's window.
   static bool get isTabletDevice {
     final views = PlatformDispatcher.instance.views;

@@ -16,6 +16,7 @@ import '../models/smart_filter.dart';
 import '../models/reading_session.dart';
 import '../models/stats_summary.dart';
 import '../models/scan_status.dart';
+import '../models/seen_device.dart';
 import '../models/sync_response.dart';
 import '../models/review_item.dart';
 import '../models/reading_queue.dart';
@@ -40,6 +41,9 @@ class ApiException implements Exception {
 class ApiClient {
   final String baseUrl;
   final String deviceId;
+
+  /// What LCS calls this device where it lists the ones connected ("iPad").
+  final String? deviceName;
   final http.Client _httpClient;
   final RequestOutcomeCallback? onRequestOutcome;
 
@@ -49,6 +53,7 @@ class ApiClient {
   ApiClient({
     required this.baseUrl,
     required this.deviceId,
+    this.deviceName,
     http.Client? httpClient,
     this.onRequestOutcome,
     this.authHeaders = const {},
@@ -57,6 +62,7 @@ class ApiClient {
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         'X-Device-ID': deviceId,
+        'X-Device-Name': ?deviceName,
         ...authHeaders,
       };
 
@@ -65,14 +71,17 @@ class ApiClient {
     required String path,
     Object? body,
     Duration timeout = const Duration(seconds: 30),
+    bool quiet = false,
   }) async {
     final uri = Uri.parse('$baseUrl$path');
     final stopwatch = Stopwatch()..start();
-    AppLogger.instance.http(
-      level: LogLevel.debug,
-      message: '$method start',
-      context: {'method': method, 'url': uri.toString()},
-    );
+    if (!quiet) {
+      AppLogger.instance.http(
+        level: LogLevel.debug,
+        message: '$method start',
+        context: {'method': method, 'url': uri.toString()},
+      );
+    }
     try {
       late http.Response response;
       switch (method) {
@@ -116,17 +125,19 @@ class ApiClient {
       }
       stopwatch.stop();
       final ok = response.statusCode >= 200 && response.statusCode < 300;
-      AppLogger.instance.http(
-        level: ok ? LogLevel.info : LogLevel.warn,
-        message: '$method ${response.statusCode}',
-        context: {
-          'method': method,
-          'url': uri.toString(),
-          'status': response.statusCode,
-          'durationMs': stopwatch.elapsedMilliseconds,
-          if (!ok) 'body': _truncate(response.body, 500),
-        },
-      );
+      if (!ok || !quiet) {
+        AppLogger.instance.http(
+          level: ok ? LogLevel.info : LogLevel.warn,
+          message: '$method ${response.statusCode}',
+          context: {
+            'method': method,
+            'url': uri.toString(),
+            'status': response.statusCode,
+            'durationMs': stopwatch.elapsedMilliseconds,
+            if (!ok) 'body': _truncate(response.body, 500),
+          },
+        );
+      }
       _safeFireOutcome(true);
       return response;
     } catch (e) {
@@ -457,6 +468,23 @@ class ApiClient {
       throw ApiException(response.statusCode, response.body);
     }
     return true;
+  }
+
+  /// Devices that have signed in to this LCS, last seen first. Asked every few
+  /// seconds while a page shows them, so a good answer isn't logged.
+  Future<List<SeenDevice>> fetchSeenDevices() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/devices/seen',
+        timeout: const Duration(seconds: 10),
+        quiet: true);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    return [
+      for (final d in (jsonDecode(response.body) as Map)['devices'] as List)
+        SeenDevice.fromJson(d as Map<String, dynamic>),
+    ];
   }
 
   Future<ScanStatus> getScanStatus() async {

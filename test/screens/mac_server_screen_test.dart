@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/config/server_url.dart';
 import 'package:comic_reader_app/models/scan_status.dart';
+import 'package:comic_reader_app/models/seen_device.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
@@ -101,6 +102,15 @@ class _Api extends ApiClient {
 
   /// Holds a started scan open.
   bool busy = false;
+  List<SeenDevice> devices = [];
+  int asked = 0;
+  @override
+  Future<List<SeenDevice>> fetchSeenDevices() async {
+    asked++;
+    if (fail) throw ApiException(500, 'no');
+    return devices;
+  }
+
   @override
   Future<ScanStatus> getScanStatus() async {
     if (fail) throw ApiException(500, 'no');
@@ -401,6 +411,91 @@ void main() {
       expect(find.text('Show Code'), findsOneWidget);
     });
 
+    SeenDevice device(String id, DateTime at, [String name = 'iPad']) =>
+        SeenDevice(id: id, name: name, lastSeen: at, userAgent: 'Dart/3.11');
+
+    testWidgets('a device that connects shows by name, and the code hides',
+        (t) async {
+      final api = _Api();
+      await _pump(t, _status(), api: api);
+      expect(find.textContaining('Connected just now'), findsNothing);
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      await t.pump();
+      expect(find.byType(Image), findsOneWidget);
+
+      api.devices = [device('a', clock.now())];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('iPad  Connected just now'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('Show Code'), findsOneWidget);
+
+      // The same device again leaves a code shown for the next one up.
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      api.devices = [device('a', clock.now())];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('Hide Code'), findsOneWidget);
+
+      // A failed answer takes nothing away.
+      api.fail = true;
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('iPad  Connected just now'), findsOneWidget);
+    });
+
+    testWidgets('only SpinRacks of the last month are listed, three at most',
+        (t) async {
+      final now = DateTime(2026, 12, 31, 15);
+      await withClock(Clock.fixed(now), () async {
+        final api = _Api()
+          ..devices = [
+            device('ua:123', now, 'Safari'),
+            device('claude-lcs', now, 'Claude (LCS)'),
+            device('old-app', now, 'Dart/3.11'),
+            device('b', DateTime(2026, 12, 31, 9, 5), 'iPhone'),
+            device('c', DateTime(2026, 12, 22)),
+            device('d', DateTime(2026, 12, 21), 'iPad mini'),
+            device('gone', DateTime(2026, 11, 1), 'Gone'),
+          ];
+        // This window's own requests are on the list too.
+        await _pump(t, _status(), api: api, saved: {'device_id': 'own'});
+        api.devices = [device('own', now, 'Mac'), ...api.devices];
+        await t.pump(ConnectDevice.askEvery);
+        await t.pump();
+        expect(find.text('SpinRack  Connected just now'), findsOneWidget);
+        expect(find.text('iPhone  Last connected 9:05 AM'), findsOneWidget);
+        expect(find.text('iPad  Last connected Dec 22'), findsOneWidget);
+        expect(find.text('and 1 more'), findsOneWidget);
+        for (final no in ['Safari', 'Claude', 'Mac ', 'Gone', 'iPad mini']) {
+          expect(find.textContaining('$no  '), findsNothing, reason: no);
+        }
+      });
+    });
+
+    testWidgets('nobody asks while the server is off or the page is hidden',
+        (t) async {
+      final off = _Api();
+      await _pump(t, _status(state: 'stopped'), api: off);
+      await t.pump(ConnectDevice.askEvery);
+      expect(off.asked, 0);
+      await t.pumpWidget(const SizedBox());
+
+      final api = _Api();
+      await _pump(t, _status(), api: api);
+      expect(api.asked, 1);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await t.pump(ConnectDevice.askEvery);
+      expect(api.asked, 1);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(ConnectDevice.askEvery);
+      expect(api.asked, 2);
+    });
+
     testWidgets('the typed password has its own Show', (t) async {
       await _pump(t, _status());
       await t.tap(find.text('Show'));
@@ -436,7 +531,14 @@ void main() {
       await t.pump();
       await t.pump();
       // One code on screen, and it isn't the one with the password.
-      expect(codes(mac).last, 'qr https://apps.apple.com/app/id6831270255');
+      expect(codes(mac).last, 'qr $spinRackStoreUrl');
+      final link = Uri.parse(spinRackStoreUrl);
+      expect(link.path, '/app/id6831270255');
+      expect(link.queryParameters, {
+        if (appStoreProviderToken != '') 'pt': appStoreProviderToken,
+        'ct': 'lcs-mac',
+        'mt': '8',
+      });
       expect(find.byType(Image), findsOneWidget);
       expect(find.bySemanticsLabel('QR code for SpinRack in the App Store'),
           findsOneWidget);
