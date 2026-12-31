@@ -19,6 +19,10 @@ class ReviewItem {
   /// with others. False from a server that doesn't say.
   final bool likely;
 
+  /// Why the server couldn't look it up, in words for a person; empty when it
+  /// could.
+  final String reason;
+
   const ReviewItem({
     required this.seriesId,
     required this.name,
@@ -33,6 +37,7 @@ class ReviewItem {
     required this.guessCoverUrl,
     this.candidates = const [],
     this.likely = false,
+    this.reason = '',
   });
 
   VolumeHit get guess => VolumeHit(
@@ -70,6 +75,7 @@ class ReviewItem {
             VolumeHit.fromJson(c as Map<String, dynamic>),
         ],
         likely: j['likely'] == true,
+        reason: j['reason'] as String? ?? '',
       );
 }
 

@@ -294,6 +294,44 @@ void main() {
       expect(find.byType(LicensePage), findsOneWidget);
     });
 
+    testWidgets('the menu bar panel opens places in the window', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      const channel = MethodChannel('app.spinrack/server');
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          macServerProvider.overrideWith(_NoStatus.new),
+          isCustomSourceProvider.overrideWithValue(true),
+          hiddenDestinationsProvider.overrideWithValue(const {}),
+        ],
+        child: MaterialApp(
+          navigatorKey: navigatorKey,
+          builder: (context, child) =>
+              MacMenus(useMenuBar: false, child: child!),
+          home: const Scaffold(body: Text('home')),
+        ),
+      ));
+      final c = ProviderScope.containerOf(t.element(find.text('home')));
+      Future<void> ask(Map<String, String> args) async {
+        await t.binding.defaultBinaryMessenger.handlePlatformMessage(
+            channel.name,
+            channel.codec.encodeMethodCall(MethodCall('open', args)),
+            (_) {});
+        await t.pumpAndSettle();
+      }
+
+      await ask({'place': 'settings'});
+      expect(find.byType(MacSettingsScreen), findsOneWidget);
+      // Over Settings, or a comic: the page asked for comes to the front.
+      await ask({'place': 'inbox'});
+      expect(find.byType(MacSettingsScreen), findsNothing);
+      expect(c.read(navigationProvider), NavDestination.review);
+      await ask({'place': 'series', 'id': 's1'});
+      expect(c.read(navigationProvider), NavDestination.library);
+      expect(c.read(desktopSeriesProvider), 's1');
+    });
+
     testWidgets('the Help menu opens its panels', (t) async {
       t.view.physicalSize = const Size(1280, 800);
       t.view.devicePixelRatio = 1.0;
