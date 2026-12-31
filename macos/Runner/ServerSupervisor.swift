@@ -18,7 +18,7 @@ final class ServerSupervisor {
     enum State: String { case stopped, starting, running, scanning, offline }
 
     /// Why comics can't be served.
-    enum Problem: String { case offline, port, crash, other }
+    enum Problem: String { case offline, port, crash, password, other }
 
     private(set) var state = State.stopped
     /// nil when all is well, when the user stopped the server or has no folders yet.
@@ -32,7 +32,7 @@ final class ServerSupervisor {
     var helperPID: pid_t? { proc?.processIdentifier }
 
     private let defaults: UserDefaults
-    private let helperURL: URL?
+    let helperURL: URL?
     private let keychainService: String
     private static let bookmarksKey = "folderBookmarks"
 
@@ -54,15 +54,20 @@ final class ServerSupervisor {
     private var checkGeneration = 0
 
     private var proc: Process?
+    private(set) var wantRunning = false
+    /// A backup is being put back: the server can't start meanwhile (LibraryBackup.swift).
+    var restoring = false
     /// Stopped helpers that are still there: one waiting for a drive that doesn't answer
     /// only ends when the drive lets go of it. No new one starts before that, because
     /// they hold the port and the library.
     private var leaving: [Process] = []
     private var waitingSince: Date?
     private var willTryAgain = false
-    private var wantRunning = false
     private var failures = 0
+    /// It failed five times in a row: it waits for someone to do something about it.
+    private var gaveUp: Bool { failures >= 5 && proc == nil }
     private(set) var startedAt = Date()
+    private var logStart: UInt64 = 0 // where this helper's lines begin in helper.log
     /// When the helper last stopped; nil until it has, since LCS opened.
     private(set) var stoppedAt: Date?
     private var scoped: [URL] = [] // security scope held while the helper runs
@@ -76,6 +81,7 @@ final class ServerSupervisor {
 
     private let readPassword: (String) -> (password: String?, status: OSStatus)
     private let writePassword: (_ password: String, _ service: String) -> Bool
+    private let replaceStored: (_ password: String, _ service: String) -> Bool
     private let drives: Drives
     private let isOldHelper: (pid_t) -> Bool
 
@@ -101,6 +107,8 @@ final class ServerSupervisor {
         var eject = 15.0         // an eject that hasn't happened by then isn't going to
         var poll = 5.0
         var frozenPolls = 8      // unanswered in a row
+        var retry = 1.0          // times `backoff`
+        var restore = 30.0       // a stopped helper that is still there then holds up a restore
     }
     var patience = Patience()
 
@@ -126,7 +134,8 @@ final class ServerSupervisor {
     init(support: URL, defaults: UserDefaults, helperURL: URL?, keychainService: String = Keychain.service,
          drives: Drives = Drives(), isOldHelper: ((pid_t) -> Bool)? = nil,
          readPassword: @escaping (String) -> (password: String?, status: OSStatus) = { Keychain.read(service: $0) },
-         writePassword: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.setPassword($0, service: $1) }) {
+         writePassword: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.setPassword($0, service: $1) },
+         replaceStored: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.replacePassword($0, service: $1) }) {
         self.drives = drives
         self.isOldHelper = isOldHelper ?? { Self.isOrphan($0, named: helperURL?.lastPathComponent ?? "") }
         self.support = support
@@ -135,6 +144,7 @@ final class ServerSupervisor {
         self.keychainService = keychainService
         self.readPassword = readPassword
         self.writePassword = writePassword
+        self.replaceStored = replaceStored
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         password = readPassword(keychainService).password
         look()
@@ -152,6 +162,15 @@ final class ServerSupervisor {
         on(NSWorkspace.didWakeNotification) { s, _ in s.woke() }
         // willUnmount alone isn't promised to come in time; this is asked, and waited for.
         ejectWatch = EjectWatch { [weak self] vol in MainActor.assumeIsolated { self?.volumeLeaving(vol) } }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.cameBack() } }
+    }
+
+    /// Back from System Settings, maybe: what was refused there may be allowed now.
+    private func cameBack() {
+        for (path, c) in checks where c.denied != nil { check(path) }
+        changed() // the login item is asked for in status()
     }
 
     /// The port saved in settings; takes effect on the next start.
@@ -174,6 +193,7 @@ final class ServerSupervisor {
             "port": port,
             "activePort": activePort ?? port,
             "password": password ?? "",
+            "guestPassword": guestPassword ?? "",
             "urls": urls,
             "networks": networks.map { n -> [String: Any] in
                 ["id": n.id, "name": n.name, "url": n.url, "vpn": n.vpn, "used": n.url == urls.first]
@@ -188,13 +208,17 @@ final class ServerSupervisor {
                         // Unknown until the background check is done: never stat a share here.
                         "writable": c?.writable ?? true,
                         "hasComics": c.map { $0.hasComics as Any } ?? NSNull(),
-                        "loose": c?.loose ?? false]
+                        "loose": c?.loose ?? false,
+                        "denied": c?.denied.map { $0 as Any } ?? NSNull()]
             },
             "scanned": scanned,
             "total": total,
             "launchAtLogin": SMAppService.mainApp.status == .enabled,
+            "loginNeedsApproval": loginNeedsApproval,
+            "settingsAside": defaults.string(forKey: Self.settingsAsideKey).map { $0 as Any } ?? NSNull(),
             "suggestedPort": suggestedPort.map { $0 as Any } ?? NSNull(),
             "problem": problem.map { $0.rawValue as Any } ?? NSNull(),
+            "gaveUp": problem == .crash && gaveUp,
             "matchingData": matchingData.map { $0 as Any } ?? NSNull(),
             "frozeAt": frozeAt.map { Int($0.timeIntervalSince1970 * 1000) as Any } ?? NSNull(),
         ]
@@ -330,8 +354,28 @@ final class ServerSupervisor {
 
     func setLaunchAtLogin(_ on: Bool) throws {
         defer { changed() }
-        try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+        loginRefused = false
+        do {
+            try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+        } catch {
+            if on {
+                // Turned off in System Settings before: only the user can turn it on again, there.
+                loginRefused = SMAppService.mainApp.status == .requiresApproval
+                    || (error as NSError).code == Int(kSMErrorLaunchDeniedByUser)
+                if loginRefused { return note("starting at login waits for approval in System Settings") }
+            } else if SMAppService.mainApp.status != .enabled {
+                return // it wasn't on
+            }
+            throw error
+        }
     }
+
+    /// Asked for, and macOS waits for the user to allow it in System Settings.
+    private var loginNeedsApproval: Bool {
+        let s = SMAppService.mainApp.status
+        return s == .requiresApproval || (loginRefused && s != .enabled)
+    }
+    private var loginRefused = false
 
     /// The first password. The helper gets it this session also when the save fails; that is
     /// logged, so a password that changes on the next launch can be traced.
@@ -340,6 +384,21 @@ final class ServerSupervisor {
         if !writePassword(s, keychainService) {
             note("could not save the server password to the keychain")
         }
+    }
+
+    /// A new password in place of one the keychain won't give. Only then: it locks out every
+    /// device. False if the keychain didn't take it.
+    func replacePassword() -> Bool {
+        guard problem == .password else { return false }
+        let new = Keychain.newPassword()
+        guard replaceStored(new, keychainService) else {
+            note("could not replace the server password in the keychain")
+            return false
+        }
+        note("a new server password replaced the one the keychain wouldn't give")
+        password = new
+        restart()
+        return true
     }
 
     /// False if the keychain refused the write; the helper isn't restarted then.
@@ -354,6 +413,23 @@ final class ServerSupervisor {
         return true
     }
 
+    /// What guests sign in with: it reads and changes nothing. nil when there are none.
+    private(set) lazy var guestPassword: String? =
+        Keychain.password(service: keychainService, account: Keychain.guestAccount).flatMap { $0.isEmpty ? nil : $0 }
+
+    /// Empty turns it off. False if the keychain refused; nothing changes then.
+    @discardableResult
+    func setGuestPassword(_ s: String) -> Bool {
+        guard s.isEmpty || s != password else { return false } // guests could change everything
+        guard Keychain.setPassword(s, service: keychainService, account: Keychain.guestAccount) else {
+            note("could not save the guest password to the keychain")
+            return false
+        }
+        guestPassword = s.isEmpty ? nil : s
+        settingChanged()
+        return true
+    }
+
     func hasComicVineKey() -> Bool { comicVineKey() != nil }
 
     private func comicVineKey() -> String? {
@@ -362,7 +438,7 @@ final class ServerSupervisor {
 
     // MARK: matching data
 
-    private var configURL: URL { support.appendingPathComponent("config.yaml") }
+    var configURL: URL { support.appendingPathComponent("config.yaml") }
     private static let matchingKey = "localcv_db_path"
 
     /// The server's own setting in config.yaml, so a path added by hand counts too.
@@ -384,6 +460,31 @@ final class ServerSupervisor {
         try text.write(to: configURL, atomically: true, encoding: .utf8)
         note(url.map { "matching data: \($0.path)" } ?? "matching data removed")
         settingChanged()
+    }
+
+    private static let settingsAsideKey = "settingsAside"
+
+    /// config.yaml as it is. One that is there and can't be read is put aside, not written
+    /// over: the matching data and the scan times in it can't be had any other way.
+    private func settingsFile() throws -> Data {
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: configURL.path) else { return Data() }
+        if let data = try? Data(contentsOf: configURL) { return data }
+        let aside = Self.asideName(at: Date())
+        try fm.moveItem(at: configURL, to: support.appendingPathComponent(aside))
+        defaults.set(aside, forKey: Self.settingsAsideKey)
+        note("config.yaml can't be read: kept as \(aside), starting with new settings")
+        return Data()
+    }
+
+    nonisolated static func asideName(at date: Date) -> String {
+        "config-unreadable-\(date.ISO8601Format().replacingOccurrences(of: ":", with: "-")).yaml"
+    }
+
+    /// The person has seen that the settings file was put aside. The file stays.
+    func forgetSettingsAside() {
+        defaults.removeObject(forKey: Self.settingsAsideKey)
+        changed()
     }
 
     // MARK: diagnostics
@@ -410,7 +511,7 @@ final class ServerSupervisor {
             if !f.online, let why = why(f) { flags.append(why) }
             if let c = checks[f.path] {
                 flags.append(c.writable ? "writable" : "read-only")
-                flags.append(c.hasComics ? "has comics" : "no comics")
+                flags.append(c.denied.map { "can't be read: \($0)" } ?? (c.hasComics ? "has comics" : "no comics"))
             }
             lines.append("  \(f.path) (\(flags.joined(separator: ", ")))")
         }
@@ -419,7 +520,7 @@ final class ServerSupervisor {
         lines += log.split(separator: "\n").suffix(200).map(String.init)
         let config = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         let reading = Keychain.readSilently(service: keychainService, account: Keychain.readingAccount).password
-        let secrets = [password, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
+        let secrets = [password, guestPassword, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
         return Self.redact(lines.joined(separator: "\n"), secrets: secrets)
     }
 
@@ -462,16 +563,18 @@ final class ServerSupervisor {
 
     /// Starts a background check for every online folder not checked yet.
     private func checkFolders() {
+        for f in folders where f.online && checks[f.path] == nil { check(f.path) }
+    }
+
+    private func check(_ path: String) {
+        guard !checking.contains(path) else { return }
+        checking.insert(path)
         let gen = checkGeneration
-        for f in folders where f.online && checks[f.path] == nil && !checking.contains(f.path) {
-            checking.insert(f.path)
-            let path = f.path
-            let stop = StopFlag()
-            checkStops[path] = stop
-            // Its own thread: one that waits for a drive would hold up everybody else's work.
-            Asking { ServerSupervisor.checkFolder(URL(fileURLWithPath: path), stop: stop) }
-                .then { [weak self] r in MainActor.assumeIsolated { self?.checked(path, r, gen) } }
-        }
+        let stop = StopFlag()
+        checkStops[path] = stop
+        // Its own thread: one that waits for a drive would hold up everybody else's work.
+        Asking { ServerSupervisor.checkFolder(URL(fileURLWithPath: path), stop: stop) }
+            .then { [weak self] r in MainActor.assumeIsolated { self?.checked(path, r, gen) } }
     }
 
     private func checked(_ path: String, _ r: FolderCheck, _ gen: Int) {
@@ -494,9 +597,25 @@ final class ServerSupervisor {
         let writable, hasComics: Bool
         /// Comics lie in it and it has no folders: maybe one series, not a library.
         let loose: Bool
+        /// Who doesn't let LCS read it: see `refusal`.
+        var denied: String?
+    }
+
+    /// Why a folder that is there can't be read: "privacy" is macOS asking the user first
+    /// (Files & Folders in System Settings), "permissions" the folder's own. nil: it can be,
+    /// or something else is wrong. Waits while macOS shows its question.
+    nonisolated static func refusal(_ path: String) -> String? {
+        func why(_ code: Int32) -> String? { code == EPERM ? "privacy" : code == EACCES ? "permissions" : nil }
+        guard let d = opendir(path) else { return why(errno) }
+        defer { closedir(d) }
+        errno = 0
+        return readdir(d) == nil ? why(errno) : nil
     }
 
     nonisolated static func checkFolder(_ url: URL, stop: StopFlag = StopFlag()) -> FolderCheck {
+        if let denied = refusal(url.path) {
+            return FolderCheck(writable: true, hasComics: false, loose: false, denied: denied)
+        }
         let readOnly = (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
         return FolderCheck(writable: FileManager.default.isWritableFile(atPath: url.path) && !readOnly,
                            hasComics: folderHasComics(url, stop: stop), loose: folderIsLoose(url))
@@ -546,7 +665,7 @@ final class ServerSupervisor {
     /// The rest of `launch`, once the folders have been looked at.
     private func launchLooked() {
         defer { changed() }
-        guard proc == nil, wantRunning else { return }
+        guard proc == nil, wantRunning, !restoring else { return }
         suggestedPort = nil
         if problem != .crash { problem = nil }
         servedOnline = folders.map(\.online)
@@ -579,7 +698,7 @@ final class ServerSupervisor {
             return
         }
         guard let exe = helperURL else {
-            state = .stopped; detail = "Helper missing from the app bundle."; problem = .other; return
+            state = .stopped; detail = "A part of LCS is missing. Download LCS again."; problem = .other; return
         }
         if password == nil {
             // Only a missing item gets a new password: replacing one we merely couldn't
@@ -590,8 +709,8 @@ final class ServerSupervisor {
             } else if r.status == errSecSuccess, let p = r.password {
                 password = p
             } else {
-                state = .stopped; detail = "Can't read the server password from the keychain."
-                problem = .other
+                state = .stopped; detail = "Your Mac's keychain won't give LCS the server's password."
+                problem = .password
                 note("not starting: keychain read failed (\(r.status))")
                 return
             }
@@ -608,8 +727,7 @@ final class ServerSupervisor {
             }
             // Only the keys the app owns are set; anything the status page saved stays.
             let cfg = configURL
-            let existing = FileManager.default.fileExists(atPath: cfg.path) ? try Data(contentsOf: cfg) : Data()
-            try Self.mergeConfig(existing, setting: [
+            try Self.mergeConfig(try settingsFile(), setting: [
                 ("port", "\(p)"),
                 ("db_path", "\"\(support.appendingPathComponent("gutter.db").path)\""),
                 ("writeback_disabled", "true"),
@@ -622,6 +740,7 @@ final class ServerSupervisor {
             pr.environment = helperEnvironment()
             rotateLog()
             let log = try openLog()
+            logStart = (try? log.seekToEnd()) ?? 0
             pr.standardOutput = log
             pr.standardError = log
             pr.terminationHandler = { [weak self] done in Task { @MainActor in self?.exited(done) } }
@@ -655,6 +774,8 @@ final class ServerSupervisor {
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GUTTER_") }
         env["GUTTER_PASSWORD"] = password ?? ""
         if let k = comicVineKey() { env["GUTTER_COMICVINE_KEY"] = k }
+        if let g = guestPassword { env["GUTTER_GUEST_PASSWORD"] = g }
+        env["LCS_APP"] = "1" // no settings site in the browser: this app has all of it
         return env
     }
 
@@ -665,19 +786,27 @@ final class ServerSupervisor {
         releaseScope()
         stoppedAt = Date()
         note("helper exited with status \(p.terminationStatus)")
-        failed("Server exited (\(p.terminationStatus))")
+        let why = StopReason.text(log: StopReason.tail(of: logURL, from: logStart),
+                                  signal: p.terminationReason == .uncaughtSignal ? p.terminationStatus : nil)
+        note("why: \(why)")
+        failed(why)
     }
 
     /// The helper ended by itself, or had to be ended: starts it again, later each time.
-    private func failed(_ what: String) {
+    private func failed(_ why: String) {
         state = .stopped
         defer { changed() }
         guard wantRunning else { return }
         if Date().timeIntervalSince(startedAt) > 60 { failures = 0 }
         failures += 1
         problem = .crash
-        let delay = Self.backoff(failures: failures)
-        detail = "\(what); restarting in \(Int(delay))s. See logs."
+        guard !gaveUp else {
+            detail = "\(why) LCS tried five times and has stopped trying."
+            note("not trying again: five failures in a row")
+            return
+        }
+        let delay = Self.backoff(failures: failures) * patience.retry
+        detail = "\(why) LCS tries again in \(Int(delay)) seconds."
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.launch() }
     }
 
@@ -720,10 +849,7 @@ final class ServerSupervisor {
     /// crashed left behind, which ends within two seconds of it. When not, this tries again
     /// until they have.
     private func oldHelpersGone() -> Bool {
-        leaving.removeAll { !$0.isRunning }
-        let old = (try? String(contentsOf: pidURL, encoding: .utf8))
-            .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        guard !leaving.isEmpty || old.map(isOldHelper) == true else {
+        guard oldHelperLeft() else {
             waitingSince = nil
             return true
         }
@@ -742,6 +868,13 @@ final class ServerSupervisor {
             }
         }
         return false
+    }
+
+    func oldHelperLeft() -> Bool {
+        leaving.removeAll { !$0.isRunning }
+        let old = (try? String(contentsOf: pidURL, encoding: .utf8))
+            .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return !leaving.isEmpty || old.map(isOldHelper) == true
     }
 
     /// A process of this name whose parent is gone.
@@ -1202,7 +1335,7 @@ final class ServerSupervisor {
         frozeAt = Date()
         stoppedAt = Date()
         killHelper()
-        failed("The server stopped answering")
+        failed("The server stopped answering.")
     }
 
     /// The user has seen that the server was started again.
@@ -1291,14 +1424,14 @@ final class ServerSupervisor {
     }
 
     /// helper.log gets the helper's stdout/stderr plus "[app]" lifecycle lines.
-    private func openLog() throws -> FileHandle {
+    func openLog() throws -> FileHandle {
         // O_APPEND: the helper and the app both write here; plain offsets would clobber each other.
         let fd = open(logURL.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
-    private func note(_ s: String) {
+    func note(_ s: String) {
         guard let h = try? openLog() else { return }
         h.write(Data("\(Date().ISO8601Format()) [app] \(s)\n".utf8))
         try? h.close()

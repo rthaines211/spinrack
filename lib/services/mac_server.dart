@@ -26,6 +26,11 @@ class MacFolder {
 
   /// Comics lie in it and it has no folders: maybe one series, not a library.
   final bool loose;
+
+  /// Who doesn't let LCS read it: 'privacy' (macOS asks the user first) or
+  /// 'permissions' (the folder's own). Null when it can be read, and until the
+  /// Mac has looked.
+  final String? denied;
   const MacFolder({
     required this.path,
     required this.online,
@@ -35,6 +40,7 @@ class MacFolder {
     this.connecting = false,
     this.why,
     this.loose = false,
+    this.denied,
   });
 
   /// The folder this one is in, or null where that is no place for a comics
@@ -78,6 +84,10 @@ class MacNetwork {
       this.used = false});
 }
 
+/// The pages of System Settings that LCS sends people to: Login Items, Files &
+/// Folders, and the firewall.
+enum MacSettingsPane { login, folders, firewall }
+
 /// The bundled server's state, as `ServerSupervisor.status()` reports it.
 class MacServerStatus {
   final String state;
@@ -87,16 +97,32 @@ class MacServerStatus {
   /// hasn't started).
   final int port;
   final String password;
+
+  /// The password that only reads, for guests; null when there is none.
+  final String? guestPassword;
   final List<String> urls;
   final List<MacNetwork> networks;
   final List<MacFolder> folders;
   final int scanned, total;
   final bool launchAtLogin;
+
+  /// Starting at login was asked for, and macOS waits for the user to allow it
+  /// in System Settings.
+  final bool loginNeedsApproval;
+
+  /// What the settings file is called now that LCS put it aside because it
+  /// couldn't be read; null once the user has seen that.
+  final String? settingsAside;
   final int? suggestedPort;
 
-  /// Why comics can't be served: 'offline', 'port', 'crash' or 'other'; null
+  /// Why comics can't be served: 'offline', 'port', 'crash',
+  /// 'password' (the keychain won't give it) or 'other'; null
   /// when they can, or when the user stopped the server.
   final String? problem;
+
+  /// The server failed to start five times in a row, and LCS stopped trying by
+  /// itself.
+  final bool gaveUp;
 
   /// The matching data file's path; null when matching is off.
   final String? matchingData;
@@ -113,14 +139,18 @@ class MacServerStatus {
     required this.detail,
     required this.port,
     required this.password,
+    this.guestPassword,
     required this.urls,
     this.networks = const [],
     required this.folders,
     required this.scanned,
     required this.total,
     required this.launchAtLogin,
+    this.loginNeedsApproval = false,
+    this.settingsAside,
     required this.suggestedPort,
     this.problem,
+    this.gaveUp = false,
     this.matchingData,
     this.frozeAt,
     this.listed = const [],
@@ -131,6 +161,10 @@ class MacServerStatus {
         detail: m['detail'] as String? ?? '',
         port: (m['activePort'] ?? m['port']) as int? ?? 8081,
         password: m['password'] as String? ?? '',
+        guestPassword: switch (m['guestPassword']) {
+          final String p when p.isNotEmpty => p,
+          _ => null,
+        },
         urls: [for (final u in m['urls'] as List? ?? const []) u as String],
         networks: [
           for (final n in m['networks'] as List? ?? const [])
@@ -153,13 +187,17 @@ class MacServerStatus {
               connecting: f['connecting'] as bool? ?? false,
               why: f['why'] as String?,
               loose: f['loose'] as bool? ?? false,
+              denied: f['denied'] as String?,
             ),
         ],
         scanned: m['scanned'] as int? ?? 0,
         total: m['total'] as int? ?? 0,
         launchAtLogin: m['launchAtLogin'] as bool? ?? false,
+        loginNeedsApproval: m['loginNeedsApproval'] as bool? ?? false,
+        settingsAside: m['settingsAside'] as String?,
         suggestedPort: m['suggestedPort'] as int?,
         problem: m['problem'] as String?,
+        gaveUp: m['gaveUp'] as bool? ?? false,
         matchingData: m['matchingData'] as String?,
         frozeAt: m['frozeAt'] == null
             ? null
@@ -318,6 +356,34 @@ class MacServer {
   Future<void> setPassword(String password) =>
       _channel.invokeMethod('setPassword', {'password': password});
 
+  /// The password that only reads; empty turns it off. Throws when it couldn't
+  /// be saved.
+  Future<void> setGuestPassword(String password) =>
+      _channel.invokeMethod('setGuestPassword', {'password': password});
+
+  /// Asks where in a file panel and saves a backup of the library there. What
+  /// happened, in words; null on Cancel. Throws a [PlatformException] with the
+  /// reason in words.
+  Future<String?> backUp() => _channel.invokeMethod<String>('backUp');
+
+  /// Asks which backup in a file panel and puts it in the library's place, which
+  /// the server keeps. [keepPlaces]: reading places newer than the backup's
+  /// stay. Answers as [backUp] does.
+  Future<String?> restoreBackup({required bool keepPlaces}) => _channel
+      .invokeMethod<String>('restoreBackup', {'keepPlaces': keepPlaces});
+
+  /// Makes a new password in place of one the keychain won't give, and starts
+  /// the server. Throws a [PlatformException] if the keychain refused.
+  Future<void> replacePassword() => _channel.invokeMethod('replacePassword');
+
+  /// The user has seen [MacServerStatus.settingsAside]. The file stays.
+  Future<void> forgetSettingsAside() =>
+      _channel.invokeMethod('forgetSettingsAside');
+
+  /// Opens a page of macOS's System Settings.
+  Future<void> openSettings(MacSettingsPane pane) =>
+      _channel.invokeMethod('openSettings', {'pane': pane.name});
+
   Future<void> setLaunchAtLogin(bool on) =>
       _channel.invokeMethod('setLaunchAtLogin', {'on': on});
   Future<void> showLogs() => _channel.invokeMethod('showLogs');
@@ -383,7 +449,8 @@ class MacServer {
   /// Quits LCS, which stops the server. While it serves, the Mac asks first.
   Future<void> quit() => _channel.invokeMethod('quit');
 
-  /// Opens an https URL in the browser (others are ignored).
+  /// Opens an https URL in the browser, or a mailto one in the mail app (others
+  /// are ignored).
   Future<void> openUrl(String url) =>
       _channel.invokeMethod('openUrl', {'url': url});
 }

@@ -1,6 +1,7 @@
 import AppKit
 import CoreImage
 import FlutterMacOS
+import ServiceManagement
 
 /// The `app.spinrack/server` channel: Dart calls into `ServerSupervisor`,
 /// every supervisor change is pushed back as `status`, and the menu bar panel's
@@ -18,7 +19,7 @@ final class ServerChannel {
         channel = FlutterMethodChannel(name: "app.spinrack/server", binaryMessenger: messenger)
         self.supervisor = supervisor
         supervisor.observe { [weak self] in
-            guard let self else { return }
+            guard let self, self.listening else { return }
             self.channel.invokeMethod("status", arguments: self.supervisor.status())
         }
         channel.setMethodCallHandler { [weak self] call, result in
@@ -70,6 +71,14 @@ final class ServerChannel {
         case "useNetwork":
             if let id = args["id"] as? String { supervisor.useNetwork(id) }
             result(nil)
+        case "setGuestPassword":
+            result(supervisor.setGuestPassword(args["password"] as? String ?? "")
+                ? nil
+                : FlutterError(code: "keychain", message: "could not save the guest password", details: nil))
+        case "backUp": answer(result, "backUp") { try await $0.backUpWithPanel() }
+        case "restoreBackup":
+            let keep = args["keepPlaces"] as? Bool ?? true
+            answer(result, "restoreBackup") { try await $0.restoreWithPanel(keepPlaces: keep) }
         case "useFolderAbove":
             do {
                 try supervisor.useFolderAbove(path: args["path"] as? String ?? "")
@@ -83,6 +92,14 @@ final class ServerChannel {
                 let report = ServerSupervisor.firewallReport(apps)
                 await MainActor.run { result(report) }
             }
+        case "replacePassword":
+            result(supervisor.replacePassword()
+                ? nil
+                : FlutterError(code: "keychain", message: "could not replace the password", details: nil))
+        case "forgetSettingsAside": supervisor.forgetSettingsAside(); result(nil)
+        case "openSettings":
+            Self.openSettings(args["pane"] as? String ?? "")
+            result(nil)
         case "setLaunchAtLogin":
             do {
                 try supervisor.setLaunchAtLogin(args["on"] as? Bool ?? false)
@@ -139,11 +156,21 @@ final class ServerChannel {
             // After the answer: the quit question runs its own loop.
             DispatchQueue.main.async { NSApp.terminate(nil) }
         case "openUrl":
-            if let s = args["url"] as? String, let u = URL(string: s), u.scheme == "https" {
+            if let s = args["url"] as? String, let u = URL(string: s), ["https", "mailto"].contains(u.scheme) {
                 NSWorkspace.shared.open(u)
             }
             result(nil)
         default: result(FlutterMethodNotImplemented)
+        }
+    }
+
+    /// Runs `work` and answers with what it says, or with a FlutterError that says why not.
+    private func answer(_ result: @escaping FlutterResult, _ code: String,
+                        _ work: @escaping @MainActor (ServerSupervisor) async throws -> String?) {
+        Task { @MainActor [supervisor] in
+            do { result(try await work(supervisor)) } catch {
+                result(FlutterError(code: code, message: error.localizedDescription, details: nil))
+            }
         }
     }
 
@@ -164,6 +191,20 @@ final class ServerChannel {
             fail("noClaude", "Claude isn't installed.")
         } catch {
             fail("extension", "Couldn't make the Claude extension file.")
+        }
+    }
+
+    /// One of macOS's own settings pages. An address macOS doesn't know opens the page above
+    /// it, or System Settings.
+    private static func openSettings(_ pane: String) {
+        switch pane {
+        case "login": SMAppService.openSystemSettingsLoginItems()
+        case "folders": open("com.apple.preference.security?Privacy_FilesAndFolders")
+        case "firewall": open("com.apple.Network-Settings.extension?Firewall")
+        default: break
+        }
+        func open(_ page: String) {
+            if let u = URL(string: "x-apple.systempreferences:\(page)") { NSWorkspace.shared.open(u) }
         }
     }
 

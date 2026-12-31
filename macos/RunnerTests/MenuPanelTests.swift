@@ -123,8 +123,12 @@ final class MenuPanelTests: XCTestCase {
     func testCrashAndOtherStopsLeadToTheLogs() {
         let crash = status(["state": "stopped", "problem": "crash", "detail": "Server exited (1); restarting in 2s. See logs."])
         XCTAssertEqual(crash.warnings(series: [:]).map(\.button?.action), [.showLogs])
+        let gaveUp = status(["state": "stopped", "problem": "crash", "gaveUp": true, "detail": "Server exited (1)."])
+        XCTAssertEqual(gaveUp.warnings(series: [:]).map(\.button?.action), [.openServer], "not: it starts again by itself")
         let other = status(["state": "stopped", "problem": "other", "detail": "Can't read the server password from the keychain."])
         XCTAssertEqual(other.warnings(series: [:]).map(\.line), ["Can't read the server password from the keychain."])
+        let keychain = status(["state": "stopped", "problem": "password", "detail": "x"])
+        XCTAssertEqual(keychain.warnings(series: [:]).map(\.button?.action), [.openServer], "a new password is made there")
     }
 
     // MARK: devices

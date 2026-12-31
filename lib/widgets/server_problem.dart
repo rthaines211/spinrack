@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_theme.dart';
@@ -11,6 +12,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scan_status_provider.dart';
+import '../screens/mac_settings_screen.dart' show askRestore;
 import '../services/mac_server.dart';
 import 'comicvine_key_dialog.dart';
 import 'connect_device.dart';
@@ -21,6 +23,12 @@ enum ServerProblemKind {
   offline,
   port,
   crash,
+  gaveUp,
+  privacy,
+  permissions,
+  password,
+  firewall,
+  settings,
   other,
   froze,
   repaired,
@@ -38,14 +46,39 @@ class ServerProblem {
   final int? suggestedPort;
   final String? noticeId;
 
+  /// The folder it is about, for the button.
+  final String? path;
+
   /// The offline folder.
   final MacFolder? folder;
 
   /// When it happened, said after [line].
   final DateTime? at;
   const ServerProblem(this.kind, this.title,
-      {this.line, this.suggestedPort, this.noticeId, this.folder, this.at});
+      {this.line,
+      this.suggestedPort,
+      this.noticeId,
+      this.path,
+      this.folder,
+      this.at});
 }
+
+/// Why LCS can't read a comics folder that is there, and who can change that.
+/// Null when it can.
+ServerProblem? folderDenied(MacFolder f) => switch (f.denied) {
+      null => null,
+      'permissions' => ServerProblem(ServerProblemKind.permissions,
+          "Your Mac account isn't allowed to read ${f.path}",
+          line: 'In Finder, select the folder, choose File → Get Info, and give '
+              'yourself Read & Write under Sharing & Permissions.',
+          path: f.path),
+      _ => ServerProblem(ServerProblemKind.privacy,
+          "macOS isn't letting LCS read ${f.path}",
+          line: 'In System Settings, open Privacy & Security → Files & Folders '
+              'and turn on every switch under LCS. If macOS then asks to '
+              'reopen LCS, choose that.',
+          path: f.path),
+    };
 
 /// Why [f] is offline and what to do about it.
 String offlineAdvice(MacFolder f) => switch (f.why) {
@@ -66,7 +99,7 @@ String offlineAdvice(MacFolder f) => switch (f.why) {
 /// What needs fixing, most urgent first; empty when all is well. [scan] adds
 /// what the server itself says: a file it had to repair, a scan that failed.
 List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
-    {ScanStatus? scan, bool keyRefused = false}) {
+    {ScanStatus? scan, bool keyRefused = false, bool firewall = false}) {
   final offline = [
     for (final f in s.folders)
       if (!f.online)
@@ -82,13 +115,37 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
   final stopped = s.state == 'stopped' && s.folders.isNotEmpty;
   return [
     ...offline,
+    for (final f in s.folders)
+      if (f.online) ?folderDenied(f),
     if (s.suggestedPort case final port?)
       ServerProblem(ServerProblemKind.port, s.detail, suggestedPort: port)
+    else if (s.gaveUp)
+      ServerProblem(
+          ServerProblemKind.gaveUp, 'The server fails each time it starts',
+          line: '${s.detail} Your comics are safe. A backup from before this '
+              'started can help. If not, copy the diagnostics into a problem '
+              'report.')
     else if (s.problem == 'crash')
       ServerProblem(ServerProblemKind.crash, 'The server stopped unexpectedly',
           line: s.detail)
+    else if (s.problem == 'password')
+      const ServerProblem(ServerProblemKind.password,
+          "Your Mac's keychain won't give LCS the server's password",
+          line: 'Choose Try Again, and Always Allow if macOS asks. If that '
+              "doesn't help, make a new password.")
     else if (stopped && s.detail.isNotEmpty)
       ServerProblem(ServerProblemKind.other, s.detail),
+    if (firewall && s.isUp)
+      const ServerProblem(ServerProblemKind.firewall,
+          "This Mac's firewall keeps your iPad out",
+          line: 'Open Firewall → Options and allow incoming connections for '
+              'LCS and gutter-server. If “Block all incoming connections” is '
+              'on, turn it off.'),
+    if (s.settingsAside case final name?)
+      ServerProblem(ServerProblemKind.settings,
+          "LCS couldn't read its settings file",
+          line: 'It started with new settings, so check your matching data and '
+              'scan times in Settings. The old file is kept as $name.'),
     if (s.frozeAt case final at?)
       ServerProblem(ServerProblemKind.froze, 'LCS restarted its server',
           line: 'It had stopped answering', at: at),
@@ -148,6 +205,70 @@ class ServerProblemRow extends ConsumerWidget {
     }
   }
 
+  /// The same as in Settings → Advanced. This row goes once the server starts,
+  /// so what came of it is said in a window of its own.
+  static Future<void> _restore(BuildContext context, WidgetRef ref) async {
+    final mac = ref.read(macServerClientProvider);
+    final window = Navigator.of(context, rootNavigator: true).context;
+    final keep = await askRestore(context);
+    if (keep == null) return;
+    String? title, said;
+    try {
+      said = await mac.restoreBackup(keepPlaces: keep);
+      title = 'Backup restored';
+    } catch (e) {
+      debugPrint('restore: $e');
+      title = "The backup wasn't restored";
+      said = (e is PlatformException ? e.message : null) ?? 'Try again.';
+    }
+    if (said != null && window.mounted) {
+      await tellShop(window, title: title, body: said);
+    }
+  }
+
+  static Future<void> _copy(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    var said = 'Diagnostics copied.';
+    try {
+      await ref.read(macServerClientProvider).copyDiagnostics();
+    } catch (e) {
+      debugPrint('diagnostics: $e');
+      said = "Couldn't copy the diagnostics. Try again.";
+    }
+    messenger?.showSnackBar(SnackBar(content: Text(said)));
+  }
+
+  /// A new password when the old one can't be had. Says what it means first,
+  /// and then shows its scan code, as [_usePort] does.
+  static Future<void> _newPassword(BuildContext context, WidgetRef ref) async {
+    final mac = ref.read(macServerClientProvider);
+    final firstRun = ref.read(macFirstRunProvider) ?? false;
+    final window = Navigator.of(context, rootNavigator: true).context;
+    if (!firstRun &&
+        !await confirmShop(context,
+            title: 'Make a new password?',
+            body: 'Every connected device needs the new password before it can '
+                'read again. LCS shows the new scan code next.',
+            action: 'Make New Password')) {
+      return;
+    }
+    try {
+      await mac.replacePassword();
+    } catch (e) {
+      debugPrint('new password: $e');
+      if (window.mounted) {
+        await tellShop(window,
+            title: "Your Mac's keychain didn't save it",
+            body: 'Open Keychain Access, unlock the login keychain, and try '
+                'again.');
+      }
+      return;
+    }
+    if (!firstRun && window.mounted) {
+      await showScanCode(window, changed: 'password');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sc = context.scheme;
@@ -176,7 +297,25 @@ class ServerProblemRow extends ConsumerWidget {
           () => showShopDialog<void>(context,
               builder: (_) => const ComicVineKeyDialog())
         ),
+      ServerProblemKind.privacy => (
+          'Open Settings',
+          () => mac.openSettings(MacSettingsPane.folders)
+        ),
+      ServerProblemKind.permissions => (
+          'Show in Finder',
+          () => mac.revealInFinder(p.path!)
+        ),
+      ServerProblemKind.firewall => (
+          'Open Settings',
+          () => mac.openSettings(MacSettingsPane.firewall)
+        ),
+      ServerProblemKind.password => (
+          'New Password…',
+          () => _newPassword(context, ref)
+        ),
+      ServerProblemKind.settings => ('OK', mac.forgetSettingsAside),
       ServerProblemKind.crash ||
+      ServerProblemKind.gaveUp ||
       ServerProblemKind.other =>
         ('Show Logs', mac.showLogs),
       ServerProblemKind.damaged => ('Restart Server', mac.restart),
@@ -229,14 +368,28 @@ class ServerProblemRow extends ConsumerWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(line, style: TextStyle(fontSize: 12, color: sc.t2)),
               ),
+            if (p.kind == ServerProblemKind.gaveUp)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(spacing: 8, runSpacing: 8, children: [
+                  ShopButton('Restore a Backup…',
+                      onPressed: () => _restore(context, ref)),
+                  ShopButton('Copy Diagnostics',
+                      onPressed: () => _copy(context, ref)),
+                  ShopButton('Try Again', onPressed: mac.restart),
+                ]),
+              ),
           ],
         ),
       ),
-      const SizedBox(width: 12),
-      ShopButton(label, onPressed: onPressed),
-      if (tryAgain &&
-          (p.kind == ServerProblemKind.crash ||
-              p.kind == ServerProblemKind.other)) ...[
+      if (p.kind != ServerProblemKind.gaveUp) ...[
+        const SizedBox(width: 12),
+        ShopButton(label, onPressed: onPressed),
+      ],
+      if (p.kind == ServerProblemKind.password ||
+          tryAgain &&
+              (p.kind == ServerProblemKind.crash ||
+                  p.kind == ServerProblemKind.other)) ...[
         const SizedBox(width: 8),
         ShopButton('Try Again', onPressed: mac.restart),
       ],

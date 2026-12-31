@@ -115,6 +115,7 @@ struct PanelStatus: Equatable {
     var state = ServerState.stopped
     var problem: String?
     var detail = ""
+    var gaveUp = false
     var port = 8081
     var suggestedPort: Int?
     var urls: [String] = []
@@ -176,6 +177,7 @@ struct PanelStatus: Equatable {
         state = ServerState(rawValue: s["state"] as? String ?? "") ?? .stopped
         problem = s["problem"] as? String
         detail = s["detail"] as? String ?? ""
+        gaveUp = s["gaveUp"] as? Bool ?? false
         port = s["port"] as? Int ?? 8081
         suggestedPort = s["suggestedPort"] as? Int
         urls = s["urls"] as? [String] ?? []
@@ -229,13 +231,21 @@ struct PanelStatus: Equatable {
                 title: "Your devices need the new address",
                 line: "After you press Use Port \(next), scan the code in SpinRack once. Downloads and reading places stay.",
                 button: nil))
+        } else if gaveUp {
+            // The window has the ways out: restore a backup, copy the diagnostics, try again.
+            out.append(PanelWarning(title: "The server fails each time it starts",
+                                    line: "LCS tried five times and has stopped trying. Your comics are safe.",
+                                    button: .init(title: "Show", action: .openServer, filled: false)))
         } else if problem == "crash" {
             out.append(PanelWarning(title: "The server stopped unexpectedly",
                                     line: state == .stopped ? "LCS starts it again by itself." : "LCS is starting it again.",
                                     button: .init(title: "Show Logs", action: .showLogs, filled: false)))
         } else if state == .stopped, !folders.isEmpty, !detail.isEmpty {
+            // The Server page can make a new password; the logs don't help there.
+            let keychain = problem == "password"
             out.append(PanelWarning(title: "The server can’t start", line: detail,
-                                    button: .init(title: "Show Logs", action: .showLogs, filled: false)))
+                                    button: .init(title: keychain ? "Show" : "Show Logs",
+                                                  action: keychain ? .openServer : .showLogs, filled: false)))
         }
         for f in folders where !f.online {
             let name = (f.path as NSString).lastPathComponent

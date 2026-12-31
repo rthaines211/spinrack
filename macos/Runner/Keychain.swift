@@ -2,11 +2,12 @@ import Foundation
 import Security
 
 /// Server secrets in the login keychain: the password under account
-/// GUTTER_PASSWORD, the ComicVine key under GUTTER_COMICVINE_KEY, the reading
+/// GUTTER_PASSWORD, the guests' under GUTTER_GUEST_PASSWORD, the ComicVine key under GUTTER_COMICVINE_KEY, the reading
 /// server's password under LCS_READING_PASSWORD.
 enum Keychain {
     static let service = "com.ryanhaines.spinrack.server"
     static let passwordAccount = "GUTTER_PASSWORD"
+    static let guestAccount = "GUTTER_GUEST_PASSWORD"
     static let comicVineAccount = "GUTTER_COMICVINE_KEY"
     static let readingAccount = "LCS_READING_PASSWORD"
 
@@ -58,6 +59,13 @@ enum Keychain {
         var q = base(service, account)
         q[kSecValueData as String] = Data(v.utf8)
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// Takes the place of an item that can't be read: changing one asks for the same access as
+    /// reading it, taking it away doesn't. False leaves the old one, or none: the next start then
+    /// makes one.
+    static func replacePassword(_ value: String, service: String) -> Bool {
+        setPassword(nil, service: service) && setPassword(value, service: service)
     }
 
     static func newPassword() -> String {

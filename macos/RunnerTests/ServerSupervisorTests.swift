@@ -256,7 +256,8 @@ final class ServerSupervisorTests: XCTestCase {
         s.boot()
         let st = s.status()
         XCTAssertEqual(st["state"] as? String, ServerSupervisor.State.stopped.rawValue)
-        XCTAssertEqual(st["detail"] as? String, "Can't read the server password from the keychain.")
+        XCTAssertEqual(st["detail"] as? String, "Your Mac's keychain won't give LCS the server's password.")
+        XCTAssertEqual(problem(s), "password")
         XCTAssertNil(s.helperPID)
         XCTAssertEqual(Keychain.read(service: service).status, errSecItemNotFound, "no new password written")
     }
@@ -303,6 +304,93 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertNil(s.helperEnvironment()["GUTTER_COMICVINE_KEY"])
     }
 
+    func testGuestPasswordIsNeverTheOwners() {
+        XCTAssertTrue(Keychain.setPassword("mine", service: service))
+        defer { Keychain.setPassword(nil, service: service, account: Keychain.guestAccount) }
+        let s = make()
+        XCTAssertNil(s.helperEnvironment()["GUTTER_GUEST_PASSWORD"])
+        XCTAssertFalse(s.setGuestPassword("mine"))
+        XCTAssertTrue(s.setGuestPassword("friends"))
+        XCTAssertEqual(s.helperEnvironment()["GUTTER_GUEST_PASSWORD"], "friends")
+        XCTAssertEqual(s.status()["guestPassword"] as? String, "friends")
+        XCTAssertTrue(s.setGuestPassword(""))
+        XCTAssertNil(s.helperEnvironment()["GUTTER_GUEST_PASSWORD"])
+        XCTAssertEqual(s.helperEnvironment()["LCS_APP"], "1")
+    }
+
+    // MARK: backup
+
+    /// Serves until stopped; with -backup or -restore says one line and ends.
+    private func helperThatBacksUp() throws {
+        try """
+        #!/bin/sh
+        case "$3" in
+          -backup) echo "Saved $(basename "$4")."; exit 0;;
+          -restore) sleep 1; [ "$(basename "$4")" = good.db ] || { echo "Not a backup."; exit 1; }; echo "Restored $5."; exit 0;;
+        esac
+        exec sleep 600
+        """.write(to: helper, atomically: true, encoding: .utf8)
+    }
+
+    func testBackUpLeavesTheServerRunning() async throws {
+        try helperThatBacksUp()
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        let pid = try XCTUnwrap(s.helperPID)
+        let said = try await s.backUp(to: tmp.appendingPathComponent("a b.db"))
+        XCTAssertEqual(said, "Saved a b.db.")
+        XCTAssertEqual(s.helperPID, pid)
+    }
+
+    func testRestoreStopsTheServerAndStartsItAgain() async throws {
+        try helperThatBacksUp()
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        let pid = try XCTUnwrap(s.helperPID)
+        async let said = s.restore(from: tmp.appendingPathComponent("good.db"), keepPlaces: false)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(s.helperPID)
+        s.boot() // Start pressed, or a drive came back, in the middle of it
+        XCTAssertNil(s.helperPID, "the library is being replaced")
+        let answer = try await said
+        XCTAssertEqual(answer, "Restored -backup-places.")
+        XCTAssertNotEqual(try XCTUnwrap(s.helperPID), pid)
+
+        do {
+            _ = try await s.restore(from: tmp.appendingPathComponent("a comic.cbz"), keepPlaces: true)
+            XCTFail("that was no backup")
+        } catch { XCTAssertEqual(error.localizedDescription, "Not a backup.") }
+        XCTAssertNotNil(s.helperPID, "serving again")
+    }
+
+    func testRestoreLeavesAStoppedServerStopped() async throws {
+        try helperThatBacksUp()
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        _ = try await s.restore(from: tmp.appendingPathComponent("good.db"), keepPlaces: true)
+        XCTAssertNil(s.helperPID)
+    }
+
+    /// It still has the library open.
+    func testRestoreWaitsForAHelperThatWontEnd() async throws {
+        try helperThatBacksUp()
+        var there = true
+        let s = make(FakeDrives(), oldHelper: { _ in there })
+        try s.addFolder(try folder("comics"))
+        try "4242\n".write(to: tmp.appendingPathComponent("support/helper.pid"), atomically: true, encoding: .utf8)
+        s.patience.restore = 0.3
+        do {
+            _ = try await s.restore(from: tmp.appendingPathComponent("good.db"), keepPlaces: true)
+            XCTFail("replaced under a running server")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Nothing was changed"), error.localizedDescription) }
+        s.patience.restore = 10
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { there = false }
+        let said = try await s.restore(from: tmp.appendingPathComponent("good.db"), keepPlaces: true)
+        XCTAssertEqual(said, "Restored .")
+    }
+
     // MARK: problem
 
     private func problem(_ s: ServerSupervisor) -> String? { s.status()["problem"] as? String }
@@ -332,6 +420,64 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertNil(problem(s))
     }
 
+    func testANewPasswordReplacesOnlyOneThatCantBeRead() throws {
+        var stored: [String] = []
+        let s = ServerSupervisor(support: tmp.appendingPathComponent("support"), defaults: defaults,
+                                 helperURL: helper, keychainService: service,
+                                 readPassword: { _ in (nil, errSecAuthFailed) },
+                                 replaceStored: { new, _ in stored.append(new); return true })
+        sup = s
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        XCTAssertTrue(s.replacePassword())
+        XCTAssertEqual(s.status()["password"] as? String, stored.last)
+        XCTAssertEqual(stored.last?.count, 16)
+        XCTAssertNotNil(s.helperPID)
+        XCTAssertFalse(s.replacePassword(), "it can be read: devices would be locked out for nothing")
+        XCTAssertEqual(stored.count, 1)
+    }
+
+    /// The reason of this helper, not of one before it.
+    func testAStoppedServerSaysWhy() async throws {
+        try "#!/bin/sh\necho '2026/12/31 10:00:00 stopped because: The disk is full.' >&2\nexit 1\n"
+            .write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        let said = expectation(description: "says why")
+        said.assertForOverFulfill = false
+        s.observe { [weak s] in
+            if s?.status()["detail"] as? String == "The disk is full. LCS tries again in 2 seconds." { said.fulfill() }
+        }
+        s.boot()
+        await fulfillment(of: [said], timeout: 5)
+    }
+
+    func testSettingsThatCantBeReadAreKept() throws {
+        let s = make()
+        let cfg = s.support.appendingPathComponent("config.yaml")
+        try "localcv_db_path: /cv.db\n".write(to: cfg, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: cfg.path)
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        XCTAssertNotNil(s.helperPID)
+        let name = try XCTUnwrap(s.status()["settingsAside"] as? String)
+        let aside = s.support.appendingPathComponent(name)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: aside.path)
+        XCTAssertEqual(try String(contentsOf: aside, encoding: .utf8), "localcv_db_path: /cv.db\n")
+        s.forgetSettingsAside()
+        XCTAssertTrue(s.status()["settingsAside"] is NSNull)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: aside.path))
+    }
+
+    func testAFolderThatCantBeReadIsNotCalledEmpty() throws {
+        let u = try folder("closed")
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: u.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: u.path) }
+        XCTAssertEqual(ServerSupervisor.checkFolder(u).denied, "permissions")
+        XCTAssertNil(ServerSupervisor.checkFolder(try folder("open")).denied)
+    }
+
     func testProblemCrashSurvivesTheAutomaticRestart() async throws {
         let s = make()
         try s.addFolder(try folder("comics"))
@@ -353,6 +499,26 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(problem(s), "crash")
         s.restart()
         XCTAssertNil(problem(s), "a restart by the user starts clean")
+    }
+
+    func testStopsTryingAfterFiveFailedStarts() async throws {
+        let tries = tmp.appendingPathComponent("tries")
+        try "#!/bin/sh\necho x >> '\(tries.path)'\nexit 1\n".write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        let count = { (try? String(contentsOf: tries, encoding: .utf8))?.filter { $0 == "x" }.count ?? 0 }
+        let s = make()
+        s.patience.retry = 0.01
+        try s.addFolder(try folder("comics"))
+        XCTAssertEqual(s.status()["gaveUp"] as? Bool, false)
+        s.boot()
+        try await until("gave up", 15) { s.status()["gaveUp"] as? Bool == true }
+        XCTAssertEqual(count(), 5)
+        XCTAssertEqual(problem(s), "crash")
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(count(), 5, "no sixth try by itself")
+        s.boot()
+        XCTAssertEqual(s.status()["gaveUp"] as? Bool, false, "Try Again starts clean")
+        try await until("tried again") { count() > 5 }
     }
 
     func testProblemOtherForAnyOtherFailedStart() throws {

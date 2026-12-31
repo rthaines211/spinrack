@@ -45,6 +45,18 @@ void openMacLicenses(BuildContext context) =>
 /// Where a problem with LCS is reported, as the privacy text says.
 const macProblemUrl = 'https://github.com/rthaines211/spinrack/issues/new';
 
+/// Where it goes by email; the address on getspinrack.app's support page.
+const macProblemEmail = 'ryan@getspinrack.app';
+
+/// A mail draft for a problem report.
+String macProblemMail(String version) {
+  // Not Uri's query: that writes a space as +, which mail apps show.
+  String part(String s) => Uri.encodeComponent(s);
+  return 'mailto:$macProblemEmail?subject=${part('LCS $version: a problem')}'
+      '&body=${part('What happened, and what did you expect?\r\n\r\n\r\n'
+          'Paste the report below this line with ⌘V:\r\n\r\n')}';
+}
+
 /// What the diagnostics hold, said before they're copied: a report on GitHub
 /// is public.
 const diagnosticsHold =
@@ -73,15 +85,23 @@ class _MacAbout extends ConsumerStatefulWidget {
 
 class _MacAboutState extends ConsumerState<_MacAbout> {
   late final _info = PackageInfo.fromPlatform();
-  bool _copied = false;
+  /// Where the copied report goes; null until it is copied.
+  String? _copied;
 
   /// The report goes on the clipboard: it is too long for a link, and what is
   /// sent stays up to the person.
-  Future<void> _report() async {
+  Future<void> _report({required bool email}) async {
     final mac = ref.read(macServerClientProvider);
     await mac.copyDiagnostics();
-    if (mounted) setState(() => _copied = true);
-    await mac.openUrl(macProblemUrl);
+    if (mounted) {
+      setState(() => _copied = email
+          ? 'Your diagnostics are on the clipboard. Paste them into the email. '
+              'If no email opened, write to $macProblemEmail.'
+          : 'Your diagnostics are on the clipboard. Paste them into the report '
+              'on GitHub.');
+    }
+    await mac.openUrl(
+        email ? macProblemMail((await _info).version) : macProblemUrl);
   }
 
   @override
@@ -110,15 +130,17 @@ class _MacAboutState extends ConsumerState<_MacAbout> {
             onPressed: () =>
                 ref.read(macServerClientProvider).checkForUpdates()),
         const SizedBox(height: 8),
-        ShopButton('Report a Problem…', height: 30, onPressed: _report),
+        ShopButton('Report a Problem by Email…',
+            height: 30, onPressed: () => _report(email: true)),
+        const SizedBox(height: 8),
+        ShopButton('Report on GitHub…',
+            height: 30, onPressed: () => _report(email: false)),
         const SizedBox(height: 10),
         Semantics(
           liveRegion: true,
           child: Text(
-              _copied
-                  ? 'Your diagnostics are on the clipboard. Paste them into '
-                      'the report on GitHub.'
-                  : 'Copies your diagnostics and opens GitHub. $diagnosticsHold',
+              _copied ??
+                  'Both copy your diagnostics for you to paste. $diagnosticsHold',
               textAlign: TextAlign.center,
               style: quiet),
         ),
