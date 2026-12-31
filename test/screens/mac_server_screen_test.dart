@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:async';
 
 import 'package:clock/clock.dart';
@@ -19,6 +20,10 @@ import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart' show NewIssue;
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/get_spinrack.dart';
+import 'package:comic_reader_app/services/connection_check.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:comic_reader_app/widgets/page_check.dart';
 import 'package:comic_reader_app/widgets/scan_report.dart';
 import 'package:comic_reader_app/widgets/server_problem.dart';
@@ -37,6 +42,7 @@ MacServerStatus _status({
   String detail = '',
   List<MacFolder> folders = const [_on],
   List<String> urls = const [_lan],
+  List<MacNetwork> networks = const [],
   int scanned = 0,
   int total = 0,
   int? suggestedPort,
@@ -49,6 +55,7 @@ MacServerStatus _status({
       port: 18081,
       password: 'secret-pw',
       urls: urls,
+      networks: networks,
       folders: folders,
       scanned: scanned,
       total: total,
@@ -94,6 +101,11 @@ class _Mac extends MacServer {
   /// The picked folders LCS has already.
   List<MacFolder> listed = [];
 
+  String firewallSays = '';
+  @override
+  Future<String> firewall() async => firewallSays;
+  @override
+  Future<void> useNetwork(String id) async => calls.add('network $id');
   @override
   Future<void> start() async => calls.add('start');
   @override
@@ -237,6 +249,7 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
     List<Series> library = const [],
     Map<String, List<NewIssue>> newIssues = const {},
     _Api? api,
+    http.Client? connection,
     Map<String, Object> saved = const {macFirstRunDonePref: true},
     Size size = const Size(1000, 1400)}) async {
   SharedPreferences.setMockInitialValues(saved);
@@ -256,6 +269,8 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
       newIssuesProvider.overrideWith((ref) => Stream.value(newIssues)),
       apiClientProvider.overrideWithValue(api ?? _Api()),
       coversDirProvider.overrideWithValue(null),
+      connectionHttpProvider.overrideWithValue(
+          () => connection ?? (throw StateError('no request expected'))),
     ],
     child: const MaterialApp(home: MacServerScreen()),
   ));
@@ -964,9 +979,14 @@ void main() {
         'ct': 'lcs-mac',
         'mt': '8',
       });
-      expect(find.byType(Image), findsOneWidget);
       expect(find.bySemanticsLabel('QR code for SpinRack in the App Store'),
           findsOneWidget);
+      // What it looks like, why, and what it runs on.
+      expect(find.bySemanticsLabel(RegExp('^SpinRack on an iPad')), findsOneWidget);
+      for (final (_, title, _) in spinRackReasons) {
+        expect(find.text(title), findsOneWidget);
+      }
+      expect(find.text(spinRackNeeds), findsOneWidget);
       expect(find.text(_lan), findsNothing);
       expect(find.text(scanCodeSteps), findsNothing); // they are for the other code
 
@@ -982,13 +1002,18 @@ void main() {
       await t.tap(find.text('Get SpinRack'));
       await t.pump();
       await t.pump();
-      expect(find.byType(Image), findsOneWidget);
+      expect(find.bySemanticsLabel('QR code for SpinRack in the App Store'),
+          findsOneWidget);
       expect(find.text('Copy Link'), findsOneWidget);
     });
 
     testWidgets('without a network there is no address or QR code', (t) async {
       final (mac, _) = await _pump(t, _status(urls: const []));
-      expect(find.textContaining("isn't on a network"), findsOneWidget);
+      expect(find.textContaining("isn't on a network right now"), findsOneWidget);
+      // The sign above says the same.
+      expect(find.text("Only this Mac can read: it isn't on a network."),
+          findsOneWidget);
+      expect(find.text('Your devices can read from this Mac.'), findsNothing);
       expect(find.byType(Image), findsNothing);
       expect(mac.calls.where((c) => c.startsWith('qr')), isEmpty);
     });
@@ -1019,6 +1044,60 @@ void main() {
         await t.pumpAndSettle();
       }
     }
+
+    testWidgets('on two networks you pick by name; on one there is no choice',
+        (t) async {
+      const wifi = MacNetwork(id: 'en0', name: 'Wi-Fi', url: _lan, used: true);
+      const vpn = MacNetwork(
+          id: 'utun4', name: 'VPN', url: 'http://100.90.1.2:18081', vpn: true);
+      await _pump(t, _status(networks: const [wifi]));
+      expect(find.text('Wi-Fi'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+
+      final (mac, _) = await _pump(t, _status(networks: const [wifi, vpn]));
+      expect(find.text(_lan), findsOneWidget);
+      expect(find.text(vpn.url), findsNothing);
+      await t.tap(find.text('VPN'));
+      expect(mac.calls, contains('network utun4'));
+      await t.pumpWidget(const SizedBox());
+
+      // The Mac has kept the pick and marks it.
+      await _pump(
+          t,
+          _status(networks: [
+            const MacNetwork(id: 'en0', name: 'Wi-Fi', url: _lan),
+            MacNetwork(
+                id: vpn.id, name: vpn.name, url: vpn.url, vpn: true, used: true),
+          ]));
+      expect(find.text(vpn.url), findsOneWidget);
+      expect(find.text(_lan), findsNothing);
+      expect(find.text('Only for a device on the same VPN.'), findsOneWidget);
+    });
+
+    testWidgets('Check Connection says what is wrong, or that all is well',
+        (t) async {
+      var takes = 'other';
+      final client = MockClient((r) async {
+        expect('${r.url}', startsWith(_lan)); // the address in the code
+        if (r.url.path == '/healthz') {
+          return http.Response('ok\nversion: 1\n', 200);
+        }
+        final ok = r.headers['Authorization'] ==
+            'Basic ${base64.encode(utf8.encode('spinrack:$takes'))}';
+        return http.Response('{}', ok ? 200 : 401);
+      });
+      await _pump(t, _status(), connection: client);
+      await t.tap(find.text('Check Connection'));
+      await t.pump();
+      await t.pump();
+      expect(find.text(ConnectionFault.password.title), findsOneWidget);
+      takes = 'secret-pw';
+      await t.tap(find.text('Check Connection'));
+      await t.pump();
+      await t.pump();
+      expect(find.text(ConnectionFault.password.title), findsNothing);
+      expect(find.text('This Mac is ready'), findsOneWidget);
+    });
 
     testWidgets("Can't connect? goes through the usual causes", (t) async {
       await _pump(t, _status());
