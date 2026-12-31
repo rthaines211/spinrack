@@ -153,8 +153,11 @@ void main() {
           .intersect(Offset.zero & size);
       if (at.width < 2 || at.height < 2) continue;
       final seen = <int, int>{};
-      for (var y = (at.top * 2).ceil(); y < (at.bottom * 2).floor(); y++) {
-        for (var x = (at.left * 2).ceil(); x < (at.right * 2).floor(); x++) {
+      // Right around the words: the tests' own font is solid blocks.
+      final near = (Offset.zero & size).intersect(at.inflate(2));
+      for (var y = (near.top * 2).ceil(); y < (near.bottom * 2).floor(); y++) {
+        for (var x = (near.left * 2).ceil(); x < (near.right * 2).floor(); x++) {
+          if (at.contains(Offset(x / 2, y / 2))) continue;
           final c = px.getUint32((y * w + x) * 4);
           seen[c] = (seen[c] ?? 0) + 1;
         }
