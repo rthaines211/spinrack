@@ -1017,6 +1017,11 @@ class _ReadingServerDialogState extends ConsumerState<_ReadingServerDialog> {
     switch (result.problem) {
       case ReadingProblem.password:
         return _edit(_passwordFocus, 'The reading server refused the password.');
+      case ReadingProblem.tooManyTries:
+        return _edit(
+            _passwordFocus,
+            'Too many wrong passwords from this Mac. Wait a few minutes, then '
+            'try again.');
       case ReadingProblem.unreachable:
         return _edit(
             _urlFocus,
