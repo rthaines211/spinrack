@@ -28,10 +28,14 @@ import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/look_queues.dart';
 import 'package:comic_reader_app/widgets/look_servers.dart';
 import 'package:comic_reader_app/widgets/look_shelf.dart';
+import 'package:comic_reader_app/widgets/pro_sheet.dart' show ProTag;
+import 'package:comic_reader_app/providers/pro_provider.dart' show proStoreProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import '../providers/pro_provider_test.dart' show FakeProStore;
 
 final _pixel = MemoryImage(base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='));
@@ -170,6 +174,7 @@ Future<void> _pump(WidgetTester t, Widget page,
   await t.pumpWidget(ProviderScope(
     overrides: [
       sharedPrefsProvider.overrideWithValue(prefs),
+      proStoreProvider.overrideWithValue(FakeProStore()),
       connectivityProvider.overrideWith(() => _net),
       sourceListProvider.overrideWith(_Sources.new),
       activeSourceIdProvider.overrideWith(_Active.new),
@@ -427,6 +432,28 @@ void main() {
       expect(find.text('Komga, nas.local'), findsOne);
       await _tap(t, find.text('Use'));
       expect(_c.read(activeSourceIdProvider), 'd');
+      await _close(t);
+    });
+
+    for (final (size, text) in const [
+      (Size(320, 568), 1.0),
+      (Size(320, 568), 2.6),
+      (Size(834, 1194), 1.0),
+    ]) {
+      testWidgets('without Pro, adding one more says Pro: $size ×$text',
+          (t) async {
+        isStore = true;
+        addTearDown(() => isStore = false);
+        await _pump(t, const ServersScreen(), size: size, text: text);
+        expect(find.widgetWithText(ProTag, 'Pro'), findsOne);
+        expect(t.takeException(), isNull);
+        await _close(t);
+      });
+    }
+
+    testWidgets('with Pro, no tag', (t) async {
+      await _pump(t, const ServersScreen());
+      expect(find.text('Pro'), findsNothing);
       await _close(t);
     });
 

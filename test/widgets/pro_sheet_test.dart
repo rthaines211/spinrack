@@ -264,6 +264,13 @@ void _tests() {
           lessThan(t.getTopLeft(find.byType(GuidedZoomPreview)).dy));
     });
 
+    testWidgets('it says what stays free', (t) async {
+      await pumpHost(t, (c, _) => showProSheet(c));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Always free: reading'), findsOneWidget);
+    });
+
     testWidgets('an iPhone shows the price terms without scrolling', (t) async {
       t.view.physicalSize = const Size(393, 852);
       t.view.devicePixelRatio = 1;
