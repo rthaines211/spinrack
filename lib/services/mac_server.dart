@@ -97,6 +97,9 @@ class MacServerStatus {
   /// hasn't started).
   final int port;
   final String password;
+
+  /// The password that only reads, for guests; null when there is none.
+  final String? guestPassword;
   final List<String> urls;
   final List<MacNetwork> networks;
   final List<MacFolder> folders;
@@ -117,6 +120,10 @@ class MacServerStatus {
   /// when they can, or when the user stopped the server.
   final String? problem;
 
+  /// The server failed to start five times in a row, and LCS stopped trying by
+  /// itself.
+  final bool gaveUp;
+
   /// The matching data file's path; null when matching is off.
   final String? matchingData;
 
@@ -132,6 +139,7 @@ class MacServerStatus {
     required this.detail,
     required this.port,
     required this.password,
+    this.guestPassword,
     required this.urls,
     this.networks = const [],
     required this.folders,
@@ -142,6 +150,7 @@ class MacServerStatus {
     this.settingsAside,
     required this.suggestedPort,
     this.problem,
+    this.gaveUp = false,
     this.matchingData,
     this.frozeAt,
     this.listed = const [],
@@ -152,6 +161,10 @@ class MacServerStatus {
         detail: m['detail'] as String? ?? '',
         port: (m['activePort'] ?? m['port']) as int? ?? 8081,
         password: m['password'] as String? ?? '',
+        guestPassword: switch (m['guestPassword']) {
+          final String p when p.isNotEmpty => p,
+          _ => null,
+        },
         urls: [for (final u in m['urls'] as List? ?? const []) u as String],
         networks: [
           for (final n in m['networks'] as List? ?? const [])
@@ -184,6 +197,7 @@ class MacServerStatus {
         settingsAside: m['settingsAside'] as String?,
         suggestedPort: m['suggestedPort'] as int?,
         problem: m['problem'] as String?,
+        gaveUp: m['gaveUp'] as bool? ?? false,
         matchingData: m['matchingData'] as String?,
         frozeAt: m['frozeAt'] == null
             ? null
@@ -341,6 +355,22 @@ class MacServer {
   /// Throws a [PlatformException] if the keychain refused; the old one stays.
   Future<void> setPassword(String password) =>
       _channel.invokeMethod('setPassword', {'password': password});
+
+  /// The password that only reads; empty turns it off. Throws when it couldn't
+  /// be saved.
+  Future<void> setGuestPassword(String password) =>
+      _channel.invokeMethod('setGuestPassword', {'password': password});
+
+  /// Asks where in a file panel and saves a backup of the library there. What
+  /// happened, in words; null on Cancel. Throws a [PlatformException] with the
+  /// reason in words.
+  Future<String?> backUp() => _channel.invokeMethod<String>('backUp');
+
+  /// Asks which backup in a file panel and puts it in the library's place, which
+  /// the server keeps. [keepPlaces]: reading places newer than the backup's
+  /// stay. Answers as [backUp] does.
+  Future<String?> restoreBackup({required bool keepPlaces}) => _channel
+      .invokeMethod<String>('restoreBackup', {'keepPlaces': keepPlaces});
 
   /// Makes a new password in place of one the keychain won't give, and starts
   /// the server. Throws a [PlatformException] if the keychain refused.

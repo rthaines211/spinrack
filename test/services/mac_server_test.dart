@@ -97,6 +97,18 @@ void main() {
     expect(s.folders[2].hasComics, isFalse);
   });
 
+  test('a guest password is null when there is none', () {
+    expect(MacServerStatus.fromMap(statusMap()).guestPassword, isNull);
+    expect(
+        MacServerStatus.fromMap({...statusMap(), 'guestPassword': ''})
+            .guestPassword,
+        isNull);
+    expect(
+        MacServerStatus.fromMap({...statusMap(), 'guestPassword': 'g'})
+            .guestPassword,
+        'g');
+  });
+
   test('what macOS keeps from LCS is null until the Mac says', () {
     final old = MacServerStatus.fromMap(statusMap());
     expect((old.loginNeedsApproval, old.settingsAside, old.folders.single.denied),

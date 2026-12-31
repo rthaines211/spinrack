@@ -2,11 +2,12 @@ import Foundation
 import Security
 
 /// Server secrets in the login keychain: the password under account
-/// GUTTER_PASSWORD, the ComicVine key under GUTTER_COMICVINE_KEY, the reading
+/// GUTTER_PASSWORD, the guests' under GUTTER_GUEST_PASSWORD, the ComicVine key under GUTTER_COMICVINE_KEY, the reading
 /// server's password under LCS_READING_PASSWORD.
 enum Keychain {
     static let service = "com.ryanhaines.spinrack.server"
     static let passwordAccount = "GUTTER_PASSWORD"
+    static let guestAccount = "GUTTER_GUEST_PASSWORD"
     static let comicVineAccount = "GUTTER_COMICVINE_KEY"
     static let readingAccount = "LCS_READING_PASSWORD"
 

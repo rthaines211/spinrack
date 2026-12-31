@@ -32,7 +32,7 @@ final class ServerSupervisor {
     var helperPID: pid_t? { proc?.processIdentifier }
 
     private let defaults: UserDefaults
-    private let helperURL: URL?
+    let helperURL: URL?
     private let keychainService: String
     private static let bookmarksKey = "folderBookmarks"
 
@@ -54,14 +54,18 @@ final class ServerSupervisor {
     private var checkGeneration = 0
 
     private var proc: Process?
+    private(set) var wantRunning = false
+    /// A backup is being put back: the server can't start meanwhile (LibraryBackup.swift).
+    var restoring = false
     /// Stopped helpers that are still there: one waiting for a drive that doesn't answer
     /// only ends when the drive lets go of it. No new one starts before that, because
     /// they hold the port and the library.
     private var leaving: [Process] = []
     private var waitingSince: Date?
     private var willTryAgain = false
-    private var wantRunning = false
     private var failures = 0
+    /// It failed five times in a row: it waits for someone to do something about it.
+    private var gaveUp: Bool { failures >= 5 && proc == nil }
     private(set) var startedAt = Date()
     private var logStart: UInt64 = 0 // where this helper's lines begin in helper.log
     /// When the helper last stopped; nil until it has, since LCS opened.
@@ -103,6 +107,8 @@ final class ServerSupervisor {
         var eject = 15.0         // an eject that hasn't happened by then isn't going to
         var poll = 5.0
         var frozenPolls = 8      // unanswered in a row
+        var retry = 1.0          // times `backoff`
+        var restore = 30.0       // a stopped helper that is still there then holds up a restore
     }
     var patience = Patience()
 
@@ -187,6 +193,7 @@ final class ServerSupervisor {
             "port": port,
             "activePort": activePort ?? port,
             "password": password ?? "",
+            "guestPassword": guestPassword ?? "",
             "urls": urls,
             "networks": networks.map { n -> [String: Any] in
                 ["id": n.id, "name": n.name, "url": n.url, "vpn": n.vpn, "used": n.url == urls.first]
@@ -211,6 +218,7 @@ final class ServerSupervisor {
             "settingsAside": defaults.string(forKey: Self.settingsAsideKey).map { $0 as Any } ?? NSNull(),
             "suggestedPort": suggestedPort.map { $0 as Any } ?? NSNull(),
             "problem": problem.map { $0.rawValue as Any } ?? NSNull(),
+            "gaveUp": problem == .crash && gaveUp,
             "matchingData": matchingData.map { $0 as Any } ?? NSNull(),
             "frozeAt": frozeAt.map { Int($0.timeIntervalSince1970 * 1000) as Any } ?? NSNull(),
         ]
@@ -405,6 +413,23 @@ final class ServerSupervisor {
         return true
     }
 
+    /// What guests sign in with: it reads and changes nothing. nil when there are none.
+    private(set) lazy var guestPassword: String? =
+        Keychain.password(service: keychainService, account: Keychain.guestAccount).flatMap { $0.isEmpty ? nil : $0 }
+
+    /// Empty turns it off. False if the keychain refused; nothing changes then.
+    @discardableResult
+    func setGuestPassword(_ s: String) -> Bool {
+        guard s.isEmpty || s != password else { return false } // guests could change everything
+        guard Keychain.setPassword(s, service: keychainService, account: Keychain.guestAccount) else {
+            note("could not save the guest password to the keychain")
+            return false
+        }
+        guestPassword = s.isEmpty ? nil : s
+        settingChanged()
+        return true
+    }
+
     func hasComicVineKey() -> Bool { comicVineKey() != nil }
 
     private func comicVineKey() -> String? {
@@ -413,7 +438,7 @@ final class ServerSupervisor {
 
     // MARK: matching data
 
-    private var configURL: URL { support.appendingPathComponent("config.yaml") }
+    var configURL: URL { support.appendingPathComponent("config.yaml") }
     private static let matchingKey = "localcv_db_path"
 
     /// The server's own setting in config.yaml, so a path added by hand counts too.
@@ -495,7 +520,7 @@ final class ServerSupervisor {
         lines += log.split(separator: "\n").suffix(200).map(String.init)
         let config = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         let reading = Keychain.readSilently(service: keychainService, account: Keychain.readingAccount).password
-        let secrets = [password, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
+        let secrets = [password, guestPassword, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
         return Self.redact(lines.joined(separator: "\n"), secrets: secrets)
     }
 
@@ -640,7 +665,7 @@ final class ServerSupervisor {
     /// The rest of `launch`, once the folders have been looked at.
     private func launchLooked() {
         defer { changed() }
-        guard proc == nil, wantRunning else { return }
+        guard proc == nil, wantRunning, !restoring else { return }
         suggestedPort = nil
         if problem != .crash { problem = nil }
         servedOnline = folders.map(\.online)
@@ -749,6 +774,8 @@ final class ServerSupervisor {
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.hasPrefix("GUTTER_") }
         env["GUTTER_PASSWORD"] = password ?? ""
         if let k = comicVineKey() { env["GUTTER_COMICVINE_KEY"] = k }
+        if let g = guestPassword { env["GUTTER_GUEST_PASSWORD"] = g }
+        env["LCS_APP"] = "1" // no settings site in the browser: this app has all of it
         return env
     }
 
@@ -773,7 +800,12 @@ final class ServerSupervisor {
         if Date().timeIntervalSince(startedAt) > 60 { failures = 0 }
         failures += 1
         problem = .crash
-        let delay = Self.backoff(failures: failures)
+        guard !gaveUp else {
+            detail = "\(why) LCS tried five times and has stopped trying."
+            note("not trying again: five failures in a row")
+            return
+        }
+        let delay = Self.backoff(failures: failures) * patience.retry
         detail = "\(why) LCS tries again in \(Int(delay)) seconds."
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.launch() }
     }
@@ -817,10 +849,7 @@ final class ServerSupervisor {
     /// crashed left behind, which ends within two seconds of it. When not, this tries again
     /// until they have.
     private func oldHelpersGone() -> Bool {
-        leaving.removeAll { !$0.isRunning }
-        let old = (try? String(contentsOf: pidURL, encoding: .utf8))
-            .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
-        guard !leaving.isEmpty || old.map(isOldHelper) == true else {
+        guard oldHelperLeft() else {
             waitingSince = nil
             return true
         }
@@ -839,6 +868,13 @@ final class ServerSupervisor {
             }
         }
         return false
+    }
+
+    func oldHelperLeft() -> Bool {
+        leaving.removeAll { !$0.isRunning }
+        let old = (try? String(contentsOf: pidURL, encoding: .utf8))
+            .flatMap { pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return !leaving.isEmpty || old.map(isOldHelper) == true
     }
 
     /// A process of this name whose parent is gone.
@@ -1388,14 +1424,14 @@ final class ServerSupervisor {
     }
 
     /// helper.log gets the helper's stdout/stderr plus "[app]" lifecycle lines.
-    private func openLog() throws -> FileHandle {
+    func openLog() throws -> FileHandle {
         // O_APPEND: the helper and the app both write here; plain offsets would clobber each other.
         let fd = open(logURL.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)
         guard fd >= 0 else { throw CocoaError(.fileWriteUnknown) }
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
-    private func note(_ s: String) {
+    func note(_ s: String) {
         guard let h = try? openLog() else { return }
         h.write(Data("\(Date().ISO8601Format()) [app] \(s)\n".utf8))
         try? h.close()

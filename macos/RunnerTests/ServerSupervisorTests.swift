@@ -304,6 +304,93 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertNil(s.helperEnvironment()["GUTTER_COMICVINE_KEY"])
     }
 
+    func testGuestPasswordIsNeverTheOwners() {
+        XCTAssertTrue(Keychain.setPassword("mine", service: service))
+        defer { Keychain.setPassword(nil, service: service, account: Keychain.guestAccount) }
+        let s = make()
+        XCTAssertNil(s.helperEnvironment()["GUTTER_GUEST_PASSWORD"])
+        XCTAssertFalse(s.setGuestPassword("mine"))
+        XCTAssertTrue(s.setGuestPassword("friends"))
+        XCTAssertEqual(s.helperEnvironment()["GUTTER_GUEST_PASSWORD"], "friends")
+        XCTAssertEqual(s.status()["guestPassword"] as? String, "friends")
+        XCTAssertTrue(s.setGuestPassword(""))
+        XCTAssertNil(s.helperEnvironment()["GUTTER_GUEST_PASSWORD"])
+        XCTAssertEqual(s.helperEnvironment()["LCS_APP"], "1")
+    }
+
+    // MARK: backup
+
+    /// Serves until stopped; with -backup or -restore says one line and ends.
+    private func helperThatBacksUp() throws {
+        try """
+        #!/bin/sh
+        case "$3" in
+          -backup) echo "Saved $(basename "$4")."; exit 0;;
+          -restore) sleep 1; [ "$(basename "$4")" = good.db ] || { echo "Not a backup."; exit 1; }; echo "Restored $5."; exit 0;;
+        esac
+        exec sleep 600
+        """.write(to: helper, atomically: true, encoding: .utf8)
+    }
+
+    func testBackUpLeavesTheServerRunning() async throws {
+        try helperThatBacksUp()
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        let pid = try XCTUnwrap(s.helperPID)
+        let said = try await s.backUp(to: tmp.appendingPathComponent("a b.db"))
+        XCTAssertEqual(said, "Saved a b.db.")
+        XCTAssertEqual(s.helperPID, pid)
+    }
+
+    func testRestoreStopsTheServerAndStartsItAgain() async throws {
+        try helperThatBacksUp()
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        let pid = try XCTUnwrap(s.helperPID)
+        async let said = s.restore(from: tmp.appendingPathComponent("good.db"), keepPlaces: false)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertNil(s.helperPID)
+        s.boot() // Start pressed, or a drive came back, in the middle of it
+        XCTAssertNil(s.helperPID, "the library is being replaced")
+        let answer = try await said
+        XCTAssertEqual(answer, "Restored -backup-places.")
+        XCTAssertNotEqual(try XCTUnwrap(s.helperPID), pid)
+
+        do {
+            _ = try await s.restore(from: tmp.appendingPathComponent("a comic.cbz"), keepPlaces: true)
+            XCTFail("that was no backup")
+        } catch { XCTAssertEqual(error.localizedDescription, "Not a backup.") }
+        XCTAssertNotNil(s.helperPID, "serving again")
+    }
+
+    func testRestoreLeavesAStoppedServerStopped() async throws {
+        try helperThatBacksUp()
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        _ = try await s.restore(from: tmp.appendingPathComponent("good.db"), keepPlaces: true)
+        XCTAssertNil(s.helperPID)
+    }
+
+    /// It still has the library open.
+    func testRestoreWaitsForAHelperThatWontEnd() async throws {
+        try helperThatBacksUp()
+        var there = true
+        let s = make(FakeDrives(), oldHelper: { _ in there })
+        try s.addFolder(try folder("comics"))
+        try "4242\n".write(to: tmp.appendingPathComponent("support/helper.pid"), atomically: true, encoding: .utf8)
+        s.patience.restore = 0.3
+        do {
+            _ = try await s.restore(from: tmp.appendingPathComponent("good.db"), keepPlaces: true)
+            XCTFail("replaced under a running server")
+        } catch { XCTAssertTrue(error.localizedDescription.contains("Nothing was changed"), error.localizedDescription) }
+        s.patience.restore = 10
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { there = false }
+        let said = try await s.restore(from: tmp.appendingPathComponent("good.db"), keepPlaces: true)
+        XCTAssertEqual(said, "Restored .")
+    }
+
     // MARK: problem
 
     private func problem(_ s: ServerSupervisor) -> String? { s.status()["problem"] as? String }
@@ -412,6 +499,26 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(problem(s), "crash")
         s.restart()
         XCTAssertNil(problem(s), "a restart by the user starts clean")
+    }
+
+    func testStopsTryingAfterFiveFailedStarts() async throws {
+        let tries = tmp.appendingPathComponent("tries")
+        try "#!/bin/sh\necho x >> '\(tries.path)'\nexit 1\n".write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        let count = { (try? String(contentsOf: tries, encoding: .utf8))?.filter { $0 == "x" }.count ?? 0 }
+        let s = make()
+        s.patience.retry = 0.01
+        try s.addFolder(try folder("comics"))
+        XCTAssertEqual(s.status()["gaveUp"] as? Bool, false)
+        s.boot()
+        try await until("gave up", 15) { s.status()["gaveUp"] as? Bool == true }
+        XCTAssertEqual(count(), 5)
+        XCTAssertEqual(problem(s), "crash")
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        XCTAssertEqual(count(), 5, "no sixth try by itself")
+        s.boot()
+        XCTAssertEqual(s.status()["gaveUp"] as? Bool, false, "Try Again starts clean")
+        try await until("tried again") { count() > 5 }
     }
 
     func testProblemOtherForAnyOtherFailedStart() throws {

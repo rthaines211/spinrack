@@ -1,5 +1,6 @@
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_theme.dart';
@@ -11,6 +12,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scan_status_provider.dart';
+import '../screens/mac_settings_screen.dart' show askRestore;
 import '../services/mac_server.dart';
 import 'comicvine_key_dialog.dart';
 import 'connect_device.dart';
@@ -21,6 +23,7 @@ enum ServerProblemKind {
   offline,
   port,
   crash,
+  gaveUp,
   privacy,
   permissions,
   password,
@@ -29,6 +32,7 @@ enum ServerProblemKind {
   other,
   froze,
   repaired,
+  damaged,
   scan,
   key,
   review
@@ -115,6 +119,12 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
       if (f.online) ?folderDenied(f),
     if (s.suggestedPort case final port?)
       ServerProblem(ServerProblemKind.port, s.detail, suggestedPort: port)
+    else if (s.gaveUp)
+      ServerProblem(
+          ServerProblemKind.gaveUp, 'The server fails each time it starts',
+          line: '${s.detail} Your comics are safe. A backup from before this '
+              'started can help. If not, copy the diagnostics into a problem '
+              'report.')
     else if (s.problem == 'crash')
       ServerProblem(ServerProblemKind.crash, 'The server stopped unexpectedly',
           line: s.detail)
@@ -140,7 +150,11 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
       ServerProblem(ServerProblemKind.froze, 'LCS restarted its server',
           line: 'It had stopped answering', at: at),
     for (final n in scan?.notices ?? const <ServerNotice>[])
-      ServerProblem(ServerProblemKind.repaired, n.title,
+      ServerProblem(
+          n.restartMends
+              ? ServerProblemKind.damaged
+              : ServerProblemKind.repaired,
+          n.title,
           line: n.text, noticeId: n.id),
     if (scan != null && !scan.isBusy && scan.lastScanError.isNotEmpty)
       ServerProblem(ServerProblemKind.scan, 'The last scan failed',
@@ -189,6 +203,39 @@ class ServerProblemRow extends ConsumerWidget {
     if (!firstRun && window.mounted) {
       await showScanCode(window, changed: 'address');
     }
+  }
+
+  /// The same as in Settings → Advanced. This row goes once the server starts,
+  /// so what came of it is said in a window of its own.
+  static Future<void> _restore(BuildContext context, WidgetRef ref) async {
+    final mac = ref.read(macServerClientProvider);
+    final window = Navigator.of(context, rootNavigator: true).context;
+    final keep = await askRestore(context);
+    if (keep == null) return;
+    String? title, said;
+    try {
+      said = await mac.restoreBackup(keepPlaces: keep);
+      title = 'Backup restored';
+    } catch (e) {
+      debugPrint('restore: $e');
+      title = "The backup wasn't restored";
+      said = (e is PlatformException ? e.message : null) ?? 'Try again.';
+    }
+    if (said != null && window.mounted) {
+      await tellShop(window, title: title, body: said);
+    }
+  }
+
+  static Future<void> _copy(BuildContext context, WidgetRef ref) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    var said = 'Diagnostics copied.';
+    try {
+      await ref.read(macServerClientProvider).copyDiagnostics();
+    } catch (e) {
+      debugPrint('diagnostics: $e');
+      said = "Couldn't copy the diagnostics. Try again.";
+    }
+    messenger?.showSnackBar(SnackBar(content: Text(said)));
   }
 
   /// A new password when the old one can't be had. Says what it means first,
@@ -268,8 +315,10 @@ class ServerProblemRow extends ConsumerWidget {
         ),
       ServerProblemKind.settings => ('OK', mac.forgetSettingsAside),
       ServerProblemKind.crash ||
+      ServerProblemKind.gaveUp ||
       ServerProblemKind.other =>
         ('Show Logs', mac.showLogs),
+      ServerProblemKind.damaged => ('Restart Server', mac.restart),
       ServerProblemKind.repaired => (
           'OK',
           () async {
@@ -319,11 +368,24 @@ class ServerProblemRow extends ConsumerWidget {
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(line, style: TextStyle(fontSize: 12, color: sc.t2)),
               ),
+            if (p.kind == ServerProblemKind.gaveUp)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Wrap(spacing: 8, runSpacing: 8, children: [
+                  ShopButton('Restore a Backup…',
+                      onPressed: () => _restore(context, ref)),
+                  ShopButton('Copy Diagnostics',
+                      onPressed: () => _copy(context, ref)),
+                  ShopButton('Try Again', onPressed: mac.restart),
+                ]),
+              ),
           ],
         ),
       ),
-      const SizedBox(width: 12),
-      ShopButton(label, onPressed: onPressed),
+      if (p.kind != ServerProblemKind.gaveUp) ...[
+        const SizedBox(width: 12),
+        ShopButton(label, onPressed: onPressed),
+      ],
       if (p.kind == ServerProblemKind.password ||
           tryAgain &&
               (p.kind == ServerProblemKind.crash ||
