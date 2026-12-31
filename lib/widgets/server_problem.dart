@@ -24,6 +24,7 @@ enum ServerProblemKind {
   other,
   froze,
   repaired,
+  damaged,
   scan,
   key,
   review
@@ -92,7 +93,11 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
       ServerProblem(ServerProblemKind.froze, 'LCS restarted its server',
           line: 'It had stopped answering', at: at),
     for (final n in scan?.notices ?? const <ServerNotice>[])
-      ServerProblem(ServerProblemKind.repaired, n.title,
+      ServerProblem(
+          n.restartMends
+              ? ServerProblemKind.damaged
+              : ServerProblemKind.repaired,
+          n.title,
           line: n.text, noticeId: n.id),
     if (scan != null && !scan.isBusy && scan.lastScanError.isNotEmpty)
       ServerProblem(ServerProblemKind.scan, 'The last scan failed',
@@ -174,6 +179,7 @@ class ServerProblemRow extends ConsumerWidget {
       ServerProblemKind.crash ||
       ServerProblemKind.other =>
         ('Show Logs', mac.showLogs),
+      ServerProblemKind.damaged => ('Restart Server', mac.restart),
       ServerProblemKind.repaired => (
           'OK',
           () async {

@@ -17,6 +17,14 @@ void main() {
         {'id': 'a', 'kind': 'library', 'title': 'T', 'text': 'B'}
       ],
     });
+    expect(s.notices.single.restartMends, false);
+    final damaged = ScanStatus.fromJson({
+      'notices': [
+        {'id': 0, 'kind': 'library_damage_found', 'title': 'T', 'text': 'B'}
+      ],
+    });
+    expect((damaged.notices.single.id, damaged.notices.single.restartMends),
+        ('0', true));
     expect(s.lastScanError, "LCS can't read /x.");
     expect((s.notices.single.id, s.notices.single.title, s.notices.single.text),
         ('a', 'T', 'B'));
