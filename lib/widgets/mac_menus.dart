@@ -23,6 +23,7 @@ import '../services/reader_intents.dart';
 import 'connect_device.dart';
 import 'desktop_sidebar.dart';
 import 'mac_actions.dart';
+import 'mac_smart_list_editor.dart';
 import 'mac_help.dart';
 
 /// What the Mac menus do; [macMenus] only lays them out.

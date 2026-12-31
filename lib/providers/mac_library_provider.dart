@@ -169,10 +169,10 @@ void showSeriesBy(WidgetRef ref,
   ref.read(libraryFilterProvider.notifier).show(LibraryFilter(
       sort: sorted.sort,
       order: sorted.order,
-      publisher: publisher,
-      genre: genre,
-      writer: writer,
-      penciller: penciller));
+      publishers: [?publisher],
+      genres: [?genre],
+      writers: [?writer],
+      pencillers: [?penciller]));
 }
 
 /// The last scan the server told of, in ms: it forgets when it restarts.

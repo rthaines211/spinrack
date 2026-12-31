@@ -1,12 +1,20 @@
+import 'package:flutter/foundation.dart' show listEquals;
+
+/// What the Series page and the Library list. A kind (publisher, writer,
+/// penciller, genre) can name several: a series with any of them is in. Only
+/// LCS on the Mac picks more than one; SpinRack asks for the first.
 class LibraryFilter {
+  /// The kinds with names, by their facet, in the order LCS shows them.
+  static const nameKinds = ['publisher', 'writer', 'penciller', 'genre'];
+
   final String sort;
   final String order;
   final String status;
   final String query;
-  final String? publisher;
-  final String? genre;
-  final String? writer;
-  final String? penciller;
+  final List<String> publishers;
+  final List<String> genres;
+  final List<String> writers;
+  final List<String> pencillers;
   final int? yearMin;
   final int? yearMax;
 
@@ -15,13 +23,40 @@ class LibraryFilter {
     this.order = 'asc',
     this.status = 'all',
     this.query = '',
-    this.publisher,
-    this.genre,
-    this.writer,
-    this.penciller,
+    this.publishers = const [],
+    this.genres = const [],
+    this.writers = const [],
+    this.pencillers = const [],
     this.yearMin,
     this.yearMax,
   });
+
+  String? get publisher => publishers.firstOrNull;
+  String? get genre => genres.firstOrNull;
+  String? get writer => writers.firstOrNull;
+  String? get penciller => pencillers.firstOrNull;
+
+  /// The names picked of [kind], one of [nameKinds].
+  List<String> valuesOf(String kind) => switch (kind) {
+        'publisher' => publishers,
+        'genre' => genres,
+        'writer' => writers,
+        'penciller' => pencillers,
+        _ => const [],
+      };
+
+  LibraryFilter withValues(String kind, List<String> values) => LibraryFilter(
+        sort: sort,
+        order: order,
+        status: status,
+        query: query,
+        publishers: kind == 'publisher' ? values : publishers,
+        genres: kind == 'genre' ? values : genres,
+        writers: kind == 'writer' ? values : writers,
+        pencillers: kind == 'penciller' ? values : pencillers,
+        yearMin: yearMin,
+        yearMax: yearMax,
+      );
 
   LibraryFilter copyWith({
     String? sort,
@@ -46,10 +81,10 @@ class LibraryFilter {
       order: order ?? this.order,
       status: status ?? this.status,
       query: query ?? this.query,
-      publisher: clearPublisher ? null : (publisher ?? this.publisher),
-      genre: clearGenre ? null : (genre ?? this.genre),
-      writer: clearWriter ? null : (writer ?? this.writer),
-      penciller: clearPenciller ? null : (penciller ?? this.penciller),
+      publishers: clearPublisher ? const [] : (publisher == null ? publishers : [publisher]),
+      genres: clearGenre ? const [] : (genre == null ? genres : [genre]),
+      writers: clearWriter ? const [] : (writer == null ? writers : [writer]),
+      pencillers: clearPenciller ? const [] : (penciller == null ? pencillers : [penciller]),
       yearMin: clearYearMin ? null : (yearMin ?? this.yearMin),
       yearMax: clearYearMax ? null : (yearMax ?? this.yearMax),
     );
@@ -60,10 +95,10 @@ class LibraryFilter {
       order == 'asc' &&
       status == 'all' &&
       query.isEmpty &&
-      publisher == null &&
-      genre == null &&
-      writer == null &&
-      penciller == null &&
+      publishers.isEmpty &&
+      genres.isEmpty &&
+      writers.isEmpty &&
+      pencillers.isEmpty &&
       yearMin == null &&
       yearMax == null;
 
@@ -73,14 +108,43 @@ class LibraryFilter {
 
   int get activeFilterCount {
     int count = 0;
-    if (publisher != null) count++;
-    if (genre != null) count++;
-    if (writer != null) count++;
-    if (penciller != null) count++;
+    if (publishers.isNotEmpty) count++;
+    if (genres.isNotEmpty) count++;
+    if (writers.isNotEmpty) count++;
+    if (pencillers.isNotEmpty) count++;
     if (yearMin != null) count++;
     if (yearMax != null) count++;
     return count;
   }
+
+  bool get hasYears => yearMin != null || yearMax != null;
+
+  /// As many as LCS shows chips: each name is one, and so are the years,
+  /// whether it's one year, some years or everything since one.
+  int get chipCount =>
+      [for (final kind in nameKinds) ...valuesOf(kind)].length +
+      (hasYears ? 1 : 0);
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibraryFilter &&
+      other.sort == sort &&
+      other.order == order &&
+      other.status == status &&
+      other.query == query &&
+      other.yearMin == yearMin &&
+      other.yearMax == yearMax &&
+      nameKinds.every((k) => listEquals(other.valuesOf(k), valuesOf(k)));
+
+  @override
+  int get hashCode => Object.hash(
+      sort,
+      order,
+      status,
+      query,
+      yearMin,
+      yearMax,
+      Object.hashAll([for (final k in nameKinds) Object.hashAll(valuesOf(k))]));
 
   String get sortLabel {
     switch (sort) {

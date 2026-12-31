@@ -194,8 +194,14 @@ class ShopField extends ConsumerWidget {
   final ValueChanged<String>? onChanged, onSubmitted;
   final int maxLines;
   final List<TextInputFormatter>? formatters;
+  final FocusNode? focusNode;
+
+  /// What it is for, for VoiceOver, when nothing beside it is read with it.
+  final String? semanticLabel;
   const ShopField({
     super.key,
+    this.focusNode,
+    this.semanticLabel,
     required this.controller,
     required this.hint,
     this.icon,
@@ -215,8 +221,9 @@ class ShopField extends ConsumerWidget {
           borderRadius: BorderRadius.circular(7),
           borderSide: BorderSide(color: color, width: width),
         );
-    return TextField(
+    final field = TextField(
       controller: controller,
+      focusNode: focusNode,
       enabled: enabled,
       autofocus: autofocus,
       autocorrect: false,
@@ -240,6 +247,54 @@ class ShopField extends ConsumerWidget {
       ),
       onChanged: onChanged,
       onSubmitted: onSubmitted,
+    );
+    return semanticLabel == null
+        ? field
+        : Semantics(label: semanticLabel, child: field);
+  }
+}
+
+/// Something picked, and an x that drops it.
+class ShopChip extends ConsumerWidget {
+  final String label, semanticLabel;
+  final VoidCallback onRemove;
+  const ShopChip(
+      {super.key,
+      required this.label,
+      required this.semanticLabel,
+      required this.onRemove});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Semantics(
+      container: true,
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      onTap: onRemove,
+      child: Material(
+        color: c.button,
+        shape: StadiumBorder(side: BorderSide(color: c.buttonBorder)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          focusColor: c.accent.withValues(alpha: 0.25),
+          onTap: onRemove,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(11, 4, 7, 4),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: c.tx)),
+              ),
+              const SizedBox(width: 5),
+              Icon(Icons.close_rounded, size: 14, color: c.t2),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -270,8 +325,12 @@ class ShopPopup<T> extends ConsumerWidget {
   final List<ShopMenuItem<T>> items;
   final Set<T> checked;
   final ValueChanged<T> onSelected;
+
+  /// As wide as its place, with the arrows at the end, not only its [label].
+  final bool wide;
   const ShopPopup({
     super.key,
+    this.wide = false,
     required this.label,
     required this.semanticLabel,
     required this.items,
@@ -338,8 +397,18 @@ class ShopPopup<T> extends ConsumerWidget {
               height: 28,
               child: Padding(
                 padding: const EdgeInsets.only(left: 12, right: 7),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(label, style: TextStyle(fontSize: 13, color: c.tx)),
+                child: Row(
+                    mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
+                    children: [
+                  if (wide)
+                    Expanded(
+                      child: Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: c.tx)),
+                    )
+                  else
+                    Text(label, style: TextStyle(fontSize: 13, color: c.tx)),
                   const SizedBox(width: 8),
                   Icon(Icons.unfold_more_rounded, size: 15, color: c.t2),
                 ]),

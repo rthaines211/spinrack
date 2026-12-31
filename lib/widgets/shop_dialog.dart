@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/list_colors.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
@@ -113,18 +114,41 @@ Future<void> askShopName(BuildContext context,
           title: title,
           action: action,
           failed: failed,
-          save: save,
+          save: (name, _) => save(name),
           initial: initial),
+    );
+
+/// [askShopName] for a collection, which has a color too.
+Future<void> askCollection(BuildContext context,
+        {required String title,
+        required String action,
+        required String failed,
+        required Future<void> Function(String name, String color) save,
+        required String color,
+        String name = ''}) =>
+    showShopDialog<void>(
+      context,
+      builder: (_) => _NameDialog(
+          title: title,
+          action: action,
+          failed: failed,
+          save: (name, color) => save(name, color!),
+          color: color,
+          initial: name),
     );
 
 class _NameDialog extends StatefulWidget {
   final String title, action, failed, initial;
-  final Future<void> Function(String name) save;
+  final Future<void> Function(String name, String? color) save;
+
+  /// The one it has; null when it has none to pick.
+  final String? color;
   const _NameDialog(
       {required this.title,
       required this.action,
       required this.failed,
       required this.save,
+      this.color,
       required this.initial});
 
   @override
@@ -135,6 +159,7 @@ class _NameDialogState extends State<_NameDialog> {
   late final _text = TextEditingController(text: widget.initial)
     ..selection =
         TextSelection(baseOffset: 0, extentOffset: widget.initial.length);
+  late String? _color = widget.color;
   String? _error;
   bool _busy = false;
 
@@ -150,7 +175,7 @@ class _NameDialogState extends State<_NameDialog> {
     if (name.isEmpty) return setState(() => _error = 'Type a name.');
     setState(() => _busy = true);
     try {
-      await widget.save(name);
+      await widget.save(name, _color);
       if (mounted) Navigator.pop(context);
     } catch (_) {
       if (!mounted) return;
@@ -167,13 +192,32 @@ class _NameDialogState extends State<_NameDialog> {
         title: Text(widget.title),
         content: SizedBox(
           width: 320,
-          child: TextField(
-            controller: _text,
-            autofocus: true,
-            style: TextStyle(color: context.scheme.tx),
-            decoration: InputDecoration(labelText: 'Name', errorText: _error),
-            onSubmitted: (_) => _submit(),
-          ),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: _text,
+              autofocus: true,
+              style: TextStyle(color: context.scheme.tx),
+              decoration:
+                  InputDecoration(labelText: 'Name', errorText: _error),
+              onSubmitted: (_) => _submit(),
+            ),
+            if (_color case final picked?)
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: Wrap(spacing: 8, runSpacing: 8, children: [
+                  for (final (hex, name) in [
+                    // Made elsewhere, in a color that isn't one of these.
+                    if (!listColors.any((c) =>
+                        c.$1 == widget.color!.toUpperCase()))
+                      (widget.color!, 'Its own color'),
+                    ...listColors,
+                  ])
+                    _Swatch(hex, name,
+                        on: hex.toUpperCase() == picked.toUpperCase(),
+                        onTap: () => setState(() => _color = hex)),
+                ]),
+              ),
+          ]),
         ),
         actions: [
           TextButton(
@@ -183,4 +227,48 @@ class _NameDialogState extends State<_NameDialog> {
               onPressed: _busy ? null : _submit, child: Text(widget.action)),
         ],
       );
+}
+
+class _Swatch extends StatelessWidget {
+  final String hex, name;
+  final bool on;
+  final VoidCallback onTap;
+  const _Swatch(this.hex, this.name, {required this.on, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    final color = parseListColor(hex) ?? context.scheme.t3;
+    return Tooltip(
+      message: name,
+      waitDuration: const Duration(milliseconds: 500),
+      excludeFromSemantics: true,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: on ? '$name, selected' : name,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: InkResponse(
+          onTap: onTap,
+          radius: 18,
+          focusColor: context.scheme.tx.withValues(alpha: 0.2),
+          child: Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: color,
+              border: on
+                  ? Border.all(color: context.scheme.tx, width: 2.5)
+                  : null,
+            ),
+            child: on
+                ? const Icon(Icons.check_rounded,
+                    size: 15, color: Color(0xFF1B1720))
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
 }
