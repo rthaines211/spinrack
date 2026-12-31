@@ -9,8 +9,8 @@ recheck the copy after any feature change.
 - **Subtitle (30):** see `fastlane/metadata/en-US/subtitle.txt`
 - **Bundle ID:** `com.ryanhaines.gutter`
 - **Primary category:** Books · **Secondary:** Entertainment
-- **Privacy policy URL:** `https://getgutter.app/privacy`
-- **Support URL:** `https://getgutter.app/support`
+- **Privacy policy URL:** `https://getspinrack.app/privacy`
+- **Support URL:** `https://getspinrack.app/support`
 - **Age rating:** 13+ (Apple's new scale; 12+ on older systems). Keep the mature-theme answers of 1.2. Answer No to the newer questions: social media, shared location, dating, user-generated content, messaging, unrestricted web access, advertising, age checks and parental controls. Apple needs them all by January 12, 2027.
 - **Price:** Free, with the in-app purchase below
 

@@ -69,4 +69,4 @@ What the Android build expects in Play Console. Keep it true to the build.
   (data sync).
 - Data safety: Play Billing pulls in Google's `datatransport` (billing
   telemetry that Google sends). The app itself sends nothing to the developer.
-- Privacy policy URL: `https://getgutter.app/privacy`.
+- Privacy policy URL: `https://getspinrack.app/privacy`.
