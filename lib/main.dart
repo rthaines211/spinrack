@@ -27,7 +27,10 @@ import 'services/widgets/widget_links.dart';
 import 'services/widgets/widget_store.dart' show hasWidgets;
 import 'config/flavor.dart';
 import 'config/platform.dart';
+import 'services/pro_found_note.dart';
+import 'services/pro_test_states.dart' show actAsStoreKey;
 import 'services/purchase_intent_service.dart';
+import 'services/use_clock.dart';
 import 'services/push_service.dart';
 
 void main() async {
@@ -85,6 +88,11 @@ void main() async {
   MemoryPressureWatcher().init();
 
   final prefs = await SharedPreferences.getInstance();
+  // The test menu's switch. A constant: never in the App Store app.
+  if (!storeBuild) {
+    if (prefs.getBool(actAsStoreKey) ?? false) isStore = true;
+  }
+  if (isStore && !isMac) UseClock(prefs).start();
   final credentials = await readSourceCredentials(prefs);
   final container = ProviderContainer(
     overrides: [
@@ -133,6 +141,10 @@ void main() async {
   if (isStore && !isAndroid && !isMac) {
     WidgetsBinding.instance.addPostFrameCallback(
         (_) => PurchaseIntentService(container).start());
+  }
+  if (isStore && !isMac) {
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => ProFoundNote(container).start());
   }
 
   // The Home and Lock Screen widgets: what they show, and their taps.

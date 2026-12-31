@@ -4,9 +4,13 @@ import 'platform.dart';
 /// personal build, which `make ipad` marks with `--dart-define=FLAVOR=personal`.
 /// Store hides the personal-only features (push, Claude, Review, Remote,
 /// labeller, Creators) and ships no default server. Mutable so tests can flip
-/// it (only tests assign it); `test/flutter_test_config.dart` runs the suite
-/// as personal.
-bool isStore = const String.fromEnvironment('FLAVOR') != 'personal';
+/// it, and so the personal build can act like the store app (`main.dart`, from
+/// the test menu); `test/flutter_test_config.dart` runs the suite as personal.
+bool isStore = storeBuild;
+
+/// What the build really is, whatever it acts like. A constant, so that the
+/// test menu isn't even compiled into the App Store app.
+const storeBuild = String.fromEnvironment('FLAVOR') != 'personal';
 
 /// Whether this build shows look D, the redesign of Dec 2026
 /// (docs/superpowers/specs/2026-12-29-look-d-design.md): on in every build

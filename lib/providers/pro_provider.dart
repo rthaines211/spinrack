@@ -299,6 +299,9 @@ class ProNotifier extends Notifier<bool> {
           if (!await store.owned().catchError((_) => true)) await _set(false);
           ref.read(proWaitingProvider.notifier).set(false);
         } else if (bought) {
+          foundByItself = !state &&
+              !_restoreAsked &&
+              p.status == PurchaseStatus.restored;
           await _unlock();
         } else if (p.status == PurchaseStatus.pending) {
           // Anything else (a second try that was closed) leaves the first
@@ -446,11 +449,27 @@ class ProNotifier extends Notifier<bool> {
     }
   }
 
-  Future<void> restore() => ref.read(proStoreProvider).restore();
+  Future<void> restore() {
+    _restoreAsked = true;
+    return ref.read(proStoreProvider).restore();
+  }
+
+  /// Someone asked for their purchase, so what it brings is no surprise.
+  bool _restoreAsked = false;
+
+  /// Pro was unlocked by the quiet look at launch: a new device, or a
+  /// reinstall. `ProFoundNote` says so.
+  bool foundByItself = false;
+
+  /// The test menu: Pro on or off, without a store.
+  void setForTesting(bool pro) {
+    if (!storeBuild) _set(pro);
+  }
 
   /// Restore Purchases was tapped: what the device knows first, then the App
   /// Store, which may ask for a sign-in. True when Pro is unlocked.
   Future<bool> restoreFromStore() async {
+    _restoreAsked = true;
     final store = ref.read(proStoreProvider);
     await store.restore();
     if (await _unlockOwned()) return true;
