@@ -46,7 +46,7 @@ List<int> _cbz() {
 Map<String, dynamic> _book(String id,
         {String series = 'Young Romance',
         String? number = '1',
-        String download = 'https://getgutter.app/free/x.cbz',
+        String download = 'https://getspinrack.app/free/x.cbz',
         bool active = true}) =>
     {
       'id': id,
@@ -119,7 +119,7 @@ void main() {
       final feed = FreeShelfFeed.fromJson(_feed([
         _book('a'),
         _book('b', active: false),
-        _book('c', download: 'http://getgutter.app/c.cbz'),
+        _book('c', download: 'http://getspinrack.app/c.cbz'),
         _book('d', download: ''),
       ], sections: [
         {'id': 'one', 'title': 'One', 'items': ['a', 'b', 'missing']},

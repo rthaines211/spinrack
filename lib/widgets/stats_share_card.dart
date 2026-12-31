@@ -78,7 +78,7 @@ class StatsShareCard extends StatelessWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: Alignment.centerRight,
-                        child: Text('getgutter.app', style: AppTheme.monoLabel.copyWith(color: s.t3)),
+                        child: Text('getspinrack.app', style: AppTheme.monoLabel.copyWith(color: s.t3)),
                       ),
                     ),
                   ],
