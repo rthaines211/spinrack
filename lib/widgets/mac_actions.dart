@@ -137,12 +137,31 @@ class _MacAboutState extends ConsumerState<_MacAbout> {
   }
 }
 
-/// Opens the folder picker, and says why when a folder can't be added.
+/// Opens the folder picker, and says why when a folder can't be added, or that
+/// it was here already.
 Future<void> addComicsFolder(BuildContext context) async {
   final mac = ProviderScope.containerOf(context, listen: false)
       .read(macServerClientProvider);
   try {
-    await mac.addFolder();
+    final listed = (await mac.addFolder())?.listed ?? const [];
+    if (listed.isEmpty || !context.mounted) return;
+    final offline = [for (final f in listed) if (!f.online) f.path];
+    final title = listed.length == 1
+        ? 'This folder is already in LCS'
+        : 'These folders are already in LCS';
+    if (offline.isEmpty) {
+      return await tellShop(context,
+          title: title, body: [for (final f in listed) f.path].join('\n'));
+    }
+    if (await confirmShop(context,
+        title: title,
+        body: '${offline.join('\n')}\n\n'
+            '${offline.length == 1 ? 'Its drive is' : 'Their drives are'} offline.',
+        action: 'Reconnect')) {
+      for (final path in offline) {
+        await mac.reconnect(path);
+      }
+    }
   } on PlatformException catch (e) {
     if (!context.mounted) return;
     final why = e.message ?? '';
