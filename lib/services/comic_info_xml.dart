@@ -42,7 +42,7 @@ Map<String, dynamic> readComicInfo(String path) {
         .firstOrNull;
     return entry == null
         ? const {}
-        : parseComicInfo(utf8.decode(readEntry(entry, most: _maxBytes),
+        : parseComicInfo(utf8.decode(readEntry(entry, most: maxComicInfoBytes),
             allowMalformed: true));
   } catch (_) {
     return const {};
