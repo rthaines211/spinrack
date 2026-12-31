@@ -11,6 +11,7 @@ import '../../models/reading_progress.dart';
 import '../../models/reading_queue.dart';
 import '../../models/series.dart';
 import '../../models/sync_response.dart';
+import '../library_search.dart' show IssueText;
 import '../reading_order.dart';
 
 part 'mirror_database.g.dart';
@@ -134,6 +135,10 @@ class BookmarkRows extends Table {
   @override
   Set<Column> get primaryKey => {comicId, pageNum};
 }
+
+/// When an issue came into the library, and "#12" or "Annual 1"; no name for one
+/// without a number.
+typedef NewIssue = ({DateTime at, String? name});
 
 /// A series plus progress-derived aggregates the Series payload can't carry.
 class MirrorSeries {
@@ -911,6 +916,69 @@ class MirrorDatabase extends _$MirrorDatabase {
       return SeriesDetail.fromJson(seriesMap, countAnnuals: countAnnuals);
     });
   }
+
+  /// What search looks in, for every issue. Read from the payloads, so there is
+  /// no table to fill or keep in step. Locked series are in here too: give
+  /// `LibrarySearch` only the series that may show.
+  Stream<List<IssueText>> watchIssueTexts() => customSelect(
+        "SELECT id, series_id, position, "
+        "COALESCE(json_extract(payload, '\$.annual_number'), "
+        "json_extract(payload, '\$.number')) AS number, "
+        "COALESCE(json_extract(payload, '\$.annual'), 0) AS annual, "
+        "json_extract(payload, '\$.title') AS title, "
+        "json_extract(payload, '\$.name') AS name, "
+        "json_extract(payload, '\$.writer') AS writer, "
+        "json_extract(payload, '\$.penciller') AS penciller, "
+        "json_extract(payload, '\$.own_series') AS own_series "
+        "FROM issue_rows",
+        readsFrom: {issueRows},
+      ).watch().map((rows) => [
+            for (final r in rows)
+              IssueText(
+                id: r.read<String>('id'),
+                seriesId: r.read<String>('series_id'),
+                position: r.read<int>('position'),
+                number: r.read<String?>('number'),
+                annual: r.read<bool>('annual'),
+                title: r.read<String?>('title'),
+                name: r.read<String?>('name') ?? '',
+                people: [
+                  ?r.read<String?>('writer'),
+                  ?r.read<String?>('penciller'),
+                ].join(', '),
+                ownSeries: r.read<String?>('own_series'),
+              ),
+          ]);
+
+  /// The issues LCS knows the day of, by series: those that came after its
+  /// first scan. Other servers don't say.
+  Stream<Map<String, List<NewIssue>>> watchNewIssues() => customSelect(
+        "SELECT series_id, json_extract(payload, '\$.added_at') AS added_at, "
+        "COALESCE(json_extract(payload, '\$.annual_number'), "
+        "json_extract(payload, '\$.number'), '') AS number, "
+        "COALESCE(json_extract(payload, '\$.annual'), 0) AS annual, "
+        "COALESCE(json_extract(payload, '\$.name'), '') AS name "
+        "FROM issue_rows "
+        "WHERE json_extract(payload, '\$.added_at') IS NOT NULL "
+        "ORDER BY position",
+        readsFrom: {issueRows},
+      ).watch().map((rows) {
+        final out = <String, List<NewIssue>>{};
+        for (final r in rows) {
+          final at = DateTime.tryParse(r.read<String>('added_at'));
+          if (at == null) continue;
+          final number = r.read<String>('number');
+          (out[r.read<String>('series_id')] ??= []).add((
+            at: at,
+            name: r.read<bool>('annual')
+                ? annualNameOf(r.read<String>('name'), number)
+                : number.isEmpty
+                    ? null
+                    : '#$number',
+          ));
+        }
+        return out;
+      });
 
   /// Issue id → its synced cover path. Komga/Kavita paths carry the file's
   /// version, so a changed cover gets a new URL (and image-cache entry).
