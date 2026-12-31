@@ -97,6 +97,10 @@ class LookServerForm extends ConsumerWidget {
   final SourceType type;
   final ValueChanged<SourceType> onType;
   final List<LookFormField> fields;
+
+  /// Brings the tabs with the kinds of server, while they aren't out: the
+  /// address alone says which it is.
+  final VoidCallback? onPickType;
   final String? note, error;
 
   /// The other way to sign in, when there is one.
@@ -125,6 +129,7 @@ class LookServerForm extends ConsumerWidget {
       required this.type,
       required this.onType,
       required this.fields,
+      this.onPickType,
       this.note,
       this.error,
       this.keyLabel,
@@ -141,22 +146,32 @@ class LookServerForm extends ConsumerWidget {
     final s = context.scheme;
     final margin = lookMargin(context);
     final connect = onConnect;
+    final tabs = onPickType == null;
+    final scanButton = onScan == null
+        ? null
+        : Padding(
+            padding: const EdgeInsets.only(top: 14),
+            child: LookPlainButton('Scan the code in LCS',
+                icon: Icons.qr_code_scanner_rounded,
+                onTap: busy ? null : onScan),
+          );
     final form = AutofillGroup(
       // Only a login that worked is worth saving: `OnboardingScreen` says so.
       onDisposeAction: AutofillContextAction.cancel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          LookSegments(
-            options: const [
-              (SourceType.komga, 'Komga'),
-              (SourceType.kavita, 'Kavita'),
-              (SourceType.opds, 'OPDS'),
-              (SourceType.custom, 'LCS'),
-            ],
-            value: type,
-            onChanged: onType,
-          ),
+          if (tabs)
+            LookSegments(
+              options: const [
+                (SourceType.komga, 'Komga'),
+                (SourceType.kavita, 'Kavita'),
+                (SourceType.opds, 'OPDS'),
+                (SourceType.custom, 'LCS'),
+              ],
+              value: type,
+              onChanged: onType,
+            ),
           // Fields come and go with the kind of server.
           AnimatedSize(
             duration: lookTime(context, lookMove),
@@ -165,13 +180,7 @@ class LookServerForm extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (onScan case final scan?)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 14),
-                    child: LookPlainButton('Scan the code in LCS',
-                        icon: Icons.qr_code_scanner_rounded,
-                        onTap: busy ? null : scan),
-                  ),
+                if (tabs) ?scanButton,
                 for (final f in fields)
                   LookTextBox(
                     key: ValueKey(f.label),
@@ -193,6 +202,7 @@ class LookServerForm extends ConsumerWidget {
                             height: 1.35,
                             color: s.t2)),
                   ),
+                if (!tabs) ?scanButton,
                 if (keyLabel != null)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -251,6 +261,11 @@ class LookServerForm extends ConsumerWidget {
             busy: busy,
             onTap: connect,
           ),
+          if (onPickType case final pick?) ...[
+            const SizedBox(height: 6),
+            Center(
+                child: LookWord('Pick the kind yourself', onTap: pick)),
+          ],
           if (clouds && cloudTypes.isNotEmpty) ...[
             const SizedBox(height: 28),
             Text('No server? Read from your own cloud drive.',

@@ -17,6 +17,7 @@ import '../widgets/local_import_button.dart';
 import '../widgets/look_setup.dart';
 import '../services/kavita_client.dart';
 import '../services/server_code_scanner.dart';
+import '../services/server_finder.dart';
 import '../widgets/spinrack_mark.dart';
 import '../config/server_url.dart';
 
@@ -30,6 +31,9 @@ export '../config/server_url.dart';
 /// With [onConnected] it is the Servers screen's edit/add form instead: it
 /// gets an app bar, starts from [initial], and hands the probed server to
 /// [onConnected] rather than saving it.
+///
+/// In look D, adding a server starts with only its address: [findServer] works
+/// out the kind, and "Pick the kind yourself" brings the tabs.
 class OnboardingScreen extends ConsumerStatefulWidget {
   /// HTTP status from a candidate source (normalized URL, type, credentials),
   /// null when unreachable. Defaults to the source's client `probeStatus`.
@@ -39,6 +43,9 @@ class OnboardingScreen extends ConsumerStatefulWidget {
   /// refused. Defaults to [KavitaClient.login].
   final Future<String?> Function(ServerSource candidate)? kavitaLogin;
 
+  /// What is at a typed address. Defaults to [findServer].
+  final FindServer? find;
+
   /// The server being edited: prefills type, address and login.
   final ServerSource? initial;
 
@@ -46,11 +53,20 @@ class OnboardingScreen extends ConsumerStatefulWidget {
   final Future<void> Function(ServerSource found)? onConnected;
 
   const OnboardingScreen(
-      {super.key, this.probe, this.kavitaLogin, this.initial, this.onConnected});
+      {super.key,
+      this.probe,
+      this.kavitaLogin,
+      this.find,
+      this.initial,
+      this.onConnected});
 
   @override
   ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
+
+/// How the kind of server is settled: worked out from the address, known
+/// (found, or scanned), or picked on the tabs.
+enum _Kind { find, known, manual }
 
 class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _urlCtrl = TextEditingController();
@@ -59,6 +75,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _keyCtrl = TextEditingController();
   late final _fields = Listenable.merge([_urlCtrl, _userCtrl, _passCtrl, _keyCtrl]);
   var _type = SourceType.komga;
+  var _kind = _Kind.find;
+  // What was found, and what to know before signing in to it.
+  String? _foundNote;
   bool _useKey = false;
   bool _probing = false;
   String? _error;
@@ -117,10 +136,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// key in the address) and there is no API-key option.
   bool get _opds => _type == SourceType.opds;
 
+  /// Only an address so far. Editing a server and the old look have the tabs.
+  bool get _finding =>
+      _kind == _Kind.find &&
+      widget.initial == null &&
+      ref.read(newLookProvider);
+
   bool get _canConnect =>
       !_probing &&
       _urlCtrl.text.trim().isNotEmpty &&
-      (!_komga ||
+      (_finding ||
+          !_komga ||
           _opds ||
           (_useKey
               ? _keyCtrl.text.trim().isNotEmpty
@@ -267,6 +293,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       return;
     }
     _urlCtrl.text = server.url;
+    _type = SourceType.custom;
+    if (_finding) _kind = _Kind.known;
     _scanned = true;
     _authUrl = null;
     if (server.password case final password?) {
@@ -296,8 +324,85 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
   }
 
+  /// Works out what is at the address. What needs no login is connected to
+  /// right away; for the rest the login fields come out.
+  Future<void> _find({required bool again}) async {
+    // A login typed for another address must not go along to this one.
+    for (final c in [_userCtrl, _passCtrl, _keyCtrl]) {
+      c.clear();
+    }
+    _useKey = false;
+    final typed = _urlCtrl.text;
+    if (isOpdsAddress(typed)) {
+      _type = SourceType.opds;
+      _kind = _Kind.known;
+      return _connect(again: again);
+    }
+    setState(() {
+      _probing = true;
+      _failedAt = null;
+      _error = null;
+      _cameraOff = false;
+    });
+    final found = await (widget.find ?? findServer)(typed);
+    if (!mounted) return;
+    // Picked by hand, or typed on, while this was looking.
+    if (!_finding || _urlCtrl.text != typed) {
+      setState(() => _probing = false);
+      return;
+    }
+    if (!found.answered && !again) {
+      if (_backAlready()) return _find(again: true);
+      _failedAt = DateTime.now();
+    } else {
+      _interrupted = false;
+    }
+    final type = found.type;
+    if (type == null) {
+      setState(() {
+        _probing = false;
+        if (found.answered) _kind = _Kind.manual;
+        _error = found.answered
+            ? "Something answered at ${found.url}, but $appName can't tell "
+                'what it is. Pick the kind of server.'
+            : "Couldn't reach a server at ${found.url}. "
+                'Check the address and that the server is running.';
+      });
+      return;
+    }
+    final asks = type == SourceType.opds
+        ? found.needsLogin
+        : type != SourceType.custom;
+    final name = type == SourceType.opds ? 'an OPDS catalog' : type.label;
+    final unasked = found.url.startsWith('http://') && !typed.contains('://');
+    setState(() {
+      _probing = false;
+      _urlCtrl.text = found.url;
+      _type = type;
+      _kind = _Kind.known;
+      _foundNote = !asks
+          ? null
+          : unasked
+              ? 'Found $name, over http only. Your login is sent unencrypted, '
+                  'so only sign in on a network you trust.'
+              : 'Found $name. Sign in to connect.';
+    });
+    if (!asks) await _connect();
+  }
+
+  /// Interrupted and already back: the answer came while this was trying.
+  bool _backAlready() {
+    if (!_interrupted ||
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      return false;
+    }
+    _interrupted = false;
+    return true;
+  }
+
   /// Tries the address as typed. [again]: the one retry of [_onLifecycle].
   Future<void> _connect({bool again = false}) async {
+    if (_finding) return _find(again: again);
     // A login is never retried over plain http unless typed: a blocked 443
     // would otherwise send the password in the clear.
     var candidates = _authUrl != null
@@ -337,12 +442,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     if (!mounted) return;
     if (found == null && !answered && !again) {
-      // Interrupted and already back: the answer came while this was trying.
-      if (_interrupted &&
-          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
-        _interrupted = false;
-        return _connect(again: true);
-      }
+      if (_backAlready()) return _connect(again: true);
       _failedAt = DateTime.now();
     } else {
       _interrupted = false;
@@ -432,12 +532,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   void _pickType(SourceType type) => setState(() {
         _failedAt = null;
         _type = type;
+        _foundNote = null;
         if (_opds) _useKey = false;
         _error = null;
         _httpUrl = null;
         _cameraOff = false;
         _authUrl = null;
         _scanned = false;
+      });
+
+  /// The tabs, on what was found if anything was.
+  void _pickYourself() => setState(() {
+        _kind = _Kind.manual;
+        _foundNote = null;
+        _error = null;
+        _cameraOff = false;
       });
 
   /// From look D's welcome: the form, saved as the first launch always did.
@@ -451,6 +560,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       builder: (ctx) => OnboardingScreen(
         probe: widget.probe,
         kavitaLogin: widget.kavitaLogin,
+        find: widget.find,
         onConnected: (found) async {
           await config.setServerUrl(found.baseUrl);
           sources.setDefaultServer(found);
@@ -467,11 +577,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           title: widget.initial != null ? 'Edit server' : 'Add server',
           type: _type,
           onType: _pickType,
-          note: _opds
-              ? 'Works with BookOrbit, Calibre-Web and other OPDS catalogs. '
-                  'For BookOrbit, sign in with an OPDS user from its settings.'
+          onPickType: widget.initial == null && _kind != _Kind.manual
+              ? _pickYourself
               : null,
-          keyLabel: _komga && !_opds
+          note: _finding
+              ? 'Works with Komga, Kavita, LCS, and OPDS catalogs like '
+                  'BookOrbit and Calibre-Web.'
+              : _foundNote ??
+                  (_opds
+                      ? 'Works with BookOrbit, Calibre-Web and other OPDS '
+                          'catalogs. For BookOrbit, sign in with an OPDS user '
+                          'from its settings.'
+                      : null),
+          keyLabel: _finding
+              ? null
+              : _komga && !_opds
               ? _useKey
                   ? 'Use username and password'
                   : 'Use an API key'
@@ -480,7 +600,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   : null,
           onKey: () => setState(
               () => _komga ? _useKey = !_useKey : _askUser = !_askUser),
-          onScan: !_komga && canScanServerCode ? _scan : null,
+          onScan: canScanServerCode &&
+                  (_finding || _kind != _Kind.known && !_komga)
+              ? _scan
+              : null,
           onCameraSettings: _cameraOff ? openCameraSettings : null,
           onHttp: _httpUrl != null && _canConnect ? _connectHttp : null,
           error: _error,
@@ -489,11 +612,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           onConnect: _canConnect ? _connect : null,
           fields: [
             LookFormField(_urlCtrl, 'Address',
-                hint: _urlHint,
+                hint: _finding ? '192.168.1.5:25600' : _urlHint,
                 keyboard: TextInputType.url,
                 autofill: _urlFill,
                 onChanged: _newUrl),
-            if (_komga && !_useKey || !_komga && _authUrl != null) ...[
+            if (!_finding && _komga && !_useKey || !_komga && _authUrl != null) ...[
               if (_komga || _askUser)
                 LookFormField(_userCtrl, 'Username',
                     hint: _opds
@@ -508,7 +631,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   obscure: true,
                   autofill: _passFill),
             ],
-            if (_komga && _useKey)
+            if (!_finding && _komga && _useKey)
               LookFormField(_keyCtrl, 'API key', obscure: true),
           ],
         ),
@@ -536,8 +659,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// from the last one.
   void _newUrl(String _) {
     _scanned = false;
-    if (_authUrl == null && _error == null) return;
+    if (_authUrl == null && _error == null && _kind != _Kind.known) return;
     setState(() {
+      if (_kind == _Kind.known) _kind = _Kind.find;
+      _foundNote = null;
       _authUrl = null;
       _error = null;
       _httpUrl = null;

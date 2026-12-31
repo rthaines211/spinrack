@@ -1,4 +1,6 @@
 // Look D's setup, Pro page and edit sheets.
+import 'dart:async';
+
 import 'package:comic_reader_app/config/app_theme.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/scheme.dart';
@@ -15,6 +17,8 @@ import 'package:comic_reader_app/screens/onboarding_screen.dart';
 import 'package:comic_reader_app/screens/rename_templates_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/server_code_scanner.dart';
+import 'package:comic_reader_app/services/server_finder.dart';
+import 'package:comic_reader_app/widgets/look_controls.dart';
 import 'package:comic_reader_app/widgets/look_parts.dart';
 import 'package:comic_reader_app/widgets/look_pro.dart';
 import 'package:comic_reader_app/widgets/look_theme.dart';
@@ -164,6 +168,8 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Add server'), findsOneWidget);
 
+    await t.tap(find.text('Pick the kind yourself'));
+    await t.pumpAndSettle();
     // Nothing to connect with yet.
     expect(t.widget<LookButton>(find.byType(LookButton)).onTap, isNull);
     await t.enterText(find.byType(TextField).at(0), 'komga.home');
@@ -183,6 +189,8 @@ void main() {
         OnboardingScreen(
             probe: (s) async => s.baseUrl.startsWith('http://') ? 200 : null,
             onConnected: (s) async => found = s));
+    await t.tap(find.text('Pick the kind yourself'));
+    await t.pumpAndSettle();
     await t.enterText(find.byType(TextField).at(0), '192.168.1.5:25600');
     await t.enterText(find.byType(TextField).at(1), 'reader');
     await t.enterText(find.byType(TextField).at(2), 'made-up');
@@ -203,6 +211,10 @@ void main() {
       int? answer = 401;
       await _pump(t,
           OnboardingScreen(probe: (_) async => answer, onConnected: (_) async {}));
+      if (look) {
+        await t.tap(find.text('Pick the kind yourself'));
+        await t.pumpAndSettle();
+      }
       List<Iterable<String>?> fills() => [
             for (final f in t.widgetList<TextField>(find.byType(TextField)))
               f.autofillHints,
@@ -301,7 +313,8 @@ void main() {
       final button = t.getRect(find.byType(LookButton));
       expect(button.center.dx, size.width / 2);
       expect(name.left, closeTo(button.left, 1));
-      expect((name.top + button.bottom) / 2, closeTo(size.height / 2, 12));
+      final last = t.getRect(find.text('Pick the kind yourself'));
+      expect((name.top + last.bottom) / 2, closeTo(size.height / 2, 12));
     });
   }
 
@@ -315,6 +328,8 @@ void main() {
         ),
         scan: () async =>
             serverCodeText('http://192.168.1.5:8081', 'made-up'));
+    await t.tap(find.text('Pick the kind yourself'));
+    await t.pumpAndSettle();
     expect(find.text('Scan the code in LCS'), findsNothing);
     await t.tap(find.text('LCS'));
     await t.pumpAndSettle();
@@ -329,8 +344,6 @@ void main() {
         t,
         OnboardingScreen(onConnected: (_) async {}, probe: (_) async => 200),
         scan: () async => throw PlatformException(code: 'denied'));
-    await t.tap(find.text('LCS'));
-    await t.pumpAndSettle();
     await t.tap(find.text('Scan the code in LCS'));
     await t.pumpAndSettle();
     expect(find.textContaining('Camera access is off'), findsOneWidget);
@@ -338,6 +351,189 @@ void main() {
     await t.enterText(find.byType(TextField).first, 'http://192.168.1.5:8081');
     await t.pumpAndSettle();
     expect(find.text('Open Settings'), findsNothing);
+  });
+
+  group('the address alone', () {
+    late List<ServerSource> tried;
+    ServerSource? got;
+    setUp(() {
+      tried = [];
+      got = null;
+    });
+
+    Future<void> form(WidgetTester t, FindServer find,
+            {Future<int?> Function(ServerSource)? probe}) =>
+        _pump(
+            t,
+            OnboardingScreen(
+                find: find,
+                probe: (s) {
+                  tried.add(s);
+                  return probe?.call(s) ?? Future.value(200);
+                },
+                onConnected: (s) async => got = s));
+
+    Future<void> connect(WidgetTester t, [String? address]) async {
+      if (address != null) {
+        await t.enterText(find.byType(TextField).first, address);
+        await t.pump();
+      }
+      await t.tap(find.text('Connect'));
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('Komga: found, then only the login is asked', (t) async {
+      final asked = <String>[];
+      await form(t, (a) async {
+        asked.add(a);
+        return const ServerFind('https://komga.home', type: SourceType.komga);
+      });
+      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byType(LookSegments<SourceType>), findsNothing);
+      await connect(t, 'komga.home');
+      expect(asked, ['komga.home']);
+      expect(tried, isEmpty);
+      expect(find.text('Found Komga. Sign in to connect.'), findsOneWidget);
+      expect(find.text('https://komga.home'), findsOneWidget);
+      await t.enterText(find.byType(TextField).at(1), 'reader');
+      await t.enterText(find.byType(TextField).at(2), 'made-up');
+      await t.pump();
+      await connect(t);
+      expect((got!.type, got!.baseUrl, got!.username),
+          (SourceType.komga, 'https://komga.home', 'reader'));
+    });
+
+    testWidgets('only http answers: says the login goes unencrypted', (t) async {
+      await form(
+          t,
+          (_) async =>
+              const ServerFind('http://10.0.0.5:5000', type: SourceType.kavita));
+      await connect(t, '10.0.0.5:5000');
+      expect(find.textContaining('Your login is sent unencrypted'),
+          findsOneWidget);
+      expect(tried, isEmpty);
+    });
+
+    testWidgets('LCS and an open catalog connect at once', (t) async {
+      await form(
+          t,
+          (a) async => a.startsWith('lcs')
+              ? const ServerFind('http://lcs.home:8081', type: SourceType.custom)
+              : const ServerFind('https://books.home/opds',
+                  type: SourceType.opds));
+      await connect(t, 'lcs.home:8081');
+      expect((got!.type, got!.baseUrl),
+          (SourceType.custom, 'http://lcs.home:8081'));
+      await connect(t, 'books.home');
+      expect((got!.type, got!.address, got!.authType),
+          (SourceType.opds, 'https://books.home/opds', AuthType.none));
+    });
+
+    testWidgets('a login typed for one address never goes to the next',
+        (t) async {
+      await form(
+          t,
+          (a) async => a.startsWith('one')
+              ? const ServerFind('https://one.home/opds',
+                  type: SourceType.opds, needsLogin: true)
+              : const ServerFind('https://two.home/opds',
+                  type: SourceType.opds));
+      await connect(t, 'one.home');
+      expect(find.text('Found an OPDS catalog. Sign in to connect.'),
+          findsOneWidget);
+      await t.enterText(find.byType(TextField).at(1), 'reader');
+      await t.enterText(find.byType(TextField).at(2), 'made-up');
+      await connect(t, 'two.home');
+      expect(tried.single.authHeaders, isEmpty);
+      expect(got!.address, 'https://two.home/opds');
+    });
+
+    testWidgets('a catalog address goes straight to OPDS, over https only',
+        (t) async {
+      await form(t, (_) => throw StateError('nothing to find out'),
+          probe: (_) async => null);
+      await connect(t, 'kavita.home/api/opds/made-up-key');
+      expect(tried.map((s) => s.address),
+          ['https://kavita.home/api/opds/made-up-key']);
+      expect(find.text('Try http'), findsOneWidget);
+    });
+
+    testWidgets('unknown brings the tabs; silence keeps the one box',
+        (t) async {
+      var answered = false;
+      await form(
+          t, (_) async => ServerFind('https://nas.home', answered: answered));
+      await connect(t, 'nas.home');
+      expect(find.textContaining("Couldn't reach a server at https://nas.home"),
+          findsOneWidget);
+      expect(find.byType(LookSegments<SourceType>), findsNothing);
+      answered = true;
+      await connect(t);
+      expect(find.textContaining('Pick the kind of server'), findsOneWidget);
+      expect(find.byType(LookSegments<SourceType>), findsOneWidget);
+      expect(tried, isEmpty);
+    });
+
+    testWidgets('an address changed while looking is not connected to',
+        (t) async {
+      final answer = Completer<ServerFind>();
+      await form(t, (_) => answer.future);
+      await t.enterText(find.byType(TextField).first, 'old.home');
+      await t.pump();
+      await t.tap(find.text('Connect'));
+      await t.pump();
+      await t.enterText(find.byType(TextField).first, 'new.home');
+      answer.complete(
+          const ServerFind('http://old.home', type: SourceType.custom));
+      await t.pumpAndSettle();
+      expect(tried, isEmpty);
+      expect(find.text('new.home'), findsOneWidget);
+      expect(find.text('Connect'), findsOneWidget);
+    });
+
+    testWidgets('the local network question: looks again once', (t) async {
+      var looks = 0;
+      await form(t, (_) async {
+        looks++;
+        return looks == 1
+            ? const ServerFind('https://lcs.home', answered: false)
+            : const ServerFind('http://lcs.home', type: SourceType.custom);
+      });
+      await connect(t, 'lcs.home');
+      expect(got, isNull);
+      for (final s in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        t.binding.handleAppLifecycleStateChanged(s);
+      }
+      await t.pumpAndSettle();
+      expect(looks, 2);
+      expect(got!.baseUrl, 'http://lcs.home');
+    });
+
+    for (final (size, text) in [
+      (const Size(320, 568), 1.0),
+      (const Size(390, 844), 2.4),
+    ]) {
+      testWidgets('fits $size at $text', (t) async {
+        await _pump(
+            t,
+            OnboardingScreen(
+                find: (_) async => const ServerFind('http://10.0.0.5:5000',
+                    type: SourceType.kavita),
+                onConnected: (_) async {}),
+            size: size,
+            text: text);
+        await t.enterText(find.byType(TextField).first, '10.0.0.5:5000');
+        await t.pump();
+        await t.ensureVisible(find.text('Connect'));
+        await t.pump();
+        await connect(t);
+        expect(find.textContaining('Found Kavita'), findsOneWidget);
+        expect(t.takeException(), isNull);
+      });
+    }
   });
 
   testWidgets('Pro: the reason, the price, Restore, and it closes once '
