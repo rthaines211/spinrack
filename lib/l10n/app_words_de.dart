@@ -298,6 +298,10 @@ class AppWordsDe extends AppWords {
   String get proNotNow => 'Nicht jetzt';
 
   @override
+  String get proFree =>
+      'Immer kostenlos: lesen, Comics importieren, Seiten aufbereiten und deine Leseposition mit Komga, Kavita oder LCS abgleichen.';
+
+  @override
   String get proFuture => 'Ein Kauf gilt für alle künftigen Versionen.';
 
   @override

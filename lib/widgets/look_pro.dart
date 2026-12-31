@@ -298,16 +298,14 @@ class LookProPage extends ConsumerWidget {
             LookRow(title, icon: icon, subtitle: line, onTap: null),
           const SizedBox(height: 12),
           if (zoom != null && !zoomFirst) ...[zoom, const SizedBox(height: 12)],
-          Text(
-              'Always free: reading, importing comics, page cleanup, and '
-              'syncing your place with Komga, Kavita or LCS.',
+          Text(words.proFree,
               style: TextStyle(
                   fontSize: 15,
                   height: 1.35,
                   fontWeight: FontWeight.w500,
                   color: s.tx)),
           const SizedBox(height: 6),
-          Text('One purchase covers every future version.',
+          Text(words.proFuture,
               style: TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
         ],
       ),
