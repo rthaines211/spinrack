@@ -248,6 +248,44 @@ void main() {
       await disposeReader(tester);
     });
 
+    testWidgets('copies and saves the page under the mouse', (tester) async {
+      const channel = MethodChannel('app.spinrack/reader');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <MethodCall>[];
+      Object? answer = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return answer;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final h = await pumpReader(tester,
+          server: server, tempDir: env, initialPage: 1);
+      await settlePage(tester);
+      await rightClick(tester, const Offset(750, 300));
+      await choose(tester, 'Copy Page');
+      await settle(tester);
+      expect(calls.single.method, 'copyPage');
+      expect(find.text('Page copied.'), findsOneWidget);
+      await rightClick(tester, const Offset(750, 300));
+      await choose(tester, 'Save Page…');
+      await settle(tester);
+      expect(calls.last.method, 'savePage');
+      final args = calls.last.arguments as Map;
+      expect(args['name'], 'Test Comic page 2.png');
+      expect((args['bytes'] as Uint8List).sublist(1, 4), 'PNG'.codeUnits);
+      expect(find.text('Page saved.'), findsOneWidget);
+      // Cancelled: nothing to say.
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pump(const Duration(seconds: 1));
+      answer = false;
+      await rightClick(tester, const Offset(750, 300));
+      await choose(tester, 'Save Page…');
+      await settle(tester);
+      expect(find.byType(SnackBar), findsNothing);
+      expect(h.stateOf(tester).currentPage, 1);
+      await disposeReader(tester);
+    });
+
     testWidgets('Control-Return opens it, Escape closes only the menu',
         (tester) async {
       await pumpReader(tester, server: server, tempDir: env);
