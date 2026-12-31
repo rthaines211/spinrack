@@ -36,6 +36,7 @@ class SpreadReader extends StatefulWidget {
     this.onZoomChanged,
     this.onTransformEnd,
     this.allowPan,
+    this.onWheel,
   });
 
   /// As PageReader's: the provider each page was drawn with.
@@ -52,6 +53,9 @@ class SpreadReader extends StatefulWidget {
   final ValueChanged<bool>? onZoomChanged;
   final ValueChanged<Matrix4>? onTransformEnd;
   final bool Function()? allowPan;
+
+  /// Mac: see [ZoomWrapper.onWheel].
+  final ValueChanged<Offset>? onWheel;
 
   /// A page couldn't be shown (load error, missing local file): the reader
   /// still has to hand over from the cover flight.
@@ -213,6 +217,7 @@ class _SpreadReaderState extends State<SpreadReader> {
             onZoomChanged: widget.onZoomChanged,
             onTransformEnd: widget.onTransformEnd,
             allowPan: widget.allowPan,
+            onWheel: widget.onWheel,
             child: Row(
               children: [
                 for (var j = 0; j < shown.length; j++)
