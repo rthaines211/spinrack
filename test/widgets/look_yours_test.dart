@@ -66,11 +66,10 @@ class _Api extends ApiClient {
   Object? down;
 
   @override
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() async =>
+  Future<ReviewAnswer> fetchReviewQueue() async =>
       down != null
           ? throw down!
-          : (count: queue.length, items: queue, waiting: 0, problem: null);
+          : (count: queue.length, items: queue, waiting: 0, problem: null, setAside: 0, matching: null);
 
   Future<void> _act(String what, String id) async {
     did.add('$what $id');

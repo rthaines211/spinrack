@@ -66,10 +66,9 @@ class _Server extends ApiClient {
   }
 
   @override
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() async => (
+  Future<ReviewAnswer> fetchReviewQueue() async => (
             count: inbox.length, items: inbox, waiting: waiting,
-            problem: problem);
+            problem: problem, setAside: 0, matching: null);
   @override
   Future<SeriesMatch> fetchSeriesMatch(String id) async {
     if (fail case final e?) throw e;
@@ -842,8 +841,7 @@ void main() {
 class _BadQueue extends _Server {
   bool works = false;
   @override
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() => works
+  Future<ReviewAnswer> fetchReviewQueue() => works
           ? super.fetchReviewQueue()
           : throw ApiException(412, '{"error":"no file"}');
 }
