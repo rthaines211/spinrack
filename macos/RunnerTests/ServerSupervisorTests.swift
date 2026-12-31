@@ -781,7 +781,8 @@ final class ServerSupervisorTests: XCTestCase {
     func testAddingAListedFolderSaysSo() async throws {
         let fake = FakeDrives()
         let s = make(fake)
-        let dir = try folder("comics")
+        // As its bookmark has it: the temporary folder is in /var, which is /private/var.
+        let dir = URL(fileURLWithPath: "/private" + (try folder("comics")).resolvingSymlinksInPath().path)
         XCTAssertEqual(try s.addFolder(dir), .added)
         guard case .listed(_, true) = try s.addFolder(dir) else { return XCTFail("it is there") }
 
@@ -792,7 +793,8 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertTrue(path.hasSuffix("/comics"))
 
         // Picked in the folder panel, so it is there after all.
-        guard case .listed(_, true) = try s.addFolder(try folder("comics")) else { return XCTFail("it is back") }
+        _ = try folder("comics")
+        guard case .listed(_, true) = try s.addFolder(dir) else { return XCTFail("it is back") }
         XCTAssertEqual(folders(s).count, 1)
         XCTAssertNotNil(s.helperPID)
     }
@@ -875,8 +877,14 @@ final class ServerSupervisorTests: XCTestCase {
         try await until("serves by itself") { s.helperPID != nil }
     }
 
-    func testAnOrphanIsToldByItsParentAndName() {
-        XCTAssertFalse(ServerSupervisor.isOrphan(getpid(), named: ProcessInfo.processInfo.processName), "its parent is there")
+    func testAnOrphanIsToldByItsParentAndName() throws {
+        // Not the test host: launchd starts that one, as it would an orphan's new parent.
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        child.arguments = ["30"]
+        try child.run()
+        defer { child.terminate() }
+        XCTAssertFalse(ServerSupervisor.isOrphan(child.processIdentifier, named: "sleep"), "its parent is there")
         XCTAssertFalse(ServerSupervisor.isOrphan(99_999_999, named: "gutter-server"))
     }
 
