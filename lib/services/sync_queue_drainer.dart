@@ -163,7 +163,9 @@ class SyncQueueDrainer {
         durationS: payload['duration_s'] as int,
       );
     } else if (type == 'queue_upsert') {
-      await client.putQueue(ReadingQueue.fromJson(payload));
+      final base = payload['base'] as Map<String, dynamic>?;
+      await client.putQueue(ReadingQueue.fromJson(payload),
+          base: base == null ? null : ReadingQueue.fromJson(base));
     } else if (type == 'queue_delete') {
       await client.deleteQueue(payload['id'] as String);
     } else if (type == 'progress_delete') {
@@ -174,7 +176,10 @@ class SyncQueueDrainer {
         payload['id'] as String,
         payload['name'] as String,
         (payload['issue_ids'] as List).cast<String>(),
+        base: payload['base'] as Map<String, dynamic>?,
       );
+    } else if (type == 'bookmark') {
+      await client.changeBookmarks([payload]);
     } else if (type == 'arc_delete') {
       await client.deleteUserArc(payload['id'] as String);
     } else if (type == 'comic_metadata') {

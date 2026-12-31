@@ -9,6 +9,8 @@ import '../services/mirror/library_view.dart';
 import '../services/mirror/mirror_database.dart' show MirrorSeries;
 import '../services/mirror/sync_progress.dart' show SyncStage;
 import 'app_breadcrumbs.dart';
+import 'collection_provider.dart' show syncedListsProvider;
+import 'connectivity_provider.dart';
 import 'library_provider.dart';
 import 'lock_provider.dart';
 import 'mirror_provider.dart';
@@ -19,15 +21,53 @@ final smartFilterListProvider =
   // Smart filters live on a Gutter server; Komga and Kavita have none.
   if (!ref.watch(isCustomSourceProvider)) return const [];
   final client = ref.watch(apiClientProvider);
-  return client.fetchSmartFilters();
+  return _orSaved(
+      ref,
+      client.fetchSmartFilters,
+      (lists) => [
+            for (final l in lists)
+              SmartFilter.fromJson({...l, 'created_at': '', 'updated_at': ''}),
+          ]);
 });
+
+/// What [fetch] gives, or offline what [saved] makes of the smart lists the
+/// last sync brought. A sync that brings others asks again.
+Future<T> _orSaved<T>(Ref ref, Future<T> Function() fetch,
+    FutureOr<T> Function(List<Map<String, dynamic>> lists) saved) async {
+  ref.listen(syncedListsProvider, (was, now) {
+    if (was?.value != null && now.value != null) ref.invalidateSelf();
+  });
+  Future<List<Map<String, dynamic>>?> lists() async =>
+      ((await ref.read(syncedListsProvider.future))?['smart_lists'] as List?)
+          ?.cast<Map<String, dynamic>>();
+  if (!ref.watch(connectivityProvider)) {
+    final here = await lists();
+    if (here != null) return saved(here);
+  }
+  try {
+    return await fetch();
+  } catch (_) {
+    final here = await lists();
+    if (here == null) rethrow;
+    return saved(here);
+  }
+}
 
 final smartFilterSeriesProvider =
     FutureProvider.autoDispose.family<List<Series>, int>((ref, filterId) async {
   final hidden = ref.watch(hiddenSeriesProvider);
   final client = ref.watch(apiClientProvider);
   if (isMac) _followReading(ref);
-  final found = await client.fetchSmartFilterSeries(filterId);
+  final found = await _orSaved(
+      ref, () => client.fetchSmartFilterSeries(filterId), (lists) async {
+    final list = lists.where((l) => l['id'] == filterId).firstOrNull;
+    if (list == null) return <Series>[];
+    final all = {
+      for (final m in await ref.read(wholeLibraryProvider.future))
+        m.series.id: m.series,
+    };
+    return [for (final id in list['series_ids'] as List) ?all[id]];
+  });
   return hidden.isEmpty
       ? found
       : found.where((s) => !hidden.covers(s)).toList();

@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/collection.dart';
+import 'connectivity_provider.dart';
+import 'mirror_provider.dart';
 import 'providers.dart';
 
 final collectionsProvider =
@@ -7,14 +9,39 @@ final collectionsProvider =
   CollectionsNotifier.new,
 );
 
+/// The collections and smart lists as the last sync brought them; null from a
+/// server that doesn't send them along.
+final syncedListsProvider = StreamProvider<Map<String, dynamic>?>(
+    (ref) => ref.watch(mirrorDbProvider).watchLists());
+
 class CollectionsNotifier extends AsyncNotifier<List<Collection>> {
   @override
   Future<List<Collection>> build() async {
     // Collections are a Gutter-server feature.
     if (!ref.watch(isCustomSourceProvider)) return const [];
     final client = ref.watch(apiClientProvider);
-    return client.fetchCollections();
+    // Made or changed on another device: a sync brings that, about once a
+    // minute, and this asks again.
+    ref.listen(syncedListsProvider, (was, now) {
+      if (was?.value != null && now.value != null) ref.invalidateSelf();
+    });
+    if (!ref.watch(connectivityProvider)) {
+      final saved = await ref.read(syncedListsProvider.future);
+      if (saved != null) return collectionsIn(saved);
+    }
+    try {
+      return await client.fetchCollections();
+    } catch (_) {
+      final saved = await ref.read(syncedListsProvider.future);
+      if (saved == null) rethrow;
+      return collectionsIn(saved);
+    }
   }
+
+  static List<Collection> collectionsIn(Map<String, dynamic> lists) => [
+        for (final c in lists['collections'] as List? ?? const [])
+          Collection.fromJson(c as Map<String, dynamic>),
+      ];
 
   /// With [seriesId] in it, if given.
   Future<void> create({

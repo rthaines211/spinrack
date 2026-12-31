@@ -226,7 +226,7 @@ mixin LocalReaderData on ApiClient {
           page: page, limit: limit);
 
   @override
-  Future<void> putQueue(ReadingQueue queue) async {}
+  Future<void> putQueue(ReadingQueue queue, {ReadingQueue? base}) async {}
 
   @override
   Future<void> deleteQueue(String id) async {}

@@ -12,8 +12,11 @@ import '../services/mirror/sync_progress.dart';
 import 'annuals_provider.dart';
 import 'mac_server_provider.dart';
 import 'cache_providers.dart';
+import 'download_provider.dart' show downloadManagerProvider;
 import 'lock_provider.dart';
+import 'private_reading_provider.dart';
 import 'providers.dart';
+import 'series_direction_provider.dart';
 import 'source_provider.dart';
 
 /// One mirror database per server source. Kept alive for the app's lifetime
@@ -57,7 +60,7 @@ SyncProgressUpdate _progressSink(Ref ref) =>
       if (ref.mounted) ref.read(syncProgressProvider.notifier).apply(update);
     };
 
-final syncEngineProvider = Provider<SyncEngine?>((ref) {
+final Provider<SyncEngine?> syncEngineProvider = Provider<SyncEngine?>((ref) {
   final queue = ref.watch(syncQueueProvider);
   if (queue == null) return null;
   final client = ref.watch(apiClientProvider);
@@ -71,6 +74,22 @@ final syncEngineProvider = Provider<SyncEngine?>((ref) {
       _ => const Duration(minutes: 10),
     },
     onProgress: _progressSink(ref),
+    privateComics: () => ref.mounted
+        ? {
+            ...ref.read(privateReadingProvider).places.keys,
+            ...ref.read(privateComicsProvider).open,
+          }
+        : const {},
+    onMoved: (comics, series) async {
+      if (!ref.mounted || !identical(ref.read(apiClientProvider), client)) {
+        return;
+      }
+      ref.read(seriesLocksProvider.notifier).follow(series);
+      ref.read(privateReadingProvider.notifier).follow(comics);
+      await ref.read(seriesDirectionProvider.notifier).follow(series);
+      await ref.read(downloadManagerProvider)?.follow(
+          ref.read(activeSourceProvider).id, comics, series);
+    },
     onServerId: (id) {
       // A sync that outlived a switch of servers: not this source's id.
       if (!ref.mounted || !identical(ref.read(apiClientProvider), client)) {

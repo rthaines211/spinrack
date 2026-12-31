@@ -637,6 +637,68 @@ class DownloadManager {
     _emit();
   }
 
+  /// Comics and series of [sourceId] were renamed on the server (old id to
+  /// new): what is downloaded stays under the new ones, and what is still
+  /// queued is asked for there.
+  Future<void> follow(String sourceId, Map<String, String> comics,
+      Map<String, String> series) async {
+    final here = [
+      for (final i in _completed)
+        if (i.sourceId == sourceId &&
+            i.status == DownloadStatus.completed &&
+            (comics.containsKey(i.comicId) || series.containsKey(i.seriesId)))
+          i,
+    ];
+    String dirOf(String comicId) => p.join(_downloadsRoot, sourceId, comicId);
+    // Out of the way first: two comics can have swapped names.
+    for (final i in here) {
+      if (!comics.containsKey(i.comicId)) continue;
+      forgetLocalPages(p.join(dirOf(i.comicId), 'pages'));
+      await Directory(dirOf(i.comicId)).rename('${dirOf(i.comicId)}.moving');
+    }
+    for (final i in here) {
+      final id = comics[i.comicId] ?? i.comicId;
+      final dir = Directory(dirOf(id));
+      if (id != i.comicId) {
+        // Downloaded again under its new name already.
+        if (await dir.exists()) await dir.delete(recursive: true);
+        await Directory('${dirOf(i.comicId)}.moving').rename(dir.path);
+        forgetLocalPages(p.join(dir.path, 'pages'));
+      }
+      final file = File(p.join(dir.path, 'metadata.json'));
+      final meta = jsonDecode(await file.readAsString()) as Map<String, dynamic>
+        ..['comic_id'] = id
+        ..['series_id'] = series[i.seriesId] ?? i.seriesId;
+      final tmp = File('${file.path}.tmp');
+      await tmp.writeAsString(jsonEncode(meta), flush: true);
+      await tmp.rename(file.path);
+      _completed.remove(i);
+      _completed.removeWhere((o) =>
+          o.sourceId == sourceId && o.comicId == id && !here.contains(o));
+      _completed.add(await _completedFromDisk(dir, id, sourceId));
+    }
+    for (final i in [
+      ..._queue,
+      ..._completed.where((i) => i.status == DownloadStatus.failed),
+    ]) {
+      final id = i.sourceId == sourceId ? comics[i.comicId] : null;
+      final meta = _downloadMeta[_metaKey(i.comicId, sourceId)];
+      if (id == null || meta == null || meta.temporary) continue;
+      cancel(i.comicId, sourceId);
+      _completed.remove(i);
+      enqueue(
+        comicId: id,
+        sourceId: sourceId,
+        seriesId: series[i.seriesId] ?? i.seriesId,
+        seriesName: i.seriesName,
+        comicName: i.comicName,
+        comicUrl: meta.url.replaceFirst('/comics/${i.comicId}', '/comics/$id'),
+        headers: meta.headers,
+      );
+    }
+    _emit();
+  }
+
   /// Forget everything downloaded or queued for [sourceId] (signing out of,
   /// or replacing, a server).
   Future<void> deleteSource(String sourceId) async {
