@@ -100,6 +100,9 @@ class PageReader extends StatefulWidget {
   /// Passed to each page's [ZoomWrapper.allowPan].
   final bool Function()? allowPan;
 
+  /// Mac: see [ZoomWrapper.onWheel].
+  final ValueChanged<Offset>? onWheel;
+
   /// Computes the display rect for the page at [index] given the current
   /// viewport. Returns null if the page's image dimensions aren't loaded yet.
   /// Used by ZoomWrapper for overscroll detection (no-ops when null).
@@ -135,6 +138,7 @@ class PageReader extends StatefulWidget {
     this.localPagesPath,
     this.onOverscroll,
     this.allowPan,
+    this.onWheel,
     this.displayRectForPage,
     this.landingTransformFor,
   });
@@ -624,6 +628,7 @@ class PageReaderState extends State<PageReader>
           viewportSize: viewport,
           onOverscroll: widget.onOverscroll,
           allowPan: widget.allowPan,
+          onWheel: widget.onWheel,
           child: _buildPageImage(index),
         );
       },

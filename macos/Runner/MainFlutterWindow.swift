@@ -36,6 +36,15 @@ class MainFlutterWindow: NSWindow {
       return event
     }
 
+    // Closed, minimised, on another desktop or covered: the reader stops its clock and lets
+    // the screen sleep. Flutter's own "hidden" is about the whole app, which the menu bar
+    // item keeps visible.
+    self.readerChannel = readerChannel
+    for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(visibilityChanged), name: name, object: self)
+    }
+
     // The page's colours continue into the title bar (Dart's `MacTitleBar`).
     // The content still starts below it, so the bar drags as usual.
     titleVisibility = .hidden
@@ -60,6 +69,12 @@ class MainFlutterWindow: NSWindow {
   }
 
   private var windowChannel: FlutterMethodChannel?
+  private var readerChannel: FlutterMethodChannel?
+
+  @objc private func visibilityChanged(_ note: Notification) {
+    let visible = note.name == NSWindow.didBecomeKeyNotification || occlusionState.contains(.visible)
+    readerChannel?.invokeMethod("visible", arguments: visible)
+  }
 
   /// Flutter's menus don't validate their items, so AppKit never renames
   /// "Enter Full Screen". Done as the menu bar opens, since Dart rebuilds it.
@@ -116,6 +131,7 @@ class MainFlutterWindow: NSWindow {
   // a window the app lives only in the menu bar, with no Dock icon.
   override func close() {
     super.close()
+    readerChannel?.invokeMethod("visible", arguments: false)
     if !AppDelegate.underTest { NSApp.setActivationPolicy(.accessory) }
   }
 }
