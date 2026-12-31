@@ -65,8 +65,8 @@ class AddComicsGuide extends StatelessWidget {
             ]),
             const _Way(Icons.file_open_rounded, 'From Mail or another app', [
               'Touch and hold the comic, then tap Share.',
-              'Tap Save to Files.',
-              'Import it from Files, as above.',
+              'Tap Open in SpinRack. It may be under More.',
+              'Not there? Tap Save to Files, then import it as above.',
             ]),
             const _Way(Icons.computer_rounded, 'From a computer', [
               'Put your comics in a cloud drive there.',

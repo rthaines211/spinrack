@@ -10,6 +10,52 @@
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
 	<string>$(GUTTER_DISPLAY_NAME)</string>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Comic</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Default</string>
+			<key>LSItemContentTypes</key>
+			<!-- Ours, then the names other comic apps give the same files: with one
+			     of them installed, iOS may know a comic only by its name. Plain zips
+			     (below) catch the names that aren't here. -->
+			<array>
+				<string>com.ryanhaines.gutter.cbz</string>
+				<string>com.ryanhaines.gutter.cbr</string>
+				<string>vnd.comicbook-zip</string>
+				<string>vnd.comicbook-rar</string>
+				<string>public.cbz-archive</string>
+				<string>public.cbr-archive</string>
+				<string>com.yacreader.yacreader.cbz</string>
+				<string>com.yacreader.yacreader.cbr</string>
+				<string>com.kmworks.kmreader.cbz</string>
+				<string>com.kmworks.kmreader.cbr</string>
+				<string>com.readest.cbz</string>
+				<string>cx.c3.cbz-archive</string>
+				<string>cx.c3.cbr-archive</string>
+				<string>com.milke.cbz-archive</string>
+				<string>com.milke.cbr-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PDF, ePUB or zipped comic</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
+				<string>org.idpf.epub-container</string>
+				<string>public.zip-archive</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -29,6 +75,8 @@
 	<key>FlutterDeepLinkingEnabled</key>
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
@@ -117,6 +165,8 @@
 	<string>SpinRack uses Face ID to show the series you locked.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SpinRack connects to comic servers on your local network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>SpinRack adds a picture to Photos when you share one and choose Save Image.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

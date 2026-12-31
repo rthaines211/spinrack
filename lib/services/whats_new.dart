@@ -67,7 +67,7 @@ class WhatsNew {
     // Already in a comic, a widget's page or an import: the next launch, then.
     if (navigator == null ||
         navigator.canPop() ||
-        container.read(localImportProvider) != null ||
+        container.read(localImportProvider.notifier).busy ||
         !container.read(newLookProvider)) {
       return;
     }

@@ -21,9 +21,11 @@ import 'look_parts.dart';
 
 /// Opens the comic just imported as [fileName], when the Library is what shows
 /// (someone who went on to something else is left there) and its series isn't
-/// locked away. False when it stays in the Library.
+/// locked away. False when it stays in the Library. [onClosed]: once the
+/// person has left the comic.
 Future<bool> _openImported(
-    ProviderContainer container, NavigatorState navigator, String fileName) async {
+    ProviderContainer container, NavigatorState navigator, String fileName,
+    {VoidCallback? onClosed}) async {
   bool atLibrary() =>
       navigator.mounted &&
       !navigator.canPop() &&
@@ -43,8 +45,58 @@ Future<bool> _openImported(
     return false;
   }
   openSeriesIssue(navigator.context, detail, issue,
-      page: issue.status == 'completed' ? 0 : null);
+          page: issue.status == 'completed' ? 0 : null)
+      .then((_) => _atFirstPage(navigator))
+      .then((_) => onClosed?.call())
+      .ignore();
   return true;
+}
+
+/// Waits until nothing is open over the first page. A reader's own future isn't
+/// enough: Next issue puts another reader in its place, which ends it too.
+Future<void> _atFirstPage(NavigatorState navigator) async {
+  while (navigator.mounted && navigator.canPop()) {
+    Route<dynamic>? top;
+    navigator.popUntil((r) {
+      top = r;
+      return true; // only looks
+    });
+    await top!.popped;
+  }
+}
+
+/// Imports the comics opened with the app from Files, Mail or a share sheet.
+/// One comic opens, also when it was here before, and [onClosed] is called once
+/// the reading is over; otherwise it says what happened, as the import button
+/// does, with [back] for someone who was on a server.
+Future<void> importOpened(ProviderContainer container, NavigatorState navigator,
+    {SnackBarAction? back, VoidCallback? onClosed}) async {
+  final messenger = ScaffoldMessenger.of(navigator.context);
+  final look = container.read(newLookProvider);
+  final ImportReport? report;
+  try {
+    report = await container
+        .read(localImportProvider.notifier)
+        .pickAndImport(intoLocal: true, opened: true);
+  } catch (_) {
+    messenger.showSnackBar(
+        const SnackBar(content: Text("Couldn't open that comic.")));
+    return;
+  }
+  if (report == null) return;
+  final only = report.outcomes.length == 1 && report.ended == null
+      ? report.outcomes.single
+      : null;
+  if (only != null &&
+      (only.problem == null ||
+          only.problem == importProblem(LocalImportError.alreadyImported)) &&
+      await _openImported(container, navigator, only.fileName,
+          onClosed: onClosed)) {
+    return;
+  }
+  showImportReport(
+      report, messenger, navigator.mounted ? navigator.context : null,
+      look: look, action: back);
 }
 
 /// "Import comics" for the local source: picks files or a folder in Files,
