@@ -1,17 +1,22 @@
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../config/shop_colors.dart';
 import '../models/review_item.dart';
+import '../providers/mac_data_file_provider.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_lookups_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/api_error.dart';
+import 'accept_likely.dart';
+import 'data_file_problem.dart';
 import 'match_key_form.dart';
 import 'match_picker.dart';
 import 'shop_parts.dart';
@@ -48,6 +53,13 @@ class _MacInboxState extends ConsumerState<MacInbox> {
     });
     final queue = ref.watch(reviewQueueProvider);
     final st = queue.value;
+    final badFile = ref.watch(macDataFileProvider).value;
+    ref.listen(macDataFileProvider, (prev, next) {
+      if (prev?.value != null && next.value == null && !next.isLoading) {
+        ref.invalidate(reviewQueueProvider);
+      }
+    });
+    final likely = [...?st?.items.where((i) => i.likely && i.hasGuess)];
     return ColoredBox(
       color: c.bg,
       child: Padding(
@@ -55,12 +67,27 @@ class _MacInboxState extends ConsumerState<MacInbox> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const ShopHeading('Inbox', size: 21),
-            const SizedBox(height: 4),
-            Text(
-              st == null ? '' : _summary(st),
-              style: TextStyle(fontSize: 13, height: 1.35, color: c.t2),
-            ),
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const ShopHeading('Inbox', size: 21),
+                      const SizedBox(height: 4),
+                      Text(
+                        st == null ? '' : _summary(st),
+                        style:
+                            TextStyle(fontSize: 13, height: 1.35, color: c.t2),
+                      ),
+                    ]),
+              ),
+              // One is as quick to accept in the list.
+              if (likely.length > 1) ...[
+                const SizedBox(width: 12),
+                ShopButton('Accept ${likely.length} Likely Matches…',
+                    onPressed: () => showAcceptLikely(context, likely)),
+              ],
+            ]),
             const SizedBox(height: 16),
             Expanded(
               child: st?.problem == 'key'
@@ -73,7 +100,9 @@ class _MacInboxState extends ConsumerState<MacInbox> {
                     )
                   : st != null
                       ? _list(st, c)
-                      : queue.hasError
+                      : queue.hasError && badFile != null
+                          ? _OnCard(child: DataFileProblem(badFile))
+                          : queue.hasError
                           ? Center(
                               child: Column(
                                   mainAxisSize: MainAxisSize.min,
@@ -99,8 +128,7 @@ class _MacInboxState extends ConsumerState<MacInbox> {
     final n = st.items.length;
     final waiting = st.waiting == 0
         ? ''
-        : ' LCS is still looking up ${st.waiting} more; ComicVine allows '
-            'about 200 lookups an hour.';
+        : ' ${_lookingUp(st.waiting)}';
     return switch (n) {
           0 => st.waiting == 0
               ? "Every series has been decided. New ones LCS isn't sure about "
@@ -110,6 +138,26 @@ class _MacInboxState extends ConsumerState<MacInbox> {
           _ => '$n series need you to pick their match.',
         } +
         waiting;
+  }
+
+  /// How the lookups are getting on, and what holds them up.
+  String _lookingUp(int waiting) {
+    final l = ref.watch(macLookupsProvider);
+    final at = l?.continuesAt;
+    final again = at == null
+        ? 'LCS tries again by itself.'
+        : at.isAfter(clock.now())
+            ? 'LCS tries again at about '
+                '${TimeOfDay.fromDateTime(at).format(context)}.'
+            : 'LCS tries again in a moment.';
+    final left = '$waiting more ${waiting == 1 ? 'is' : 'are'} still to be '
+        'looked up.';
+    return switch (l?.problem) {
+      'limit' => "This hour's ComicVine lookups are used up. $again $left",
+      'down' => "ComicVine can't be reached right now. $again $left",
+      _ => 'LCS is still looking up $waiting more; ComicVine allows '
+          'about 200 lookups an hour.',
+    };
   }
 
   Widget _list(ReviewQueueState st, ShopColors c) {
