@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/server_url.dart';
 import '../config/shop_colors.dart';
+import '../models/seen_device.dart';
+import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
@@ -18,8 +21,19 @@ const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, pick LCS and tap '
     'Scan the code in LCS. If SpinRack already has a server, tap Add server '
     'first.';
 
-/// SpinRack's App Store page, in the reader's own country's store.
-const spinRackStoreUrl = 'https://apps.apple.com/app/id6831270255';
+/// The provider token in App Store Connect's campaign links: the number after
+/// `pt=`, the same in every link of this developer. Apple counts a campaign
+/// only with it; without one the link still opens the store.
+const appStoreProviderToken = '';
+
+/// Names LCS in App Store Connect's campaigns (Analytics → Acquisition).
+const lcsCampaign = 'lcs-mac';
+
+/// SpinRack's App Store page, in the reader's own country's store, marked as
+/// coming from LCS so its installs can be counted. The one place that does.
+const spinRackStoreUrl = 'https://apps.apple.com/app/id6831270255?'
+    '${appStoreProviderToken == '' ? '' : 'pt=$appStoreProviderToken&'}'
+    'ct=$lcsCampaign&mt=8';
 
 const _passwordInCodePref = 'mac_code_has_password';
 
@@ -42,8 +56,8 @@ final passwordInCodeProvider =
 /// What a device needs to connect: the scan code (with or without the
 /// password, the user's choice), the address and the password. While there is
 /// no server to reach it says where the code will be and offers the button
-/// that gets there. It never claims that a device is connected: the server
-/// doesn't track devices.
+/// that gets there. Above it are the devices that have connected
+/// ([connectedDevicesProvider]), asked for while this is on screen.
 ///
 /// "Get SpinRack" swaps all of that for the App Store's code, for someone who
 /// has LCS but not the app. Only one code is ever on screen, so nobody scans
@@ -51,6 +65,9 @@ final passwordInCodeProvider =
 class ConnectDevice extends ConsumerStatefulWidget {
   /// How long a code with the password stays up after Show Code.
   static const showFor = Duration(minutes: 2);
+
+  /// How often the server is asked who has connected.
+  static const askEvery = Duration(seconds: 4);
 
   final MacServerStatus status;
 
@@ -73,8 +90,28 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   String? _qrFor;
   Future<Uint8List>? _qr;
 
+  late final Timer _asking;
+
+  @override
+  void initState() {
+    super.initState();
+    _asking = Timer.periodic(ConnectDevice.askEvery, (_) => _ask());
+    WidgetsBinding.instance.addPostFrameCallback((_) => _ask());
+  }
+
+  /// Not while another page is in front or the window is closed.
+  void _ask() {
+    if (!mounted || !widget.status.isUp || !Visibility.of(context)) return;
+    final app = WidgetsBinding.instance.lifecycleState;
+    if (app == AppLifecycleState.hidden || app == AppLifecycleState.paused) {
+      return;
+    }
+    ref.read(connectedDevicesProvider.notifier).refresh();
+  }
+
   @override
   void dispose() {
+    _asking.cancel();
     _shown?.cancel();
     super.dispose();
   }
@@ -103,9 +140,20 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
     // The page stays mounted behind the others: don't come back to a code
     // left open.
     ref.listen(navigationProvider, (_, _) => _hideCode());
+    // The code has done its work once a device it hadn't seen is in.
+    ref.listen(connectedDevicesProvider, (before, now) {
+      if (before == null || now == null) return;
+      final known = {for (final d in before) d.id};
+      if (now.any((d) => !known.contains(d.id))) _hideCode();
+    });
     if (_getApp) return _GetSpinRack(onBack: () => _setGetApp(false));
     final c = ShopColors.watch(ref, context);
+    final devices = ref.watch(connectedDevicesProvider) ?? const [];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      if (widget.status.isUp && devices.isNotEmpty) ...[
+        _Connected(devices: devices),
+        const SizedBox(height: 14),
+      ],
       if (widget.steps && widget.status.isUp) ...[
         Text(scanCodeSteps,
             style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
@@ -239,6 +287,58 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
           ),
         ]),
       ],
+    );
+  }
+}
+
+/// "Connected just now", "Last connected 3:14 PM" today, "Last connected
+/// Dec 22" before that.
+String lastConnectedLine(BuildContext context, DateTime at) {
+  final now = clock.now();
+  // The server notes a device at most once a minute.
+  if (now.difference(at) < const Duration(minutes: 2)) {
+    return 'Connected just now';
+  }
+  return 'Last connected ${DateUtils.isSameDay(at, now) ? TimeOfDay.fromDateTime(at).format(context) : MaterialLocalizations.of(context).formatShortMonthDay(at)}';
+}
+
+/// The devices that have connected, the last one first.
+class _Connected extends ConsumerWidget {
+  static const _most = 3;
+  final List<SeenDevice> devices;
+  const _Connected({required this.devices});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final more = devices.length - _most;
+    return Semantics(
+      liveRegion: true,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        for (final d in devices.take(_most))
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2),
+            child: Row(children: [
+              Icon(Icons.check_circle_rounded, size: 18, color: c.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text.rich(TextSpan(children: [
+                  TextSpan(
+                      text: d.shownName,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600, color: c.tx)),
+                  TextSpan(text: '  ${lastConnectedLine(context, d.lastSeen)}'),
+                ]), style: TextStyle(fontSize: 13, color: c.t2)),
+              ),
+            ]),
+          ),
+        if (more > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 26, top: 2),
+            child: Text('and $more more',
+                style: TextStyle(fontSize: 13, color: c.t2)),
+          ),
+      ]),
     );
   }
 }
