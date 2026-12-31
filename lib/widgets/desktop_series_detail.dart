@@ -345,6 +345,7 @@ class _About extends ConsumerWidget {
     final publisher = d.publisher ?? '';
     final years = seriesYears(d);
     final resume = resumeIssueOf(d);
+    final sources = ref.watch(detailSourcesProvider(d.id)).value;
     final quiet = TextStyle(fontSize: 13, height: 1.35, color: c.t2);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 4, 22, 24),
@@ -403,6 +404,10 @@ class _About extends ConsumerWidget {
           ),
           const SizedBox(height: 6),
           Text('${d.readCount} of ${d.issueCount} read', style: quiet),
+          if (sources?.missingLine case final line? when line.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(line, style: quiet),
+          ],
           const SizedBox(height: 14),
           Row(children: [
             Expanded(
@@ -456,6 +461,10 @@ class _About extends ConsumerWidget {
               when text.isNotEmpty) ...[
             const SizedBox(height: 16),
             _Description(text, key: ValueKey(d.id)),
+          ],
+          if (sources?.url case final url? when url.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            MatchCredit(url),
           ],
         ],
       ),

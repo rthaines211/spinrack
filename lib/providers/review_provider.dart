@@ -5,7 +5,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/platform.dart';
 import '../models/review_item.dart';
 import '../services/api_client.dart';
+import 'library_provider.dart';
 import 'lock_provider.dart';
+import 'mac_server_provider.dart';
 import 'navigation_provider.dart';
 import 'providers.dart';
 
@@ -149,6 +151,46 @@ final reviewQueueProvider =
       // Surface load errors (Retry button) instead of silent auto-retry.
       retry: (_, _) => null,
     );
+
+/// The series LCS matched by itself, for the Inbox's second list. Not the
+/// locked ones.
+final matchedByItselfProvider = FutureProvider.autoDispose<List<MatchedItem>>(
+    (ref) async {
+      final hidden = ref.watch(hiddenSeriesProvider).ids;
+      return [
+        for (final i in await ref.watch(apiClientProvider).fetchMatched())
+          if (!hidden.contains(i.seriesId)) i,
+      ];
+    },
+    retry: (_, _) => null);
+
+/// Where a series' details come from. Null while the Mac's server is down, and
+/// from one that doesn't say.
+final detailSourcesProvider = FutureProvider.autoDispose
+    .family<DetailSources?, String>((ref, seriesId) async {
+  if (!isMac ||
+      !ref.watch(macServerProvider.select((s) => s?.isUp ?? false))) {
+    return null;
+  }
+  // Another match or another comic can change them.
+  ref.watch(seriesDetailProvider(seriesId).select((d) => (
+        d.value?.enrichmentStatus,
+        d.value?.issueCount,
+        d.value?.description,
+        d.value?.issues.map((i) => i.number).join(' '),
+      )));
+  try {
+    return await ref.watch(apiClientProvider).fetchDetailSources(seriesId);
+  } catch (_) {
+    return null;
+  }
+}, retry: (_, _) => null);
+
+/// There is a matching data file, which ends on the day it was made, and a key
+/// for ComicVine, which has what came after.
+final macBothProvider = Provider<bool>((ref) =>
+    ref.watch(macServerProvider.select((s) => s?.matchingData != null)) &&
+    (ref.watch(macHasKeyProvider).value ?? false));
 
 /// 0 without fetching where Review is hidden ([hiddenDestinationsProvider]).
 final reviewCountProvider = Provider<int>(

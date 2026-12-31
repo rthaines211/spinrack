@@ -11,6 +11,12 @@ class ReviewItem {
   final int guessIssueCount;
   final String guessCoverUrl;
 
+  /// The guess's page on ComicVine, and its other name if that's what fits.
+  final String guessUrl, guessAlsoNamed;
+
+  /// A series of annuals that shows inside this one; empty for any other.
+  final String parentId, parentName;
+
   /// The series it could be, likeliest first; empty when the server only has a
   /// guess.
   final List<VolumeHit> candidates;
@@ -38,6 +44,10 @@ class ReviewItem {
     this.candidates = const [],
     this.likely = false,
     this.reason = '',
+    this.guessUrl = '',
+    this.guessAlsoNamed = '',
+    this.parentId = '',
+    this.parentName = '',
   });
 
   VolumeHit get guess => VolumeHit(
@@ -48,6 +58,8 @@ class ReviewItem {
         publisher: guessPublisher,
         issueCount: guessIssueCount,
         coverUrl: guessCoverUrl,
+        url: guessUrl,
+        alsoNamed: guessAlsoNamed,
       );
 
   /// What to offer before anyone searches.
@@ -76,6 +88,10 @@ class ReviewItem {
         ],
         likely: j['likely'] == true,
         reason: j['reason'] as String? ?? '',
+        guessUrl: j['guess_url'] as String? ?? '',
+        guessAlsoNamed: j['guess_also_named'] as String? ?? '',
+        parentId: j['parent_id'] as String? ?? '',
+        parentName: j['parent_name'] as String? ?? '',
       );
 }
 
@@ -92,6 +108,14 @@ class VolumeHit {
   /// clearly ahead of the others. False from a server that doesn't say.
   final bool likely;
 
+  /// Its page on ComicVine or the Grand Comics Database, to look it up; empty
+  /// from a server that doesn't say.
+  final String url;
+
+  /// The other name of it that the search or the folder goes by; empty when
+  /// [name] is.
+  final String alsoNamed;
+
   const VolumeHit({
     required this.source,
     required this.volumeId,
@@ -101,6 +125,8 @@ class VolumeHit {
     required this.issueCount,
     required this.coverUrl,
     this.likely = false,
+    this.url = '',
+    this.alsoNamed = '',
   });
 
   factory VolumeHit.fromJson(Map<String, dynamic> j) => VolumeHit(
@@ -112,6 +138,8 @@ class VolumeHit {
         issueCount: (j['issue_count'] as num?)?.toInt() ?? 0,
         coverUrl: j['cover_url'] as String? ?? '',
         likely: j['likely'] == true,
+        url: j['url'] as String? ?? '',
+        alsoNamed: j['also_named'] as String? ?? '',
       );
 
   /// The same published series; ids alone overlap between databases.
@@ -121,6 +149,84 @@ class VolumeHit {
   /// "Night Courier (2019)".
   String get label => year.isEmpty ? name : '$name ($year)';
 }
+
+/// A series that LCS matched without asking anyone.
+class MatchedItem {
+  final String seriesId, name, localCoverUrl;
+
+  /// When it began, from the folder's name or what someone typed; 0 when
+  /// neither says.
+  final int year;
+  final int issueCount;
+  final VolumeHit match;
+
+  /// See [ReviewItem.parentName].
+  final String parentName;
+
+  MatchedItem.fromJson(Map<String, dynamic> j)
+      : seriesId = j['series_id'] as String? ?? '',
+        name = j['name'] as String? ?? '',
+        localCoverUrl = j['local_cover_url'] as String? ?? '',
+        year = (j['year'] as num?)?.toInt() ?? 0,
+        issueCount = (j['issue_count'] as num?)?.toInt() ?? 0,
+        match = VolumeHit.fromJson(j['match'] as Map<String, dynamic>? ?? {}),
+        parentName = j['parent_name'] as String? ?? '';
+}
+
+/// Where a series' details come from.
+class DetailSources {
+  /// The match's page; empty without a match.
+  final String url;
+
+  /// The issues it lacks between the ones that are there.
+  final List<int> missing;
+
+  /// The details someone typed: the series', and each comic's by its id.
+  final List<String> typed;
+  final Map<String, List<String>> typedIssues;
+
+  /// A match has other details to go back to; else the comic files do.
+  bool get isMatched => url.isNotEmpty;
+
+  DetailSources.fromJson(Map<String, dynamic> j)
+      : url = j['url'] as String? ?? '',
+        missing = [
+          for (final n in j['missing'] as List? ?? const []) (n as num).toInt(),
+        ],
+        typed = [...(j['typed'] as List? ?? const []).cast<String>()],
+        typedIssues = {
+          for (final MapEntry(:key, :value)
+              in (j['issues'] as Map<String, dynamic>? ?? const {}).entries)
+            key: [...(value as List).cast<String>()],
+        };
+
+  /// "Missing 7, 12 and 13", with runs as "3–6"; empty when nothing is.
+  String get missingLine {
+    if (missing.isEmpty) return '';
+    final parts = <String>[];
+    var shown = 0;
+    for (var i = 0; i < missing.length && parts.length < 6;) {
+      var j = i;
+      while (j + 1 < missing.length && missing[j + 1] == missing[j] + 1) {
+        j++;
+      }
+      if (j - i >= 2) {
+        parts.add('${missing[i]}–${missing[j]}');
+      } else {
+        j = i;
+        parts.add('${missing[i]}');
+      }
+      shown += j - i + 1;
+      i = j + 1;
+    }
+    if (shown < missing.length) parts.add('${missing.length - shown} more');
+    return 'Missing ${parts.length == 1 ? parts.single : '${parts.take(parts.length - 1).join(', ')} and ${parts.last}'}';
+  }
+}
+
+/// Who [url] belongs to, for the credit under a match's details.
+String matchSiteName(String url) =>
+    url.contains('comics.org') ? 'the Grand Comics Database' : 'ComicVine';
 
 /// The words to look [name] up by: without the year and other brackets, which
 /// ComicVine's search takes literally.
