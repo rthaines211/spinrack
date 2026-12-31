@@ -1,0 +1,69 @@
+import dnssd
+import Foundation
+
+/// What goes on for as long as the helper runs: watching its comics folders, and keeping
+/// macOS from slowing LCS down once its window is closed. `stop` ends it.
+@MainActor
+final class BesideServer {
+    private let watch: FolderWatch
+    private let awake: NSObjectProtocol
+    private var name: AnnouncedName?
+    private let port: Int
+
+    /// `password` is only sent to 127.0.0.1.
+    init(port: Int, password: String, folders: [String], announce: Bool) {
+        self.port = port
+        let request = Self.changedRequest(port: port, password: password)
+        // If it doesn't arrive, the next scan by the clock finds the comic.
+        watch = FolderWatch(folders) { URLSession.shared.dataTask(with: request).resume() }
+        // Without this an app that shows no window can be put to sleep (App Nap), and with it
+        // the timers that look after the server. The Mac itself may still go to sleep.
+        awake = ProcessInfo.processInfo.beginActivity(
+            options: .userInitiatedAllowingIdleSystemSleep, reason: "Serving comics to your devices")
+        self.announce(announce)
+    }
+
+    func announce(_ on: Bool) {
+        name?.stop()
+        name = on ? AnnouncedName(port: port) : nil
+    }
+
+    func stop() {
+        watch.stop()
+        name?.stop()
+        name = nil
+        ProcessInfo.processInfo.endActivity(awake)
+    }
+
+    nonisolated static func changedRequest(port: Int, password: String) -> URLRequest {
+        var r = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/library/changed")!, timeoutInterval: 10)
+        r.httpMethod = "POST"
+        r.setValue("Basic " + Data("spinrack:\(password)".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        return r
+    }
+}
+
+/// This Mac's name on the home network, as a service other devices can look for. It says the
+/// computer's name and the port, nothing else: no password, no series, no version.
+///
+/// Off unless switched on (Settings → Server): from macOS 15 on, announcing makes macOS ask
+/// whether LCS may find devices on the network, and nothing that connects now needs it.
+final class AnnouncedName {
+    /// Also in Info.plist, NSBonjourServices. Apps look for it, so it can't change.
+    static let type = "_lcs-comics._tcp"
+    private var service: DNSServiceRef?
+
+    init?(port: Int) {
+        // No name: the computer's own, with a number if another one has it. No text record.
+        let error = DNSServiceRegister(&service, 0, 0, nil, Self.type, nil, nil,
+                                       UInt16(port).bigEndian, 0, nil, nil, nil)
+        guard error == 0 else { return nil }
+    }
+
+    func stop() {
+        if let s = service { DNSServiceRefDeallocate(s) }
+        service = nil
+    }
+
+    deinit { stop() }
+}

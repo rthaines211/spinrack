@@ -16,6 +16,7 @@ import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/providers.dart' show sharedPrefsProvider;
 import '../providers/source_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
@@ -200,6 +201,9 @@ class _FoldersStepState extends ConsumerState<_FoldersStep> {
                   onAllow: () => server.openSettings(MacSettingsPane.folders),
                   onShow: () => server.revealInFinder(f.path),
                   onRemove: () => server.removeFolder(f.path)),
+            // Under the folders: above them it would push one out of sight.
+            const Padding(
+                padding: EdgeInsets.only(top: 6), child: _Moving()),
           ]),
         ),
         if (hint != null)
@@ -212,6 +216,72 @@ class _FoldersStepState extends ConsumerState<_FoldersStep> {
             _slow && !ready ? 'Continue Anyway' : 'Continue'),
       ],
     );
+  }
+}
+
+/// For someone who had LCS on another Mac: its backup brings the library along.
+class _Moving extends ConsumerStatefulWidget {
+  const _Moving();
+
+  @override
+  ConsumerState<_Moving> createState() => _MovingState();
+}
+
+class _MovingState extends ConsumerState<_Moving> {
+  bool _busy = false;
+  String? _said;
+
+  Future<void> _open() async {
+    setState(() {
+      _busy = true;
+      _said = null;
+    });
+    String? said;
+    // Read now: scrolled out of sight, this row is gone before the answer.
+    final prefs = ref.read(sharedPrefsProvider);
+    try {
+      said = await ref
+          .read(macServerClientProvider)
+          .restoreBackup(keepPlaces: true);
+      // The server scans by itself only while its library is empty, and this
+      // one isn't any more: with no folders scanned yet, LCS asks for one.
+      if (said != null) {
+        await prefs.setStringList(macScannedFoldersPref, const []);
+      }
+    } catch (e) {
+      debugPrint('first run backup: $e');
+      said = (e is PlatformException ? e.message : null) ??
+          "The backup couldn't be opened. Try again.";
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _said = said;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final small =
+        TextStyle(fontSize: 13, height: 1.4, color: context.scheme.t2);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(
+        spacing: 10,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('Moving from another Mac? There, use Settings → Advanced → '
+              'Back Up Now.', style: small),
+          ShopButton(_busy ? 'Opening…' : 'Open Backup…',
+              onPressed: _busy ? null : _open),
+        ],
+      ),
+      if (_said case final said?)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Semantics(liveRegion: true, child: Text(said, style: small)),
+        ),
+    ]);
   }
 }
 
@@ -417,6 +487,9 @@ class _ScanStep extends ConsumerStatefulWidget {
 class _ScanStepState extends ConsumerState<_ScanStep> {
   DateTime? _lastSync;
 
+  /// Pulls what came within 5 s of the last pull: the scan's last series.
+  Timer? _nextSync;
+
   /// Running while the server is up and has found nothing.
   Timer? _emptyTimer;
   bool _empty = false;
@@ -448,7 +521,17 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
   @override
   void dispose() {
     _emptyTimer?.cancel();
+    _nextSync?.cancel();
     super.dispose();
+  }
+
+  static const _between = Duration(seconds: 5);
+
+  void _sync() {
+    _nextSync = null;
+    _lastSync = clock.now();
+    // A failed pull just waits for the next status push.
+    ref.read(syncEngineProvider)?.sync().catchError((Object _) {});
   }
 
   @override
@@ -459,13 +542,16 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
     // fill in as they're found.
     ref.listenManual(macServerProvider, (_, s) {
       _watchEmpty(s);
-      final now = DateTime.now();
-      if (_lastSync != null && now.difference(_lastSync!) < const Duration(seconds: 5)) {
-        return;
+      if (_nextSync != null) return;
+      final last = _lastSync;
+      // abs: the clock may be set back meanwhile.
+      final since =
+          last == null ? _between : clock.now().difference(last).abs();
+      if (since >= _between) {
+        _sync();
+      } else {
+        _nextSync = Timer(_between - since, _sync);
       }
-      _lastSync = now;
-      // A failed pull just waits for the next status push.
-      ref.read(syncEngineProvider)?.sync().catchError((Object _) {});
     });
   }
 

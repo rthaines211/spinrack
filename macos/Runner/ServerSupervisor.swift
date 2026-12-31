@@ -45,6 +45,9 @@ final class ServerSupervisor {
     private var pickedNetwork: String? { defaults.string(forKey: Self.networkKey) }
     private var folders: [Folder] = [] // one for each bookmark, in their order
     private var scanned = 0, total = 0
+    /// When the last scan ended, as the server writes it: only to tell one scan from the next.
+    /// One that starts and ends between two polls shows in nothing else.
+    private var lastScan: String?
     private var tuckedAnnuals: Int? // nil until the server says
     private var suggestedPort: Int?
     /// Background folder checks by path; cleared when the folder list changes.
@@ -53,7 +56,15 @@ final class ServerSupervisor {
     private var checkStops: [String: StopFlag] = [:]
     private var checkGeneration = 0
 
-    private var proc: Process?
+    private var proc: Process? {
+        didSet {
+            guard proc == nil else { return }
+            beside?.stop()
+            beside = nil
+        }
+    }
+    /// The folder watch and what else goes with a running helper.
+    private var beside: BesideServer?
     private(set) var wantRunning = false
     /// A backup is being put back: the server can't start meanwhile (LibraryBackup.swift).
     var restoring = false
@@ -196,7 +207,8 @@ final class ServerSupervisor {
             "guestPassword": guestPassword ?? "",
             "urls": urls,
             "networks": networks.map { n -> [String: Any] in
-                ["id": n.id, "name": n.name, "url": n.url, "vpn": n.vpn, "used": n.url == urls.first]
+                ["id": n.id, "name": n.name, "url": n.url, "vpn": n.vpn, "used": n.url == urls.first,
+                 "lasting": n.id == Self.lastingID]
             },
             "folders": folders.map { f -> [String: Any] in
                 let c = checks[f.path]
@@ -211,6 +223,8 @@ final class ServerSupervisor {
                         "loose": c?.loose ?? false,
                         "denied": c?.denied.map { $0 as Any } ?? NSNull()]
             },
+            "announced": announced,
+            "lastScan": lastScan.map { $0 as Any } ?? NSNull(),
             "scanned": scanned,
             "total": total,
             "launchAtLogin": SMAppService.mainApp.status == .enabled,
@@ -313,6 +327,15 @@ final class ServerSupervisor {
     /// that network is away.
     func useNetwork(_ id: String) {
         defaults.set(id, forKey: Self.networkKey)
+        changed()
+    }
+
+    /// Whether devices can find this Mac by its name on the network. Off until switched on.
+    private var announced: Bool { defaults.bool(forKey: "announced") }
+
+    func setAnnounced(_ on: Bool) {
+        defaults.set(on, forKey: "announced")
+        beside?.announce(on)
         changed()
     }
 
@@ -757,6 +780,8 @@ final class ServerSupervisor {
             state = .starting
             if problem == nil { problem = folderProblem } // a crash stays until it answers
             detail = ""
+            beside?.stop()
+            beside = BesideServer(port: p, password: password ?? "", folders: folderURLs.map(\.path), announce: announced)
             startPolling()
         } catch {
             releaseScope()
@@ -1267,6 +1292,7 @@ final class ServerSupervisor {
         let scanned: Int
         let total: Int
         let tucked_annuals: Int?
+        let last_scan_at: String?
     }
 
     private func startPolling() {
@@ -1294,7 +1320,9 @@ final class ServerSupervisor {
         let next: State = s.is_scanning ? .scanning : .running
         let recovered = problem != folderProblem
         problem = folderProblem // it answers
-        guard recovered || next != state || s.scanned != scanned || s.total != total else { return }
+        guard recovered || next != state || s.scanned != scanned || s.total != total
+            || s.last_scan_at != lastScan else { return }
+        lastScan = s.last_scan_at
         state = next
         scanned = s.scanned
         total = s.total
@@ -1374,17 +1402,37 @@ final class ServerSupervisor {
             guard getnameinfo(a, socklen_t(a.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
             let ip = String(cString: host), id = String(cString: i.ifa_name)
             guard !ip.hasPrefix("169.254."), !out.contains(where: { $0.id == id }) else { continue }
-            let vpn = flags & IFF_POINTOPOINT != 0
+            let vpn = flags & IFF_POINTOPOINT != 0 || carrierRange(ip)
             out.append(Network(id: id, name: vpn ? "VPN" : names[id] ?? "Other network",
                                url: "http://\(ip):\(port)", vpn: vpn))
         }
-        return usualOrder(out, known: Set(names.keys))
+        let main = (SCDynamicStoreCopyValue(nil, "State:/Network/Global/IPv4" as CFString) as? [String: Any])?["PrimaryInterface"] as? String
+        return withLastingName(usualOrder(out, known: Set(names.keys), main: main),
+                               name: SCDynamicStoreCopyLocalHostName(nil) as String?, port: port)
     }
 
-    /// Wi-Fi and Ethernet, then the networks of virtual machines and the like, then VPNs.
-    nonisolated static func usualOrder(_ all: [Network], known: Set<String>) -> [Network] {
-        all.filter { !$0.vpn && known.contains($0.id) } + all.filter { !$0.vpn && !known.contains($0.id) }
-            + all.filter(\.vpn)
+    /// 100.64.0.0/10, which Tailscale gives out. No home network has these numbers.
+    nonisolated static func carrierRange(_ ip: String) -> Bool {
+        let n = ip.split(separator: ".").compactMap { Int($0) }
+        return n.count == 4 && n[0] == 100 && (64...127).contains(n[1])
+    }
+
+    /// Wi-Fi and Ethernet, first the one this Mac goes online with (`main`), then the networks
+    /// of virtual machines and the like, then VPNs.
+    nonisolated static func usualOrder(_ all: [Network], known: Set<String>, main: String? = nil) -> [Network] {
+        let home = all.filter { !$0.vpn && known.contains($0.id) }
+        return home.filter { $0.id == main } + home.filter { $0.id != main }
+            + all.filter { !$0.vpn && !known.contains($0.id) } + all.filter(\.vpn)
+    }
+
+    /// The address by the Mac's name on the home network ("Mac-mini.local"), which stays when
+    /// the router gives the Mac another number. Always last, so it is used only once someone
+    /// picks it: a network can keep names from getting through, and for a SpinRack before 1.3
+    /// any other address than the one it has is another server, whose downloads it removes.
+    nonisolated static let lastingID = "name"
+    nonisolated static func withLastingName(_ all: [Network], name: String?, port: Int) -> [Network] {
+        guard let name, !name.isEmpty, all.contains(where: { !$0.vpn }) else { return all }
+        return all + [Network(id: lastingID, name: "Name", url: "http://\(name).local:\(port)", vpn: false)]
     }
 
     /// The picked network first; the others stay in order.

@@ -71,6 +71,9 @@ final class ServerChannel {
         case "useNetwork":
             if let id = args["id"] as? String { supervisor.useNetwork(id) }
             result(nil)
+        case "setAnnounced":
+            supervisor.setAnnounced(args["on"] as? Bool ?? false)
+            result(nil)
         case "setGuestPassword":
             result(supervisor.setGuestPassword(args["password"] as? String ?? "")
                 ? nil

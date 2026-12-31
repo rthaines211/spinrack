@@ -91,6 +91,19 @@ class FakeMacServer extends MacServer {
   @override
   Future<void> useFolderAbove(String path) async => calls.add('above $path');
 
+  /// What opening a backup says; null is Cancel.
+  String? backupSays;
+  bool refuseBackup = false;
+
+  @override
+  Future<String?> restoreBackup({required bool keepPlaces}) async {
+    calls.add('restore $keepPlaces');
+    if (refuseBackup) {
+      throw PlatformException(code: 'restoreBackup', message: 'No library in it.');
+    }
+    return backupSays;
+  }
+
   @override
   Future<void> restart() async => calls.add('restart');
 

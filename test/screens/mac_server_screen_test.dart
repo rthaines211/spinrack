@@ -1233,6 +1233,44 @@ void main() {
       expect(find.text('Only for a device on the same VPN.'), findsOneWidget);
     });
 
+    testWidgets("the Mac's name is offered, and checked by its number",
+        (t) async {
+      const wifi = MacNetwork(id: 'en0', name: 'Wi-Fi', url: _lan);
+      const name = MacNetwork(
+          id: 'name',
+          name: 'Name',
+          url: 'http://Mac-mini.local:18081',
+          lasting: true);
+      final (mac, _) = await _pump(t, _status(networks: const [wifi, name]));
+      expect(find.text(_lan), findsOneWidget); // never the name by itself
+      await t.tap(find.text('Name'));
+      expect(mac.calls, contains('network name'));
+      await t.pumpWidget(const SizedBox());
+
+      final asked = <String>[];
+      await _pump(
+          t,
+          _status(networks: [
+            wifi,
+            MacNetwork(
+                id: name.id,
+                name: name.name,
+                url: name.url,
+                lasting: true,
+                used: true),
+          ]), connection: MockClient((r) async {
+        asked.add(r.url.host);
+        return http.Response('ok\nversion: 1\n', 200);
+      }));
+      expect(find.text(name.url), findsOneWidget);
+      expect(find.textContaining(oldSpinRackWarning), findsOneWidget);
+      await t.tap(find.text('Check Connection'));
+      await t.pump();
+      await t.pump();
+      // Looking up a .local name makes macOS ask about the local network.
+      expect(asked.toSet(), {'192.168.1.5'});
+    });
+
     testWidgets('Check Connection says what is wrong, or that all is well',
         (t) async {
       var takes = 'other';
