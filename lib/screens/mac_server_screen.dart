@@ -9,6 +9,7 @@ import '../config/shop_colors.dart';
 import '../models/scan_status.dart';
 import '../models/series.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
@@ -32,11 +33,16 @@ class MacServerScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(macServerProvider);
     final c = ShopColors.watch(ref, context);
+    final scan = ref.watch(macScanProvider).value;
     final problems = s == null
         ? const <ServerProblem>[]
-        : serverProblems(s, ref.watch(reviewCountProvider));
-    final skipped =
-        ref.watch(macScanProvider).value?.skippedFolders ?? const [];
+        : serverProblems(s, ref.watch(reviewCountProvider),
+            scan: scan, keyRefused: ref.watch(macKeyRefusedProvider));
+    // The row about the failed scan names its folder already.
+    final skipped = [
+      for (final f in scan?.skippedFolders ?? const <SkippedFolder>[])
+        if (!scan!.lastScanError.contains(f.path)) f
+    ];
     return Scaffold(
       backgroundColor: c.bg,
       body: Align(
@@ -60,6 +66,7 @@ class MacServerScreen extends ConsumerWidget {
                     const SizedBox(height: 20),
                     _NeedsAttention(problems, skipped: skipped),
                   ],
+                  const _LookingUp(),
                   const SizedBox(height: 20),
                   _pair(width, _Connect(status: s), _Folders(folders: s.folders)),
                   _JustIn(width: width),
@@ -317,6 +324,60 @@ class _NeedsAttention extends StatelessWidget {
   }
 }
 
+/// How far looking the library up on ComicVine has come, while there is more
+/// to do: a big library takes hours.
+class _LookingUp extends ConsumerWidget {
+  const _LookingUp();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l = ref.watch(macLookupsProvider);
+    // A refused key is under Needs attention.
+    if (l == null || l.waiting == 0 || l.keyRefused) {
+      return const SizedBox.shrink();
+    }
+    final c = ShopColors.watch(ref, context);
+    final done = l.total - l.waiting;
+    final at = l.continuesAt;
+    final line = [
+      if (l.problem == 'down')
+        "ComicVine isn't answering right now."
+      else
+        'ComicVine allows about 200 lookups an hour, so a big library can take '
+            'hours. You can read while it works.',
+      if (at != null)
+        at.isAfter(clock.now())
+            ? 'LCS goes on at about ${TimeOfDay.fromDateTime(at).format(context)}.'
+            : 'LCS goes on in a moment.',
+    ].join(' ');
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: ShopCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const ShopHeading('Looking up your series'),
+            const SizedBox(height: 8),
+            Text('$done of ${l.total} series looked up on ComicVine.',
+                style: TextStyle(
+                    fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(
+              value: l.total == 0 ? 0 : done / l.total,
+              minHeight: 4,
+              color: c.accent,
+              backgroundColor: c.hair,
+              borderRadius: BorderRadius.circular(2),
+            ),
+            const SizedBox(height: 8),
+            Text(line, style: TextStyle(fontSize: 12, height: 1.4, color: c.t2)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _Rule extends ConsumerWidget {
   const _Rule();
 
@@ -478,7 +539,8 @@ class _Folders extends ConsumerWidget {
                   : null,
             ),
           ]),
-          if (scan == ScanPhase.error)
+          // With the server's reason, it is under Needs attention.
+          if (scan == ScanPhase.error && (status?.lastScanError ?? '').isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text("Couldn't scan. Try again.",

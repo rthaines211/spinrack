@@ -17,12 +17,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/providers/mac_first_run_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
+import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/mac_first_run_screen.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/widgets/lcs_mark.dart';
 import 'package:comic_reader_app/widgets/spinrack_mark.dart';
 
+import '../fake_comicvine.dart';
 import 'mac_first_run_fakes.dart';
 
 class _FakeSync implements SyncEngine {
@@ -160,11 +162,13 @@ void main() {
   group('steps', () {
     late StreamController<List<Series>> library;
     late _FakeSync sync;
+    late FakeComicVine vine;
     late _Api api;
     var urls = <String>[];
     setUp(() {
       library = StreamController<List<Series>>.broadcast();
       sync = _FakeSync();
+      vine = FakeComicVine();
       api = _Api();
       urls = [];
     });
@@ -172,7 +176,7 @@ void main() {
 
     Future<FakeMacServer> pump(WidgetTester t, List<MacFolder> folders,
         {String? step}) async {
-      SharedPreferences.setMockInitialValues({macFirstRunStepPref: ?step});
+      SharedPreferences.setMockInitialValues({macFirstRunStepPref: step ?? 'folders'});
       final prefs = await SharedPreferences.getInstance();
       final fake = FakeMacServer(macStatus(folders: folders));
       t.view.physicalSize = const Size(1280, 800);
@@ -182,6 +186,7 @@ void main() {
         overrides: [
           sharedPrefsProvider.overrideWithValue(prefs),
           macServerClientProvider.overrideWithValue(fake),
+          vine.override,
           libraryProvider.overrideWith((ref) => library.stream),
           syncEngineProvider.overrideWithValue(sync),
           apiClientProvider.overrideWithValue(api),
@@ -551,33 +556,83 @@ void main() {
       return ProviderScope.containerOf(t.element(find.byType(MacFirstRunScreen)));
     }
 
-    testWidgets('save key finishes', (t) async {
+    FakeMacServer macOf(ProviderContainer c) =>
+        c.read(macServerClientProvider) as FakeMacServer;
+
+    testWidgets('a good key is saved, and the last page says where LCS is',
+        (t) async {
       final c = await toMetadata(t);
-      c.listen(macFirstRunProvider, (_, _) {});
       await t.enterText(find.byType(TextField), 'abc');
       await t.pump();
       await t.tap(find.text('Save'));
-      await t.pump();
-      expect(c.read(macServerClientProvider), isA<FakeMacServer>());
-      expect((c.read(macServerClientProvider) as FakeMacServer).keys, ['abc']);
-      expect(c.read(macFirstRunProvider), isFalse);
+      await t.pumpAndSettle();
+      expect(macOf(c).keys, ['abc']);
+      expect(find.text("You're ready"), findsOneWidget);
+      expect(find.text('LCS lives in the menu bar'), findsOneWidget);
     });
 
-    testWidgets('skip finishes without a key', (t) async {
+    testWidgets('a wrong key is refused there and not saved', (t) async {
       final c = await toMetadata(t);
-      c.listen(macFirstRunProvider, (_, _) {});
-      await t.tap(find.text('Skip'));
+      await t.enterText(find.byType(TextField), 'wrong');
       await t.pump();
-      expect((c.read(macServerClientProvider) as FakeMacServer).keys, isEmpty);
-      expect(c.read(macFirstRunProvider), isFalse);
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(find.textContaining("ComicVine doesn't know this key."), findsOneWidget);
+      expect(macOf(c).keys, isEmpty);
+      expect(find.text('Metadata (optional)'), findsOneWidget);
+      await t.tap(find.text('Skip'));
+      await t.pumpAndSettle();
+      expect(find.text("You're ready"), findsOneWidget);
+      expect(macOf(c).keys, isEmpty);
+    });
+
+    testWidgets('with ComicVine away a key can be saved unchecked', (t) async {
+      vine.down = true;
+      final c = await toMetadata(t);
+      await t.enterText(find.byType(TextField), 'abc');
+      await t.pump();
+      await t.tap(find.text('Save'));
+      await t.pumpAndSettle();
+      expect(find.textContaining("ComicVine didn't answer"), findsOneWidget);
+      expect(macOf(c).keys, isEmpty);
+      // Another key is checked first.
+      await t.enterText(find.byType(TextField), 'abcd');
+      await t.pump();
+      expect(find.text('Save Anyway'), findsNothing);
+      await t.enterText(find.byType(TextField), 'abc');
+      await t.pump();
+      await t.tap(find.text('Save Anyway'));
+      await t.pumpAndSettle();
+      expect(macOf(c).keys, ['abc']);
+      expect(vine.asked, hasLength(1));
+    });
+
+    testWidgets('the last page shows once, and reads or closes', (t) async {
+      for (final close in [true, false]) {
+        await t.pumpWidget(const SizedBox());
+        final c = await toMetadata(t);
+        c.listen(macFirstRunProvider, (_, _) {});
+        await t.tap(find.text('Skip'));
+        await t.pumpAndSettle();
+        // Quitting here doesn't bring first run back.
+        final prefs = c.read(sharedPrefsProvider);
+        expect(prefs.getBool(macFirstRunDonePref), isTrue);
+        expect(prefs.getString(macFirstRunStepPref), isNull);
+        expect(c.read(macFirstRunProvider), isTrue);
+        await t.tap(find.text(close ? 'Close Window' : 'Start Reading'));
+        await t.pumpAndSettle();
+        expect(c.read(macFirstRunProvider), isFalse);
+        expect(macOf(c).calls, close ? ['close'] : isEmpty);
+        if (!close) {
+          expect(c.read(navigationProvider), NavDestination.library);
+        }
+      }
     });
 
     for (final button in ['Save', 'Skip']) {
       for (final on in [true, false]) {
         testWidgets('$button sets launch at login to $on', (t) async {
           final c = await toMetadata(t);
-          c.listen(macFirstRunProvider, (_, _) {});
-          final fake = c.read(macServerClientProvider) as FakeMacServer;
           final box = find.widgetWithText(CheckboxListTile, 'Start LCS when I log in');
           expect(t.widget<CheckboxListTile>(box).value, isTrue);
           if (!on) {
@@ -587,21 +642,20 @@ void main() {
           await t.enterText(find.byType(TextField), 'abc');
           await t.pump();
           await t.tap(find.text(button));
-          await t.pump();
-          expect(fake.launchAtLogin, [on]);
-          expect(c.read(macFirstRunProvider), isFalse);
+          await t.pumpAndSettle();
+          expect(macOf(c).launchAtLogin, [on]);
+          expect(find.text("You're ready"), findsOneWidget);
         });
       }
 
-      testWidgets('$button finishes when the login item is refused', (t) async {
+      testWidgets('$button goes on when the login item is refused', (t) async {
         final c = await toMetadata(t);
-        c.listen(macFirstRunProvider, (_, _) {});
-        (c.read(macServerClientProvider) as FakeMacServer).refuseLogin = true;
+        macOf(c).refuseLogin = true;
         await t.enterText(find.byType(TextField), 'abc');
         await t.pump();
         await t.tap(find.text(button));
-        await t.pump();
-        expect(c.read(macFirstRunProvider), isFalse);
+        await t.pumpAndSettle();
+        expect(find.text("You're ready"), findsOneWidget);
         expect(t.takeException(), isNull);
       });
     }

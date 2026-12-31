@@ -60,6 +60,27 @@ void main() {
     expect(await queue.pendingCount, 0);
   });
 
+  test('a mark as unread is sent with the time it was made', () async {
+    final before = DateTime.now().millisecondsSinceEpoch;
+    await queue.enqueue({
+      'type': 'progress_delete',
+      'payload': {'comic_id': 'c1'},
+    });
+    final after = DateTime.now().millisecondsSinceEpoch;
+    http.Request? sent;
+    await SyncQueueDrainer(
+      queue: queue,
+      client: clientWith((req) async {
+        sent = req;
+        return http.Response('{}', 200);
+      }),
+    ).drain();
+    final body = jsonDecode(sent!.body) as Map<String, dynamic>;
+    expect(sent!.method, 'DELETE');
+    expect(body['comic_ids'], ['c1']);
+    expect(body['read_at'], inInclusiveRange(before, after));
+  });
+
   test('session entry is replayed and removed', () async {
     final captured = <http.Request>[];
     await queue.enqueue({

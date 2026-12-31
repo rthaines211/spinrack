@@ -40,7 +40,8 @@ class _Quiet extends ApiClient {
   @override
   Future<void> batchUpdateProgress(List<Map<String, dynamic>> items) async {}
   @override
-  Future<void> batchDeleteProgress(List<String> comicIds) async {}
+  Future<void> batchDeleteProgress(List<String> comicIds,
+      {int? readAtMs}) async {}
 }
 
 SeriesDetail _detail(List<(String?, String)> issues,
