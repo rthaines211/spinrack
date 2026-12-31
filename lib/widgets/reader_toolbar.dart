@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/comic_style.dart';
 import '../config/layout_breakpoint.dart';
+import '../config/platform.dart';
 import '../config/reading_estimate.dart';
 import '../providers/reading_pace_provider.dart';
 import '../config/scheme.dart';
@@ -197,7 +198,10 @@ class ReaderTopBar extends ConsumerWidget {
         selected: isSettingsOpen,
         excludeSemantics: true,
         onTap: onSettings,
-        child: FocusTap(
+        child: _MacHover(
+          name: 'Reader settings',
+          round: false,
+          child: FocusTap(
           key: const Key('reader.aa'),
           ring: scheme.tx,
           radius: look ? 0 : 22,
@@ -238,7 +242,7 @@ class ReaderTopBar extends ConsumerWidget {
               ),
             ),
           ),
-        ),
+        )),
       ),
       if (inlineMore case final items?)
         for (final (icon, label, onTap) in items)
@@ -489,27 +493,71 @@ class _ActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = lookOn(context);
+    final button = Container(
+      width: 44,
+      height: 44,
+      decoration: BoxDecoration(
+        color: fill ?? Colors.transparent,
+        shape: look ? BoxShape.rectangle : BoxShape.circle,
+      ),
+      child: IconSwap(
+        child: Icon(icon,
+            key: ValueKey(icon),
+            size: look ? 25 : 22,
+            color: iconColor ?? context.scheme.tx),
+      ),
+    );
     return Semantics(
       label: label,
       button: true,
       excludeSemantics: true,
       onTap: onTap,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: Container(
-          width: 44,
-          height: 44,
+      child: isMac
+          ? _MacHover(
+              name: label,
+              child: FocusTap(
+                  ring: context.scheme.tx,
+                  radius: 22,
+                  onTap: onTap,
+                  child: button),
+            )
+          : GestureDetector(
+              behavior: HitTestBehavior.opaque, onTap: onTap, child: button),
+    );
+  }
+}
+
+/// Mac: a bar button says its name and lights up while the mouse is over it.
+/// Elsewhere it is just [child].
+class _MacHover extends StatefulWidget {
+  final String name;
+  final bool round;
+  final Widget child;
+  const _MacHover({required this.name, this.round = true, required this.child});
+
+  @override
+  State<_MacHover> createState() => _MacHoverState();
+}
+
+class _MacHoverState extends State<_MacHover> {
+  bool _over = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isMac) return widget.child;
+    return Tooltip(
+      message: widget.name,
+      waitDuration: const Duration(milliseconds: 500),
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _over = true),
+        onExit: (_) => setState(() => _over = false),
+        child: DecoratedBox(
           decoration: BoxDecoration(
-            color: fill ?? Colors.transparent,
-            shape: look ? BoxShape.rectangle : BoxShape.circle,
+            color: _over ? context.scheme.hairStrong : null,
+            shape: widget.round ? BoxShape.circle : BoxShape.rectangle,
+            borderRadius: widget.round ? null : BorderRadius.circular(22),
           ),
-          child: IconSwap(
-            child: Icon(icon,
-                key: ValueKey(icon),
-                size: look ? 25 : 22,
-                color: iconColor ?? context.scheme.tx),
-          ),
+          child: widget.child,
         ),
       ),
     );

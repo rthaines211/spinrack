@@ -75,6 +75,34 @@ List<Matrix4> calculatePageTransforms({
   return [_makeTransform(targetScale, tx, ty)];
 }
 
+/// The steps through two pages side by side, or one that stands alone, at
+/// [scale]: down one page and then the other in reading order, each time from
+/// edge to edge. [rect] is where they sit unzoomed.
+List<Matrix4> pairSteps({
+  required Rect rect,
+  required Size viewport,
+  required double scale,
+  required bool isRtl,
+}) {
+  if (scale <= 1.001) return [Matrix4.identity()];
+  List<double> stops(double start, double length, double room, double most) {
+    final over = length * scale - room;
+    // As for one page: a sliver isn't worth a step.
+    if (over <= room * 0.05) {
+      return [(room - length * scale) / 2 - start * scale];
+    }
+    final n = max(2, (over / (room * most)).ceil() + 1);
+    return [for (var i = 0; i < n; i++) -start * scale - over * i / (n - 1)];
+  }
+
+  final across = stops(rect.left, rect.width, viewport.width, 1);
+  final down = stops(rect.top, rect.height, viewport.height, 0.8);
+  return [
+    for (final x in isRtl ? across.reversed : across)
+      for (final y in down) _makeTransform(scale, x, y),
+  ];
+}
+
 /// The scale that shows a contain-fit image at [containRect] at 100%.
 double originalScale(Size imageSize, double devicePixelRatio, Rect containRect) =>
     (imageSize.width / devicePixelRatio) / containRect.width;

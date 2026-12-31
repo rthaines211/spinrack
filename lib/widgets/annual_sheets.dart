@@ -194,6 +194,8 @@ void _say(ScaffoldMessengerState? messenger, String text,
       ?..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
         content: Text(text),
+        // With a button Flutter keeps it until it's clicked.
+        persist: isMac ? false : null,
         duration: Duration(seconds: undo == null ? 4 : 8),
         action: undo == null
             ? null

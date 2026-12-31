@@ -77,6 +77,14 @@ class SmartFilter {
     );
   }
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        ...toCreateJson(),
+        'position': position,
+        'created_at': createdAt.toIso8601String(),
+        'updated_at': updatedAt.toIso8601String(),
+      };
+
   Map<String, dynamic> toCreateJson() => {
         'name': name,
         'icon': icon,

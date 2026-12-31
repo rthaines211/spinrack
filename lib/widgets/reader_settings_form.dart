@@ -482,14 +482,16 @@ class ControlsGroup extends StatelessWidget {
       children: [
         SettingsSegRow(
           label: 'Tap zones',
-          options: const ['Standard', 'Off', 'Edge', 'Thumb'],
-          values: const ['standard', 'disabled', 'edge', 'thumb'],
+          // Nobody holds a Mac in one hand, and its volume keys are the
+          // system's.
+          options: ['Standard', 'Off', 'Edge', if (!isMac) 'Thumb'],
+          values: ['standard', 'disabled', 'edge', if (!isMac) 'thumb'],
           selected: settings.tapZoneLayout,
           accent: accent,
           onChanged: (v) => onChanged(settings.copyWith(tapZoneLayout: v)),
         ),
         // One-handed: which side the zones and the long-press menu sit on.
-        if (settings.tapZoneLayout == 'thumb')
+        if (settings.tapZoneLayout == 'thumb' && !isMac)
           SettingsSegRow(
             key: const Key('settings.thumbHand'),
             label: 'Holding hand',
@@ -499,6 +501,7 @@ class ControlsGroup extends StatelessWidget {
             accent: accent,
             onChanged: (v) => onChanged(settings.copyWith(thumbHand: v)),
           ),
+        if (!isMac)
         SettingsToggleRow(
           label: 'Volume keys',
           sub: 'Hardware buttons for page turns',

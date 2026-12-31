@@ -12,21 +12,30 @@ import 'app_breadcrumbs.dart';
 import 'library_provider.dart';
 import 'lock_provider.dart';
 import 'mirror_provider.dart';
+import 'mac_server_provider.dart';
 import 'providers.dart';
+import 'saved_lists.dart';
 
 final smartFilterListProvider =
     FutureProvider.autoDispose<List<SmartFilter>>((ref) async {
   // Smart filters live on a Gutter server; Komga and Kavita have none.
   if (!ref.watch(isCustomSourceProvider)) return const [];
   final client = ref.watch(apiClientProvider);
-  return client.fetchSmartFilters();
+  return fetchOrSaved(ref,
+      key: savedSmartListsKey,
+      fetch: client.fetchSmartFilters,
+      fromJson: SmartFilter.fromJson,
+      toJson: (f) => f.toJson());
 });
 
 final smartFilterSeriesProvider =
     FutureProvider.autoDispose.family<List<Series>, int>((ref, filterId) async {
   final hidden = ref.watch(hiddenSeriesProvider);
   final client = ref.watch(apiClientProvider);
-  if (isMac) _followReading(ref);
+  if (isMac) {
+    _followReading(ref);
+    ref.watch(macServerUpProvider); // started: ask again
+  }
   final found = await client.fetchSmartFilterSeries(filterId);
   return hidden.isEmpty
       ? found

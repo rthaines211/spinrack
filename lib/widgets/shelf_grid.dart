@@ -39,14 +39,39 @@ class ShelfGrid extends ConsumerStatefulWidget {
   static const glide = Duration(milliseconds: 240);
 
   @override
-  ConsumerState<ShelfGrid> createState() => _ShelfGridState();
+  ConsumerState<ShelfGrid> createState() => ShelfGridState();
 }
 
-class _ShelfGridState extends ConsumerState<ShelfGrid>
+class ShelfGridState extends ConsumerState<ShelfGrid>
     with SingleTickerProviderStateMixin {
   late final _glide =
       AnimationController(vsync: this, duration: ShelfGrid.glide, value: 1);
   late final _motion = _Motion(_glide);
+
+  _RenderShelves? get _shelves {
+    final render = context.findRenderObject();
+    return render is _RenderShelves && render._fit != null ? render : null;
+  }
+
+  /// How many stand on one shelf now.
+  int get columns => _shelves?._fit!.count ?? 1;
+
+  /// Scrolls until item [i] is whole on screen, if it isn't already.
+  void reveal(int i) {
+    final shelves = _shelves;
+    if (shelves == null) return;
+    final place = shelves._fit!.place(i);
+    final position = Scrollable.of(context).position;
+    final top = shelves.constraints.precedingScrollExtent + place.top;
+    final room = widget.gap / 2;
+    final first = top - room,
+        last = top + place.height + room - position.viewportDimension;
+    final to = position.pixels.clamp(math.min(first, last), first).toDouble();
+    if (to != position.pixels) {
+      position.jumpTo(
+          to.clamp(position.minScrollExtent, position.maxScrollExtent));
+    }
+  }
 
   @override
   void dispose() {

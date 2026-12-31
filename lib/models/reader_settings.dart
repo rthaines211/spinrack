@@ -12,6 +12,13 @@ class ReaderSettings {
   /// 'single' | 'double' (the Mac, and an iPad held sideways). Kept on the
   /// device, not in toJson.
   final String pageLayout;
+  /// The Mac's Continuous: 'narrow' | 'medium' | 'full'. Kept on the device,
+  /// not in toJson.
+  final String scrollWidth;
+
+  /// [scrollWidth] as a part of the window.
+  double get scrollWidthFactor =>
+      switch (scrollWidth) { 'narrow' => 0.45, 'medium' => 0.7, _ => 1 };
   bool get leftHand => thumbHand == 'left';
   /// 'off' | 'panels' | 'bubbles'.
   final String zoomMode;
@@ -38,6 +45,7 @@ class ReaderSettings {
     this.tapZoneLayout = 'standard',
     this.thumbHand = 'right',
     this.pageLayout = 'single',
+    this.scrollWidth = 'full',
     this.zoomMode = 'off',
     this.panelDim = false,
     this.sleepTimerMin = 15,
@@ -117,6 +125,7 @@ class ReaderSettings {
     String? tapZoneLayout,
     String? thumbHand,
     String? pageLayout,
+    String? scrollWidth,
     String? zoomMode,
     bool? panelDim,
     int? sleepTimerMin,
@@ -137,6 +146,7 @@ class ReaderSettings {
       tapZoneLayout: tapZoneLayout ?? this.tapZoneLayout,
       thumbHand: thumbHand ?? this.thumbHand,
       pageLayout: pageLayout ?? this.pageLayout,
+      scrollWidth: scrollWidth ?? this.scrollWidth,
       zoomMode: zoomMode ?? this.zoomMode,
       panelDim: panelDim ?? this.panelDim,
       sleepTimerMin: sleepTimerMin ?? this.sleepTimerMin,

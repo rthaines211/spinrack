@@ -20,6 +20,7 @@ import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import 'private_reading_provider.dart';
 import 'providers.dart';
+import 'saved_lists.dart';
 import 'source_provider.dart';
 
 /// Same type at the same address: a login-only change, which keeps the
@@ -306,6 +307,8 @@ class ServerActions {
     final prefs = _ref.read(sharedPrefsProvider);
     await prefs.remove(seriesLocksKey(id));
     await prefs.remove(lcsIdKey(id));
+    await prefs.remove(savedCollectionsKey(id));
+    await prefs.remove(savedSmartListsKey(id));
     await prefs.remove(privatePlacesKey(id));
     try {
       await _ref.read(downloadManagerProvider)?.deleteSource(id);
