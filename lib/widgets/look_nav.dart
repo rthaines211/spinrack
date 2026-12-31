@@ -69,6 +69,25 @@ class LookTabBar extends StatelessWidget {
   }
 }
 
+/// Starts [child] below the status bar. An iPad's clock and date lie across the
+/// rail, its line and the page beside it, so no one color of clock reads on all
+/// three: they get a plain strip, and Read's cover starts below it.
+class BelowClock extends StatelessWidget {
+  /// False leaves [child] as it is, in the same place in the tree so that
+  /// changing looks keeps every screen's state.
+  final bool on;
+  final Widget child;
+  const BelowClock({super.key, required this.on, required this.child});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding:
+            EdgeInsets.only(top: on ? MediaQuery.paddingOf(context).top : 0),
+        child: MediaQuery.removePadding(
+            context: context, removeTop: on, child: child),
+      );
+}
+
 /// Look D's iPad rail: the same items in a column, an ink line beside it.
 class LookRail extends ConsumerWidget {
   const LookRail({super.key});
