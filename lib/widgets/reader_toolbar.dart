@@ -52,6 +52,10 @@ class ReaderTopBar extends ConsumerWidget {
   final Key? settingsKey;
   final VoidCallback onMore;
 
+  /// Mac: whether the app fills the screen; null leaves the button out.
+  final bool? fullScreen;
+  final VoidCallback? onFullScreen;
+
   /// When set, these replace the More button, one bar button each.
   final List<MoreItem>? inlineMore;
   final VoidCallback? onTitleTap;
@@ -89,6 +93,8 @@ class ReaderTopBar extends ConsumerWidget {
     required this.onSettings,
     this.settingsKey,
     required this.onMore,
+    this.fullScreen,
+    this.onFullScreen,
     this.inlineMore,
     this.onTitleTap,
     this.sleepRemaining,
@@ -244,6 +250,13 @@ class ReaderTopBar extends ConsumerWidget {
           ),
         )),
       ),
+      if (fullScreen case final full?)
+        _ActionButton(
+          key: const Key('reader.fullScreen'),
+          label: full ? 'Exit Full Screen' : 'Enter Full Screen',
+          icon: full ? Icons.fullscreen_exit : Icons.fullscreen,
+          onTap: () => onFullScreen?.call(),
+        ),
       if (inlineMore case final items?)
         for (final (icon, label, onTap) in items)
           _ActionButton(

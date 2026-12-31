@@ -23,6 +23,46 @@ class PageMenuIntent extends Intent {
   const PageMenuIntent();
 }
 
+/// On (true) or back in reading order: what the arrow keys do.
+class ReaderStepIntent extends Intent {
+  const ReaderStepIntent(this.forward);
+  final bool forward;
+}
+
+/// Open the next issue of the series.
+class NextIssueIntent extends Intent {
+  const NextIssueIntent();
+}
+
+/// Bookmark the page, or take its bookmark off.
+class BookmarkIntent extends Intent {
+  const BookmarkIntent();
+}
+
+/// Show small pictures of all pages.
+class AllPagesIntent extends Intent {
+  const AllPagesIntent();
+}
+
+/// Go from panel to panel, or stop that.
+class GuidedViewIntent extends Intent {
+  const GuidedViewIntent();
+}
+
+class CloseComicIntent extends Intent {
+  const CloseComicIntent();
+}
+
+const guidedViewKey = SingleActivator(LogicalKeyboardKey.digit4, meta: true);
+const allPagesKey =
+    SingleActivator(LogicalKeyboardKey.keyG, meta: true, shift: true);
+const bookmarkKey = SingleActivator(LogicalKeyboardKey.keyD, meta: true);
+
+/// ⌘ and the arrow that reads on.
+SingleActivator nextIssueKey({required bool rtl}) => SingleActivator(
+    rtl ? LogicalKeyboardKey.arrowLeft : LogicalKeyboardKey.arrowRight,
+    meta: true);
+
 /// The Mac View menu's reader items. The reader binds the same keys in its
 /// own Shortcuts; only the reader handles the intents, so they do nothing
 /// elsewhere.

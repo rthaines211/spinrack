@@ -114,7 +114,9 @@ class _TapZoneOnboardingState extends State<TapZoneOnboarding>
     final zones = _hintZones(widget.layout,
         leftHand: widget.leftHand, compact: widget.compact);
     final look = lookOn(context);
-    final how = controlsHint(widget.layout);
+    final how = isMac
+        ? 'Space reads on, Esc closes the comic. ${controlsHint(widget.layout)}.'
+        : controlsHint(widget.layout);
 
     return FadeTransition(
       opacity: _fadeIn,
@@ -162,6 +164,13 @@ class _TapZoneOnboardingState extends State<TapZoneOnboarding>
                         label: widget._isBack(action)
                             ? 'Previous Page'
                             : 'Next Page',
+                        keys: !isMac || widget.peek
+                            ? null
+                            : switch (action) {
+                                'left' => 'Press ← or click here',
+                                'right' => 'Press → or click here',
+                                _ => 'Click here',
+                              },
                       ),
                     ),
                 ],
@@ -243,8 +252,11 @@ class _ZoneContent extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.label,
+    this.keys,
   });
 
+  /// Mac: how to do it.
+  final String? keys;
   final IconData icon;
   final Color color;
   final String label;
@@ -281,10 +293,11 @@ class _ZoneContent extends StatelessWidget {
               radius: 999,
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
               child: Text(
-                label,
+                [label, ?keys].join('\n'),
                 style: TextStyle(
                   color: context.scheme.tx,
                   fontSize: 13,
+                  height: keys == null ? null : 1.4,
                   fontWeight: FontWeight.w500,
                 ),
                 textAlign: TextAlign.center,
