@@ -284,7 +284,11 @@ class _NextPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final pages = next.totalPages ?? 0;
     final pace = ref.watch(readingPaceProvider);
-    final name = LookEndPage.nameOf(next, card.currentSeriesName);
+    final name = LookEndPage.nameOf(
+        next,
+        card.listName == null
+            ? card.currentSeriesName
+            : next.seriesName ?? '');
     final done = '${card.currentIssueName ?? 'Issue'} complete.';
     final note = card.offlineNote;
     final left = card.totalCount - card.readCount;
@@ -358,7 +362,10 @@ class _NextPage extends ConsumerWidget {
               const SizedBox(height: 20),
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: LookPlainButton('Back to series',
+                child: LookPlainButton(
+                    card.listName == null
+                        ? 'Back to series'
+                        : 'Back to the list',
                     key: const Key('endcard.backToSeries'),
                     icon: Icons.chevron_left_rounded,
                     onTap: card.onBackToSeries),
@@ -494,7 +501,9 @@ class _LastPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final note = card.offlineNote;
-    final series = card.currentSeriesName;
+    final list = card.listName;
+    final series = list ?? card.currentSeriesName;
+    final (one, many) = list == null ? ('issue', 'issues') : ('comic', 'comics');
     final of = series.isEmpty ? '' : ' of $series';
     // An issue skipped earlier in the series is still unread.
     final all = card.readCount >= card.totalCount;
@@ -522,7 +531,7 @@ class _LastPage extends ConsumerWidget {
                             note ??
                                 (all
                                     ? 'All caught up'
-                                    : "That's the last issue"),
+                                    : "That's the last $one"),
                             fontSize: note == null && all
                                 ? (big ? 72 : 54)
                                 : (big ? 52 : 38)),
@@ -534,10 +543,10 @@ class _LastPage extends ConsumerWidget {
                                   "Download it when you're back online."
                               : all
                                   ? card.totalCount == 1
-                                      ? "You've read the only issue$of."
-                                      : "You've read all ${card.totalCount} issues$of."
+                                      ? "You've read the only $one$of."
+                                      : "You've read all ${card.totalCount} $many$of."
                                   : "You've read ${card.readCount} of "
-                                      '${card.totalCount} issues$of.',
+                                      '${card.totalCount} $many$of.',
                           style: TextStyle(
                               fontSize: 18,
                               height: 1.4,
@@ -571,7 +580,9 @@ class _LastPage extends ConsumerWidget {
                       const SizedBox(height: 24),
                       LookButton(
                         key: const Key('endcard.backToSeries'),
-                        label: 'Back to series',
+                        label: card.listName == null
+                            ? 'Back to series'
+                            : 'Back to the list',
                         colors: note == null
                             ? const StripeColors(lookInk, Colors.white)
                             : highlightStripe(ref),

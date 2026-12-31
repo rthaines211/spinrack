@@ -30,6 +30,8 @@ import 'icon_rail.dart';
 import 'look_motion.dart';
 import 'look_nav.dart';
 import 'scan_indicator.dart';
+import 'look_bookmarks.dart';
+import 'look_reading_lists.dart';
 
 class AppShell extends ConsumerWidget {
   const AppShell({super.key});
@@ -277,6 +279,8 @@ class AppShell extends ConsumerWidget {
     SettingsScreen(),
     ReviewScreen(),
     CreatorsScreen(),
+    LookReadingListsPage(),
+    LookBookmarksPage(),
     MacServerScreen(),
   ];
 }

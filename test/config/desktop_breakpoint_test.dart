@@ -68,9 +68,17 @@ void main() {
     expect(_hidden(custom: false), contains(NavDestination.review));
   });
 
-  test('store iPad build unchanged', () {
+  test('store iPad build: Lists and Bookmarks only in the new look', () {
     isStore = true;
     isMac = false;
+    expect(_hidden(custom: true), {
+      ...storeHiddenDestinations,
+      NavDestination.server,
+      NavDestination.lists,
+      NavDestination.bookmarks,
+    });
+    newLook = true;
+    addTearDown(() => newLook = false);
     expect(_hidden(custom: true),
         {...storeHiddenDestinations, NavDestination.server});
   });

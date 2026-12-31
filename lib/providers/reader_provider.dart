@@ -49,6 +49,13 @@ class ReaderState {
   final ComicInfo? info;
   final int currentPage;
   final List<Bookmark> bookmarks;
+
+  /// Without those made in private reading: what is kept with the comic, and
+  /// what the server is told.
+  List<Bookmark> get openBookmarks => [
+        for (final b in bookmarks)
+          if (!b.private) b,
+      ];
   final List<Chapter> chapters;
   final List<SeriesIssue>? seriesIssues;
   final int? currentIssueIndex;
@@ -355,7 +362,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       comicPath: comicPath,
       info: info,
       chapters: loadedChapters,
-      bookmarks: await _mirrorDb.bookmarksFor(comicId),
+      bookmarks: await _loadBookmarks(),
       seriesIssues: resolvedIssues,
       currentIssueIndex: resolvedIndex,
       fromFile: fileComic,
@@ -411,6 +418,42 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
   void nextPage() => goToPage(_current.currentPage + 1);
   void prevPage() => goToPage(_current.currentPage - 1);
 
+  /// The pages bookmarked when this sitting began.
+  Set<int>? _markedBefore;
+
+  Future<List<Bookmark>> _loadBookmarks() async {
+    final open = await _mirrorDb.bookmarksFor(comicId);
+    _markedBefore ??= {for (final b in open) b.pageNum};
+    return _privacy.covers(comicId) ? _withPrivate(open) : open;
+  }
+
+  /// [open] and the pages bookmarked in private reading.
+  List<Bookmark> _withPrivate(List<Bookmark> open) => [
+        ...open,
+        for (final page in _privacy.marksOf(comicId))
+          if (!open.any((b) => b.pageNum == page))
+            Bookmark(
+                id: '',
+                comicId: comicId,
+                pageNum: page,
+                createdAt: DateTime.now(),
+                private: true),
+      ];
+
+  void _keepBookmarks(List<Bookmark> bookmarks) {
+    // The mirror is what the next open reads; the PUT is a copy.
+    unawaited(_mirrorDb.saveBookmarks(comicId, [
+      for (final b in bookmarks)
+        if (!b.private) b,
+    ]));
+    if (_privacy.covers(comicId)) {
+      _privacy.saveMarks(comicId, [
+        for (final b in bookmarks)
+          if (b.private) b.pageNum,
+      ]);
+    }
+  }
+
   void toggleBookmark(int pageNum, {String? note}) {
     final current = _current;
     final existing =
@@ -427,12 +470,12 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
           pageNum: pageNum,
           note: note,
           createdAt: DateTime.now(),
+          private: _privacy.covers(comicId),
         ),
       ];
     }
     state = AsyncData(current.copyWith(bookmarks: updated));
-    // The mirror is what the next open reads; the PUT below is a copy.
-    unawaited(_mirrorDb.saveBookmarks(current.comicId, updated));
+    _keepBookmarks(updated);
     _scheduleSave();
   }
 
@@ -520,7 +563,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       comicId = current.comicId;
       currentPage = _progressPage(current);
       totalPages = current.info!.pageCount;
-      bookmarks = current.bookmarks;
+      bookmarks = current.openBookmarks;
     } catch (_) {
       final pending = _pendingSave;
       if (pending == null) return;
@@ -630,6 +673,26 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     _saveTimer?.cancel();
     _privacy.set(comicId, on);
     if (!on) _privacy.forgetPlace(comicId);
+    if (state.value case final now?) {
+      // Bookmarks made so far this sitting go private with the rest of it.
+      final marks = on
+          ? _withPrivate([
+              for (final b in now.bookmarks)
+                if (_markedBefore?.contains(b.pageNum) ?? true)
+                  b
+                else
+                  Bookmark(
+                      id: b.id,
+                      comicId: b.comicId,
+                      pageNum: b.pageNum,
+                      note: b.note,
+                      createdAt: b.createdAt,
+                      private: true),
+            ])
+          : now.openBookmarks;
+      state = AsyncData(now.copyWith(bookmarks: marks));
+      if (on) _keepBookmarks(marks);
+    }
     await _saveProgress();
     if (!on) return;
     // A save still on its way would reach the server after what takes it back.
@@ -640,7 +703,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
   Future<void> _takeBack() async {
     final now = await _mirrorDb.progressForComic(comicId);
     final before = _before;
-    final bookmarks = ref.mounted ? state.value?.bookmarks : null;
+    final bookmarks = ref.mounted ? state.value?.openBookmarks : null;
     if (now == null ||
         (now.currentPage == before?.currentPage &&
             now.totalPages == before?.totalPages &&
