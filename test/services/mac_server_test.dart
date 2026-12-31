@@ -45,6 +45,35 @@ void main() {
     expect(s.isUp, isTrue);
   });
 
+  test('what the menu bar panel opens arrives as asked', () async {
+    final mac = MacServer();
+    final asked = <MacPlaceAsked>[];
+    mac.asked.listen(asked.add);
+    for (final args in [
+      {'place': 'settings'},
+      {'place': 'series', 'id': 's1'},
+    ]) {
+      await messenger.handlePlatformMessage(channel.name,
+          channel.codec.encodeMethodCall(MethodCall('open', args)), (_) {});
+    }
+    expect(asked, [(place: 'settings', id: null), (place: 'series', id: 's1')]);
+    mac.dispose();
+  });
+
+  test('what it opens waits for the window to listen', () async {
+    final mac = MacServer();
+    await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec
+            .encodeMethodCall(const MethodCall('open', {'place': 'about'})),
+        (_) {});
+    final asked = <MacPlaceAsked>[];
+    mac.asked.listen(asked.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, [(place: 'about', id: null)]);
+    mac.dispose();
+  });
+
   test('addFolder() returns null when the panel is cancelled', () async {
     messenger.setMockMethodCallHandler(channel, (call) async => null);
     expect(await MacServer().addFolder(), isNull);

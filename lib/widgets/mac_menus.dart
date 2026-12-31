@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,15 +13,19 @@ import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
+import '../providers/scan_status_provider.dart';
+import '../services/mac_server.dart';
 import '../services/reader_intents.dart';
 import 'connect_device.dart';
 import 'desktop_sidebar.dart';
 import 'mac_actions.dart';
+import 'mac_help.dart';
 
 /// What the Mac menus do; [macMenus] only lays them out.
 class MacMenuActions {
   final VoidCallback about, checkForUpdates, settings, privacy, licenses, scanCode;
   final VoidCallback addFolder, closeWindow, toggleSidebar;
+  final VoidCallback help, shortcuts, report, getSpinRack;
   final void Function(NavDestination) go;
 
   /// Null dims them: collections and smart lists live on the server.
@@ -41,6 +47,10 @@ class MacMenuActions {
     required this.addFolder,
     required this.closeWindow,
     required this.toggleSidebar,
+    required this.help,
+    required this.shortcuts,
+    required this.report,
+    required this.getSpinRack,
     required this.go,
     this.newCollection,
     this.newSmartList,
@@ -57,7 +67,8 @@ const _goItems = [
   (dest: NavDestination.library, label: 'Series', key: LogicalKeyboardKey.digit3),
 ];
 
-/// The Mac menu bar: LCS (the app menu), File, Edit, View, Go, Window.
+/// The Mac menu bar: LCS (the app menu), File, Edit, View, Go, Window,
+/// Help.
 List<PlatformMenuItem> macMenus(MacMenuActions a) {
   List<PlatformMenuItem> provided(List<PlatformProvidedMenuItemType> types) => [
         for (final t in types)
@@ -171,6 +182,19 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
       ]),
       ...group(provided([PlatformProvidedMenuItemType.arrangeWindowsInFront])),
     ]),
+    // macOS adds its search field to a menu with this name.
+    PlatformMenu(label: 'Help', menus: [
+      PlatformMenuItem(
+        label: '$appName Help',
+        shortcut: const SingleActivator(LogicalKeyboardKey.slash, meta: true, shift: true),
+        onSelected: a.help,
+      ),
+      PlatformMenuItem(label: 'Keyboard Shortcuts…', onSelected: a.shortcuts),
+      PlatformMenuItem(label: 'Report a Problem…', onSelected: a.report),
+      PlatformMenuItemGroup(members: [
+        PlatformMenuItem(label: 'Get SpinRack…', onSelected: a.getSpinRack),
+      ]),
+    ]),
   ];
 }
 
@@ -215,6 +239,10 @@ MacMenuActions macMenuActions(WidgetRef ref) {
       closeWindow: () => inMacSettings(navigatorKey.currentState)
           ? navigatorKey.currentState?.pop()
           : ref.read(macServerClientProvider).closeWindow(),
+      help: () => _inFront(openMacHelp),
+      shortcuts: () => _inFront(openMacShortcuts),
+      report: () => _inFront(openMacReport),
+      getSpinRack: () => _inFront(openGetSpinRack),
       toggleSidebar: () => ref.read(sidebarVisibleProvider.notifier).toggle(),
       go: (d) {
         if (_atRoot()) {
@@ -229,9 +257,40 @@ MacMenuActions macMenuActions(WidgetRef ref) {
     );
 }
 
+/// Opens what the menu bar panel asked for, over whatever the window shows.
+void openAsked(WidgetRef ref, MacMenuActions actions, MacPlaceAsked asked) {
+  void go(NavDestination d) {
+    // The reader and Settings are routes over the page asked for.
+    navigatorKey.currentState?.popUntil((r) => r.isFirst);
+    actions.go(d);
+  }
+
+  switch (asked.place) {
+    case 'server':
+      go(NavDestination.server);
+    case 'settings':
+      actions.settings();
+    case 'about':
+      actions.about();
+    case 'inbox':
+      // Hidden while matching is off.
+      go(actions.hidden.contains(NavDestination.review)
+          ? NavDestination.server
+          : NavDestination.review);
+    case 'series':
+      go(NavDestination.library);
+      if (asked.id case final id?) {
+        ref.read(desktopSeriesProvider.notifier).open(id);
+      }
+    case 'scan':
+      // The window follows it, and syncs once it's done.
+      ref.read(scanStatusProvider.notifier).watchIfBusy();
+  }
+}
+
 /// Puts [macMenus] in the menu bar and handles ⌘F (open Series, focus its
 /// search) for whatever is on screen.
-class MacMenus extends ConsumerWidget {
+class MacMenus extends ConsumerStatefulWidget {
   final Widget child;
 
   /// Off under test, so no platform channel is touched.
@@ -240,8 +299,31 @@ class MacMenus extends ConsumerWidget {
   const MacMenus({super.key, required this.child, this.useMenuBar = true});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final actions = macMenuActions(ref);
+  ConsumerState<MacMenus> createState() => _MacMenusState();
+}
+
+class _MacMenusState extends ConsumerState<MacMenus> {
+  late final StreamSubscription<MacPlaceAsked> _asked;
+  late MacMenuActions _actions;
+
+  @override
+  void initState() {
+    super.initState();
+    _asked = ref
+        .read(macServerClientProvider)
+        .asked
+        .listen((a) => openAsked(ref, _actions, a));
+  }
+
+  @override
+  void dispose() {
+    _asked.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = _actions = macMenuActions(ref);
 
     void find() {
       if (!_atRoot()) return;
@@ -256,9 +338,9 @@ class MacMenus extends ConsumerWidget {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): find,
       },
-      child: Focus(autofocus: true, child: child),
+      child: Focus(autofocus: true, child: widget.child),
     );
-    return useMenuBar
+    return widget.useMenuBar
         ? PlatformMenuBar(menus: macMenus(actions), child: shortcuts)
         : shortcuts;
   }

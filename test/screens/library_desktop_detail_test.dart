@@ -5,7 +5,9 @@ import 'package:comic_reader_app/models/smart_filter.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/collection_provider.dart';
+import 'package:comic_reader_app/providers/mac_history_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
+import 'package:comic_reader_app/providers/smart_filter_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
@@ -53,10 +55,10 @@ class _Mac extends MacServerNotifier {
 
 class _Adds extends FakeMacServer {
   _Adds() : super(macStatus());
-  int asked = 0;
+  int folderAsks = 0;
   @override
   Future<MacServerStatus?> addFolder() async {
-    asked++;
+    folderAsks++;
     return null;
   }
 }
@@ -453,7 +455,7 @@ void main() {
         .setQuery('sag');
     await t.pump();
     await t.tap(find.text('Add Folder…'));
-    expect(mac.asked, 1);
+    expect(mac.folderAsks, 1);
     await t.pumpWidget(const SizedBox());
   });
 
@@ -554,5 +556,104 @@ void main() {
     expect(seriesShelfLine(s(15, 0)), '15 issues');
     expect(seriesShelfLine(s(14, 5)), '5 of 14 read');
     expect(seriesShelfLine(s(6, 6)), 'Read');
+  });
+
+  group('each view starts at its top', () {
+    double offset(WidgetTester t) => t
+        .state<ScrollableState>(find
+            .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable))
+            .first)
+        .position
+        .pixels;
+
+    late WidgetRef ref;
+    Future<ProviderContainer> pump(WidgetTester t) async {
+      await pumpLibrary(t, count: 80, extra: [
+        smartFilterListProvider.overrideWith((ref) async => const []),
+      ]);
+      final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+      c.listen(macHistoryProvider, (_, _) {}); // the sidebar's arrows
+      ref = t.element(find.byType(LibraryScreen)) as WidgetRef;
+      showSeries(ref);
+      await t.pump();
+      await t.pump();
+      await t.drag(find.byType(CustomScrollView), const Offset(0, -900));
+      await t.pumpAndSettle();
+      expect(offset(t), greaterThan(500));
+      return c;
+    }
+
+    testWidgets('another view, then back and forward', (t) async {
+      final c = await pump(t);
+      final left = offset(t);
+      showSeries(ref, status: 'unread');
+      await t.pump();
+      expect(offset(t), 0);
+      await t.pump();
+      expect(offset(t), 0);
+      final history = c.read(macHistoryProvider.notifier);
+      history.back();
+      await t.pump();
+      await t.pump();
+      expect(offset(t), left);
+      history.forward();
+      await t.pump();
+      await t.pump();
+      expect(offset(t), 0);
+      // Chosen in the sidebar it is a new visit, not the way back.
+      history.back();
+      await t.pump();
+      await t.pump();
+      showSeries(ref, collection: 3);
+      await t.pump();
+      await t.pump();
+      showSeries(ref);
+      await t.pump();
+      await t.pump();
+      expect(offset(t), 0);
+      await t.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('leaving a series, or another page, keeps the place', (t) async {
+      final c = await pump(t);
+      final left = offset(t);
+      c.read(desktopSeriesProvider.notifier).open('s1');
+      await t.pump();
+      await t.pump();
+      c.read(desktopSeriesProvider.notifier).close();
+      await t.pump();
+      await t.pump();
+      expect(offset(t), left);
+      final nav = c.read(navigationProvider.notifier);
+      nav.go(NavDestination.server);
+      await t.pump();
+      nav.go(NavDestination.library);
+      await t.pump();
+      await t.pump();
+      expect(offset(t), left);
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  testWidgets('by keyboard: the arrows move between covers, down the shelves',
+      (t) async {
+    await pumpLibrary(t, count: 80);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    Focus.of(t.element(find.text('Saga'))).requestFocus();
+    await t.pump();
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await t.pump();
+    expect(Focus.of(t.element(find.text('Series 2'))).hasPrimaryFocus, isTrue);
+    for (var i = 0; i < 6; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await t.pumpAndSettle();
+    }
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await t.pump();
+    final opened = int.parse(c.read(desktopSeriesProvider)!.substring(1));
+    expect(opened, greaterThan(20));
+    await t.pumpWidget(const SizedBox());
   });
 }
