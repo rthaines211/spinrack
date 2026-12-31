@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/models/reading_session.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -16,6 +17,7 @@ void main() {
     // build() watches the source's client and session store (history
     // follows source switches); stub them so no platform plugins load.
     final container = ProviderContainer(overrides: [
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
       apiClientProvider.overrideWithValue(ApiClient(baseUrl: 'http://x', deviceId: 'd')),
       localSessionStoreProvider.overrideWithValue(null),
       isCustomSourceProvider.overrideWithValue(true),
@@ -30,6 +32,7 @@ void main() {
   test('a load that a refresh replaced does not add its rows', () async {
     final client = _SlowClient();
     final container = ProviderContainer(overrides: [
+      hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
       apiClientProvider.overrideWithValue(client),
       localSessionStoreProvider.overrideWithValue(null),
       isCustomSourceProvider.overrideWithValue(true),

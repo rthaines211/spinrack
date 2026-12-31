@@ -11,6 +11,11 @@ class PagePrefetcher {
 
   final int totalPages;
   final String Function(int page) pageUrlBuilder;
+  /// The image the reader will show for a page, given the page as it comes
+  /// from the server (page cleanup); null = the page itself. Must match the
+  /// reader's, or a page is prepared twice.
+  ImageProvider Function(int page, ImageProvider image)? shownAs;
+
   /// Auth headers for a page URL (`imageHeadersFor` the active source).
   final Map<String, String> Function(String url) headersFor;
 
@@ -50,9 +55,15 @@ class PagePrefetcher {
   }
 
   /// Same URL and headers the page widget uses, so both share one cache entry.
-  CachedNetworkImageProvider providerFor(int page) {
+  CachedNetworkImageProvider pageImage(int page) {
     final url = pageUrlBuilder(page);
     return CachedNetworkImageProvider(url, headers: headersFor(url));
+  }
+
+  /// [pageImage] as the reader shows it.
+  ImageProvider providerFor(int page) {
+    final image = pageImage(page);
+    return shownAs?.call(page, image) ?? image;
   }
 
   static Map<String, String> _noHeaders(String _) => const {};

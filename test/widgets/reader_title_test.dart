@@ -85,7 +85,11 @@ void main() {
   });
 
   Future<void> pump(WidgetTester t, String title, Size size,
-      {bool rail = false, bool left = false, double text = 1}) async {
+      {bool rail = false,
+      bool left = false,
+      bool private = false,
+      String issue = '#12',
+      double text = 1}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
     addTearDown(t.view.reset);
@@ -108,7 +112,8 @@ void main() {
               bottom: rail ? 0 : null,
               child: ReaderTopBar(
                 title: title,
-                issue: '#12',
+                issue: issue,
+                private: private,
                 pagesLeft: 10,
                 isBookmarked: false,
                 isSettingsOpen: false,
@@ -185,6 +190,52 @@ void main() {
     }
   }
 
+  final mark = find.descendant(
+      of: find.byType(LookReaderTitle),
+      matching: find.byIcon(Icons.visibility_off_rounded));
+
+  for (final (size, rail) in const [
+    (Size(834, 1194), true),
+    (Size(1194, 834), true),
+    (Size(768, 1024), true),
+    (Size(390, 844), false),
+    (Size(320, 568), false),
+    (Size(844, 390), false),
+  ]) {
+    for (final text in [1.0, 2.5]) {
+      testWidgets(
+          'read privately, ${size.width.round()} wide, text $text: the mark and '
+          'the number both show', (t) async {
+        for (final title in [_short, _long, _endless]) {
+          await pump(t, title, size, rail: rail, private: true, text: text);
+          expect(t.takeException(), isNull);
+          expect(shown(t), endsWith('#12'));
+          final tag = t.getRect(find.byType(LookReaderTitle));
+          final eye = t.getRect(mark);
+          final words = t.getRect(find.descendant(
+              of: find.byType(LookReaderTitle), matching: find.byType(Text)));
+          expect(tag.contains(eye.topLeft), isTrue);
+          expect(eye.right, lessThan(words.left));
+          expect(words.right, lessThanOrEqualTo(tag.right));
+          expect(tag.right, lessThanOrEqualTo(size.width));
+          for (final key in ['reader.back', 'reader.aa', 'reader.more']) {
+            expect(tag.overlaps(t.getRect(find.byKey(Key(key)))), isFalse,
+                reason: key);
+          }
+        }
+        await pump(t, _short, size, rail: rail, text: text);
+        expect(mark, findsNothing);
+      });
+    }
+  }
+
+  testWidgets('an annual keeps "Annual 2"', (t) async {
+    await pump(t, _endless.replaceFirst('#12', 'Annual 2'),
+        const Size(390, 844),
+        issue: 'Annual 2', private: true);
+    expect(shown(t), endsWith('… Annual 2'));
+  });
+
   testWidgets('VoiceOver reads all of a shortened name', (t) async {
     final semantics = t.ensureSemantics();
     await pump(t, _endless, const Size(390, 844));
@@ -196,6 +247,8 @@ void main() {
             hint: 'Issue details',
             isButton: true,
             hasTapAction: true));
+    await pump(t, _endless, const Size(390, 844), private: true);
+    expect(find.bySemanticsLabel('$_endless, reading privately'), findsOneWidget);
     semantics.dispose();
   });
 

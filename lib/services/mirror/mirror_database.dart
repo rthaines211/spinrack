@@ -11,6 +11,7 @@ import '../../models/reading_progress.dart';
 import '../../models/reading_queue.dart';
 import '../../models/series.dart';
 import '../../models/sync_response.dart';
+import '../reading_order.dart';
 
 part 'mirror_database.g.dart';
 
@@ -294,6 +295,7 @@ class MirrorDatabase extends _$MirrorDatabase {
             protectedSeriesIds: protectedSeriesIds);
       }
 
+      final restored = await _restored();
       for (final p in resp.progress) {
         final comicId = p['comic_id'] as String;
         if (protectedComicIds.contains(comicId)) continue;
@@ -301,18 +303,28 @@ class MirrorDatabase extends _$MirrorDatabase {
         final chapters = p.containsKey('chapters')
             ? Value(jsonEncode(p['chapters'] ?? []))
             : const Value<String>.absent();
+        final page = p['current_page'] as int? ?? 0;
+        final pages = p['total_pages'] as int? ?? 0;
+        var updatedAt = p['updated_at'] as String? ?? '';
+        if (restored[comicId] case (final was, final of, final at)) {
+          if (was == page && of == pages) {
+            updatedAt = at;
+          } else {
+            await _forgetRestored(comicId);
+          }
+        }
         await into(progressRows).insert(
           ProgressRowsCompanion.insert(
             comicId: comicId,
-            currentPage: p['current_page'] as int? ?? 0,
-            totalPages: p['total_pages'] as int? ?? 0,
-            updatedAt: p['updated_at'] as String? ?? '',
+            currentPage: page,
+            totalPages: pages,
+            updatedAt: updatedAt,
             chapters: chapters.present ? chapters : const Value('[]'),
           ),
           onConflict: DoUpdate((_) => ProgressRowsCompanion(
-                currentPage: Value(p['current_page'] as int? ?? 0),
-                totalPages: Value(p['total_pages'] as int? ?? 0),
-                updatedAt: Value(p['updated_at'] as String? ?? ''),
+                currentPage: Value(page),
+                totalPages: Value(pages),
+                updatedAt: Value(updatedAt),
                 chapters: chapters,
               )),
         );
@@ -400,30 +412,42 @@ class MirrorDatabase extends _$MirrorDatabase {
       }
 
       if (!resp.complete) return;
-      await (delete(seriesRows)..where((t) => t.id.isNotIn(resp.seriesIds)))
-          .go();
-      await (delete(issueRows)
-            ..where((t) => t.seriesId.isNotIn(resp.seriesIds)))
-          .go();
-      await (delete(progressRows)
-            ..where((t) =>
-                t.comicId.isNotIn(resp.progressIds) &
-                t.comicId.isNotIn(protectedComicIds.toList())))
-          .go();
+      await _keepOnly(seriesRows, seriesRows.id, resp.seriesIds);
+      await _keepOnly(issueRows, issueRows.seriesId, resp.seriesIds);
+      await _keepOnly(progressRows, progressRows.comicId,
+          [...resp.progressIds, ...protectedComicIds]);
 
       // Komga has no queues or arcs: its empty id lists mean "none of
       // mine", not "delete yours".
       if (!resp.serverHasQueues) return;
       final keepQueueIds = [...resp.queueIds, ...protectedQueueIds];
-      await (delete(queueRows)..where((t) => t.id.isNotIn(keepQueueIds))).go();
-      await (delete(queueItemRows)
-            ..where((t) => t.queueId.isNotIn(keepQueueIds)))
-          .go();
+      await _keepOnly(queueRows, queueRows.id, keepQueueIds);
+      await _keepOnly(queueItemRows, queueItemRows.queueId, keepQueueIds);
 
-      await (delete(arcRows)..where((t) => t.id.isNotIn(resp.arcIds))).go();
-      await (delete(arcItemRows)..where((t) => t.arcId.isNotIn(resp.arcIds)))
-          .go();
+      await _keepOnly(arcRows, arcRows.id, resp.arcIds);
+      await _keepOnly(arcItemRows, arcItemRows.arcId, resp.arcIds);
     });
+  }
+
+  /// Deletes the rows of [table] whose [column] isn't one of [ids]. The ids go
+  /// as one JSON value: `isNotIn` binds each on its own, and SQLite takes at
+  /// most 32,766, so a bigger library failed every sync and stayed empty.
+  Future<void> _keepOnly(TableInfo<Table, Object?> table,
+          GeneratedColumn<String> column, List<String> ids) =>
+      customUpdate(
+        'DELETE FROM ${table.actualTableName} WHERE ${column.name} '
+        'NOT IN (SELECT value FROM json_each(?))',
+        variables: [Variable.withString(jsonEncode(ids))],
+        updates: {table},
+        updateKind: UpdateKind.delete,
+      );
+
+  /// The mirrored issues of [seriesIds].
+  Future<Set<String>> comicIdsIn(Set<String> seriesIds) async {
+    final rows = await (select(issueRows)
+          ..where((t) => t.seriesId.isIn(seriesIds)))
+        .get();
+    return {for (final r in rows) r.id};
   }
 
   /// The series a mirrored issue belongs to, or null if it isn't mirrored.
@@ -535,11 +559,55 @@ class MirrorDatabase extends _$MirrorDatabase {
     required int totalPages,
     List<Map<String, dynamic>>? chapters,
   }) =>
+      transaction(() async {
+        await _forgetRestored(comicId);
+        await _saveProgress(
+            comicId, currentPage, totalPages, serverTimestamp(DateTime.now()),
+            chapters: chapters);
+      });
+
+  static String _restoredKey(String comicId) => 'restored_$comicId';
+
+  /// Puts a comic back where it was, and when: its place on Read too. The
+  /// server dates the page by when it is told, so [applySync] keeps this date
+  /// for as long as the server has this page.
+  Future<void> restoreProgressLocal({
+    required String comicId,
+    required int currentPage,
+    required int totalPages,
+    required String updatedAt,
+  }) =>
+      transaction(() async {
+        await setSyncState(_restoredKey(comicId),
+            jsonEncode([currentPage, totalPages, updatedAt]));
+        await _saveProgress(comicId, currentPage, totalPages, updatedAt);
+      });
+
+  /// What [restoreProgressLocal] put back, by comic.
+  Future<Map<String, (int page, int pages, String at)>> _restored() async {
+    final prefix = _restoredKey('');
+    final rows = await (select(syncState)
+          ..where((t) => t.key.substr(1, prefix.length).equals(prefix)))
+        .get();
+    return {
+      for (final r in rows)
+        if (jsonDecode(r.value) case [final int page, final int pages, final String at])
+          r.key.substring(prefix.length): (page, pages, at),
+    };
+  }
+
+  Future<void> _forgetRestored(String comicId) =>
+      (delete(syncState)..where((t) => t.key.equals(_restoredKey(comicId))))
+          .go();
+
+  Future<void> _saveProgress(
+          String comicId, int currentPage, int totalPages, String updatedAt,
+          {List<Map<String, dynamic>>? chapters}) =>
       into(progressRows).insertOnConflictUpdate(ProgressRowsCompanion.insert(
         comicId: comicId,
         currentPage: currentPage,
         totalPages: totalPages,
-        updatedAt: serverTimestamp(DateTime.now()),
+        updatedAt: updatedAt,
         chapters: chapters == null
             ? const Value.absent()
             : Value(jsonEncode(chapters)),
@@ -599,7 +667,13 @@ class MirrorDatabase extends _$MirrorDatabase {
   }
 
   /// Current progress + decoded chapters for [comicId], or null if no row.
-  Future<({int currentPage, int totalPages, List<Map<String, dynamic>> chapters})?>
+  Future<
+          ({
+            int currentPage,
+            int totalPages,
+            String updatedAt,
+            List<Map<String, dynamic>> chapters
+          })?>
       progressForComic(String comicId) async {
     final row = await (select(progressRows)
           ..where((t) => t.comicId.equals(comicId)))
@@ -612,6 +686,7 @@ class MirrorDatabase extends _$MirrorDatabase {
     return (
       currentPage: row.currentPage,
       totalPages: row.totalPages,
+      updatedAt: row.updatedAt,
       chapters: chapters,
     );
   }
@@ -677,8 +752,9 @@ class MirrorDatabase extends _$MirrorDatabase {
 
   /// All mirrored series with progress-derived read counts and last-read
   /// timestamps. Single SQL statement so drift re-emits on any change to
-  /// series, issues, or progress.
-  Stream<List<MirrorSeries>> watchLibrary() {
+  /// series, issues, or progress. Without [countAnnuals] a series' annuals
+  /// are left out of its counts.
+  Stream<List<MirrorSeries>> watchLibrary({bool countAnnuals = true}) {
     final query = customSelect('''
       SELECT s.payload AS payload,
         (SELECT COUNT(*) FROM issue_rows i
@@ -700,7 +776,24 @@ class MirrorDatabase extends _$MirrorDatabase {
             AND (p.comic_id IS NULL
                  OR p.total_pages = 0
                  OR p.current_page < p.total_pages)
-          ORDER BY i.position LIMIT 1) AS next_unread_issue_id
+          ORDER BY i.position LIMIT 1) AS next_unread_issue_id,
+        -- Only where a payload mentions annuals: what puts them in order.
+        CASE WHEN EXISTS (SELECT 1 FROM issue_rows i
+                           WHERE i.series_id = s.id
+                             AND instr(lower(i.payload), 'annual') > 0)
+        THEN (SELECT json_group_array(json_object(
+                'id', a.id,
+                'name', json_extract(a.payload, '\$.name'),
+                'format', json_extract(a.payload, '\$.format'),
+                'cover_date', json_extract(a.payload, '\$.cover_date'),
+                'read_after', json_extract(a.payload, '\$.read_after'),
+                'annual', json_extract(a.payload, '\$.annual'),
+                'at', a.current_page, 'of', a.total_pages))
+              FROM (SELECT i.id, i.payload, p.current_page, p.total_pages
+                      FROM issue_rows i
+                      LEFT JOIN progress_rows p ON p.comic_id = i.id
+                     WHERE i.series_id = s.id ORDER BY i.position) a)
+        END AS issues
       FROM series_rows s
     ''', readsFrom: {seriesRows, issueRows, progressRows});
     return query.watch().map((rows) => rows.map((r) {
@@ -709,17 +802,55 @@ class MirrorDatabase extends _$MirrorDatabase {
           map['read_count'] = r.read<int>('read_count');
           map['started'] = r.read<bool>('started');
           final lastRead = r.read<String?>('last_read_at');
+          var next = r.read<String?>('next_unread_issue_id');
+          final issues = _withAnnuals(r.read<String?>('issues'));
+          if (issues != null) {
+            next = nextUnreadOf(issues)?.id;
+            if (!countAnnuals) {
+              int read(bool annual) => issues
+                  .where((i) => i.annual == annual && i.status == 'completed')
+                  .length;
+              map['issue_count'] = issues.where((i) => !i.annual).length;
+              map['read_count'] = read(false);
+              map['uncounted_read'] = read(true);
+            }
+          }
           return MirrorSeries(
             series: Series.fromJson(map),
             lastReadAt: lastRead == null ? null : DateTime.tryParse(lastRead),
-            nextUnreadIssueId: r.read<String?>('next_unread_issue_id'),
+            nextUnreadIssueId: next,
           );
         }).toList());
   }
 
+  /// The issues of a series that has annuals among them, from
+  /// [watchLibrary]'s `issues` column; null for any other series.
+  static List<SeriesIssue>? _withAnnuals(String? json) {
+    if (json == null) return null;
+    final issues = groupAnnuals([
+      for (final i in (jsonDecode(json) as List).cast<Map<String, dynamic>>())
+        SeriesIssue(
+          id: i['id'] as String,
+          name: i['name'] as String? ?? '',
+          coverUrl: '',
+          format: i['format'] as String?,
+          coverDate: i['cover_date'] as String?,
+          readAfter: i['read_after'] as String?,
+          annual: i['annual'] == 1,
+          status: switch ((i['at'], i['of'])) {
+            (final int at, final int of) =>
+              of > 0 && at >= of ? 'completed' : 'in_progress',
+            _ => 'unread',
+          },
+        ),
+    ]);
+    return issues.any((i) => i.annual) ? issues : null;
+  }
+
   /// Series detail with issue statuses derived from mirrored progress.
   /// Emits null when the series isn't in the mirror.
-  Stream<SeriesDetail?> watchSeriesDetail(String seriesId) {
+  Stream<SeriesDetail?> watchSeriesDetail(String seriesId,
+      {bool countAnnuals = true}) {
     final query = customSelect('''
       SELECT s.payload AS series_payload,
              i.payload AS issue_payload,
@@ -764,7 +895,7 @@ class MirrorDatabase extends _$MirrorDatabase {
       }
       seriesMap['issues'] = issues;
       seriesMap['read_count'] = readCount;
-      return SeriesDetail.fromJson(seriesMap);
+      return SeriesDetail.fromJson(seriesMap, countAnnuals: countAnnuals);
     });
   }
 
@@ -779,7 +910,9 @@ class MirrorDatabase extends _$MirrorDatabase {
           });
 
   /// In-progress comics, newest first — the "Continue Reading" shelf.
-  Stream<List<ReadingProgress>> watchReadingList() {
+  /// [listedOnly] leaves out comics that aren't in the library: a cloud keeps
+  /// the progress of one that is out of its folder for now.
+  Stream<List<ReadingProgress>> watchReadingList({bool listedOnly = false}) {
     final query = customSelect('''
       SELECT p.comic_id AS comic_id, p.current_page AS current_page,
              p.total_pages AS total_pages, p.updated_at AS updated_at,
@@ -788,6 +921,7 @@ class MirrorDatabase extends _$MirrorDatabase {
       FROM progress_rows p
       LEFT JOIN issue_rows i ON i.id = p.comic_id
       WHERE p.current_page < p.total_pages
+        ${listedOnly ? 'AND i.id IS NOT NULL' : ''}
       ORDER BY p.updated_at DESC
     ''', readsFrom: {progressRows, issueRows});
     return query.watch().map((rows) => rows
@@ -849,8 +983,9 @@ class MirrorDatabase extends _$MirrorDatabase {
   /// progress.updatedAt among the arc's members (null if none have
   /// progress); coverUrl = the arc's own image_url if set, else the
   /// cover_url from the lowest-position present item's issue payload, else
-  /// ''.
-  Stream<List<Arc>> watchArcs() {
+  /// ''. Issues of the [hidden] series don't count, and an arc that has only
+  /// those is left out.
+  Stream<List<Arc>> watchArcs({Set<String> hidden = const {}}) {
     final query = customSelect('''
       SELECT a.id AS id, a.name AS name, a.image_url AS image_url,
              a.self_contained AS self_contained, a.total AS total,
@@ -858,20 +993,28 @@ class MirrorDatabase extends _$MirrorDatabase {
              a.start_year AS start_year, a.end_year AS end_year,
              a.description AS description,
              COUNT(i.id) AS present,
+             EXISTS (SELECT 1 FROM arc_item_rows ai3
+                JOIN issue_rows i3 ON i3.id = ai3.issue_id
+               WHERE ai3.arc_id = a.id) AS has_any,
              SUM(CASE WHEN p.total_pages > 0 AND p.current_page >= p.total_pages
                       THEN 1 ELSE 0 END) AS read_count,
              MAX(p.updated_at) AS last_read_at,
              (SELECT i2.payload FROM arc_item_rows ai2
                 JOIN issue_rows i2 ON i2.id = ai2.issue_id
                WHERE ai2.arc_id = a.id
+                 AND i2.series_id NOT IN (SELECT value FROM json_each(?1))
                ORDER BY ai2.position ASC LIMIT 1) AS first_issue_payload
       FROM arc_rows a
       LEFT JOIN arc_item_rows ai ON ai.arc_id = a.id
       LEFT JOIN issue_rows i ON i.id = ai.issue_id
+        AND i.series_id NOT IN (SELECT value FROM json_each(?1))
       LEFT JOIN progress_rows p ON p.comic_id = i.id
       GROUP BY a.id
+      HAVING present > 0 OR NOT has_any
       ORDER BY (a.self_contained = 1) DESC, a.name ASC
-    ''', readsFrom: {arcRows, arcItemRows, issueRows, progressRows});
+    ''', variables: [
+      Variable.withString(jsonEncode(hidden.toList()))
+    ], readsFrom: {arcRows, arcItemRows, issueRows, progressRows});
     return query.watch().map((rows) => rows.map((r) {
           final sc = r.read<int?>('self_contained');
           final imageUrl = r.read<String>('image_url');

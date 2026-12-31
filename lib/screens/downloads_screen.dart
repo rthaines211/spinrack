@@ -16,7 +16,6 @@ import '../providers/library_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
-import '../services/download_manager.dart';
 import '../widgets/cover_flight_route.dart';
 import '../widgets/look_downloads.dart';
 import 'reader_screen.dart';
@@ -53,8 +52,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
   @override
   Widget build(BuildContext context) {
     if (ref.watch(newLookProvider)) return const LookDownloadsPage();
-    final state =
-        ref.watch(downloadStateProvider).value ?? const DownloadManagerState();
+    final (:state, :lockedBytes) = ref.watch(shownDownloadsProvider);
     // Only the active source's comics: rows open, name and order through it
     // (comic and series ids can collide across servers).
     final sourceId = ref.watch(activeSourceIdProvider);
@@ -109,7 +107,9 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen> {
                   onRemove: _remove,
                 ),
               ),
-            if (state.queue.isEmpty && done.isEmpty && failed.isEmpty)
+            if (lockedBytes > 0)
+              _label(context, 'Locked series · ${formatBytes(lockedBytes)}')
+            else if (state.queue.isEmpty && done.isEmpty && failed.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
@@ -491,7 +491,8 @@ class _SeriesSection extends ConsumerWidget {
     final issue = detail?.issues.where((i) => i.id == item.comicId).firstOrNull;
     final page = issue?.currentPage ?? 0;
     final total = issue?.totalPages ?? 0;
-    final index = detail?.issues.indexWhere((i) => i.id == item.comicId) ?? -1;
+    final run = detail?.inReadingOrder;
+    final index = run?.indexWhere((i) => i.id == item.comicId) ?? -1;
     Navigator.of(context).push(readerRoute<void>(
       context,
       comicId: item.comicId,
@@ -501,7 +502,7 @@ class _SeriesSection extends ConsumerWidget {
         // A finished book reopens at the start; its saved page is one past
         // the last image.
         initialPage: total > 0 && page >= total ? 0 : page,
-        seriesIssues: index >= 0 ? detail!.issues : null,
+        seriesIssues: index >= 0 ? run : null,
         currentIssueIndex: index >= 0 ? index : null,
         seriesId: item.seriesId.isEmpty ? null : item.seriesId,
         seriesName: detail?.name ?? item.seriesName,

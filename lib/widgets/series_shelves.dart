@@ -8,15 +8,20 @@ import 'package:path/path.dart' as p;
 import '../config/shop_colors.dart';
 import '../models/series.dart';
 import '../providers/collection_provider.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
 import '../providers/smart_filter_provider.dart';
 import '../providers/source_provider.dart';
 import 'facet_picker_sheet.dart';
+import 'mac_actions.dart';
+import 'match_picker.dart';
 import 'series_action_sheet.dart' show setSeriesReadState;
+import 'shelf_grid.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 import 'sort_picker_sheet.dart';
@@ -109,6 +114,86 @@ class SeriesToolbar extends ConsumerWidget {
       'unread' => 'Unread',
       _ => 'Series',
     };
+  }
+}
+
+/// What Series is filtered by, each with a way to drop it; nothing without
+/// filters.
+class SeriesFilterChips extends ConsumerWidget {
+  const SeriesFilterChips({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final f = ref.watch(libraryFilterProvider);
+    if (f.activeFilterCount == 0) return const SizedBox.shrink();
+    final filters = ref.read(libraryFilterProvider.notifier);
+    final (from, to) = (f.yearMin, f.yearMax);
+    final years = from == to
+        ? '$from'
+        : from == null
+            ? 'to $to'
+            : to == null
+                ? 'from $from'
+                : '$from–$to';
+    return Container(
+      alignment: Alignment.centerLeft,
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+      child: Wrap(spacing: 8, runSpacing: 8, children: [
+        for (final (what, value, drop) in [
+          ('Publisher', f.publisher, () => filters.setPublisher(null)),
+          ('Writer', f.writer, () => filters.setWriter(null)),
+          ('Artist', f.penciller, () => filters.setPenciller(null)),
+          ('Genre', f.genre, () => filters.setGenre(null)),
+          (
+            'Years',
+            from == null && to == null ? null : years,
+            () => filters.setYearRange(null, null)
+          ),
+        ])
+          if (value != null)
+            _FilterChip(label: '$what: $value', onRemove: drop),
+      ]),
+    );
+  }
+}
+
+class _FilterChip extends ConsumerWidget {
+  final String label;
+  final VoidCallback onRemove;
+  const _FilterChip({required this.label, required this.onRemove});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Semantics(
+      container: true,
+      button: true,
+      label: 'Remove filter $label',
+      excludeSemantics: true,
+      onTap: onRemove,
+      child: Material(
+        color: c.button,
+        shape: StadiumBorder(side: BorderSide(color: c.buttonBorder)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          focusColor: c.accent.withValues(alpha: 0.25),
+          onTap: onRemove,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(11, 4, 7, 4),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: c.tx)),
+              ),
+              const SizedBox(width: 5),
+              Icon(Icons.close_rounded, size: 14, color: c.t2),
+            ]),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -209,37 +294,24 @@ class SeriesShelves extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SliverPadding(
         padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
-        sliver: SliverLayoutBuilder(builder: (context, box) {
-          final fit = shelfFit(box.crossAxisExtent - 2 * shelfInset);
-          return SliverList.builder(
-            itemCount: (series.length / fit.count).ceil(),
-            itemBuilder: (_, row) => Padding(
-              padding: const EdgeInsets.only(bottom: 22),
-              child: Shelf(cover: fit.cover, items: [
-                for (final s
-                    in series.skip(row * fit.count).take(fit.count))
-                  SeriesOnShelf(
-                      key: ValueKey('series-${s.id}'),
-                      series: s,
-                      focusNode: focusNodeFor?.call(s.id),
-                      width: fit.cover),
-              ]),
-            ),
-          );
-        }),
+        sliver: ShelfGrid(
+          itemCount: series.length,
+          itemBuilder: (_, i) => SeriesOnShelf(
+              key: ValueKey('series-${series[i].id}'),
+              series: series[i],
+              focusNode: focusNodeFor?.call(series[i].id)),
+        ),
       );
 }
 
 /// One series standing on a shelf. [labelled] hangs its name on the edge.
 class SeriesOnShelf extends ConsumerWidget {
   final Series series;
-  final double width;
   final bool labelled;
   final FocusNode? focusNode;
   const SeriesOnShelf({
     super.key,
     required this.series,
-    required this.width,
     this.focusNode,
     this.labelled = true,
   });
@@ -251,7 +323,6 @@ class SeriesOnShelf extends ConsumerWidget {
     final line = seriesShelfLine(series);
     return ShelfItem(
       focusNode: focusNode,
-      width: width,
       title: labelled ? series.name : null,
       line: line,
       semanticLabel: labelled ? '${series.name}, $line' : series.name,
@@ -261,9 +332,15 @@ class SeriesOnShelf extends ConsumerWidget {
         if (!labelled) showSeries(ref);
         ref.read(desktopSeriesProvider.notifier).open(series.id);
       },
-      onMenu: (at) => _menu(context, ref, at),
+      onMenu: (at) => showSeriesMenu(context, ref, at,
+          id: series.id,
+          name: series.name,
+          issueCount: series.issueCount,
+          enrichmentStatus: series.enrichmentStatus,
+          folderPath: series.folderPath,
+          completed: series.isCompleted,
+          unread: series.isUnread),
       cover: ShelfCover(
-        width: width,
         file: covers == null
             ? null
             : FileImage(File(p.join(covers, '${series.id}.jpg'))),
@@ -271,54 +348,75 @@ class SeriesOnShelf extends ConsumerWidget {
       ),
     );
   }
+}
 
-  Future<void> _menu(BuildContext context, WidgetRef ref, Offset at) async {
-    final collections = ref.read(collectionsProvider).value ?? const [];
-    final queues = ref.read(queuesProvider).value ?? const [];
-    final local =
-        ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
-    // Not `ref`: the shelf can scroll this item away under the open menu.
-    final container = ProviderScope.containerOf(context, listen: false);
-    final db = ref.read(mirrorDbProvider);
+/// The menu for one series, at [at] (global): a right-click on its cover, or the
+/// … on its page.
+Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
+    {required String id,
+    required String name,
+    required int issueCount,
+    required String? enrichmentStatus,
+    required String folderPath,
+    required bool completed,
+    required bool unread}) async {
+  final collections = ref.read(collectionsProvider).value ?? const [];
+  final queues = ref.read(queuesProvider).value ?? const [];
+  final local =
+      ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
+  // Not `ref`: the shelf can scroll this item away under the open menu.
+  final container = ProviderScope.containerOf(context, listen: false);
+  final db = ref.read(mirrorDbProvider);
+  final serverUp = container.read(libraryFeaturesProvider) &&
+      container.read(connectivityProvider);
 
-    Future<void> mark(bool read) async {
-      final detail = await db.watchSeriesDetail(series.id).first;
-      if (detail != null) {
-        await setSeriesReadState(container.read, detail, read: read);
-      }
+  Future<void> mark(bool read) async {
+    final detail = await db.watchSeriesDetail(id).first;
+    if (detail != null) {
+      await setSeriesReadState(container.read, detail, read: read);
     }
-
-    /// "Add to X", or "Remove from X" when the series is [inIt].
-    ShopMenuItem<Future<void> Function()> membership(String name, bool inIt,
-            {required Future<void> Function() add,
-            required Future<void> Function() remove,
-            required bool divided}) =>
-        ShopMenuItem(inIt ? remove : add, inIt ? 'Remove from $name' : 'Add to $name',
-            divided: divided);
-
-    final inCollections = container.read(collectionsProvider.notifier);
-    final inQueues = container.read(queueActionsProvider);
-    final choice = await showShopMenu<Future<void> Function()>(context, at, [
-      if (!series.isCompleted) ShopMenuItem(() => mark(true), 'Mark as Read'),
-      if (!series.isUnread) ShopMenuItem(() => mark(false), 'Mark as Unread'),
-      for (final (i, c) in collections.indexed)
-        membership(c.name, c.seriesIds.contains(series.id),
-            add: () => inCollections.addSeries(c.id, series.id),
-            remove: () => inCollections.removeSeries(c.id, series.id),
-            divided: i == 0),
-      for (final (i, q) in queues.indexed)
-        membership(q.name, q.seriesIds.contains(series.id),
-            add: () => inQueues.addSeries(q, series.id),
-            remove: () => inQueues.removeSeries(q, series.id),
-            divided: i == 0),
-      if (local && series.folderPath.isNotEmpty)
-        ShopMenuItem(
-            () => container
-                .read(macServerClientProvider)
-                .revealInFinder(series.folderPath),
-            'Show in Finder',
-            divided: true),
-    ]);
-    await choice?.call();
   }
+
+  /// "Add to X", or "Remove from X" when the series is [inIt].
+  ShopMenuItem<Future<void> Function()> membership(String name, bool inIt,
+          {required Future<void> Function() add,
+          required Future<void> Function() remove,
+          required bool divided}) =>
+      ShopMenuItem(inIt ? remove : add, inIt ? 'Remove from $name' : 'Add to $name',
+          divided: divided);
+
+  final inCollections = container.read(collectionsProvider.notifier);
+  final inQueues = container.read(queueActionsProvider);
+  final choice = await showShopMenu<Future<void> Function()>(context, at, [
+    if (!completed) ShopMenuItem(() => mark(true), 'Mark as Read'),
+    if (!unread) ShopMenuItem(() => mark(false), 'Mark as Unread'),
+    for (final (i, c) in collections.indexed)
+      membership(c.name, c.seriesIds.contains(id),
+          add: () => inCollections.addSeries(c.id, id),
+          remove: () => inCollections.removeSeries(c.id, id),
+          divided: i == 0),
+    if (serverUp)
+      ShopMenuItem(() async {
+        if (context.mounted) await newCollection(context, seriesId: id);
+      }, 'New Collection…', divided: collections.isEmpty),
+    for (final (i, q) in queues.indexed)
+      membership(q.name, q.seriesIds.contains(id),
+          add: () => inQueues.addSeries(q, id),
+          remove: () => inQueues.removeSeries(q, id),
+          divided: i == 0),
+    if (serverUp)
+      ShopMenuItem(() async {
+        if (!context.mounted) return;
+        await showMatchPanel(context,
+            seriesId: id, name: name, issueCount: issueCount);
+      }, matchLabel(enrichmentStatus), divided: true),
+    if (local && folderPath.isNotEmpty)
+      ShopMenuItem(
+          () => container
+              .read(macServerClientProvider)
+              .revealInFinder(folderPath),
+          'Show in Finder',
+          divided: !serverUp),
+  ]);
+  await choice?.call();
 }

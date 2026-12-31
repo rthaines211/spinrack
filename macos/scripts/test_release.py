@@ -44,6 +44,8 @@ def app():
     (b / "Resources").mkdir(exist_ok=True)
     (b / "Resources/bundled-licenses.txt").write_text(
         "=== LCS server\nhttps://github.com/rthaines211/local-comic-server/tree/" + os.environ["GUTTER_SERVER_REF"] + "\n")
+    if flag("bad-byte"):
+        with open(b / "Resources/bundled-licenses.txt", "ab") as f: f.write(b"\xa9 FreeType\n")
 if name == "uname": print("Darwin")
 elif name == "flutter": app()
 elif name == "ditto":
@@ -253,6 +255,13 @@ class Release(unittest.TestCase):
         self.assertIn("The signature is invalid.", out)
         self.assertFalse((self.out / "LCS.dmg").exists())
 
+    def test_a_license_list_that_isnt_utf8_is_refused(self):
+        (self.fake / "bad-byte").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("bundled-licenses.txt isn't UTF-8", out)
+        self.assertFalse(self.calls("xcrun notarytool submit"))
+
     def test_macos_refusing_stops_it(self):
         (self.fake / "unnotarized").touch()
         code, out = self.run_script("release.sh")
@@ -303,8 +312,8 @@ class BundledLicenses(unittest.TestCase):
         sort = tmp / "bin/sort"
         sort.write_text(f'#!/bin/sh\n[ "$LC_ALL" = C ] && exec {shutil.which("sort")} "$@"\nexec {shutil.which("sort")} -r "$@"\n')
         sort.chmod(0o755)
-        run = lambda: subprocess.run(
-            [str(ROOT / "macos/scripts/bundled-licenses.sh"), str(tmp / "src"), "abc", str(tmp / "out")],
+        run = lambda *extra: subprocess.run(
+            [str(ROOT / "macos/scripts/bundled-licenses.sh"), str(tmp / "src"), "abc", str(tmp / "out"), *extra],
             env={**os.environ, "LC_ALL": "en_US.UTF-8", "PATH": f"{tmp}/bin:{os.environ['PATH']}"}, text=True, capture_output=True)
         r = run()
         self.assertNotEqual(r.returncode, 0)
@@ -317,6 +326,19 @@ class BundledLicenses(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         heads = [l for l in (tmp / "out").read_text().splitlines() if l.startswith("===")]
         self.assertEqual(heads, ["=== LCS server", "=== LCS server (pdfium)", "=== example.com/m", "=== example.com/m (c)"])
+        # A file in another encoding stops the build, by name, wherever it comes from.
+        extra = tmp / "Sparkle-LICENSE"
+        for f in (tmp / "src/LICENSE-pdfium.txt", tmp / "mod/c/COPYING", extra):
+            extra.write_text("MIT © Sparkle\n", encoding="utf-8")
+            self.assertEqual(run(f"Sparkle={extra}").returncode, 0)
+            good = f.read_bytes()
+            f.write_bytes(b"copyright \xa9 FreeType\n")
+            (tmp / "out").unlink()
+            r = run(f"Sparkle={extra}")
+            self.assertNotEqual(r.returncode, 0, f)
+            self.assertIn("isn't UTF-8", r.stderr)
+            self.assertFalse((tmp / "out").exists())
+            f.write_bytes(good)
 
 
 if __name__ == "__main__":

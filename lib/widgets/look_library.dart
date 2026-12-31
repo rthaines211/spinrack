@@ -12,6 +12,7 @@ import '../models/series.dart';
 import '../models/smart_filter.dart';
 import '../providers/accent_provider.dart';
 import '../providers/collection_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/facet_provider.dart';
 import '../providers/grid_density_provider.dart';
@@ -19,11 +20,13 @@ import '../providers/library_mode_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/providers.dart';
 import '../providers/smart_filter_provider.dart';
+import '../services/device_lock.dart' show canLockSeries;
 import '../services/series_people.dart';
 import 'connectivity_overlay.dart';
 import 'look_controls.dart';
 import 'look_motion.dart';
 import 'look_parts.dart';
+import 'series_lock.dart';
 import 'smart_filter_editor.dart';
 import 'sort_picker_sheet.dart';
 import 'sync_progress_view.dart';
@@ -613,7 +616,7 @@ class _Views extends ConsumerWidget {
         ? ref.watch(smartFilterListProvider).value ?? const <SmartFilter>[]
         : const <SmartFilter>[];
     final collections = online
-        ? ref.watch(collectionsProvider).value ?? const <Collection>[]
+        ? ref.watch(shownCollectionsProvider).value ?? const <Collection>[]
         : const <Collection>[];
     final smart = view.startsWith('smart:');
     final margin = lookMargin(context);
@@ -625,7 +628,8 @@ class _Views extends ConsumerWidget {
       ref.read(libraryFilterProvider.notifier).setStatus(status);
     }
 
-    return SingleChildScrollView(
+    final locks = canLockSeries && ref.watch(lockedCountProvider) > 0;
+    final views = SingleChildScrollView(
       scrollDirection: Axis.horizontal,
       padding: EdgeInsets.fromLTRB(margin, 2, margin, 6),
       child: MediaQuery.withClampedTextScaling(
@@ -665,6 +669,17 @@ class _Views extends ConsumerWidget {
         ),
       ),
     );
+    if (!locks) return views;
+    // Beside the views, not among them: it stays put while they scroll.
+    return Row(children: [
+      Expanded(child: views),
+      Container(width: 2, height: 26, color: context.scheme.ink),
+      Padding(
+        padding: EdgeInsets.fromLTRB(8, 2, margin, 6),
+        child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.35, child: const LockedButton()),
+      ),
+    ]);
   }
 
   static void _openEditor(BuildContext context, [SmartFilter? existing]) =>

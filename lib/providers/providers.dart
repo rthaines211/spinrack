@@ -9,6 +9,9 @@ import '../config/platform.dart';
 import '../config/server_config.dart';
 import '../models/server_source.dart';
 import '../services/api_client.dart';
+import '../services/cloud/cloud_client.dart';
+import '../services/cloud/cloud_drive.dart' show CloudFolder;
+import '../services/cloud/clouds.dart';
 import '../services/kavita_client.dart';
 import '../services/komga_client.dart';
 import '../services/label_client.dart';
@@ -76,6 +79,21 @@ ApiClient clientFor(ServerSource source,
           onRequestOutcome: onRequestOutcome,
           sessions: sessions,
         ),
+      SourceType.dropbox ||
+      SourceType.oneDrive ||
+      SourceType.googleDrive =>
+        CloudClient(
+          pages: Clouds.of(source),
+          folder: CloudFolder.decode(source.catalogPath) ??
+              const CloudFolder(id: '', path: ''),
+          baseUrl: source.baseUrl,
+          deviceId: deviceId,
+          onRequestOutcome: onRequestOutcome,
+          sessions: sessions,
+          indexPath: docsDir == null
+              ? null
+              : '$docsDir/cache/${source.id}/cloud.json',
+        ),
       SourceType.custom => ApiClient(
           baseUrl: source.baseUrl,
           deviceId: deviceId,
@@ -124,6 +142,10 @@ final isCustomSourceProvider = Provider<bool>((ref) {
 final isLocalSourceProvider = Provider<bool>(
     (ref) => ref.watch(activeSourceProvider).type == SourceType.local);
 
+/// Whether the active source is a folder in a cloud.
+final isCloudSourceProvider = Provider<bool>(
+    (ref) => ref.watch(activeSourceProvider).type.isCloud);
+
 /// Whether the Gutter server's personal features run (Remote, push,
 /// Creators, Review, Arcs): a personal build on a Gutter server. Komga and
 /// Kavita answer those endpoints with their web app's HTML, OPDS with 404s.
@@ -140,10 +162,18 @@ final libraryFeaturesProvider = Provider<bool>((ref) =>
 /// and its credentials. Watched by the app root.
 final sourceAuthSyncProvider = Provider<void>((ref) {
   final source = ref.watch(activeSourceProvider);
-  final docsDir = source.type == SourceType.local
+  final type = source.type;
+  final docsDir = type == SourceType.local || type.isCloud
       ? ref.watch(docsDirProvider).value
       : null;
+  final dir = docsDir == null ? null : '$docsDir/downloads/${source.id}';
+  final cloud = type.isCloud ? Clouds.of(source) : null;
+  if (docsDir != null) {
+    cloud
+      ?..downloadsDir = dir
+      ..coversDir = '$docsDir/cache/${source.id}/covers';
+  }
   SourceAuthClient.use(source.baseUrl, source.authHeaders,
-      localDir: docsDir == null ? null : '$docsDir/downloads/${source.id}');
+      localDir: type == SourceType.local ? dir : null, cloud: cloud);
 });
 

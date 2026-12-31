@@ -33,6 +33,9 @@ class ReaderTopBar extends ConsumerWidget {
   /// Issue title or current chapter; shown uppercased before the time left.
   final String? subtitleLead;
 
+  /// Reading privately: marked beside the title.
+  final bool private;
+
   /// Pages after the current one; the time left comes from [formatMinutesLeft].
   final int pagesLeft;
   final bool isBookmarked;
@@ -75,6 +78,7 @@ class ReaderTopBar extends ConsumerWidget {
     required this.title,
     this.issue = '',
     this.subtitleLead,
+    this.private = false,
     required this.pagesLeft,
     required this.isBookmarked,
     required this.isSettingsOpen,
@@ -107,6 +111,7 @@ class ReaderTopBar extends ConsumerWidget {
 
   String _subtitle(double secondsPerPage) {
     final parts = [
+      if (private) 'Private',
       subtitleLead?.trim() ?? '',
       // Empty at 0 pages.
       formatMinutesLeft(pagesLeft, secondsPerPage: secondsPerPage),
@@ -191,6 +196,7 @@ class ReaderTopBar extends ConsumerWidget {
         button: true,
         selected: isSettingsOpen,
         excludeSemantics: true,
+        onTap: onSettings,
         child: FocusTap(
           key: const Key('reader.aa'),
           ring: scheme.tx,
@@ -378,6 +384,7 @@ class ReaderTopBar extends ConsumerWidget {
                                 border:
                                     Border.all(color: Colors.black, width: 3)),
                             child: LookReaderTitle(title,
+                                private: private,
                                 issue: issue,
                                 fontSize: 24,
                                 onTap: onTitleTap),
@@ -411,9 +418,13 @@ class ReaderTopBar extends ConsumerWidget {
               final room = box.maxWidth - 44 * (actions.length + 1) -
                   18 -
                   (sleepRemaining?.call() == null ? 0 : 34);
-              final fits = LookReaderTitle.fitsLine(context, title, size, room);
+              final fits = LookReaderTitle.fitsLine(context, title, size, room,
+                  private: private);
               final tag = LookReaderTitle(title,
-                  issue: issue, fontSize: size, onTap: onTitleTap);
+                  issue: issue,
+                  private: private,
+                  fontSize: size,
+                  onTap: onTitleTap);
               final row = Row(children: [
                 back,
                 const SizedBox(width: 6),
@@ -482,6 +493,7 @@ class _ActionButton extends StatelessWidget {
       label: label,
       button: true,
       excludeSemantics: true,
+      onTap: onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
@@ -567,6 +579,7 @@ class _SleepButtonState extends State<_SleepButton> {
       label: on ? 'Sleep timer, $mins minutes left' : 'Sleep timer off',
       button: true,
       excludeSemantics: true,
+      onTap: widget.onTap,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: () {

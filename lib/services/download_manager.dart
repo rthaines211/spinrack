@@ -6,12 +6,21 @@ import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 import '../models/download_item.dart';
 import 'local_import.dart'
-    show LocalImportError, LocalImportException, unpackCbzSync;
+    show
+        LocalImportError,
+        LocalImportException,
+        UnpackedComic,
+        drawPdf,
+        isPdf,
+        unpackCbzSync;
 import 'local_pages.dart';
 import 'page_fetcher.dart';
+import 'pdf_pages.dart';
+import 'rar_unpack.dart';
 
-/// Ends a download URL that is one whole CBZ to fetch and unpack (an OPDS
-/// catalog that serves files, not pages: Calibre-Web, BookOrbit).
+/// Ends a download URL that is one whole comic file to fetch and unpack (an
+/// OPDS catalog that serves files, not pages: Calibre-Web, BookOrbit; a
+/// cloud).
 const wholeFileMarker = '#file';
 
 /// A download is complete iff its metadata.json exists. It's written last,
@@ -20,14 +29,57 @@ const wholeFileMarker = '#file';
 bool isDownloadComplete(String comicDir) =>
     File(p.join(comicDir, 'metadata.json')).existsSync();
 
-/// Top level, so the isolate's closure captures only the two paths.
-Future<void> _unpackInIsolate(String file, String pagesDir) =>
-    Isolate.run(() {
-      // A relaunch may have unpacked part of it already.
-      final dir = Directory(pagesDir);
-      if (dir.existsSync()) dir.deleteSync(recursive: true);
-      unpackCbzSync(file, pagesDir, fileName: wholeFileName);
-    });
+/// Whether the comic in [comicDir] came from a file that says its pages turn
+/// right to left (an ePUB can).
+bool readsRightToLeft(String comicDir) {
+  try {
+    final meta = jsonDecode(
+        File(p.join(comicDir, 'metadata.json')).readAsStringSync()) as Map;
+    return meta['reading_direction'] == 'rtl';
+  } catch (_) {
+    return false;
+  }
+}
+
+/// Why a comic can't be downloaded, in words for the person.
+class DownloadProblem implements Exception {
+  final String message;
+  const DownloadProblem(this.message);
+  @override
+  String toString() => message;
+}
+
+/// Where a cloud's file is now: its address and token run out, so they are
+/// asked for when the download starts and never stored.
+typedef CloudFileResolver = Future<({Uri url, Map<String, String> headers})>
+    Function(String sourceId, String comicId, {bool fresh});
+
+/// Unpacks [file] by what it is, not by its name: every whole file is saved
+/// as [wholeFileName].
+Future<UnpackedComic> _unpack(String file, String pagesDir, PdfPages pdf) async {
+  // A relaunch may have unpacked part of it already.
+  final dir = Directory(pagesDir);
+  if (dir.existsSync()) await dir.delete(recursive: true);
+  final f = await File(file).open();
+  final List<int> head;
+  try {
+    head = await f.read(1024);
+  } finally {
+    await f.close();
+  }
+  if (isPdf(head)) {
+    return drawPdf(file, pagesDir, pdf);
+  } else {
+    return _unpackInIsolate(file, pagesDir, isRar(head));
+  }
+}
+
+/// Top level, so the isolate's closure captures only what it is given.
+Future<UnpackedComic> _unpackInIsolate(
+        String file, String pagesDir, bool rar) =>
+    Isolate.run(() async => rar
+        ? await unpackRar(file, pagesDir, fileName: wholeFileName)
+        : unpackCbzSync(file, pagesDir, fileName: wholeFileName));
 
 class DownloadManager {
   final PageFetcher _fetcher;
@@ -62,6 +114,12 @@ class DownloadManager {
   /// [_DownloadMeta] or the journal, so credentials stay out of queue.json.
   final Map<String, String> Function(String sourceId)? authFor;
 
+  /// For URLs that aren't http: a comic of a cloud source.
+  final CloudFileResolver? cloudFile;
+
+  /// Draws the pages of a comic that turns out to be a PDF.
+  final PdfPages pdf;
+
   /// Called after [delete] removed a comic of [sourceId] from disk;
   /// [seriesId] is the series it was listed under ('' if it wasn't listed).
   final void Function(String sourceId, String seriesId)? onDeleted;
@@ -77,6 +135,8 @@ class DownloadManager {
     PageFetcher? fetcher,
     this.authFor,
     this.onDeleted,
+    this.cloudFile,
+    this.pdf = const PdfPages(),
   })  : _baseDir = baseDir,
         _httpClient = httpClient ?? http.Client(),
         _fetcher = fetcher ?? HttpFetcher(httpClient ?? http.Client());
@@ -395,8 +455,22 @@ class DownloadManager {
     _starts[key] = _handOff(key, item.sourceId, dir.path)..ignore();
   }
 
-  Future<void> _handOff(String key, String sourceId, String comicDir) async {
+  static bool _isCloud(_DownloadMeta meta) => !meta.url.startsWith('http');
+
+  Future<void> _handOff(String key, String sourceId, String comicDir,
+      {bool fresh = false}) async {
     var meta = _downloadMeta[key]!;
+    if (_isCloud(meta)) {
+      final resolve = cloudFile;
+      if (resolve == null) throw Exception('No cloud to download from');
+      final file = await resolve(sourceId, p.basename(comicDir), fresh: fresh);
+      // Only what the cloud asked for: not this app's own headers.
+      await _fetcher.start(
+          meta.taskId,
+          [(url: '${file.url}', dest: p.join(comicDir, wholeFileName))],
+          file.headers);
+      return;
+    }
     final auth = authFor?.call(sourceId) ?? const <String, String>{};
     final headers = {...meta.headers, ...auth};
     // One whole CBZ (`<file URL>#file`): fetched as is, unpacked when done.
@@ -624,7 +698,16 @@ class DownloadManager {
                 ? switch (e.error) {
                     LocalImportError.noImages => 'No pages in this file',
                     LocalImportError.tooLarge => 'This file is too large',
-                    _ => 'This file isn\'t a CBZ comic',
+                    LocalImportError.encrypted => 'This file has a password',
+                    LocalImportError.unsupported =>
+                      'This kind of CBR can\'t be opened',
+                    LocalImportError.damagedPdf => 'This PDF is damaged',
+                    LocalImportError.locked =>
+                      'This ePUB is copy-locked by its store',
+                    LocalImportError.textBook =>
+                      'This ePUB is a text book, not a comic',
+                    LocalImportError.damagedEpub => 'This ePUB is damaged',
+                    _ => 'This file isn\'t a comic',
                   }
                 : e.toString();
         final key = _metaKey(item.comicId, item.sourceId);
@@ -655,21 +738,38 @@ class DownloadManager {
     _emit();
 
     await (_starts.remove(key) ?? Future.value());
-    final meta = _downloadMeta[key];
+    var meta = _downloadMeta[key];
     if (meta == null) throw Exception('Missing download metadata');
 
     // ponytail: progress is pages, carried in the byte fields — the UI only
     // shows the ratio while downloading; real bytes are set on completion.
-    await _fetcher.wait(meta.taskId, (done, total) {
+    void onProgress(int done, int total) {
       if (_queue.isEmpty) return;
       _queue[0] = _queue[0].copyWith(downloadedBytes: done, totalBytes: total);
       _emit();
-    });
+    }
 
+    try {
+      await _fetcher.wait(meta.taskId, onProgress);
+    } on DownloadCancelled {
+      rethrow;
+    } catch (_) {
+      if (!_isCloud(meta)) rethrow;
+      // Long in the queue, its address or token can have run out: once more
+      // with new ones.
+      meta = _downloadMeta[key] =
+          meta.again(_newTaskId(item.comicId, item.sourceId));
+      _persistJournal();
+      await _handOff(key, item.sourceId, downloadDir, fresh: true);
+      await _fetcher.wait(meta.taskId, onProgress);
+    }
+
+    var rightToLeft = false;
     if (meta.url.endsWith(wholeFileMarker)) {
       final file = p.join(downloadDir, wholeFileName);
       final pagesDir = p.join(downloadDir, 'pages');
-      await _unpackInIsolate(file, pagesDir);
+      final unpacked = await _unpack(file, pagesDir, pdf);
+      rightToLeft = unpacked.epub?.rightToLeft ?? false;
       await File(file).delete();
     }
 
@@ -696,6 +796,7 @@ class DownloadManager {
       'page_count': pages.length,
       'downloaded_at': DateTime.now().toIso8601String(),
       'size_bytes': size,
+      if (rightToLeft) 'reading_direction': 'rtl',
       if (temporary) 'temporary': true,
     }), flush: true);
     await metadataTmp.rename(p.join(downloadDir, 'metadata.json'));
@@ -743,6 +844,13 @@ class _DownloadMeta {
       headers: headers,
       taskId: taskId,
       pageCount: count,
+      temporary: temporary);
+
+  _DownloadMeta again(String taskId) => _DownloadMeta(
+      url: url,
+      headers: headers,
+      taskId: taskId,
+      pageCount: pageCount,
       temporary: temporary);
 
   /// The person tapped Download: no longer just to read.

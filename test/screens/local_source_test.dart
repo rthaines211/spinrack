@@ -28,6 +28,7 @@ import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/library_screen.dart';
+import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/comic_files.dart';
 import 'package:comic_reader_app/services/download_manager.dart';
@@ -44,6 +45,7 @@ import 'package:comic_reader_app/widgets/pro_sheet.dart';
 import 'package:comic_reader_app/widgets/series_detail_header.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
+import '../reader/harness.dart' show initReaderTestEnv;
 import '../services/local_import_test.dart'
     show FakePdfPages, writePdf, writeZip;
 
@@ -217,7 +219,7 @@ void main() {
 
     expect(outcomes, [
       (fileName: 'Saga 001.cbz', problem: null),
-      (fileName: 'Bad.cbz', problem: 'Not a CBZ, CBR or PDF file.'),
+      (fileName: 'Bad.cbz', problem: 'Not a CBZ, CBR, PDF or ePUB file.'),
       (fileName: 'Saga 001.cbz', problem: 'Already imported.'),
     ]);
     expect(seen.first, (done: 0, total: 3));
@@ -323,7 +325,7 @@ void main() {
       testWidgets('empty local library offers Import comics at $size', (t) async {
         await pumpLibrary(t, size: size);
         expect(t.takeException(), isNull);
-        expect(find.textContaining('Import CBZ, CBR or PDF files'), findsOneWidget);
+        expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsOneWidget);
         expect(find.widgetWithText(FilledButton, 'Import comics'), findsOneWidget);
         // And the header button.
         expect(find.byTooltip('Import comics'), findsOneWidget);
@@ -336,7 +338,7 @@ void main() {
       addTearDown(() => isAndroid = false);
       await pumpLibrary(t);
       expect(find.byType(LocalImportButton), findsNothing);
-      expect(find.textContaining('Import CBZ, CBR or PDF files'), findsOneWidget);
+      expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsOneWidget);
     });
 
     testWidgets('import: the series appears, and each bad file is named',
@@ -354,7 +356,7 @@ void main() {
       await t.tap(find.text('OK'));
       await settle(t, until: shows(find.text('Saga')));
       expect(find.text('Saga'), findsOneWidget);
-      expect(find.textContaining('Import CBZ, CBR or PDF files'), findsNothing);
+      expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsNothing);
       // Free: the Pro sheet never opened.
       expect(find.byType(ProSheet), findsNothing);
       expect(c.read(downloadManagerProvider)!.currentState.completed.length, 1);
@@ -419,6 +421,89 @@ void main() {
         until: shows(find.text('Notes.cbz: No pages found in it.')));
     expect(find.text('shell'), findsOneWidget);
     expect(find.text('Notes.cbz: No pages found in it.'), findsOneWidget);
+  });
+
+  group('one comic opens', () {
+    // The reader's plugins, answered as in the reader suite.
+    setUp(() async {
+      final dir = await initReaderTestEnv();
+      addTearDown(() => dir.deleteSync(recursive: true));
+    });
+
+    /// As app.dart: [button] until the active source has an address.
+    Future<ProviderContainer> first(WidgetTester t, Widget button,
+        {List<String> picked = const []}) async {
+      final c = await container(
+          picked: picked,
+          start: const ServerSource(
+              id: 'blank',
+              name: 'My Server',
+              type: SourceType.custom,
+              baseUrl: '',
+              authType: AuthType.none,
+              isDefault: true));
+      await t.pumpWidget(UncontrolledProviderScope(
+          container: c,
+          child: MaterialApp(
+              home: Consumer(
+                  builder: (_, ref, _) => Scaffold(
+                      body: ref.watch(activeSourceProvider).baseUrl.isEmpty
+                          ? button
+                          : const Text('shell'))))));
+      return c;
+    }
+
+    Future<void> close(WidgetTester t) async {
+      await t.pumpWidget(const SizedBox());
+      await settle(t);
+      await t.pump(const Duration(seconds: 31));
+    }
+
+    testWidgets('the sample, with the Library behind it', (t) async {
+      final c = await first(t, const SampleComicButton());
+      await t.tap(find.text('Try a sample comic'));
+      await settle(t, until: shows(find.byType(ReaderScreen)));
+      final reader = t.widget<ReaderScreen>(find.byType(ReaderScreen));
+      expect((reader.seriesName, reader.initialPage), ('Pepper&Carrot', 0));
+      expect(c.read(navigationProvider), NavDestination.library);
+      await close(t);
+    });
+
+    testWidgets('a single import, instead of a snackbar', (t) async {
+      await first(t, const LocalImportButton(intoLocal: true),
+          picked: [writeZip(tmp, 'Saga 001.cbz', {'1.png': png})]);
+      await t.tap(find.text('Import comics from Files'));
+      await choose(t, 'Choose comics', until: shows(find.byType(ReaderScreen)));
+      expect(t.widget<ReaderScreen>(find.byType(ReaderScreen)).seriesName,
+          'Saga');
+      expect(find.text('Imported 1 comic'), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('not two', (t) async {
+      await first(t, const LocalImportButton(intoLocal: true), picked: [
+        writeZip(tmp, 'Saga 001.cbz', {'1.png': png}),
+        writeZip(tmp, 'Saga 002.cbz', {'1.png': png}),
+      ]);
+      await t.tap(find.text('Import comics from Files'));
+      await choose(t, 'Choose comics',
+          until: shows(find.text('Imported 2 comics')));
+      expect(find.text('Imported 2 comics'), findsOneWidget);
+      expect(find.byType(ReaderScreen), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('not in a locked series', (t) async {
+      final c = await first(t, const LocalImportButton(intoLocal: true),
+          picked: [writeZip(tmp, 'Saga 001.cbz', {'1.png': png})]);
+      await c.read(sharedPrefsProvider).setString('series_locks_blank',
+          jsonEncode({'ids': [localId('s', 'Saga')]}));
+      await t.tap(find.text('Import comics from Files'));
+      await choose(t, 'Choose comics',
+          until: shows(find.text('Imported 1 comic')));
+      expect(find.byType(ReaderScreen), findsNothing);
+      await close(t);
+    });
   });
 
   testWidgets('look D: importing from a server\'s Library says where it goes '
@@ -535,7 +620,7 @@ void main() {
     final c = await container(picked: [good, bad]);
     await c.read(docsDirProvider.future);
     final outcomes = (await c.read(localImportProvider.notifier).pickAndImport())!.outcomes;
-    expect(outcomes.map((o) => o.problem), [null, 'Not a CBZ, CBR or PDF file.']);
+    expect(outcomes.map((o) => o.problem), [null, 'Not a CBZ, CBR, PDF or ePUB file.']);
     expect(Directory(p.join(tmp.path, 'fetched')).listSync(), isEmpty);
     expect(File(good).existsSync(), true);
     expect(File(bad).existsSync(), true);

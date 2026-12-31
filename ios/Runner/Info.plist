@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>AppGroup</key>
+	<string>group.$(GUTTER_BUNDLE_ID)</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>CFBundleDevelopmentRegion</key>
@@ -24,6 +26,8 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>
@@ -109,6 +113,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>SpinRack uses the camera to scan the code LCS shows, so you don't have to type its address.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>SpinRack uses Face ID to show the series you locked.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SpinRack connects to comic servers on your local network.</string>
 	<key>NSAppTransportSecurity</key>

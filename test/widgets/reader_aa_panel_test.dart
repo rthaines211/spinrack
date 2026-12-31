@@ -24,6 +24,7 @@ void main() {
     bool gutterServer = true,
     String? comicId,
     Map<String, Object> prefsValues = const {},
+    double text = 1,
   }) async {
     SharedPreferences.setMockInitialValues(prefsValues);
     final prefs = await SharedPreferences.getInstance();
@@ -40,6 +41,10 @@ void main() {
           isCustomSourceProvider.overrideWithValue(gutterServer),
         ],
         child: MaterialApp(
+          builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(text)),
+              child: child!),
           home: Scaffold(
             body: Align(
               alignment: Alignment.topCenter,
@@ -83,6 +88,23 @@ void main() {
     await t.pump();
     expect(brightnessSet, isEmpty);
     expect(slider.hasFocus, isFalse);
+  });
+
+  testWidgets('page cleanup: one switch each, on or off', (t) async {
+    await pump(t,
+        size: const Size(360, 1400),
+        settings: const ReaderSettings(cropBorders: true, sharpenPages: true));
+    await t.tap(find.text('More reader settings'));
+    await t.pump();
+    await t.tap(find.descendant(
+        of: find.widgetWithText(SettingsToggleRow, 'Crop borders'),
+        matching: find.byType(Switch)));
+    expect((changed?.cropBorders, changed?.sharpenPages), (false, true));
+    await t.pump();
+    await t.tap(find.descendant(
+        of: find.widgetWithText(SettingsToggleRow, 'Sharpen soft scans'),
+        matching: find.byType(Switch)));
+    expect((changed?.cropBorders, changed?.sharpenPages), (false, false));
   });
 
   testWidgets('Panels sets zoomMode to panels', (t) async {
@@ -362,4 +384,14 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  testWidgets('every background fits at the largest text', (t) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    await pump(t, text: 3.1);
+    // An overflow would have failed the test by now.
+    expect(t.getRect(find.text('Paper')).right, lessThanOrEqualTo(360));
+    expect(t.getSemantics(find.bySemanticsLabel('Black')),
+        isSemantics(isButton: true, isSelected: true, hasTapAction: true));
+  });
 }

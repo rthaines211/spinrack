@@ -12,6 +12,7 @@ import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
 import 'mac_first_run_screen.dart' show looseComicsLine;
 import '../widgets/local_import_button.dart';
+import 'cloud_screens.dart';
 import '../widgets/look_controls.dart';
 import '../widgets/look_library.dart';
 import '../widgets/look_nav.dart';
@@ -23,6 +24,7 @@ import '../models/library_filter.dart';
 import '../models/series.dart';
 import '../providers/free_shelf_provider.dart';
 import '../providers/library_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/grid_density_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -54,11 +56,13 @@ import '../providers/download_provider.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/scan_status_provider.dart';
+import '../services/device_lock.dart' show canLockSeries;
 import '../widgets/scan_banner.dart';
 import '../widgets/sync_progress_view.dart';
 import '../widgets/creator_search_rows.dart';
 import '../widgets/desktop_series_detail.dart';
 import '../widgets/look_motion.dart';
+import '../widgets/series_lock.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/shop_parts.dart';
 
@@ -350,21 +354,37 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final filter = ref.watch(libraryFilterProvider);
     final viewMode = ref.watch(libraryViewModeProvider);
     final activeCollection = ref.watch(activeCollectionProvider);
-    final collectionsAsync = ref.watch(collectionsProvider);
+    final collectionsAsync = ref.watch(shownCollectionsProvider);
     final tablet = LayoutBreakpoint.isTablet(context);
     final desktop = LayoutBreakpoint.isDesktop(context);
     // The sidebar and the Server page open and close series too.
     final desktopSeries = desktop ? ref.watch(desktopSeriesProvider) : null;
     final density = ref.watch(gridDensityProvider);
     final look = ref.watch(newLookProvider);
-    final columns = columnsForWidth(
-      MediaQuery.of(context).size.width -
-          (look && tablet ? LookRail.width : 0),
-      density: density,
-      tablet: tablet,
-    );
+    // The desktop's shelves see to it themselves: asking for the window's size
+    // here would build the page again for every point it is dragged.
+    final columns = desktop
+        ? 6 // the placeholders', while it loads
+        : columnsForWidth(
+            MediaQuery.of(context).size.width -
+                (look && tablet ? LookRail.width : 0),
+            density: density,
+            tablet: tablet,
+          );
+    // Locked while its panel was open: the panel goes with it.
+    ref.listen(hiddenSeriesProvider, (_, hidden) {
+      if (hidden.ids.contains(_selectedSeriesId)) {
+        setState(() => _selectedSeriesId = null);
+      }
+    });
+    ref.listen(locksOpenProvider, (_, open) => _onLocks(open));
+    // The Mac's arrows and links change the search too.
+    ref.listen(libraryFilterProvider.select((f) => f.query), (_, query) {
+      if (_searchController.text != query) _searchController.text = query;
+    });
     // Handoff: detail panel is 40% wide in landscape, 46% in portrait.
-    final panelFraction = LayoutBreakpoint.splitPanelFraction(context);
+    final panelFraction =
+        desktop ? 0.0 : LayoutBreakpoint.splitPanelFraction(context);
 
     return Scaffold(
       backgroundColor: context.scheme.bg,
@@ -555,6 +575,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     bool isOnline,
   ) {
     if (_look) _countFacts(libraryAsync.value);
+    final locks = canLockSeries && ref.watch(lockedCountProvider) > 0;
 
     // Pinned header: title, mode/sort, search, offline banner and chip row
     // stay put while the grid (and its section headers) scrolls beneath.
@@ -582,6 +603,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               SeriesToolbar(
                   search: _searchController,
                   count: _shownCount(libraryAsync, activeCollection, collectionsAsync)),
+              const SeriesFilterChips(),
               if (libraryAsync.value?.isNotEmpty ?? false)
                 const Padding(
                   padding: EdgeInsets.fromLTRB(24, 0, 24, 10),
@@ -595,7 +617,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   libraryAsync, activeCollection, collectionsAsync),
               narrow: _selectedSeriesId != null,
               // From a server too: it goes to this device's own comics.
-              extra: isAndroid || isMac
+              extra: ref.watch(isCloudSourceProvider)
+                  ? LookIconButton(Icons.folder_open_rounded,
+                      label: 'Folders',
+                      onTap: () => CloudBrowsePage.open(context))
+                  : isAndroid || isMac
                   ? null
                   : LocalImportButton(
                       compact: true,
@@ -635,8 +661,18 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 const Spacer(),
               if (ref.watch(isLocalSourceProvider) && !isAndroid && !isMac)
                 const LocalImportButton(compact: true),
-              const LibraryModePill(),
+              if (ref.watch(isCloudSourceProvider))
+                IconButton(
+                    tooltip: 'Folders',
+                    icon: Icon(Icons.folder_open_rounded,
+                        color: context.scheme.t2),
+                    onPressed: () => CloudBrowsePage.open(context)),
+              LibraryModePill(compact: locks && !tablet),
               const SizedBox(width: 8),
+              if (locks) ...[
+                const LockedButton(),
+                const SizedBox(width: 8),
+              ],
               Semantics(
                 button: true,
                 label: 'Sort',
@@ -731,6 +767,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ],
     );
 
+    // The Mac's window is never too short for it.
+    if (LayoutBreakpoint.isDesktop(context)) {
+      _headerPinned = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
+      return Column(children: [header, Expanded(child: scrollView(true))]);
+    }
+
     // Pinned only when the body is tall enough: on phone landscape or with
     // the keyboard up, a fixed header would squeeze the grid to nothing.
     return LayoutBuilder(builder: (context, box) {
@@ -792,123 +835,210 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             }
           }
 
-          if (filteredList.isEmpty) {
-            final unfiltered = filter.isDefault && activeCollection == null;
-            if (unfiltered && ref.read(isCustomSourceProvider)) {
-              if (!_scanWatched) {
-                _scanWatched = true;
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) {
-                    ref.read(scanStatusProvider.notifier).watchIfBusy();
-                  }
-                });
+          return _underLocked(filteredList, tablet, columns, serverUrl,
+              rest: (filteredList, {required onlyLocked}) {
+            if (filteredList.isEmpty) {
+              if (onlyLocked) return const SliverToBoxAdapter();
+              final unfiltered = filter.isDefault && activeCollection == null;
+              if (unfiltered && ref.watch(lockedCountProvider) > 0) {
+                return const SliverToBoxAdapter(
+                    child: LookMessage(
+                        title: 'All locked',
+                        line: 'Every series here is locked. Tap Locked at the '
+                            'top to see them.'));
               }
-              final scan = ref.watch(scanStatusProvider);
-              if (FirstScanProgress.shows(scan)) {
-                return SliverFillRemaining(child: FirstScanProgress(scan: scan));
+              if (unfiltered && ref.read(isCustomSourceProvider)) {
+                if (!_scanWatched) {
+                  _scanWatched = true;
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (mounted) {
+                      ref.read(scanStatusProvider.notifier).watchIfBusy();
+                    }
+                  });
+                }
+                final scan = ref.watch(scanStatusProvider);
+                if (FirstScanProgress.shows(scan)) {
+                  return SliverFillRemaining(child: FirstScanProgress(scan: scan));
+                }
               }
-            }
-            if (_look &&
-                !(unfiltered &&
-                    FirstSyncCard.shows(ref.watch(syncProgressProvider)))) {
-              return _lookEmpty(filter, unfiltered: unfiltered);
-            }
-            if (ref.watch(macNoFoldersProvider)) {
+              if (_look &&
+                  !(unfiltered &&
+                      FirstSyncCard.shows(ref.watch(syncProgressProvider)))) {
+                return _lookEmpty(filter, unfiltered: unfiltered);
+              }
+              if (ref.watch(macNoFoldersProvider)) {
+                return SliverFillRemaining(
+                  child: Center(
+                    child: Text(
+                      'No comics folders yet.\nAdd one on the Server page.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: context.scheme.t2),
+                    ),
+                  ),
+                );
+              }
+              if (unfiltered && ref.watch(isLocalSourceProvider)) {
+                return SliverFillRemaining(
+                  child: Center(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'No comics on this ${LayoutBreakpoint.deviceNoun} yet.\n'
+                          'Import CBZ, CBR, PDF or ePUB files to read them here.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: context.scheme.t2),
+                        ),
+                        if (!isAndroid && !isMac) ...[
+                          const SizedBox(height: 16),
+                          const LocalImportButton(),
+                          const SizedBox(height: 8),
+                          const SampleComicButton(),
+                          if (freeShelfAvailable)
+                            TextButton(
+                              onPressed: () => Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                      settings: const RouteSettings(
+                                          name: '/free-classics'),
+                                      builder: (_) => const FreeShelfScreen())),
+                              child: const Text('Browse free classics'),
+                            ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              }
+              if (unfiltered &&
+                  FirstSyncCard.shows(ref.watch(syncProgressProvider))) {
+                return const SliverFillRemaining(child: FirstSyncCard());
+              }
               return SliverFillRemaining(
                 child: Center(
                   child: Text(
-                    'No comics folders yet.\nAdd one on the Server page.',
+                    unfiltered
+                        ? (ref.read(isCustomSourceProvider)
+                            ? 'No comics found in your library folder yet.'
+                                  '${isMac ? '\n$looseComicsLine' : ''}'
+                            : 'No series found.\nAdd comics and refresh.')
+                        : 'No series match the current filters.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: context.scheme.t2),
                   ),
                 ),
               );
             }
-            if (unfiltered && ref.watch(isLocalSourceProvider)) {
-              return SliverFillRemaining(
-                child: Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'No comics on this ${LayoutBreakpoint.deviceNoun} yet.\n'
-                        'Import CBZ, CBR or PDF files to read them here.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: context.scheme.t2),
-                      ),
-                      if (!isAndroid && !isMac) ...[
-                        const SizedBox(height: 16),
-                        const LocalImportButton(),
-                        const SizedBox(height: 8),
-                        const SampleComicButton(),
-                        if (freeShelfAvailable)
-                          TextButton(
-                            onPressed: () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                    settings: const RouteSettings(
-                                        name: '/free-classics'),
-                                    builder: (_) => const FreeShelfScreen())),
-                            child: const Text('Browse free classics'),
-                          ),
-                      ],
-                    ],
-                  ),
+
+            if (viewMode == 'list' && !tablet && !_look) {
+              return _buildSeriesList(filteredList, serverUrl);
+            }
+
+            // sectionize() requires name-ascending order (its own contiguity
+            // precondition); any other sort fragments into duplicate/
+            // out-of-order headers, so fall back to the flat grid.
+            if (_isSectioned(filter)) {
+              return SliverMainAxisGroup(
+                slivers:
+                    _buildSectionedGrid(filteredList, tablet, columns, serverUrl),
+              );
+            }
+            if (_isByPublisher()) {
+              return SliverMainAxisGroup(
+                slivers: _buildSectionedGrid(
+                  filteredList,
+                  tablet,
+                  columns,
+                  serverUrl,
+                  sections: sectionizeByPublisher(filteredList),
+                  showRailPadding: false,
                 ),
               );
             }
-            if (unfiltered &&
-                FirstSyncCard.shows(ref.watch(syncProgressProvider))) {
-              return const SliverFillRemaining(child: FirstSyncCard());
-            }
-            return SliverFillRemaining(
-              child: Center(
-                child: Text(
-                  unfiltered
-                      ? (ref.read(isCustomSourceProvider)
-                          ? 'No comics found in your library folder yet.'
-                              '${isMac ? '\n$looseComicsLine' : ''}'
-                          : 'No series found.\nAdd comics and refresh.')
-                      : 'No series match the current filters.',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(color: context.scheme.t2),
-                ),
-              ),
-            );
-          }
-
-          if (viewMode == 'list' && !tablet && !_look) {
-            return _buildSeriesList(filteredList, serverUrl);
-          }
-
-          // sectionize() requires name-ascending order (its own contiguity
-          // precondition); any other sort fragments into duplicate/
-          // out-of-order headers, so fall back to the flat grid.
-          if (_isSectioned(filter)) {
-            return SliverMainAxisGroup(
-              slivers:
-                  _buildSectionedGrid(filteredList, tablet, columns, serverUrl),
-            );
-          }
-          if (_isByPublisher()) {
-            return SliverMainAxisGroup(
-              slivers: _buildSectionedGrid(
-                filteredList,
-                tablet,
-                columns,
-                serverUrl,
-                sections: sectionizeByPublisher(filteredList),
-                showRailPadding: false,
-              ),
-            );
-          }
-          return _buildSeriesGrid(filteredList, tablet, columns, serverUrl);
+            return _buildSeriesGrid(filteredList, tablet, columns, serverUrl);
+          });
         },
       ),
     ];
   }
 
-  /// Series grid sliver.
-  Widget _buildSeriesGrid(List<Series> seriesList, bool tablet, int columns, String serverUrl) {
+  /// The Library while the locks are open: the locked series of [list] in a
+  /// section of their own at the top, and [rest] under it. Just [rest] at any
+  /// other time.
+  Widget _underLocked(
+      List<Series> list, bool tablet, int columns, String serverUrl,
+      {required Widget Function(List<Series> rest, {required bool onlyLocked})
+          rest}) {
+    if (!canLockSeries ||
+        !ref.watch(locksOpenProvider) ||
+        ref.watch(lockedCountProvider) == 0) {
+      return rest(list, onlyLocked: false);
+    }
+    final ids = ref.watch(lockedSeriesIdsProvider);
+    final locked = [for (final s in list) if (ids.contains(s.id)) s];
+    final others = [for (final s in list) if (!ids.contains(s.id)) s];
+    final under = rest(others, onlyLocked: others.isEmpty && locked.isNotEmpty);
+    final smart = _viewMode.startsWith('smart:');
+    final filter = ref.watch(libraryFilterProvider);
+    final lettered = !smart && _isSectioned(filter);
+    return SliverMainAxisGroup(slivers: [
+      SliverMainAxisGroup(key: _lockedKey, slivers: [
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: LibrarySectionHeaderDelegate(
+              label: 'Locked', count: locked.length),
+        ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(_side, 2, _side, 8),
+          sliver: SliverToBoxAdapter(child: LockedLine(none: locked.isEmpty)),
+        ),
+        if (locked.isNotEmpty)
+          ref.watch(libraryViewModeProvider) == 'list' && !tablet && !_look
+              ? _buildSeriesList(locked, serverUrl, end: 16)
+              : _buildSeriesGrid(locked, tablet, columns, serverUrl,
+                  end: 20,
+                  // Clear of the A–Z rail, in line with the covers under it.
+                  right: lettered && others.isNotEmpty ? 14 : 0),
+      ]),
+      // Letters and publishers head what comes next themselves.
+      if (others.isNotEmpty && (smart || !lettered && !_isByPublisher()))
+        SliverPersistentHeader(
+          pinned: true,
+          delegate: LibrarySectionHeaderDelegate(
+              label: 'Everything else', count: others.length),
+        ),
+      under,
+    ]);
+  }
+
+  final _lockedKey = GlobalKey();
+
+  /// Opening shows the section, wherever the Library was scrolled to; closing
+  /// keeps what was on screen where it is.
+  void _onLocks(bool open) {
+    if (!_scrollController.hasClients) return;
+    if (!open) {
+      final section = _lockedKey.currentContext?.findRenderObject();
+      final height =
+          section is RenderSliver ? section.geometry?.scrollExtent ?? 0 : 0.0;
+      final at = _scrollController.offset;
+      if (at > 0 && height > 0) {
+        _scrollController.jumpTo(math.max(0, at - height));
+      }
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final time = lookTime(context, const Duration(milliseconds: 350));
+      time == Duration.zero
+          ? _scrollController.jumpTo(0)
+          : _scrollController.animateTo(0, duration: time, curve: lookCurve);
+    });
+  }
+
+  /// Series grid sliver. [end] is the room under it, [right] more on its right.
+  Widget _buildSeriesGrid(
+      List<Series> seriesList, bool tablet, int columns, String serverUrl,
+      {double? end, double right = 0}) {
     if (LayoutBreakpoint.isDesktop(context)) {
       return SeriesShelves(series: seriesList, focusNodeFor: _coverFocusFor);
     }
@@ -919,7 +1049,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     int? onDevice(String id) => offline ? (perSeries[id] ?? 0) : null;
     final showNewBadge = Series.newBadgesUseful(seriesList);
     return SliverPadding(
-      padding: EdgeInsets.fromLTRB(_side, _look ? 4 : 0, _side, _end),
+      padding: EdgeInsets.fromLTRB(
+          _side, _look ? 4 : 0, _side + right, end ?? _end),
       sliver: SliverGrid(
         delegate: SliverChildBuilderDelegate(
           (context, index) {
@@ -1042,10 +1173,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   /// Series list sliver (phone only).
-  Widget _buildSeriesList(List<Series> seriesList, String serverUrl) {
+  Widget _buildSeriesList(List<Series> seriesList, String serverUrl,
+      {double end = 120}) {
     final showNewBadge = Series.newBadgesUseful(seriesList);
     return SliverPadding(
-      padding: const EdgeInsets.only(bottom: 120),
+      padding: EdgeInsets.only(bottom: end),
       sliver: SliverList(
         delegate: SliverChildBuilderDelegate(
           (context, index) {
@@ -1084,25 +1216,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     return async.when(
       loading: () => _buildShimmerGrid(tablet, columns),
       error: (err, _) => _buildErrorSliver(err),
-      data: (seriesList) {
-        if (seriesList.isEmpty && _look) {
-          return const SliverToBoxAdapter(
-              child: LookMessage(
-                  title: 'Nothing matches',
-                  line: 'No series fits this filter yet.'));
-        }
-        if (seriesList.isEmpty) {
-          return SliverFillRemaining(
-            child: Center(
-              child: Text(
-                'No series match this filter.',
-                style: TextStyle(color: context.scheme.t2),
-              ),
-            ),
-          );
-        }
-        return _buildSeriesGrid(seriesList, tablet, columns, serverUrl);
-      },
+      data: (seriesList) => _underLocked(seriesList, tablet, columns, serverUrl,
+          rest: (seriesList, {required onlyLocked}) {
+            if (onlyLocked) return const SliverToBoxAdapter();
+            if (seriesList.isEmpty && _look) {
+              return const SliverToBoxAdapter(
+                  child: LookMessage(
+                      title: 'Nothing matches',
+                      line: 'No series fits this filter yet.'));
+            }
+            if (seriesList.isEmpty) {
+              return SliverFillRemaining(
+                child: Center(
+                  child: Text(
+                    'No series match this filter.',
+                    style: TextStyle(color: context.scheme.t2),
+                  ),
+                ),
+              );
+            }
+            return _buildSeriesGrid(seriesList, tablet, columns, serverUrl);
+          }),
     );
   }
 
@@ -1198,11 +1332,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           read: series.isCompleted,
           unread: series.isUnread,
           onRead: (read) => _setSeriesRead(ref, series, read: read),
+          page: context,
+          pageRef: ref,
         ),
       );
       return;
     }
-    final collectionsAsync = ref.read(collectionsProvider);
+    final collectionsAsync = ref.read(shownCollectionsProvider);
     showModalBottomSheet(
       context: context,
       backgroundColor: context.scheme.s2,
@@ -1249,6 +1385,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   _markSeriesAsUnread(ref, series);
                 },
               ),
+            Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                child: SeriesLockRow(
+                    seriesId: series.id,
+                    then: (act) {
+                      Navigator.pop(ctx);
+                      act();
+                    },
+                    page: context,
+                    pageRef: ref)),
             Divider(color: ctx.scheme.s1),
             if (collectionsAsync.value != null)
               ...collectionsAsync.value!.map((col) {
@@ -1352,7 +1498,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     } else if (ref.watch(isLocalSourceProvider)) {
       message = LookMessage(
         title: 'Add your first comic',
-        line: 'Import CBZ, CBR or PDF files to read them on this '
+        line: 'Import CBZ, CBR, PDF or ePUB files to read them on this '
             '${LayoutBreakpoint.deviceNoun}.',
         actions: [
           if (!isMac) ...[
@@ -1373,7 +1519,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         line: ref.read(isCustomSourceProvider)
             ? 'No comics found in your library folder yet. Add some there, '
                 'then pull down to refresh.'
-            : 'Add comics to your server, then pull down to refresh.',
+            : ref.read(isCloudSourceProvider)
+                ? 'There are no CBZ, CBR, PDF or ePUB files in this folder. Add '
+                    'some, then pull down to refresh, or choose another '
+                    'folder in More, then Servers.'
+                : 'Add comics to your server, then pull down to refresh.',
       );
     }
     return SliverToBoxAdapter(child: message);

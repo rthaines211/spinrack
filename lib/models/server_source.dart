@@ -7,9 +7,17 @@ enum SourceType {
   kavita('Kavita'),
 
   /// No server: comics imported from files (`LocalClient`).
-  local('On this device');
+  local('On this device'),
+
+  /// No server: a folder in someone's own cloud (`CloudClient`).
+  dropbox('Dropbox'),
+  oneDrive('OneDrive'),
+  googleDrive('Google Drive');
 
   const SourceType(this.label);
+
+  bool get isCloud =>
+      this == dropbox || this == oneDrive || this == googleDrive;
 
   /// The server software's name, as the Servers list shows it.
   final String label;
@@ -34,7 +42,9 @@ class ServerSource {
   /// OPDS only: the catalog's path (and query) on [baseUrl], which is just
   /// the origin, so cover paths from the feed concatenate onto it and
   /// credentials go to that origin alone. Kept with the secrets: Kavita's
-  /// OPDS path carries the account's API key.
+  /// OPDS path carries the account's API key. A cloud keeps its library
+  /// folder here (`CloudFolder.encode`), and has nothing else secret: its
+  /// token is in `CloudTokenStore`.
   final String? catalogPath;
   final bool isDefault;
 
@@ -71,6 +81,24 @@ class ServerSource {
           type: SourceType.local,
           baseUrl: localBaseUrl,
           authType: AuthType.none,
+          isDefault: isDefault,
+        );
+
+  /// A folder of a cloud. [account] is whose it is, as they know it.
+  ServerSource.cloud(
+      {required String id,
+      required SourceType type,
+      required String account,
+      required String folder,
+      bool isDefault = false})
+      : this(
+          id: id,
+          name: type.label,
+          type: type,
+          baseUrl: '${type.name.toLowerCase()}:',
+          authType: AuthType.none,
+          username: account,
+          catalogPath: folder,
           isDefault: isDefault,
         );
 

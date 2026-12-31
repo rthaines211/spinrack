@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +16,7 @@ import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/series_shelves.dart';
+import '../widgets/shelf_grid.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
@@ -429,6 +432,15 @@ int seriesInFolder(Iterable<Series> series, String folder) => series
     .where((s) => s.folderPath == folder || s.folderPath.startsWith('$folder/'))
     .length;
 
+/// Why some ePUBs aren't in the library, naming the first few.
+String lockedEpubsLine(List<String> names) {
+  final shown = names.take(3).join(', ');
+  final more = names.length > 3 ? ' and ${names.length - 3} more' : '';
+  return names.length == 1
+      ? "$shown isn't listed: the store it came from copy-locked it."
+      : "$shown$more aren't listed: the stores they came from copy-locked them.";
+}
+
 class _Folders extends ConsumerWidget {
   final List<MacFolder> folders;
   const _Folders({required this.folders});
@@ -439,6 +451,7 @@ class _Folders extends ConsumerWidget {
     final running =
         ref.watch(macServerProvider.select((s) => s?.state == 'running'));
     final scan = ref.watch(scanStatusProvider.select((s) => s.phase));
+    final locked = ref.watch(macScanProvider).value?.lockedEpubs ?? const [];
     return ShopCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -463,6 +476,12 @@ class _Folders extends ConsumerWidget {
             _FolderRow(folder: f),
             const _Rule(),
           ],
+          if (locked.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(lockedEpubsLine(locked),
+                  style: TextStyle(fontSize: 12, color: c.t2)),
+            ),
           const SizedBox(height: 12),
           Align(
             alignment: Alignment.centerLeft,
@@ -569,14 +588,26 @@ class _JustIn extends ConsumerWidget {
         const SizedBox(height: 18),
         const ShopHeading('Just in'),
         const SizedBox(height: 10),
-        Shelf(cover: fit.cover, gap: 14, items: [
-          for (final s in series.take(fit.count))
-            SeriesOnShelf(
-                key: ValueKey('just-in-${s.id}'),
-                series: s,
-                width: fit.cover,
-                labelled: false),
-        ]),
+        // One shelf of them: it doesn't scroll by itself.
+        CustomScrollView(
+          shrinkWrap: true,
+          primary: false,
+          physics: const NeverScrollableScrollPhysics(),
+          clipBehavior: Clip.none,
+          slivers: [
+            ShelfGrid(
+              target: 72,
+              gap: 14,
+              rowGap: 0,
+              labelled: false,
+              itemCount: math.min(fit.count, series.length),
+              itemBuilder: (_, i) => SeriesOnShelf(
+                  key: ValueKey('just-in-${series[i].id}'),
+                  series: series[i],
+                  labelled: false),
+            ),
+          ],
+        ),
       ],
     );
   }

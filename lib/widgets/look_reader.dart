@@ -13,8 +13,10 @@ import '../models/series.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
+import '../providers/pro_provider.dart' show curlTrialLast;
 import '../providers/reading_pace_provider.dart';
 import '../services/chapter_merge.dart';
 import 'end_card.dart';
@@ -23,6 +25,7 @@ import 'look_cover_header.dart' show FitHeading;
 import 'look_motion.dart';
 import 'look_parts.dart';
 import 'look_theme.dart';
+import 'pro_sheet.dart';
 
 /// Look D's reader: what lies over the page. The bars, the page counter and
 /// the page grid are black in both themes, like the bars around a page
@@ -84,17 +87,26 @@ class LookReaderTitle extends ConsumerWidget {
   /// The end of [title] that is never cut: "#80".
   final String issue;
   final double fontSize;
+
+  /// Reading privately: an eye with a line through it, before the name.
+  final bool private;
   final VoidCallback? onTap;
   const LookReaderTitle(this.title,
-      {super.key, this.issue = '', this.fontSize = 20, required this.onTap});
+      {super.key,
+      this.issue = '',
+      this.fontSize = 20,
+      this.private = false,
+      required this.onTap});
 
   static const _pad = 10.0;
+  static const _markGap = 7.0;
 
   static double _min(double fontSize) => (fontSize * .8).roundToDouble();
 
   /// Whether the tag fits [room] on one line, at worst a bit smaller.
   static bool fitsLine(
-      BuildContext context, String title, double fontSize, double room) {
+      BuildContext context, String title, double fontSize, double room,
+      {bool private = false}) {
     final size = _min(fontSize);
     final p = TextPainter(
         text: TextSpan(
@@ -102,7 +114,8 @@ class LookReaderTitle extends ConsumerWidget {
         textDirection: Directionality.of(context),
         textScaler: _scaler(context))
       ..layout();
-    final width = p.width + _pad * 2 + 1;
+    final width =
+        p.width + _pad * 2 + 1 + (private ? fontSize + _markGap : 0);
     p.dispose();
     return width <= room;
   }
@@ -116,7 +129,7 @@ class LookReaderTitle extends ConsumerWidget {
     return Semantics(
       container: true,
       button: onTap != null,
-      label: title,
+      label: private ? '$title, reading privately' : title,
       hint: onTap == null ? null : 'Issue details',
       excludeSemantics: true,
       onTap: onTap,
@@ -128,7 +141,10 @@ class LookReaderTitle extends ConsumerWidget {
             final fit = fitLookTitle(title,
                 issue: issue,
                 // A pixel over, for the rounding.
-                maxWidth: box.maxWidth - _pad * 2 - 1,
+                maxWidth: box.maxWidth -
+                    _pad * 2 -
+                    1 -
+                    (private ? fontSize + _markGap : 0),
                 size: fontSize,
                 minSize: _min(fontSize),
                 textScaler: _scaler(context),
@@ -140,15 +156,28 @@ class LookReaderTitle extends ConsumerWidget {
               child: Container(
                 color: fill,
                 padding: const EdgeInsets.fromLTRB(_pad, 6, _pad, 4),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: fit.width + 1),
-                  child: Text(fit.text,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textWidthBasis: TextWidthBasis.longestLine,
-                      textScaler: _scaler(context),
-                      style: lookDisplayStyle(fit.text,
-                          fontSize: fit.size, color: Scheme.onAccent(fill))),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (private)
+                      Padding(
+                        padding:
+                            const EdgeInsetsDirectional.only(end: _markGap),
+                        child: Icon(Icons.visibility_off_rounded,
+                            size: fontSize, color: Scheme.onAccent(fill)),
+                      ),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(maxWidth: fit.width + 1),
+                      child: Text(fit.text,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textWidthBasis: TextWidthBasis.longestLine,
+                          textScaler: _scaler(context),
+                          style: lookDisplayStyle(fit.text,
+                              fontSize: fit.size,
+                              color: Scheme.onAccent(fill))),
+                    ),
+                  ],
                 ),
               ),
             );
@@ -203,9 +232,16 @@ final endPicksProvider = StreamProvider.autoDispose
     .family<List<ReadingProgress>, String>((ref, comicId) {
   final online = ref.watch(connectivityProvider);
   final here = online ? null : ref.watch(onDeviceProvider).comicIds;
-  return ref.watch(mirrorDbProvider).watchReadingList().map((all) => [
+  final hidden = ref.watch(hiddenSeriesProvider).ids;
+  return ref
+      .watch(mirrorDbProvider)
+      .watchReadingList(listedOnly: ref.watch(isCloudSourceProvider))
+      .map((all) => [
         for (final p in all)
-          if (p.comicId != comicId && (here?.contains(p.comicId) ?? true)) p,
+          if (p.comicId != comicId &&
+              !hidden.contains(p.seriesId) &&
+              (here?.contains(p.comicId) ?? true))
+            p,
       ].take(4).toList());
 });
 
@@ -218,10 +254,9 @@ class LookEndPage extends ConsumerWidget {
 
   /// "Moth Season #5", or the issue's own name when it has no number.
   static String nameOf(SeriesIssue issue, String series) {
-    final n = issue.number;
-    return n == null || n.isEmpty || series.isEmpty
+    return !issue.isNumbered || series.isEmpty
         ? stripComicExtension(issue.name)
-        : '$series #$n';
+        : issue.nameIn(series);
   }
 
   @override
@@ -250,8 +285,7 @@ class _NextPage extends ConsumerWidget {
     final pages = next.totalPages ?? 0;
     final pace = ref.watch(readingPaceProvider);
     final name = LookEndPage.nameOf(next, card.currentSeriesName);
-    final n = card.currentNumber;
-    final done = '${n == null || n.isEmpty ? 'Issue' : 'Issue #$n'} complete.';
+    final done = '${card.currentIssueName ?? 'Issue'} complete.';
     final note = card.offlineNote;
     final left = card.totalCount - card.readCount;
 
@@ -304,6 +338,10 @@ class _NextPage extends ConsumerWidget {
                 colors: StripeColors(stripe.text, stripe.fill),
                 onTap: card.onNext,
               ),
+              if (card.proOffer case final offer?) ...[
+                const SizedBox(height: 16),
+                _EndOffer(offer),
+              ],
               if (card.totalCount > 0) ...[
                 const SizedBox(height: 18),
                 // Side by side, or under each other in large text.
@@ -422,6 +460,32 @@ class _NextPage extends ConsumerWidget {
   }
 }
 
+/// The end of a free trial, under the page's own button: a line and a way to
+/// the Pro page. It waits to be tapped, so it never stops the next issue.
+class _EndOffer extends StatelessWidget {
+  final String text;
+  const _EndOffer(this.text);
+
+  @override
+  Widget build(BuildContext context) => Column(
+        key: const Key('endcard.pro'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(text,
+              style: const TextStyle(
+                  fontSize: 15.5, height: 1.35, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          LookPlainButton('See SpinRack Pro',
+              icon: Icons.chevron_right_rounded,
+              onTap: () => showProSheet(context,
+                  reason: text,
+                  feature: text == curlTrialLast
+                      ? ProFeature.curl
+                      : ProFeature.zoom)),
+        ],
+      );
+}
+
 /// A series' last page, or the next issue isn't here.
 class _LastPage extends ConsumerWidget {
   final EndCard card;
@@ -513,6 +577,10 @@ class _LastPage extends ConsumerWidget {
                             : highlightStripe(ref),
                         onTap: card.onBackToSeries,
                       ),
+                      if (card.proOffer case final offer?) ...[
+                        const SizedBox(height: 18),
+                        _EndOffer(offer),
+                      ],
                     ],
                   ),
                 ),

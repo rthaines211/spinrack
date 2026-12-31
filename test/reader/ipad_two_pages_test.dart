@@ -1,9 +1,9 @@
 import 'dart:io';
 
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/providers/series_direction_provider.dart';
 import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/widgets/filmstrip_scrubber.dart';
@@ -74,11 +74,11 @@ void main() {
         matching: find.byType(Image));
     final out = <int, Rect>{};
     for (final e in inPages.evaluate()) {
-      final image = (e.widget as Image).image;
-      if (image is! CachedNetworkImageProvider) continue;
+      final url = imageUrlOf((e.widget as Image).image);
+      if (url == null) continue;
       final r = tester.getRect(find.byWidget(e.widget)).intersect(view);
       if (r.width > 1 && r.height > 1) {
-        out[int.parse(RegExp(r'pages/(\d+)').firstMatch(image.url)!.group(1)!)] = r;
+        out[int.parse(RegExp(r'pages/(\d+)').firstMatch(url)!.group(1)!)] = r;
       }
     }
     return out;
@@ -215,6 +215,55 @@ void main() {
     await tester.fling(find.byType(SpreadReader), const Offset(500, 0), 1500);
     await settle(tester);
     expect(pages(tester), {3});
+    await close(tester);
+  });
+
+  testWidgets('a right-to-left book turns that way with the setting on left to right, '
+      'and Aa changes only its series', (tester) async {
+    hold(tester, sideways);
+    server
+      ..settings = {'reading_direction': 'ltr'}
+      ..bookDirection = 'rtl';
+    final h = await pumpReader(tester,
+        server: server,
+        tempDir: env,
+        seriesId: 'S',
+        initialPage: 1,
+        extraPrefs: doublePref);
+    await settle(tester);
+    final c = h.containerOf(tester);
+    var pair = shown(tester);
+    expect(pair[1]!.left, greaterThan(pair[2]!.left));
+    expect(c.read(seriesDirectionProvider), {'S': 'rtl'}); // for reading offline
+
+    await openAa(tester);
+    await tester.tap(inAa('LTR'));
+    await settle(tester);
+    pair = shown(tester);
+    expect(pair[1]!.left, lessThan(pair[2]!.left));
+    expect(c.read(seriesDirectionProvider), {'S': 'ltr'});
+    await tester.tap(inAa('RTL'));
+    await settle(tester);
+    expect(c.read(seriesDirectionProvider), {'S': 'rtl'});
+    expect(c.read(settingsProvider).value!.readingDirection, 'ltr');
+    await close(tester);
+  });
+
+  testWidgets('another book leaves the direction to the setting', (tester) async {
+    hold(tester, sideways);
+    final h = await pumpReader(tester,
+        server: server,
+        tempDir: env,
+        seriesId: 'S',
+        initialPage: 1,
+        extraPrefs: doublePref);
+    await settle(tester);
+    final c = h.containerOf(tester);
+    await openAa(tester);
+    await tester.tap(inAa('RTL'));
+    await settle(tester);
+    expect(c.read(seriesDirectionProvider), isEmpty);
+    expect(c.read(settingsProvider).value!.readingDirection, 'rtl');
     await close(tester);
   });
 

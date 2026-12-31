@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import 'cache_providers.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import 'source_provider.dart';
 
@@ -29,7 +30,9 @@ final splashCoversProvider =
     final docsDir = await ref.watch(docsDirProvider.future);
     final source = ref.read(activeSourceProvider);
     if (source.baseUrl.isEmpty) return const [];
-    final ids = await ref.read(mirrorDbProvider).recentSeriesIds();
+    final hidden = ref.read(hiddenSeriesProvider).ids;
+    final ids = (await ref.read(mirrorDbProvider).recentSeriesIds())
+        .where((id) => !hidden.contains(id));
     final dir = p.join(docsDir, 'covers', source.id);
     final paths = <String>[];
     for (final id in ids) {

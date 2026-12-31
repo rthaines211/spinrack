@@ -32,7 +32,7 @@ const storeHiddenDestinations = {
 };
 
 /// LCS is server-first (docs/adr/0001): the Mac window has only Server, Inbox
-/// and Series. Its Settings opens from the menu bar.
+/// and Series. Its Settings is a panel, opened from the sidebar.
 const macHiddenDestinations = {
   NavDestination.read,
   NavDestination.downloads,
@@ -50,9 +50,7 @@ const macHiddenDestinations = {
 final hiddenDestinationsProvider = Provider<Set<NavDestination>>((ref) => {
       if (isMac) ...macHiddenDestinations else NavDestination.server,
       if (!ref.watch(libraryFeaturesProvider)) ...storeHiddenDestinations,
-      if (isMac &&
-          ref.watch(macServerProvider.select((s) => s?.matchingData == null)))
-        NavDestination.review,
+      if (isMac && !ref.watch(macMatchingProvider)) NavDestination.review,
     });
 
 /// Destinations that need the server; hidden while offline.

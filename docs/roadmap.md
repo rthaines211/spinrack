@@ -10,6 +10,7 @@ and are rough.
 | Next | Android app | Biggest new audience; Komga/Kavita users need no Gutter server |
 | Done, deployed | OPDS + KOReader sync in gutter-server (gutter-server PR #2, merged 2026-11-08) | Deployed 2026-11-09; OPDS checked on iPhone; kosync API checked |
 | Built, on `roadmap` | PDF support in LCS | Some DRM-free sales ship only PDF; Humble comic bundles usually offer CBZ too |
+| Built, on `roadmap-next` | Comic ePUBs, in SpinRack and LCS | Some manga is sold only as ePUB; see ePUB below |
 | Later | Mac server app (DMG first, App Store after a spike) | Only helps Gutter server users |
 | Done | Two-page mode | Mac since Dec 2026; iPad, tablets and an unfolded Duo when held sideways (Aa → Pages) |
 | Later | Windows app | Same Go server and Flutter code; wrapper differs |
@@ -92,6 +93,16 @@ and are rough.
   pixels wide unless its PDF resolution setting is raised. It took both test
   PDFs for one series because their built-in titles match; that is Kavita's own
   scan.
+
+## ePUB
+
+- SpinRack reads them from Files, folders and the connected clouds
+  (`lib/services/epub.dart`), LCS serves them (`archive/epub.go`). Same rules,
+  same test files. Limits for LCS are in its `docs/CONFIG.md`.
+- **Not tried yet**: an ePUB from a shop (the test files are made here, after
+  how shops, Kindle Comic Converter and calibre pack them), a real iPad, the Mac.
+- OPDS catalogs that serve whole files still skip ePUBs: theirs are mostly
+  novels. Komga serves the pages of its comic ePUBs itself.
 
 ## OPDS + KOReader sync (deployed)
 

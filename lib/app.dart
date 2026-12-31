@@ -6,6 +6,7 @@ import 'providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/app_theme.dart';
 import 'config/flavor.dart';
+import 'config/layout_breakpoint.dart';
 import 'config/platform.dart';
 import 'config/scheme.dart';
 import 'widgets/mac_menus.dart';
@@ -27,6 +28,7 @@ import 'widgets/connectivity_overlay.dart';
 import 'widgets/look_theme.dart';
 import 'widgets/look_motion.dart';
 import 'widgets/reduce_motion.dart';
+import 'widgets/series_lock.dart';
 import 'widgets/spinrack_splash.dart';
 
 /// Lets code outside the widget tree (notification taps) push routes.
@@ -69,9 +71,13 @@ class ComicReaderApp extends ConsumerWidget {
       builder: (context, child) {
         final splash = SpinRackSplash(child: child ?? const SizedBox.shrink());
         // On the Mac the Server page and Series' banner say it instead.
-        final app = needsServer || isMac
+        final page = needsServer || isMac
             ? splash
             : ConnectivityOverlay(child: splash);
+        // Over the splash and every route: a locked comic left open.
+        final app = isMac
+            ? page
+            : LockKeeper(navigator: navigatorKey, child: page);
         // Look D: the clock and battery follow the theme, except over a
         // screen that says otherwise (Read's cover).
         if (ref.watch(newLookProvider)) {
@@ -99,7 +105,10 @@ class ComicReaderApp extends ConsumerWidget {
         }
         // Above the Navigator, so the menus and ⌘F work on every route.
         return ReduceMotion(
-            child: isMac ? MacMenus(child: MacTitleBar(child: app)) : app);
+            child: isMac
+                ? MacWindowClass(
+                    child: MacMenus(child: MacTitleBar(child: app)))
+                : app);
       },
       // A first launch on iOS opens on the free shelf, with server setup as
       // one of its buttons (Android, with no local source, keeps the

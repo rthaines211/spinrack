@@ -9,7 +9,9 @@ import '../providers/library_mode_provider.dart';
 /// Header pill that cycles the library grouping: Sectioned A–Z → By publisher →
 /// Flat grid. Handoff spec: `s1` pill, 32h, icon + label, tap cycles.
 class LibraryModePill extends ConsumerWidget {
-  const LibraryModePill({super.key});
+  /// Only the icon, where the header is short of room.
+  final bool compact;
+  const LibraryModePill({super.key, this.compact = false});
 
   static const _labels = {
     LibraryMode.sectioned: 'Sectioned A–Z',
@@ -42,16 +44,21 @@ class LibraryModePill extends ConsumerWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(_icons[mode], size: 13, color: context.scheme.t2),
-            const SizedBox(width: 6),
-            Text(
-              _labels[mode]!,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
+            Icon(_icons[mode],
+                size: 13,
                 color: context.scheme.t2,
+                semanticLabel: compact ? _labels[mode] : null),
+            if (!compact) ...[
+              const SizedBox(width: 6),
+              Text(
+                _labels[mode]!,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: context.scheme.t2,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),

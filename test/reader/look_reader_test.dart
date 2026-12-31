@@ -8,6 +8,7 @@ import 'package:comic_reader_app/providers/cover_color_provider.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/services/chapter_merge.dart';
 import 'package:comic_reader_app/services/cover_color.dart';
+import 'package:comic_reader_app/widgets/scroll_reader.dart';
 import 'package:comic_reader_app/widgets/bedtime_card.dart';
 import 'package:comic_reader_app/widgets/chapter_list_sheet.dart';
 import 'package:comic_reader_app/widgets/chapter_review_sheet.dart';
@@ -127,6 +128,73 @@ void main() {
     await disposeReader(t);
   });
 
+  testWidgets('the end of the name that is never cut', (t) async {
+    const annual = SeriesIssue(
+        id: 'c1',
+        name: 'Test Series Annual 2.cbz',
+        number: '2',
+        coverUrl: '/comics/c1/cover',
+        status: 'unread',
+        annual: true);
+    final reader = await open(t, issues: const [annual], at: 0);
+    reader.showChrome();
+    await settleImages(t, rounds: 8);
+    final tag = t.widget<LookReaderTitle>(find.byType(LookReaderTitle));
+    expect(tag.issue, 'Annual 2');
+    expect(tag.title, endsWith(' Annual 2'));
+    await disposeReader(t);
+  });
+
+  testWidgets('VoiceOver: the page opens the controls, and they answer',
+      (t) async {
+    final reader = await open(t);
+    final page = find.semantics.byLabel('Comic page');
+    expect(find.byType(ReaderTopBar), findsNothing);
+    t.semantics.tap(page);
+    await settleImages(t, rounds: 8);
+    expect(find.byType(ReaderTopBar), findsOneWidget);
+    for (final name in ['Close', 'Bookmark', 'Reader settings', 'More']) {
+      expect(t.getSemantics(find.bySemanticsLabel(name)),
+          isSemantics(isButton: true, hasTapAction: true),
+          reason: name);
+    }
+    reader.hideChrome();
+    await settleImages(t, rounds: 8);
+    await settlePage(t);
+    t.semantics.increase(page);
+    await settleUntil(
+        t, () => find.semantics.byValue('Page 6 of 10').evaluate().isNotEmpty,
+        maxRounds: 60);
+    expect(t.getSemantics(find.bySemanticsLabel('Comic page')),
+        isSemantics(value: 'Page 6 of 10'));
+    await disposeReader(t);
+  });
+
+  testWidgets('VoiceOver: turning a page in scroll mode moves the view',
+      (t) async {
+    server.settings = {'page_fit': 'fitWidth', 'reading_mode': 'scroll'};
+    await open(t);
+    double top() => t
+        .state<ScrollableState>(find
+            .descendant(
+                of: find.byType(ScrollReader), matching: find.byType(Scrollable))
+            .first)
+        .position
+        .pixels;
+    final before = top();
+    t.semantics.increase(find.semantics.byLabel('Comic page'));
+    await settleUntil(
+        t, () => find.semantics.byValue('Page 6 of 10').evaluate().isNotEmpty,
+        maxRounds: 60);
+    expect(t.getSemantics(find.bySemanticsLabel('Comic page')),
+        isSemantics(value: 'Page 6 of 10'));
+    expect(top(), greaterThan(before));
+    // Let the saved page reach the server before it stops.
+    await t.pump(const Duration(seconds: 3));
+    await settleImages(t, rounds: 10);
+    await disposeReader(t);
+  });
+
   testWidgets('phone: typing a page, and the way back', (t) async {
     final reader = await open(t);
     reader.showChrome();
@@ -198,6 +266,52 @@ void main() {
     await disposeReader(t);
   });
 
+  group('annuals', () {
+    SeriesIssue annual(String id, {bool read = false}) => SeriesIssue(
+        id: id,
+        name: 'Moth Season Annual 001.cbz',
+        number: '1',
+        coverUrl: '',
+        annual: true,
+        annualName: 'Annual 1',
+        status: read ? 'completed' : 'unread',
+        currentPage: read ? 10 : null,
+        totalPages: 10);
+
+    testWidgets('are named at the end of the issue before, and counted',
+        (t) async {
+      await open(t,
+          page: 10, issues: [issue('c1', 4), annual('c2'), issue('c3', 5)], at: 0);
+      expect(find.bySemanticsLabel(RegExp('Annual 1')), findsWidgets);
+      expect(find.text('1 of 3 read'), findsOneWidget);
+      await t.tap(find.byKey(const Key('endcard.next')));
+      await settleImages(t);
+      expect(t.widget<ReaderScreen>(find.byType(ReaderScreen)).comicId, 'c2');
+      await disposeReader(t);
+    });
+
+    testWidgets('are left out of the count when Settings says so', (t) async {
+      await open(t,
+          page: 10,
+          issues: [issue('c1', 4), annual('c2'), issue('c3', 5)],
+          at: 0,
+          prefs: {'count_annuals': false});
+      expect(find.text('1 of 2 read'), findsOneWidget);
+      await disposeReader(t);
+    });
+
+    testWidgets('finishing one is not finishing an issue then', (t) async {
+      await open(t,
+          page: 10,
+          issues: [issue('c0', 4), annual('c1'), issue('c2', 5)],
+          at: 1,
+          prefs: {'count_annuals': false});
+      expect(find.textContaining('Annual 1 complete.'), findsOneWidget);
+      expect(find.text('0 of 2 read'), findsOneWidget);
+      await disposeReader(t);
+    });
+  });
+
   testWidgets('end of a series: another comic opens where it was left',
       (t) async {
     await open(t,
@@ -243,7 +357,7 @@ void main() {
       totalCount: 12,
       nextIssue: next,
       offlineNote: note,
-      currentNumber: '4',
+      currentIssueName: 'Issue #4',
       onNext: () {},
       onBackToSeries: () {},
       onClose: () {},

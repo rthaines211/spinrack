@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../models/library_filter.dart';
+import '../models/scan_status.dart';
 import '../models/series.dart';
 import 'collection_provider.dart';
 import 'library_provider.dart';
@@ -50,40 +52,65 @@ final justInProvider = Provider<List<Series>>((ref) => [
     ]..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
 
 /// Opens Series on one of its views, closing an open series: all of it, a
-/// reading [status], a [collection] or a [smartList].
+/// reading [status], a [collection] or a [smartList]. All of it also drops the
+/// filters, so nothing a link on a series page left hides the rest.
 void showSeries(WidgetRef ref,
     {String status = 'all', int? collection, int? smartList}) {
   ref.read(navigationProvider.notifier).go(NavDestination.library);
   ref.read(desktopSeriesProvider.notifier).close();
-  ref.read(libraryFilterProvider.notifier).setStatus(status);
+  final filters = ref.read(libraryFilterProvider.notifier)..setStatus(status);
+  if (status == 'all' && collection == null && smartList == null) {
+    filters.clearMetadataFilters();
+  }
   ref.read(activeCollectionProvider.notifier).select(collection);
   final smart = ref.read(librarySmartFilterProvider.notifier);
   smartList == null ? smart.clear() : smart.select(smartList);
 }
 
+/// Opens Series on every series by a [publisher], [writer] or [penciller].
+void showSeriesBy(WidgetRef ref,
+    {String? publisher, String? writer, String? penciller}) {
+  showSeries(ref);
+  final sorted = ref.read(libraryFilterProvider);
+  // No search either: one still typed would hide some of them.
+  ref.read(libraryFilterProvider.notifier).show(LibraryFilter(
+      sort: sorted.sort,
+      order: sorted.order,
+      publisher: publisher,
+      writer: writer,
+      penciller: penciller));
+}
+
 /// The last scan the server told of, in ms: it forgets when it restarts.
 const _lastScanKey = 'mac_last_scan';
 
-/// When the server last finished a scan; null while it isn't running, hasn't
-/// scanned yet, or can't say.
-final lastScanProvider = FutureProvider.autoDispose<DateTime?>((ref) async {
+/// What the server says of its scans; null while it isn't running or can't say.
+final macScanProvider = FutureProvider.autoDispose<ScanStatus?>((ref) async {
   final running =
       ref.watch(macServerProvider.select((s) => s?.state == 'running'));
   // Again once a scan started from here is done.
   ref.watch(scanStatusProvider.select((s) => s.phase));
   final api = ref.watch(apiClientProvider);
-  final prefs = ref.watch(sharedPrefsProvider);
   if (!running) return null;
   try {
-    final at = (await api.getScanStatus()).lastScanAt;
-    // Go's zero time means not since it started.
-    if (at == null || at.year < 2000) {
-      final saved = prefs.getInt(_lastScanKey);
-      return saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
-    }
-    await prefs.setInt(_lastScanKey, at.millisecondsSinceEpoch);
-    return at.toLocal();
+    return await api.getScanStatus();
   } catch (_) {
     return null;
   }
+});
+
+/// When the server last finished a scan; null while it isn't running, hasn't
+/// scanned yet, or can't say.
+final lastScanProvider = FutureProvider.autoDispose<DateTime?>((ref) async {
+  final prefs = ref.watch(sharedPrefsProvider);
+  final status = await ref.watch(macScanProvider.future);
+  if (status == null) return null;
+  final at = status.lastScanAt;
+  // Go's zero time means not since it started.
+  if (at == null || at.year < 2000) {
+    final saved = prefs.getInt(_lastScanKey);
+    return saved == null ? null : DateTime.fromMillisecondsSinceEpoch(saved);
+  }
+  await prefs.setInt(_lastScanKey, at.millisecondsSinceEpoch);
+  return at.toLocal();
 });

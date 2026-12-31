@@ -14,6 +14,7 @@ List<int> missingIssueNumbers(
 }) {
   final present = <int>{};
   for (final issue in issues) {
+    if (issue.annual) continue; // Annual 3 isn't #3
     final n = int.tryParse(issue.number?.trim() ?? '');
     if (n != null && n >= 0) present.add(n);
   }

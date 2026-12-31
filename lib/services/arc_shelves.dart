@@ -216,8 +216,7 @@ int _byPresentDescThenName(Arc a, Arc b) {
 /// "Ultimates (2024) #19" for an issue in a cross-series list; falls back to
 /// the file name when the issue has no series or number.
 String issueLabel(SeriesIssue i) {
-  final n = i.number?.trim() ?? '';
   final s = i.seriesName;
   if (s == null) return i.name;
-  return n.isEmpty ? '$s · ${i.name}' : '$s #$n';
+  return i.isNumbered ? i.nameIn(s) : '$s · ${i.name}';
 }

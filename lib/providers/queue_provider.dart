@@ -6,13 +6,25 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/reading_queue.dart';
 import '../services/mirror/mirror_database.dart';
 import '../services/mirror/sync_engine.dart';
+import '../services/series_locks.dart';
 import '../services/sync_queue.dart';
 import 'cache_providers.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
 
-/// Live stream of all queues from the mirror (ordered, offline-capable).
+/// Live stream of all queues from the mirror (ordered, offline-capable),
+/// without the locked series in them.
 final queuesProvider = StreamProvider<List<ReadingQueue>>((ref) {
-  return ref.watch(mirrorDbProvider).watchQueues();
+  final hidden = ref.watch(hiddenSeriesProvider).ids;
+  return ref.watch(mirrorDbProvider).watchQueues().map((all) => hidden.isEmpty
+      ? all
+      : [
+          for (final q in all)
+            q.copyWith(seriesIds: [
+              for (final id in q.seriesIds)
+                if (!hidden.contains(id)) id,
+            ]),
+        ]);
 });
 
 final queueActionsProvider = Provider<QueueActions>((ref) {
@@ -20,6 +32,7 @@ final queueActionsProvider = Provider<QueueActions>((ref) {
     db: ref.watch(mirrorDbProvider),
     outbox: ref.watch(syncQueueProvider),
     syncEngine: ref.watch(syncEngineProvider),
+    hidden: () => ref.read(hiddenSeriesProvider).ids,
   );
 });
 
@@ -30,16 +43,30 @@ class QueueActions {
   final SyncQueue? outbox;
   final SyncEngine? syncEngine;
 
+  /// The locked series now: a queue the UI hands back lacks them.
+  final Set<String> Function() hidden;
+
   QueueActions({
     required this.db,
     required this.outbox,
     required this.syncEngine,
+    this.hidden = _none,
   });
+
+  static Set<String> _none() => const {};
 
   static String newId() =>
       'q_${DateTime.now().microsecondsSinceEpoch}_${Random().nextInt(0x7fffffff)}';
 
   Future<void> _commit(ReadingQueue q) async {
+    final locked = hidden();
+    if (locked.isNotEmpty) {
+      final saved =
+          (await db.watchQueues().first).where((x) => x.id == q.id).firstOrNull;
+      q = q.copyWith(
+          seriesIds: withHidden(
+              q.seriesIds, saved?.seriesIds ?? const [], locked.contains));
+    }
     await db.upsertQueueLocal(q);
     await outbox?.enqueue({'type': 'queue_upsert', 'payload': q.toSyncJson()});
     unawaited(syncEngine?.sync().catchError((_) {}));

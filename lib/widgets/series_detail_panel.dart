@@ -1,6 +1,7 @@
 // lib/widgets/series_detail_panel.dart
 import 'dart:async';
 import 'pro_sheet.dart';
+import 'series_lock.dart' show privateReadingIsPro;
 import '../config/source_urls.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,7 +20,9 @@ import '../providers/mirror_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../screens/reader_screen.dart';
 import '../screens/series_detail_screen.dart';
+import '../services/device_lock.dart';
 import '../services/issue_gaps.dart';
+import '../services/reading_order.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
 import 'look_series.dart';
@@ -33,6 +36,7 @@ import 'issue_list_view.dart';
 import 'metadata_edit_sheet.dart';
 import 'series_action_sheet.dart';
 import 'shimmer_box.dart';
+import 'annual_sheets.dart';
 import 'cover_flight_route.dart';
 
 class SeriesDetailPanel extends ConsumerStatefulWidget {
@@ -59,6 +63,9 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   String _issueSort = 'number';
   String _issueViewMode = 'list'; // 'list' or 'grid'
 
+  /// The Annuals tab is picked.
+  bool _annualsTab = false;
+
   /// When the issue grid first showed for this series; tiles built within a
   /// short window of it riffle. Null until the grid builds with data.
   DateTime? _riffleFrom;
@@ -70,7 +77,10 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   @override
   void didUpdateWidget(SeriesDetailPanel old) {
     super.didUpdateWidget(old);
-    if (old.seriesId != widget.seriesId) _riffleFrom = null;
+    if (old.seriesId != widget.seriesId) {
+      _riffleFrom = null;
+      _annualsTab = false;
+    }
   }
 
   List<SeriesIssue> _sortedIssues(List<SeriesIssue> issues) {
@@ -249,7 +259,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
 
   Widget _buildContent(BuildContext context, SeriesDetail detail, String serverUrl) {
     final isPanel = widget.onClose != null;
-    final sortedIssues = _sortedIssues(detail.issues);
+    final onAnnuals = _onAnnuals(detail);
+    final shown = _sortedIssues(onAnnuals ? detail.annuals : detail.regular);
 
     final isOffline = !ref.watch(connectivityProvider);
     final sourceId = ref.watch(activeSourceProvider).id;
@@ -268,14 +279,11 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
     // Determine the resume issue
     final SeriesIssue? resumeIssue;
     if (isOffline) {
-      resumeIssue = detail.issues.cast<SeriesIssue?>().firstWhere(
-        (i) => downloadedComicIds.contains(i!.id) &&
-            (i.status == 'unread' || i.status == 'in_progress'),
-        orElse: () => detail.issues.cast<SeriesIssue?>().firstWhere(
-          (i) => downloadedComicIds.contains(i!.id),
-          orElse: () => null,
-        ),
-      );
+      final here = [
+        for (final i in detail.issues)
+          if (downloadedComicIds.contains(i.id)) i,
+      ];
+      resumeIssue = nextUnreadOf(here) ?? here.firstOrNull;
     } else {
       resumeIssue = detail.nextUnread;
     }
@@ -287,6 +295,9 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
         resume: resumeIssue,
         onClose: widget.onClose,
         onOpen: (issue, {page}) => _openIssue(detail, issue, page: page),
+        onOpenPrivately: !canReadPrivately
+            ? null
+            : (issue) => _openPrivately(detail, issue)?.call(),
         onDownload: () => _downloadSeries(detail),
       );
     }
@@ -323,10 +334,17 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
               // Close the iPad split-view panel after a successful rename so
               // the stale panel (wrong series ID) is cleared.
               onFolderRenamed: widget.onClose,
+              onMoved: _leave,
             ),
             resumeButtonContent: _buildResumeLabel(resumeIssue, isOffline, oneShot: detail.issueCount == 1),
             progress: progress,
           ),
+        ),
+
+        SliverToBoxAdapter(
+          child: AnnualSuggestion(detail,
+              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+              onMoved: _leave),
         ),
 
         // Next-up card + stat tiles
@@ -336,14 +354,15 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
 
         // Issues header with view toggle + sort
         SliverToBoxAdapter(
-          child: detail.issueCount > 1 ? _buildIssuesHeader() : const SizedBox.shrink(),
+          child: detail.issues.length > 1 ? _buildIssuesHeader(detail) : const SizedBox.shrink(),
         ),
 
-        // Issue list / grid
+        // Issue list / grid: the open tab's
         SliverPadding(
+          key: ValueKey(onAnnuals),
           padding: EdgeInsets.fromLTRB(16, 0, 16, isPanel ? 40 : 120),
           sliver: _buildIssueSliver(
-            sortedIssues: sortedIssues,
+            sortedIssues: shown,
             detail: detail,
             serverUrl: serverUrl,
             isOffline: isOffline,
@@ -415,17 +434,104 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
     );
   }
 
-  Widget _buildIssuesHeader() {
+  /// Leaves the page of a series that isn't one any more.
+  void _leave() => widget.onClose != null
+      ? widget.onClose!()
+      : Navigator.maybePop(context);
+
+  /// Issues and Annuals, one at a time: annuals under a long run of issues
+  /// were a long way down.
+  bool _onAnnuals(SeriesDetail d) =>
+      d.annuals.isNotEmpty && (_annualsTab || d.regular.isEmpty);
+
+  /// How many the open tab has.
+  String _tabLine(SeriesDetail d) {
+    if (!_onAnnuals(d)) {
+      final n = d.regular.length;
+      return n == 1 ? '1 issue' : '$n issues';
+    }
+    final n = d.annuals.length;
+    return [
+      n == 1 ? '1 annual' : '$n annuals',
+      if (!d.countAnnuals) 'not counted',
+    ].join(', ');
+  }
+
+  Widget _buildTabs(SeriesDetail detail) {
+    final annuals = _onAnnuals(detail);
+    Widget tab(String label, bool value) => Semantics(
+          container: true,
+          button: true,
+          selected: annuals == value,
+          label: label,
+          excludeSemantics: true,
+          onTap: () => _showTab(value),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => _showTab(value),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(0, 10, 18, 10),
+              child: Text(label,
+                  style: TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.4,
+                    color: annuals == value
+                        ? context.scheme.tx
+                        : context.scheme.t3,
+                  )),
+            ),
+          ),
+        );
     return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 8, 0),
+      child: Row(
+        children: [
+          Expanded(
+            child: Row(children: [
+              Flexible(child: tab('Issues', false)),
+              Flexible(child: tab('Annuals', true)),
+            ]),
+          ),
+          if (annuals &&
+              detail.annualSeries.isNotEmpty &&
+              ref.watch(isCustomSourceProvider) &&
+              ref.watch(connectivityProvider))
+            IconButton(
+              tooltip: 'Change annuals',
+              icon: Icon(Icons.more_horiz_rounded, color: context.scheme.t2),
+              onPressed: () => showAnnualSeries(context, detail),
+            ),
+        ],
+      ),
+    );
+  }
+
+  void _showTab(bool annuals) => setState(() {
+        if (annuals != _annualsTab) _riffleFrom = null;
+        _annualsTab = annuals;
+      });
+
+  Widget _buildIssuesHeader(SeriesDetail detail) {
+    final annuals = _onAnnuals(detail);
+    final tabbed = detail.annuals.isNotEmpty && detail.regular.isNotEmpty;
+    final header = Padding(
       padding: const EdgeInsets.fromLTRB(20, 1, 20, 3),
       child: Row(
         children: [
-          const Text('Issues', style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            letterSpacing: -0.4,
-          )),
-          const Spacer(),
+          Expanded(
+            child: tabbed
+                ? Text(_tabLine(detail),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: context.scheme.t2))
+                : Text(annuals ? 'Annuals' : 'Issues',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    )),
+          ),
           // View toggle. Each half takes taps over a 44pt-tall box around the
           // 30pt pill; the header's vertical padding is trimmed 7pt to match.
           SizedBox(
@@ -494,6 +600,10 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
         ],
       ),
     );
+    if (!tabbed) return header;
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [_buildTabs(detail), header]);
   }
 
   void _setViewMode(String mode) => setState(() {
@@ -537,7 +647,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
   }) {
     if (_issueViewMode == 'grid') {
       // Gap placeholders only make sense in number order.
-      final missing = _issueSort == 'number'
+      final annuals = sortedIssues.firstOrNull?.annual ?? false;
+      final missing = _issueSort == 'number' && !annuals
           ? missingIssueNumbers(detail.issues)
           : const <int>[];
       final entries = withGaps(sortedIssues, missing);
@@ -546,12 +657,14 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
       final arrived = <String>{};
       if (_gapsSeriesId == widget.seriesId && _lastMissing.isNotEmpty) {
         for (final issue in detail.issues) {
-          final n = int.tryParse(issue.number?.trim() ?? '');
+          final n = issue.annual ? null : int.tryParse(issue.number?.trim() ?? '');
           if (n != null && _lastMissing.contains(n)) arrived.add(issue.id);
         }
       }
-      _gapsSeriesId = widget.seriesId;
-      _lastMissing = missing.toSet();
+      if (!annuals) {
+        _gapsSeriesId = widget.seriesId;
+        _lastMissing = missing.toSet();
+      }
 
       // Riffle only the tiles built right after the grid first shows.
       final riffleFrom = _riffleFrom ??= DateTime.now();
@@ -587,7 +700,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
               onTap: () => _openIssue(detail, issue),
               onLongPress: () => showIssueActionSheet(
                 context: context, ref: ref, issue: issue,
-                seriesId: widget.seriesId, accent: widget.accent,
+                seriesId: widget.seriesId, detail: detail, accent: widget.accent,
+                onPrivate: _openPrivately(detail, issue),
               ),
             );
             return RiffleEntry(
@@ -649,7 +763,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
           onTap: () => _openIssue(detail, issue),
           onLongPress: () => showIssueActionSheet(
             context: context, ref: ref, issue: issue,
-            seriesId: widget.seriesId, accent: widget.accent,
+            seriesId: widget.seriesId, detail: detail, accent: widget.accent,
+            onPrivate: _openPrivately(detail, issue),
           ),
         );
         if (!isDownloaded) {
@@ -661,8 +776,21 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
     );
   }
 
-  void _openIssue(SeriesDetail detail, SeriesIssue issue, {int? page}) {
-    final issueIndex = detail.issues.indexOf(issue);
+  /// Opens [issue] in private reading. Null where there is none.
+  VoidCallback? _openPrivately(SeriesDetail detail, SeriesIssue issue) =>
+      !canReadPrivately
+          ? null
+          : () {
+              if (requirePro(context, ref,
+                reason: privateReadingIsPro, feature: ProFeature.private)) {
+                _openIssue(detail, issue, private: true);
+              }
+            };
+
+  void _openIssue(SeriesDetail detail, SeriesIssue issue,
+      {int? page, bool private = false}) {
+    final run = detail.inReadingOrder;
+    final issueIndex = run.indexWhere((i) => i.id == issue.id);
     final route = readerRoute<void>(
       context,
       comicId: issue.id,
@@ -670,10 +798,11 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
         comicId: issue.id,
         comicPath: issue.name,
         initialPage: page ?? issue.currentPage ?? 0,
-        seriesIssues: detail.issues,
+        seriesIssues: run,
         currentIssueIndex: issueIndex >= 0 ? issueIndex : 0,
         seriesId: widget.seriesId,
         seriesName: detail.name,
+        private: private,
       ),
     );
     final nav = Navigator.of(context);
@@ -692,7 +821,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
     // Without Pro and no free downloads left, ask before the picker.
     if (!ref.read(proProvider) &&
         freeDownloadsLeft(ref.read(sharedPrefsProvider)) == 0) {
-      showProSheet(context, reason: freeDownloadsUsed);
+      showProSheet(context,
+          reason: freeDownloadsUsed, feature: ProFeature.downloads);
       return;
     }
     HapticFeedback.mediumImpact();

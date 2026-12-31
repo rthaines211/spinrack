@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:clock/clock.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/reader_settings.dart';
+import 'package:comic_reader_app/providers/annuals_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/scheme_provider.dart';
@@ -263,6 +264,14 @@ void main() {
     await t.pumpAndSettle();
   }
 
+  testWidgets('Reader: annuals count until you say no', (t) async {
+    final (_, _, c) = await pump(t, section: SettingsSection.reader);
+    expect(c.read(countAnnualsProvider), isTrue);
+    await t.tap(find.text('Count annuals'));
+    await t.pumpAndSettle();
+    expect(c.read(countAnnualsProvider), isFalse);
+  });
+
   testWidgets('has exactly the six Mac sections, one shown at a time', (t) async {
     await pump(t);
     expect(SettingsSection.values.map((s) => s.title),
@@ -395,13 +404,17 @@ void main() {
   testWidgets('ComicVine key: set, then remove', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
     expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
-    await t.tap(inRow('ComicVine API key', find.text('Change…')));
+    await t.tap(inRow('ComicVine API key', find.text('Get a Key')));
+    expect(mac.calls, ['open https://comicvine.gamespot.com/api/']);
+    mac.calls.clear();
+    await t.tap(inRow('ComicVine API key', find.text('Add…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), ' abc ');
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(mac.calls, ['key abc']);
     expect(inRow('ComicVine API key', find.text('Set')), findsOneWidget);
+    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
     await t.tap(inRow('ComicVine API key', find.text('Remove')));
     await t.pumpAndSettle();
     expect(mac.calls.last, 'key ');

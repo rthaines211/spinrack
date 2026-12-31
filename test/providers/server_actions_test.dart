@@ -8,9 +8,12 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/models/server_source.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
+import 'package:comic_reader_app/providers/lock_provider.dart';
+import 'package:comic_reader_app/providers/private_reading_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/server_actions.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
+import 'package:comic_reader_app/services/series_locks.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
 
 const _komga = ServerSource(
@@ -138,6 +141,33 @@ void main() {
     expect(_sources(c).map((s) => s.baseUrl),
         [_komga.baseUrl, 'https://three.example']);
     expect(File(_mirror('two')).existsSync(), isFalse);
+  });
+
+  test('a server that moved keeps its locks; nothing is left under the old id',
+      () async {
+    final c = await _container([_komga]);
+    final prefs = c.read(sharedPrefsProvider);
+    final locks = const SeriesLocks(
+        ids: {'saga'}, rules: [LockRule(LockBy.genre, 'Horror')]).encode();
+    prefs.setString(seriesLocksKey('default'), locks);
+    prefs.setString(privatePlacesKey('default'), '{"c1":4}');
+    await _actions(c).save(old: _komga, found: _probed('https://other.example'));
+    final id = _sources(c).single.id;
+    expect(prefs.getString(seriesLocksKey(id)), locks);
+    expect(prefs.getString(seriesLocksKey('default')), isNull);
+    expect(prefs.getString(privatePlacesKey('default')), isNull);
+  });
+
+  test('another type of server has other series: the locks go', () async {
+    final c = await _container([_komga]);
+    final prefs = c.read(sharedPrefsProvider);
+    prefs.setString(seriesLocksKey('default'),
+        const SeriesLocks(ids: {'saga'}).encode());
+    await _actions(c).save(
+        old: _komga,
+        found: _probed('https://other.example', type: SourceType.custom));
+    expect(prefs.getKeys().where((k) => k.startsWith('series_locks_')),
+        isEmpty);
   });
 
   test('add selects the new server, isDefault false', () async {

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/platform.dart';
+import 'package:comic_reader_app/services/page_cleanup.dart';
 
 /// `flutter test` passes no FLAVOR, which means store. Run the suite as the
 /// personal app; store tests set `isStore = true` and reset it in tearDown.
@@ -13,5 +14,7 @@ Future<void> testExecutable(FutureOr<void> Function() testMain) async {
   isMac = false;
   macOSMajor = 99; // the host's own, on Linux or an old Mac
   newLook = false;
+  // The whole suite can be run with it on: --dart-define=CLEANUP=true.
+  pageCleanupDefault = const bool.fromEnvironment('CLEANUP');
   await testMain();
 }

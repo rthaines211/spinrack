@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/cloud_keys.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/server_source.dart';
+import 'cloud_button.dart';
 import 'connectivity_overlay.dart';
 import 'local_import_button.dart';
 import 'look_controls.dart';
@@ -52,6 +54,10 @@ class LookWelcomePage extends ConsumerWidget {
             if (!isAndroid && !isMac) ...[
               const SizedBox(height: 10),
               const LocalImportButton(intoLocal: true),
+              if (cloudTypes.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                const CloudButton(),
+              ],
               if (onShelf != null) ...[
                 const SizedBox(height: 10),
                 LookPlainButton('Pick a free classic',
@@ -97,8 +103,14 @@ class LookServerForm extends ConsumerWidget {
   /// Opens Settings, while [error] is about camera access.
   final VoidCallback? onCameraSettings;
 
+  /// Tries the address over http, while [error] is about that.
+  final VoidCallback? onHttp;
+
   /// Null until there is enough to connect with.
   final VoidCallback? onConnect;
+
+  /// Adding, not editing: a cloud is another thing to add.
+  final bool clouds;
 
   const LookServerForm(
       {super.key,
@@ -112,8 +124,10 @@ class LookServerForm extends ConsumerWidget {
       required this.onKey,
       this.onScan,
       this.onCameraSettings,
+      this.onHttp,
       required this.busy,
-      required this.onConnect});
+      required this.onConnect,
+      this.clouds = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -212,6 +226,11 @@ class LookServerForm extends ConsumerWidget {
                         child:
                             LookWord('Open Settings', onTap: open)),
                   ),
+                if (onHttp case final http?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: LookPlainButton('Try http', onTap: http),
+                  ),
               ],
             ),
           ),
@@ -222,6 +241,13 @@ class LookServerForm extends ConsumerWidget {
             busy: busy,
             onTap: connect,
           ),
+          if (clouds && cloudTypes.isNotEmpty) ...[
+            const SizedBox(height: 28),
+            Text('No server? Read from your own cloud drive.',
+                style: TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
+            const SizedBox(height: 10),
+            const CloudButton(),
+          ],
         ],
       ),
     );

@@ -3,8 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/library_filter.dart';
 import '../models/series.dart';
 import '../services/mirror/library_view.dart';
+import 'annuals_provider.dart';
 import 'mac_server_provider.dart';
 import 'download_provider.dart';
+import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
 
@@ -64,6 +66,9 @@ class LibraryFilterNotifier extends Notifier<LibraryFilter> {
         clearYearMax: true,
       );
 
+  /// Everything at once: the Mac's arrows, and its links on a series page.
+  void show(LibraryFilter filter) => state = filter;
+
   void reset() => state = const LibraryFilter();
 }
 
@@ -77,6 +82,7 @@ final libraryFilterProvider =
 final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
   if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
   final db = ref.watch(mirrorDbProvider);
+  final hidden = ref.watch(hiddenSeriesProvider);
   final filter = ref.watch(libraryFilterProvider);
   // Watched only for the "On iPad" view, so download progress doesn't
   // re-run the library query otherwise.
@@ -84,7 +90,7 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
       ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
       : null;
   return db
-      .watchLibrary()
+      .watchLibrary(countAnnuals: ref.watch(countAnnualsProvider))
       .asyncMap((all) async {
         // Very first launch: the mirror is empty because the initial sync
         // hasn't completed. Suppress the emission so the screen stays in its
@@ -93,7 +99,8 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
             await db.getSyncState('last_server_time') == null) {
           return null;
         }
-        return applyLibraryFilter(all, filter, onDevice: onDevice);
+        return applyLibraryFilter(hidden.leaveOut(all), filter,
+            onDevice: onDevice);
       })
       .where((result) => result != null)
       .cast<List<Series>>();
@@ -102,7 +109,10 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
 final seriesDetailProvider =
     StreamProvider.autoDispose.family<SeriesDetail, String>((ref, seriesId) {
   final db = ref.watch(mirrorDbProvider);
-  return db.watchSeriesDetail(seriesId).map((detail) {
+  return db
+      .watchSeriesDetail(seriesId,
+          countAnnuals: ref.watch(countAnnualsProvider))
+      .map((detail) {
     if (detail == null) {
       throw Exception('Series not in local mirror: $seriesId');
     }

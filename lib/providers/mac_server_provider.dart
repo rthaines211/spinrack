@@ -141,6 +141,18 @@ class MacServerNotifier extends Notifier<MacServerStatus?> {
 final macServerProvider =
     NotifierProvider<MacServerNotifier, MacServerStatus?>(MacServerNotifier.new);
 
+/// Whether a ComicVine API key is saved. Invalidate it after changing the key.
+final macHasKeyProvider = FutureProvider<bool>(
+    (ref) => ref.watch(macServerClientProvider).hasComicVineKey(),
+    retry: (_, _) => null);
+
+/// Whether LCS can look up what a series is: it needs a ComicVine key or a
+/// matching data file.
+final macMatchingProvider = Provider<bool>((ref) =>
+    ref.watch(macServerProvider.select((s) => s?.matchingData != null)) ||
+    (ref.watch(macServerProvider.select((s) => s != null)) &&
+        (ref.watch(macHasKeyProvider).value ?? false)));
+
 /// The Mac's server has no comics folders. It stops when the last one is
 /// removed, so it can't tell the app that the series are gone: this does.
 /// False until the first status.

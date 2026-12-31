@@ -21,6 +21,7 @@ import 'package:comic_reader_app/providers/remote_provider.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
+import 'package:comic_reader_app/services/clean_page_image.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
 
@@ -213,6 +214,7 @@ Future<ReaderHarness> pumpReader(
   MirrorDatabase? mirrorDb,
   Map<String, Object> extraPrefs = const {},
   bool overRoute = false,
+  bool private = false,
 }) async {
   // The first-run tap-zone hint is covered by its own widget test; mark it
   // already-shown here so it never overlays the reader in these tests. The
@@ -236,6 +238,7 @@ Future<ReaderHarness> pumpReader(
     initialPage: initialPage,
     seriesIssues: seriesIssues,
     currentIssueIndex: currentIssueIndex,
+    private: private,
   );
   await tester.pumpWidget(ProviderScope(
     overrides: [
@@ -274,6 +277,21 @@ Future<ReaderHarness> pumpReader(
   ));
 }
 
+/// The reader's pages on screen, cleaned or not: [pageUrlOf] says which.
+final pageImages = find.byWidgetPredicate((w) =>
+    w is CachedNetworkImage || (w is Image && w.image is CleanPageImage));
+
+String pageUrlOf(Widget page) => page is CachedNetworkImage
+    ? page.imageUrl
+    : imageUrlOf((page as Image).image)!;
+
+/// The network address behind a page's image; null for any other image.
+String? imageUrlOf(ImageProvider image) => switch (image) {
+      CleanPageImage(:final page) => imageUrlOf(page),
+      CachedNetworkImageProvider(:final url) => url,
+      _ => null,
+    };
+
 /// Widget tests run in FakeAsync; real HTTP + PNG decode need real async.
 /// Alternate runAsync (real time) with pump (fake time) until images land.
 Future<void> settleImages(WidgetTester tester, {int rounds = 20}) async {
@@ -298,11 +316,11 @@ Future<void> settleUntil(
 
 /// The page on screen has loaded its image and computed its steps (the
 /// reader keeps a page at opacity 0 until then).
-bool pageReady(WidgetTester tester) => tester
-    .widgetList<Opacity>(
+bool pageReady(WidgetTester tester) => [
       find.ancestor(of: find.byType(Image), matching: find.byType(Opacity)),
-    )
-    .any((o) => o.opacity == 1);
+      // A cleaned page's is inside its Image, which shows a spinner first.
+      find.descendant(of: pageImages, matching: find.byType(Opacity)),
+    ].expand(tester.widgetList<Opacity>).any((o) => o.opacity == 1);
 
 /// Waits for the page on screen to be ready, then a few rounds more for its
 /// neighbours. Returns as soon as that's done, so a test with several of these

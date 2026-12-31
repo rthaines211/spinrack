@@ -433,7 +433,7 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
             'cover, and adds streaks, hours and what you read most.',
       ].join(' '),
       button: 'See SpinRack Pro',
-      onTap: () => showProSheet(context),
+      onTap: () => showProSheet(context, feature: ProFeature.stats),
       under: 'One purchase. No subscription.',
     );
   }
@@ -739,7 +739,13 @@ class PanelPage extends ConsumerWidget {
             width: 900,
             // Past the logo's top edge, where the picture starts.
             alignment: const Alignment(0, -.55),
-            urls: [source.page(id, 0), ref.watch(issueCoverUrlProvider(id))],
+            // A locked series' day has no picture.
+            urls: [
+              if (id.isNotEmpty) ...[
+                source.page(id, 0),
+                ref.watch(issueCoverUrlProvider(id)),
+              ],
+            ],
           ),
         ));
       },
@@ -1223,9 +1229,8 @@ class _Hours extends ConsumerWidget {
 
 /// "Moth Season #4", from the mirror when it has the issue.
 String sessionName(ReadingSession s, SeriesIssue? issue) {
-  final number = issue?.number?.trim() ?? '';
-  if (number.isNotEmpty && s.seriesName.isNotEmpty) {
-    return '${s.seriesName} #$number';
+  if (issue != null && issue.isNumbered && s.seriesName.isNotEmpty) {
+    return issue.nameIn(s.seriesName);
   }
   if (s.comicName.isNotEmpty) return s.comicName;
   if (issue != null) return issue.displayName;
@@ -1246,7 +1251,8 @@ class _RecentHistory extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _Heading('Reading history'),
-        _Days(newest, more: state.total > newest.length),
+        _Days(newest,
+            more: state.hasMore || state.sessions.length > newest.length),
         const SizedBox(height: 14),
         LookPlainButton('See all of it', onTap: onAll),
       ],

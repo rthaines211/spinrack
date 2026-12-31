@@ -154,6 +154,13 @@ Ryan's ask, Dec 29 2026: the new look includes how things move. The parts are in
 - **Remote and Recap** (`look_remote.dart`): whole pages in the highlight color. Back and Next take the cover's color, or black where that is too close to the page's.
 - **Connection logs** take the look inside `log_viewer_screen.dart`. The labeller keeps its own page; `lookTheme` squares its controls.
 
+## Privacy
+
+- **Locked series**: a chip, Locked, at the right end of the Library's views, behind an ink line and always in reach. On, it is filled like the view that is on, and the Library starts with a Locked heading, when they hide again, and their covers. Nothing says a series is missing from where it was. The page in Settings has rules first, then the series, then when they lock again.
+- **The cover** (`LockCover`) is one plain page in the theme's own color. It names nothing.
+- **Private reading** is an eye with a line through it: before the comic's name in the reader, beside "Read privately" in the menus.
+- How it works: `2026-12-29-privacy-design.md`.
+
 ## The reader (step 7, last part)
 
 Layouts, gestures, keys and the page turn are the old reader's; what lies over the page is redrawn. Most of it branches inside the old widgets (`lookOn`), so both looks share one set of behavior and keys. New parts are in `look_reader.dart`.

@@ -208,6 +208,35 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('a filter shows as a chip that drops it, and Series drops all',
+      (t) async {
+    await pumpLibrary(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    final filters = c.read(libraryFilterProvider.notifier);
+    expect(find.byType(SeriesFilterChips), findsOneWidget);
+    filters
+      ..setWriter('Tom King')
+      ..setYearRange(1990, null);
+    await t.pump();
+    expect(find.text('Years: from 1990'), findsOneWidget);
+    await t.tap(find.text('Writer: Tom King'));
+    await t.pump();
+    expect(c.read(libraryFilterProvider).writer, isNull);
+    expect(c.read(libraryFilterProvider).yearMin, 1990);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the search box follows a search changed elsewhere', (t) async {
+    await pumpLibrary(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    await t.enterText(find.byType(TextField), 'saga');
+    await t.pump();
+    c.read(libraryFilterProvider.notifier).setQuery('');
+    await t.pump();
+    expect(t.widget<TextField>(find.byType(TextField)).controller!.text, '');
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Filter… opens a card on the page, not a phone sheet', (t) async {
     await pumpLibrary(t);
     await t.tap(find.text('Filter…'));

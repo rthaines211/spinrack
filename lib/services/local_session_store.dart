@@ -70,16 +70,27 @@ class LocalSessionStore {
     }
   }
 
-  Future<void> append(LocalSession session) {
+  Future<void> append(LocalSession session) =>
+      _change((all) => [...all, session]);
+
+  /// Takes back a session of [comicId].
+  Future<void> remove(String comicId, DateTime startedAt) => _change((all) => [
+        for (final s in all)
+          if (s.comicId != comicId || !s.startedAt.isAtSameMomentAs(startedAt))
+            s,
+      ]);
+
+  Future<void> _change(List<LocalSession> Function(List<LocalSession>) to) {
     final next = (_chains[path] ?? Future.value())
         .catchError((_) {})
-        .then((_) => _append(session));
+        .then((_) => _rewrite(to));
     _chains[path] = next;
     return next;
   }
 
-  Future<void> _append(LocalSession session) async {
-    final sessions = [...await _read(), session];
+  Future<void> _rewrite(
+      List<LocalSession> Function(List<LocalSession>) to) async {
+    final sessions = to(await _read());
     await File(path).parent.create(recursive: true);
     final tmp = File('$path.${DateTime.now().microsecondsSinceEpoch}.tmp');
     await tmp.writeAsString(jsonEncode([for (final s in sessions) s.toJson()]));

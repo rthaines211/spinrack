@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/flavor.dart';
 import '../config/platform.dart';
+import '../services/local_import.dart' show sampleComicId;
 import '../services/pro_store.dart';
 import 'providers.dart';
 
@@ -20,27 +21,37 @@ const zoomTrialKey = 'zoom_trial_comics';
 /// 1.0.6 and earlier kept the one free issue here; it counts as the first.
 const _legacyZoomTrialKey = 'zoom_trial_comic';
 
-List<String> zoomTrialComics(SharedPreferences prefs) {
+/// Set once guided zoom was turned on for the sample comic.
+const zoomSampleKey = 'zoom_sample_started';
+
+List<String> _savedZoomTrial(SharedPreferences prefs) {
   final list = prefs.getStringList(zoomTrialKey);
   if (list != null) return list;
   final legacy = prefs.getString(_legacyZoomTrialKey);
   return legacy == null ? const [] : [legacy];
 }
 
+/// The free issues used so far. The sample comic is free besides them (up to
+/// 1.2 it took one, which this gives back).
+List<String> zoomTrialComics(SharedPreferences prefs) => [
+      for (final id in _savedZoomTrial(prefs))
+        if (id != sampleComicId) id,
+    ];
+
 void _addZoomTrialComic(SharedPreferences prefs, String comicId) =>
     prefs.setStringList(zoomTrialKey, [...zoomTrialComics(prefs), comicId]);
 
 /// True when [comicId] is one of the free guided-zoom issues. Claims nothing.
 bool inZoomTrial(SharedPreferences prefs, String comicId) =>
-    zoomTrialComics(prefs).contains(comicId);
+    comicId == sampleComicId || zoomTrialComics(prefs).contains(comicId);
 
 /// Guided zoom without Pro: it works in [zoomTrialIssues] issues, the first
 /// ones it is on in. True when [comicId] is one of them; claims it when
 /// there is room.
 // ponytail: kept in prefs, so a reinstall gives the free issues again.
 bool zoomTrialCovers(SharedPreferences prefs, String comicId) {
+  if (inZoomTrial(prefs, comicId)) return true;
   final trial = zoomTrialComics(prefs);
-  if (trial.contains(comicId)) return true;
   if (trial.length >= zoomTrialIssues) return false;
   _addZoomTrialComic(prefs, comicId);
   return true;
@@ -49,9 +60,15 @@ bool zoomTrialCovers(SharedPreferences prefs, String comicId) {
 /// Without Pro, the first issue opened starts with guided zoom on, so the
 /// trial is felt, not hidden in Aa. True when this call claims the trial
 /// for [comicId]; false once any issue has it (the setting then stays as
-/// the reader left it, so turning zoom off is respected).
+/// the reader left it, so turning zoom off is respected). The sample comic
+/// starts with it on too, and uses none of the free issues.
 bool claimZoomTrial(SharedPreferences prefs, String comicId) {
-  if (zoomTrialComics(prefs).isNotEmpty) return false;
+  if (_savedZoomTrial(prefs).isNotEmpty) return false;
+  if (prefs.getBool(zoomSampleKey) ?? false) return false;
+  if (comicId == sampleComicId) {
+    prefs.setBool(zoomSampleKey, true);
+    return true;
+  }
   _addZoomTrialComic(prefs, comicId);
   return true;
 }
@@ -65,6 +82,10 @@ bool isLastZoomTrialIssue(SharedPreferences prefs, String comicId) {
 
 /// The note shown when guided zoom is on in a free issue.
 String zoomTrialNote(SharedPreferences prefs, String comicId) {
+  if (comicId == sampleComicId) {
+    return 'Guided zoom is free in this sample and in $zoomTrialIssues more '
+        'issues. It is part of Pro.';
+  }
   final n = zoomTrialComics(prefs).indexOf(comicId) + 1;
   return 'Guided zoom is free for this issue ($n of $zoomTrialIssues). '
       'It is part of Pro.';
@@ -118,25 +139,40 @@ const curlTrialOver = 'Page curl was free for one issue. It is part of Pro.';
 const curlTrialLast =
     'That was your free issue of page curl. Pro keeps it in every comic.';
 
+const _curlOfferKey = 'curl_trial_offer_shown';
+
 /// True once: the first time the curl trial ends.
 bool takeCurlTrialOffer(SharedPreferences prefs) {
-  const key = 'curl_trial_offer_shown';
-  if (prefs.getBool(key) ?? false) return false;
-  prefs.setBool(key, true);
+  if (prefs.getBool(_curlOfferKey) ?? false) return false;
+  prefs.setBool(_curlOfferKey, true);
   return true;
+}
+
+/// The trial offer finished issue [comicId] is due, or null. Marks nothing as
+/// shown: [trialExitOffer] does.
+String? trialOfferDue(SharedPreferences prefs, String comicId,
+    {required bool zoomOn, required bool curlOn}) {
+  if (zoomOn &&
+      isLastZoomTrialIssue(prefs, comicId) &&
+      !(prefs.getBool(_trialOfferKey) ?? false)) {
+    return zoomTrialLast;
+  }
+  if (curlOn &&
+      isLastCurlTrialIssue(prefs, comicId) &&
+      !(prefs.getBool(_curlOfferKey) ?? false)) {
+    return curlTrialLast;
+  }
+  return null;
 }
 
 /// The trial offer for leaving finished issue [comicId], or null. One per
 /// exit: the zoom offer first, then curl; the one not shown waits.
 String? trialExitOffer(SharedPreferences prefs, String comicId,
     {required bool zoomOn, required bool curlOn}) {
-  if (zoomOn && isLastZoomTrialIssue(prefs, comicId) && takeZoomTrialOffer(prefs)) {
-    return zoomTrialLast;
-  }
-  if (curlOn && isLastCurlTrialIssue(prefs, comicId) && takeCurlTrialOffer(prefs)) {
-    return curlTrialLast;
-  }
-  return null;
+  final due = trialOfferDue(prefs, comicId, zoomOn: zoomOn, curlOn: curlOn);
+  if (due == zoomTrialLast) takeZoomTrialOffer(prefs);
+  if (due == curlTrialLast) takeCurlTrialOffer(prefs);
+  return due;
 }
 
 /// How many server downloads work without Pro.

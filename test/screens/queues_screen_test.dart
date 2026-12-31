@@ -1,4 +1,5 @@
 
+import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/queue_provider.dart';
 import 'package:comic_reader_app/screens/queue_detail_screen.dart';
@@ -34,6 +35,7 @@ void main() {
   Future<void> pump(WidgetTester t, Widget home) async {
     await t.pumpWidget(ProviderScope(
       overrides: [
+        hiddenSeriesProvider.overrideWithValue(HiddenSeries.none),
         mirrorDbProvider.overrideWithValue(db),
         queueActionsProvider.overrideWithValue(actions),
       ],

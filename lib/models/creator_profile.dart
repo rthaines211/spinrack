@@ -117,6 +117,27 @@ class CreatorProfile {
     required this.bibliographyPending,
   });
 
+  /// This profile with no trace of the [hidden] series.
+  CreatorProfile without(Set<String> hidden) {
+    final gone = seriesIds.where(hidden.contains).length;
+    final volumes = bibliography
+        ?.where((v) => v.seriesId == null || !hidden.contains(v.seriesId))
+        .toList();
+    return CreatorProfile(
+      id: id,
+      name: name,
+      roles: roles,
+      seriesIds: [
+        for (final s in seriesIds)
+          if (!hidden.contains(s)) s,
+      ],
+      volumesOwned: (volumesOwned - gone).clamp(0, volumesOwned),
+      volumesTotal: (volumesTotal - gone).clamp(0, volumesTotal),
+      bibliography: volumes,
+      bibliographyPending: bibliographyPending,
+    );
+  }
+
   factory CreatorProfile.fromJson(Map<String, dynamic> json) {
     final rawBibliography = json['bibliography'] as List<dynamic>?;
     return CreatorProfile(

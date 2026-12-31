@@ -49,8 +49,11 @@ class EndCard extends StatefulWidget {
   /// Look D: the issue just read, its number, and opening another comic from
   /// the end of a series. The old card shows none of them.
   final String comicId;
-  final String? currentNumber;
+  final String? currentIssueName;
   final ValueChanged<ReadingProgress>? onPick;
+
+  /// Look D: why Pro is offered here, or null for no offer.
+  final String? proOffer;
 
   const EndCard({
     super.key,
@@ -65,8 +68,9 @@ class EndCard extends StatefulWidget {
     required this.onClose,
     this.offlineNote,
     this.comicId = '',
-    this.currentNumber,
+    this.currentIssueName,
     this.onPick,
+    this.proOffer,
   });
 
   @override

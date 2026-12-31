@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -31,11 +30,11 @@ void main() {
     for (final e in find
         .descendant(
             of: find.byType(ScrollReader),
-            matching: find.byType(CachedNetworkImage))
+            matching: pageImages)
         .evaluate()) {
       final r = tester.getRect(find.byWidget(e.widget));
       if (r.top <= top && r.bottom > top) {
-        final url = (e.widget as CachedNetworkImage).imageUrl;
+        final url = pageUrlOf(e.widget);
         return int.parse(RegExp(r'pages/(\d+)').firstMatch(url)!.group(1)!);
       }
     }

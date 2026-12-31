@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../providers/annuals_provider.dart';
 import '../providers/pro_provider.dart';
 import '../widgets/pro_sheet.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +13,8 @@ import '../widgets/look_controls.dart';
 import '../widgets/look_settings.dart';
 import '../widgets/privacy_sheet.dart';
 import '../widgets/spinrack_mark.dart';
+import '../services/device_lock.dart';
+import '../services/review_prompt.dart';
 import '../widgets/reader_settings_form.dart' show sleepSettingsRows;
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
@@ -207,6 +210,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       value: '$density columns',
                       onTap: () => _cycleGridDensity(density),
                     ),
+                    _ToggleRow(
+                      label: 'Count Annuals',
+                      sub: 'A series is finished once its annuals are read too',
+                      value: ref.watch(countAnnualsProvider),
+                      onChanged: ref.read(countAnnualsProvider.notifier).set,
+                    ),
                     if (ref.watch(isCustomSourceProvider)) _NavRow(
                       label: 'Rename Templates',
                       onTap: () => _push(
@@ -345,8 +354,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       value: ref.watch(proProvider) ? 'Unlocked' : null,
                       onTap: () => showProSheet(context),
                     ),
+                    if (isStore && !isMac && !isAndroid) _NavRow(
+                      label: 'Rate SpinRack',
+                      onTap: () => ReviewPrompt.openReviewPage().ignore(),
+                    ),
                     _NavRow(
-                      label: 'Privacy',
+                      label: 'Privacy policy',
                       onTap: () => showModalBottomSheet<void>(
                         context: context,
                         isScrollControlled: true,
@@ -356,6 +369,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ],
                 ),
+
+                if (canReadPrivately)
+                  _Section(
+                    icon: Icons.lock_outline,
+                    iconColor: context.scheme.t2,
+                    title: 'Privacy',
+                    children: const [
+                      Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 16),
+                          child: PrivacyRows()),
+                    ],
+                  ),
 
                 // Diagnostics (personal only: the log names servers and paths)
                 if (!isStore) Builder(builder: (context) {

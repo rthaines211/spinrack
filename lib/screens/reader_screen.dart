@@ -37,7 +37,12 @@ import '../widgets/tap_zone_onboarding.dart';
 import '../widgets/one_hand_menu.dart';
 import '../widgets/reader_toolbar.dart';
 import '../providers/rail_side_provider.dart';
+import '../services/clean_page_image.dart';
+import '../services/local_pages.dart';
+import '../services/page_cleanup.dart';
 import '../services/page_prefetcher.dart';
+import '../services/reading_order.dart';
+import '../providers/annuals_provider.dart';
 import '../services/spread_detector.dart';
 import '../services/display_rect_calculator.dart';
 import '../services/page_transform_calculator.dart';
@@ -61,6 +66,7 @@ import '../widgets/bedtime_card.dart';
 import '../providers/cache_providers.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
+import '../services/cloud/cloud_client.dart' show isCloudWholeFile;
 import '../services/opds_client.dart' show isOpdsFileComic;
 import '../services/download_manager.dart';
 import '../providers/mirror_provider.dart';
@@ -76,14 +82,17 @@ import '../services/label_client.dart';
 import '../services/label_editor.dart';
 import 'label_screen.dart';
 import '../config/scheme.dart';
-import '../models/comic_info.dart';
 import '../widgets/liquid_glass.dart';
 import '../widgets/menu_pop.dart';
 import '../config/layout_breakpoint.dart';
 import '../services/sleep_timer.dart';
 import '../services/sleep_shortcut.dart';
 import '../services/bedtime_reminder.dart';
+import '../services/device_lock.dart';
 import '../services/reading_session_tracker.dart';
+import '../providers/lock_provider.dart';
+import '../providers/private_reading_provider.dart';
+import '../widgets/series_lock.dart' show privateReadingIsPro;
 import '../services/reader_screen_controller.dart';
 import '../services/chapter_merge.dart';
 import '../widgets/chapter_list_sheet.dart';
@@ -138,6 +147,10 @@ class ReaderScreen extends ConsumerStatefulWidget {
   final String? seriesId;
   final String? seriesName;
 
+  /// Keeps no history and tells no server ([PrivateReadingNotifier]). A comic
+  /// left part way privately, or with every comic private, needs no asking.
+  final bool private;
+
   const ReaderScreen({
     super.key,
     required this.comicId,
@@ -147,6 +160,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
     this.currentIssueIndex,
     this.seriesId,
     this.seriesName,
+    this.private = false,
   });
 
   @override
@@ -159,7 +173,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       ? ref.watch(highlightProvider)
       : ref.watch(accentProvider).value ?? AppTheme.accent;
 
+  /// The page this reader opens at.
+  late final int _startPage;
+  late bool _private;
+  late final PrivateComics _privateComics;
+  late final LockedPlaces _places;
+
   bool _showToolbar = false;
+
+  /// The controls came up in this open, so the reader knows how.
+  bool _foundControls = false;
   // Mac: the page-jump field is open (⌘G opens it, Esc closes it).
   final _jumpEditing = ValueNotifier(false);
   // Mac: chrome shows on mouse move and hides after this long idle, unless
@@ -218,6 +241,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// steps were set: cut-outs arriving mid-page don't shift what a step shows.
   final Map<int, List<List<Bubble>>> _bubbleSteps = {};
   final Map<int, ImageProvider> _pageProviders = {};
+
+  /// Page cleanup: the part of each page its image shows (0 to 1 both ways).
+  /// Panels, balloons and their cut-outs are stored for the whole page and
+  /// placed through this; absent = the whole page.
+  final Map<int, Rect> _pageParts = {};
   final Set<int> _bubbleLoading = {};
   final Set<int> _maskBuilding = {};
   final TransformationController _transformController = TransformationController();
@@ -307,6 +335,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// Reset to false implicitly when a fresh ReaderScreen mounts for the next comic.
   bool _completionFlushed = false;
 
+  /// The rating ask came up on this issue's end page: no Pro offer as well.
+  bool _ratingAsked = false;
+
   // Captured values for safe access in dispose() — ref is invalid after unmount
   bool _autoCleanupCapture = false;
   bool _isLocalCapture = false;
@@ -383,6 +414,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _comicPath = widget.comicPath;
     _seriesIssues = widget.seriesIssues;
     _currentIssueIndex = widget.currentIssueIndex;
+    final privacy = ref.read(privateReadingProvider.notifier);
+    _private = widget.private || privacy.opensPrivately(_comicId);
+    privacy.set(_comicId, _private);
+    _startPage = (_private ? privacy.placeOf(_comicId) : null) ??
+        widget.initialPage;
+    _privateComics = ref.read(privateComicsProvider);
+    if (_private) _privateComics.onScreen.value++;
+    _places = ref.read(lockedPlacesProvider)..enter(this, () => _seriesId);
     // Openers that only know the file (Read home, Files) leave these out:
     // the comic's folder is its series.
     final folder = seriesFromComicPath(_comicPath);
@@ -394,7 +433,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         if (mounted) setState(() => _seriesId ??= id);
       }).ignore();
     }
-    _pageController = PageController(initialPage: widget.initialPage);
+    _pageController = PageController(initialPage: _startPage);
     if (isMac) {
       _readerChannel.setMethodCallHandler(_onReaderChannel);
       _progressWatch = ref
@@ -436,8 +475,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _sessionTracker = ReadingSessionTracker(
       comicId: _comicId,
       deriveSeriesId: _deriveSeriesId,
-      initialPage: widget.initialPage,
-    );
+      initialPage: _startPage,
+    )..private = _private;
     _screenController = ReaderScreenController();
     SleepTimer.instance.attach(
       this,
@@ -503,7 +542,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             // the fallback when that issue wasn't finished.
             if (takeZoomTrialOffer(prefs)) {
               _zoomSheetShown = true;
-              showProSheet(context, reason: zoomTrialOver);
+              showProSheet(context,
+                  reason: zoomTrialOver, feature: ProFeature.zoom);
             } else {
               _clipHint(zoomTrialOver);
             }
@@ -531,7 +571,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             // One Pro sheet per open: after the zoom one, a note (and the
             // curl offer stays due).
             if (!_zoomSheetShown && takeCurlTrialOffer(prefs)) {
-              showProSheet(context, reason: curlTrialOver);
+              showProSheet(context,
+                  reason: curlTrialOver, feature: ProFeature.curl);
             } else {
               _clipHint(curlTrialOver);
             }
@@ -584,6 +625,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       ref.read(readerProvider(_readerKey).notifier).releaseHold();
       _showWarningIfInLead(); // carried over from the previous reader
       _maybeBedtimeReminder();
+      // With every comic private, a note on each would only be in the way.
+      if (_private && !ref.read(privateReadingProvider).always) {
+        _clipHint('Reading privately');
+      }
       final settings = ref.read(settingsProvider).value;
       if (settings == null) return;
       if (settings.keepScreenOn) {
@@ -613,9 +658,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     WidgetsBinding.instance.removeObserver(this);
     SleepTimer.instance.detach(this);
     _bedtimeSnooze?.cancel();
+    _places.leave(this);
+    if (_private) _privateComics.onScreen.value--;
 
     // Use captured values — ref is invalid after unmount
     if (_localPagesPath != null &&
+        !_private &&
         autoCleanupDeletes(
           enabled: _autoCleanupCapture,
           isLocal: _isLocalCapture,
@@ -624,12 +672,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         )) {
       _downloadManagerCapture?.delete(_comicId, _sourceIdCapture);
     }
-    // A copy got only to read this (a catalog that serves whole files).
-    if (isOpdsFileComic(_comicId)) {
-      _downloadManagerCapture?.discardTemporary(_comicId, _sourceIdCapture);
-    }
+    // A copy got only to read this, if there is one (a catalog that serves
+    // whole files, a CBR or PDF in a cloud).
+    _downloadManagerCapture?.discardTemporary(_comicId, _sourceIdCapture);
 
-    final currentPage = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+    final currentPage = _lastReaderStateCapture?.currentPage ?? _startPage;
     _sessionTracker.endSessionWithPage(currentPage);
     _pageController.dispose();
     _spreadController?.dispose();
@@ -652,6 +699,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       _screenController.dispose();
       // Free comic page images from memory when leaving the reader.
       PaintingBinding.instance.imageCache.clear();
+      CleanPageImage.forget();
       SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     }
     // Else: another reader is already live (pushReplacement for end card ->
@@ -669,7 +717,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    final currentPage = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+    final currentPage = _lastReaderStateCapture?.currentPage ?? _startPage;
     // Not on inactive: in iPhone Duo / iPad Split View the reader stays on
     // screen while inactive, and Control Center or a notification only
     // makes it inactive. Only a real pause ends the session.
@@ -747,7 +795,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   /// Public for the reader test harness.
+  /// A tap in the middle turns nothing and shows nothing, which strands
+  /// someone who forgot the first comic's hint: say it again, until they have
+  /// had the controls up.
+  void _onIdleTap(ReaderSettings settings) {
+    if (!_foundControls) _clipHint(controlsHint(settings.tapZoneLayout));
+  }
+
   void showChrome() {
+    _foundControls = true;
     _noteReaderActivity();
     // Mid-hide counts as hidden: forward() cancels the reverse, whose
     // completion callback then never runs.
@@ -869,7 +925,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
 
   void _onImageLoaded(int page, int width, int height) {
-    if (_imageDimensions.containsKey(page)) return;
+    if (_imageDimensions[page] == (width, height) &&
+        _readyPages.contains(page) &&
+        !_partChanged.remove(page)) {
+      return;
+    }
+    _partChanged.remove(page);
+    // Cleanup was switched: the page on screen changes under the reader.
+    final again = _readyPages.contains(page);
     _imageDimensions[page] = (width, height);
     final isCurrent =
         ref.read(readerProvider(_readerKey)).value?.currentPage == page;
@@ -880,7 +943,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           _transformController.value = _lockedTransform!;
           _panController.setTransforms([_lockedTransform!]);
         } else {
-          _recalculateTransforms(page, width, height, instant: true);
+          _recalculateTransforms(page, width, height,
+              instant: true, keepPlace: again);
           _easeFromCover();
         }
       }
@@ -892,6 +956,37 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (isCurrent) CoverReveal.of(context)?.ready();
 
     _checkOnboarding();
+  }
+
+  /// Pages whose [_pageParts] changed since their size was last used.
+  final Set<int> _partChanged = {};
+
+  void _onPagePart(int page, Rect part) {
+    if ((_pageParts[page] ?? CleanPageInfo.wholePage) == part) return;
+    _pageParts[page] = part;
+    _partChanged.add(page);
+  }
+
+  PageCleanup? _cleanup(ReaderSettings s) => s.cropBorders || s.sharpenPages
+      ? PageCleanup(crop: s.cropBorders, sharpen: s.sharpenPages)
+      : null;
+
+  /// The part of [page] on show, in its sidecar's pixels.
+  Rect _shownPart(int page, PageBubbles pb) {
+    final part = _pageParts[page] ?? CleanPageInfo.wholePage;
+    return Rect.fromLTRB(part.left * pb.width, part.top * pb.height,
+        part.right * pb.width, part.bottom * pb.height);
+  }
+
+  /// Where the whole of [page] would sit on screen, cut borders included:
+  /// [_displayRectFor] is the part on show.
+  Rect? _wholePageRectFor(int page, Size viewport) {
+    final shown = _displayRectFor(page, viewport);
+    final part = _pageParts[page];
+    if (shown == null || part == null) return shown;
+    final w = shown.width / part.width, h = shown.height / part.height;
+    return Rect.fromLTWH(
+        shown.left - part.left * w, shown.top - part.top * h, w, h);
   }
 
   /// First-run hint: check once per reader session, after the first page
@@ -1085,12 +1180,18 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   List<Rect> _panelsOf(PageBubbles pb, ReaderSettings settings) =>
       pb.panelsFor(rtl: _dir(settings) == 'rtl');
 
+  /// [_panelsOf] on the page's image: measured from the shown part's corner.
+  List<Rect> _panelsShown(int page, PageBubbles pb, ReaderSettings settings) {
+    final from = _shownPart(page, pb).topLeft;
+    return [for (final p in _panelsOf(pb, settings)) p.shift(-from)];
+  }
+
   /// Panel step k's box on the unmoved page, in screen coordinates.
   Rect? _panelRectOnScreen(int page, int k, Size viewport, ReaderSettings settings) {
     final pb = _bubbles[page];
     final display = _displayRectFor(page, viewport);
     if (pb == null || display == null || k < 1 || k > pb.panels.length) return null;
-    return panelOnScreen(display, Size(pb.width.toDouble(), pb.height.toDouble()), _panelsOf(pb, settings)[k - 1]);
+    return panelOnScreen(display, _shownPart(page, pb).size, _panelsShown(page, pb, settings)[k - 1]);
   }
 
   /// The steps for [page]: n + 1 for a page with n balloons (a chain of joined
@@ -1105,19 +1206,19 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         // each step scrolls the panel into view under its pop-out.
         final fit = _transformsFor(imageWidth, imageHeight, viewport, settings).first.entry(0, 0);
         if (LayoutBreakpoint.isTablet(context) && fit > 1.001 && !isSpread(imageWidth, imageHeight)) {
-          final px = Size(pb.width.toDouble(), pb.height.toDouble());
+          final px = _shownPart(page, pb).size;
           return bubbleScrollSteps(
             scale: fit,
             page: display,
             screen: viewport,
-            steps: [for (final p in _panelsOf(pb, settings)) (panelOnScreen(display, px, p), null)],
+            steps: [for (final p in _panelsShown(page, pb, settings)) (panelOnScreen(display, px, p), null)],
           );
         }
         return panelSteps(
           page: display,
-          pagePx: Size(pb.width.toDouble(), pb.height.toDouble()),
+          pagePx: _shownPart(page, pb).size,
           screen: viewport,
-          panels: _panelsOf(pb, settings),
+          panels: _panelsShown(page, pb, settings),
           popout: LayoutBreakpoint.isTablet(context),
         );
       }
@@ -1167,7 +1268,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// Where balloon step [group]'s crops and tail tip sit on the unmoved page.
   (Rect, Offset?)? _bubbleStepRect(int page, List<Bubble> group, Size viewport) {
     final pb = _bubbles[page];
-    final display = _displayRectFor(page, viewport);
+    final display = _wholePageRectFor(page, viewport);
     if (pb == null || display == null) return null;
     final s = display.width / pb.width;
     Offset onScreen(Offset p) => display.topLeft + p * s;
@@ -1221,7 +1322,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     ui.Image? image;
     try {
       try {
-        image = await _resolvePageImage(provider).timeout(const Duration(seconds: 10));
+        image = await _wholePageImage(provider).timeout(const Duration(seconds: 10));
       } catch (e) {
         debugPrint('bubbles: page $page image unavailable, using the stored mask: $e');
       }
@@ -1271,10 +1372,22 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         (_localPagesPath == null ? CachedNetworkImageProvider(ref.read(apiClientProvider).pageUrl(_comicId, page)) : null);
     if (provider == null) return null;
     try {
-      return await _resolvePageImage(provider).timeout(const Duration(seconds: 10));
+      return await _wholePageImage(provider).timeout(const Duration(seconds: 10));
     } catch (e) {
       debugPrint('panels: page $page image unavailable: $e');
       return null;
+    }
+  }
+
+  /// The page as it comes from the server or the disk, for what is stored per
+  /// whole page (panels, balloon cut-outs). Not left in the image cache beside
+  /// the cleaned one.
+  Future<ui.Image> _wholePageImage(ImageProvider shown) async {
+    if (shown is! CleanPageImage) return _resolvePageImage(shown);
+    try {
+      return await _resolvePageImage(shown.page);
+    } finally {
+      shown.page.evict().ignore();
     }
   }
 
@@ -1309,8 +1422,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// The page on screen. Reader state lags the PageView until the first
   /// post-frame goToPage, so prefer the controller, then initialPage.
   int get _shownPage => _pageController.hasClients
-      ? (_pageController.page?.round() ?? widget.initialPage)
-      : widget.initialPage;
+      ? (_pageController.page?.round() ?? _startPage)
+      : _startPage;
 
   /// Set when a settings change arrives while the page is zoomed; applied on unzoom.
   bool _bubbleStepsStale = false;
@@ -1369,7 +1482,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     if (!ref.read(proProvider) &&
         !zoomTrialCovers(ref.read(sharedPrefsProvider), _comicId)) {
-      showProSheet(context, reason: zoomTrialOver);
+      showProSheet(context,
+                  reason: zoomTrialOver, feature: ProFeature.zoom);
       return;
     }
     _saveSettings(
@@ -1430,13 +1544,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           : spreadRect ?? _displayRectFor(page, MediaQuery.sizeOf(context));
       if (display == null || !mounted) return;
       if (pb == null || pb.panels.isEmpty) return _clipHint('No panels detected on this page yet.');
-      final pagePx = Size(pb.width.toDouble(), pb.height.toDouble());
+      final part = _shownPart(page, pb);
+      final pagePx = part.size;
       final m = _transformController.value;
       final k = _panController.currentIndex;
       // A panel step clips its panel wherever the press lands: on the iPad it covers the page.
       final Rect? panel = spreadRect == null && _panelActive(page, settings) && k >= 1 && k <= pb.panels.length && !_offStep
-          ? _panelsOf(pb, settings)[k - 1]
-          : panelAt(pb.panels, (MatrixUtils.transformPoint(Matrix4.inverted(m), pos) - display.topLeft) /
+          ? _panelsShown(page, pb, settings)[k - 1]
+          : panelAt([for (final p in pb.panels) p.shift(-part.topLeft)], (MatrixUtils.transformPoint(Matrix4.inverted(m), pos) - display.topLeft) /
               (display.width / pagePx.width));
       if (panel == null) return _clipHint('No panel here. Tap inside a panel to clip it.');
       final outline = MatrixUtils.transformRect(m, panelOnScreen(display, pagePx, panel));
@@ -1460,7 +1575,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       ..showSnackBar(SnackBar(content: Text(text), duration: const Duration(seconds: 2)));
   }
 
-  /// [panel] (sidecar page pixels) cut from the decoded [image], as a PNG in the temp dir.
+  /// [panel] cut from the decoded [image] (both the page's shown part, [pagePx]
+  /// in the sidecar's pixels), as a PNG in the temp dir.
   Future<File> _panelPng(ui.Image image, Rect panel, Size pagePx, int page) async {
     final k = image.width / pagePx.width; // the decoded page can differ in size from the sidecar's
     final r = panel.intersect(Offset.zero & pagePx);
@@ -1511,9 +1627,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       for (final b in steps[k - 1])
         (src: masks?[b.label]?.pageRect ?? paddedBubbleRect(b, pb), mask: masks?[b.label]?.image),
     ];
+    // The image is the shown part of the page.
+    final from = _shownPart(page, pb).topLeft;
     return BubblePopOverlay(
       pageImage: provider,
-      parts: parts,
+      parts: [for (final p in parts) (src: p.src.shift(-from), mask: p.mask)],
       onScreen: MatrixUtils.transformRect(m, on),
       tail: tail == null ? null : MatrixUtils.transformPoint(m, tail),
       artCost: _artCost(page, m, parts.map((p) => p.src).reduce((a, b) => a.expandToInclude(b))),
@@ -1532,7 +1650,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (on == null) return null;
     return BubblePopOverlay(
       pageImage: provider,
-      parts: [(src: _panelsOf(pb, settings)[k - 1], mask: null)],
+      parts: [(src: _panelsShown(page, pb, settings)[k - 1], mask: null)],
       onScreen: MatrixUtils.transformRect(_panController.currentTransform, on),
       label: k,
       maxScale: 1.5,
@@ -1560,7 +1678,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// transform [m], not counting the balloon's own spot [own] (page px).
   double Function(Rect)? _artCost(int page, Matrix4 m, Rect own) {
     final art = _bubbleArt[page], pb = _bubbles[page];
-    final display = _displayRectFor(page, MediaQuery.sizeOf(context));
+    final display = _wholePageRectFor(page, MediaQuery.sizeOf(context));
     if (art == null || pb == null || display == null) return null;
     final s = display.width / pb.width;
     final toPage = Matrix4.tryInvert(
@@ -1812,7 +1930,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // Before the first report the provider's page is still its starting 0.
     final page = _initialPageApplied || _scrollReported
         ? readerState.currentPage
-        : widget.initialPage;
+        : _startPage;
     if (_spreadController == null) {
       _units = units;
       _spreadController = PageController(initialPage: _spreadIndex(units, page));
@@ -1854,11 +1972,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onTransformEnd: _onTransformEnd,
       allowPan: () => _userZoomed,
       onPageProvider: (p, provider) => _pageProviders[p] = provider,
+      cleanup: _cleanup(settings),
+      onPagePart: _onPagePart,
       onImageLoaded: (p, w, h) {
         CoverReveal.of(context)?.ready();
         _checkOnboarding();
-        if (_spreadSizes.containsKey(p)) return;
-        _spreadSizes[p] = Size(w.toDouble(), h.toDouble());
+        final size = Size(w.toDouble(), h.toDouble());
+        if (_spreadSizes[p] == size) return;
+        _spreadSizes[p] = size;
         // Only pairing from decoded sizes needs a rebuild.
         if (!useManifest) setState(() {});
       },
@@ -1881,7 +2002,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         hideChrome();
         // The end card (series context): finished, as in single pages.
         if (p == pageCount) {
-          _markCurrentCompletedAndFlushSession();
+          _onEndPage(pageCount);
           return;
         }
         _prefetcher?.onPageChanged(
@@ -2038,10 +2159,37 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     return (issue: null, index: -1, skipped: skipped);
   }
 
+  /// The Pro offer this issue's end page showed, if it did: the free issues of
+  /// guided zoom or page curl ended with it. Nothing else is asked then, not
+  /// even for a rating, which stays due for the next finished issue.
+  String? _endOffer;
+
+  /// What the end page offers. Used up only once that page is [onScreen].
+  String? _proOffer({required bool onScreen}) {
+    if (!isStore || ref.read(proProvider) || !lookOn(context)) return null;
+    if (_endOffer != null || _ratingAsked) return _endOffer;
+    final settings = ref.read(settingsProvider).value;
+    final prefs = ref.read(sharedPrefsProvider);
+    final offer = onScreen ? trialExitOffer : trialOfferDue;
+    final text = offer(prefs, _comicId,
+        zoomOn: (settings?.zoomMode ?? 'off') != 'off',
+        curlOn: settings?.pageAnimation == 'curl');
+    if (onScreen) _endOffer = text;
+    return text;
+  }
+
   WidgetBuilder? _buildEndCardBuilder(ReaderState state) {
     if (!state.hasSeriesContext) return null;
 
-    final issues = state.seriesIssues!;
+    final run = state.seriesIssues!;
+    final current = state.currentIssue;
+    // An arc's issues name their series, and all of them count there.
+    final issues = ref.read(countAnnualsProvider) || current?.seriesId != null
+        ? run
+        : [
+            for (final i in run)
+              if (!i.annual) i,
+          ];
     final baseReadCount = issues.where((i) {
       final cp = i.currentPage;
       final tp = i.totalPages;
@@ -2052,7 +2200,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // If the user is on the end card, count the current issue too.
     final pageCount = state.info?.pageCount ?? 0;
     final onEndCard = pageCount > 0 && state.currentPage == pageCount;
-    final readCount = onEndCard
+    final readCount = onEndCard && issues.contains(current)
         ? (baseReadCount + 1).clamp(0, issues.length)
         : baseReadCount;
 
@@ -2068,20 +2216,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final readable = _nextReadable(state);
     final rawNext = readable.issue;
     final skipped = readable.skipped;
-    final resolvedNext = rawNext == null
-        ? null
-        : SeriesIssue(
-            id: rawNext.id,
-            name: rawNext.name,
-            number: rawNext.number,
-            coverUrl: rawNext.coverUrl.isEmpty ||
-                    rawNext.coverUrl.startsWith('http')
-                ? rawNext.coverUrl
-                : '$baseUrl${rawNext.coverUrl}',
-            status: rawNext.status,
-            currentPage: rawNext.currentPage,
-            totalPages: rawNext.totalPages,
-          );
+    final resolvedNext = rawNext?.copyWith(
+        coverUrl: rawNext.coverUrl.isEmpty || rawNext.coverUrl.startsWith('http')
+            ? rawNext.coverUrl
+            : '$baseUrl${rawNext.coverUrl}');
 
     return buildEndCardPageBuilder(
       currentIssueTitle: currentTitle,
@@ -2092,13 +2230,18 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       nextIssue: resolvedNext,
       offlineNote: skipped == null
           ? null
-          : '${skipped.number != null && skipped.number!.isNotEmpty ? '#${skipped.number}' : skipped.name} isn\'t on this ${LayoutBreakpoint.deviceNoun}',
+          : '${skipped.isNumbered ? skipped.displayName : skipped.name} isn\'t on this ${LayoutBreakpoint.deviceNoun}',
       onNext: _advanceToNextIssue,
       onBackToSeries: _leaveFinished,
       onClose: _leaveFinished,
       comicId: state.comicId,
-      currentNumber: info?.number,
+      currentIssueName: current?.annual ?? false
+          ? current!.displayName
+          : (info?.number ?? '').isEmpty
+              ? null
+              : 'Issue #${info!.number}',
       onPick: _openPick,
+      proOffer: _proOffer(onScreen: onEndCard),
     );
   }
 
@@ -2118,10 +2261,35 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     )));
   }
 
-  /// Leaves a finished issue, then asks for a rating when due, or else
-  /// offers Pro once (never both on one exit): first when this was the last
-  /// free guided-zoom issue, then the free curl issue, else after the 3rd
-  /// finished issue.
+  /// The end page came up: the issue is finished. The one moment to ask for a
+  /// rating, when due: nobody is mid-page, and it comes before any button.
+  /// One ask per finished issue: a trial's Pro offer goes first, and the
+  /// rating then waits for the next issue.
+  Future<void> _onEndPage(int endPage) async {
+    // Not awaited: it ends with the server, which can be slow or away. The
+    // count the ask reads is written first, well within the wait below.
+    unawaited(_markCurrentCompletedAndFlushSession());
+    if (!isStore || _private || _ratingAsked) return;
+    // Let the page land and be seen first.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    // Turned back or already leaving: it stays due for the next issue.
+    if (!mounted || !(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    if (ref.read(readerProvider(_readerKey)).value?.currentPage != endPage) return;
+    if (_endOffer != null) return;
+    if (isStore && !ref.read(proProvider)) {
+      final settings = ref.read(settingsProvider).value;
+      final due = trialOfferDue(ref.read(sharedPrefsProvider), _comicId,
+          zoomOn: (settings?.zoomMode ?? 'off') != 'off',
+          curlOn: settings?.pageAnimation == 'curl');
+      if (due != null) return;
+    }
+    if (await ReviewPrompt.maybeAsk()) _ratingAsked = true;
+  }
+
+  /// Leaves a finished issue, then offers Pro once, unless the rating ask
+  /// showed on its end page: first when this was the last free guided-zoom
+  /// issue, then the free curl issue, else after the 3rd finished issue. In
+  /// look D the end page made the trials' offers itself ([_endOffer]).
   Future<void> _leaveFinished() async {
     await _markCurrentCompletedAndFlushSession();
     if (!mounted) return;
@@ -2132,7 +2300,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final zoomOn = (settings?.zoomMode ?? 'off') != 'off';
     final curlOn = settings?.pageAnimation == 'curl';
     nav.pop();
-    if (await ReviewPrompt.maybeAsk()) return;
+    if (_ratingAsked || _endOffer != null) return; // one ask for each issue
     final String reason;
     final trial = isStore && !pro
         ? trialExitOffer(prefs, _comicId, zoomOn: zoomOn, curlOn: curlOn)
@@ -2140,7 +2308,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (trial != null) {
       reason = trial;
     } else if (takeFinishOffer(prefs, pro: pro)) {
-      reason = "You've finished ${ReviewPrompt.finishedCount(prefs)} issues in $appName.";
+      reason = "You've finished ${ReviewPrompt.finishedCount(prefs)} comics in $appName. Here is what Pro adds.";
     } else {
       return;
     }
@@ -2152,33 +2320,42 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   Future<void> _markCurrentCompletedAndFlushSession() async {
-    if (_completionFlushed) return;
-    _completionFlushed = true;
+    // A private comic does this each time: going back from the end page keeps
+    // its place again, and there is nothing here to count twice.
+    if (_completionFlushed && !_private) return;
+    _completionFlushed = !_private;
     // Reached the end: drop the chip, the hold and any queued mid-issue save,
     // so nothing written after this can undo the completion.
     if (_jumpOrigin != null && mounted) setState(() => _jumpOrigin = null);
     ref.read(readerProvider(_readerKey).notifier)
         .releaseHold(cancelPendingSave: true);
+    // Finished privately is not finished: no mark, no queue moves on, nothing
+    // is counted. Only the place goes, so it opens at the start again.
+    if (_private) {
+      ref.read(privateReadingProvider.notifier).forgetPlace(_comicId);
+      return;
+    }
     final state = ref.read(readerProvider(_readerKey)).value;
     final pageCount = state?.info?.pageCount ?? 0;
     if (pageCount > 0) {
+      // Read before the first wait: the reader may close during it, and the
+      // rest must still be saved.
+      final sourceId = ref.read(activeSourceProvider).id;
+      final mirror = ref.read(mirrorDbProvider);
+      final syncQueue = ref.read(syncQueueProvider);
+      final client = ref.read(apiClientProvider);
       // Awaited: the rating check right after this reads the count.
-      await ReviewPrompt.recordFinish('${ref.read(activeSourceProvider).id}/$_comicId');
+      await ReviewPrompt.recordFinish('$sourceId/$_comicId');
       // Local-first: mark completed in the mirror so shelves update instantly
       // even if the network write fails.
-      await ref.read(mirrorDbProvider).saveProgressLocal(
+      await mirror.saveProgressLocal(
             comicId: _comicId,
             currentPage: pageCount,
             totalPages: pageCount,
           );
-      for (final q in await ref
-          .read(mirrorDbProvider)
-          .autoRemoveOnComplete(_comicId)) {
-        await ref
-            .read(syncQueueProvider)
-            ?.enqueue({'type': 'queue_upsert', 'payload': q.toSyncJson()});
+      for (final q in await mirror.autoRemoveOnComplete(_comicId)) {
+        await syncQueue?.enqueue({'type': 'queue_upsert', 'payload': q.toSyncJson()});
       }
-      final client = ref.read(apiClientProvider);
       try {
         // The cancelled debounce may have been carrying a fresh bookmark.
         await client.updateProgress(
@@ -2190,7 +2367,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       } catch (_) {
         // Offline (or PUT failed): queue the completion so the next sync push
         // delivers it — and so the sync pull won't revert the local row.
-        await ref.read(syncQueueProvider)?.enqueue({
+        await syncQueue?.enqueue({
           'type': 'progress',
           'payload': {
             'comic_id': _comicId,
@@ -2202,7 +2379,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     final currentPage =
-        _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+        _lastReaderStateCapture?.currentPage ?? _startPage;
     _sessionTracker.endSessionWithPage(currentPage);
   }
 
@@ -2216,9 +2393,6 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
     // Mark current comic as completed + flush session via the shared helper.
     await _markCurrentCompletedAndFlushSession();
-    // Readers who always tap Next never use Close: ask here too. The dialog
-    // is Apple's overlay and shows over the next issue as it opens.
-    unawaited(ReviewPrompt.maybeAsk());
 
     if (!mounted) return;
 
@@ -2237,6 +2411,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           currentIssueIndex: newIndex,
           seriesId: _seriesId,
           seriesName: _seriesName,
+          private: _private,
         ),
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
           opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOut),
@@ -2355,18 +2530,38 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
-  /// The reading direction in force: this series' own on the Mac, else the
-  /// global setting.
+  /// The reading direction in force: this series' own, else what the book
+  /// says, else the global setting.
   String _dir(ReaderSettings s) => _effective(s).readingDirection;
 
   /// [s] with this series' direction: what Aa shows, and the base for any
   /// edit passed to [_saveSettings] (only a direction pick changes it).
   ReaderSettings _effective(ReaderSettings s) =>
-      effectiveReaderSettings(s, _seriesId, ref.read(seriesDirectionProvider));
+      effectiveReaderSettings(s, _seriesId, ref.read(seriesDirectionProvider),
+          bookIsRtl: _bookIsRtl);
+
+  bool get _bookIsRtl =>
+      ref.read(readerProvider(_readerKey)).value?.info?.rightToLeft ?? false;
+
+  /// A right-to-left book makes its series one, so a downloaded issue opens
+  /// that way offline too. A direction picked in Aa stays.
+  void _rememberBookDirection() {
+    final sid = _seriesId;
+    if (!_bookIsRtl || sid == null || sid.isEmpty) return;
+    if (ref.read(seriesDirectionProvider).containsKey(sid)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ref.read(seriesDirectionProvider).containsKey(sid)) return;
+      ref.read(seriesDirectionProvider.notifier).set(sid, 'rtl');
+    });
+  }
 
   void _saveSettings(ReaderSettings next, ReaderSettings prev) {
     final sid = _seriesId;
-    if (isMac && sid != null && sid.isNotEmpty) {
+    if (sid != null &&
+        sid.isNotEmpty &&
+        (isMac ||
+            _bookIsRtl ||
+            ref.read(seriesDirectionProvider).containsKey(sid))) {
       // Aa shows the effective settings; its direction is this series' only,
       // so the global value is saved as it was.
       // One baseline for both hosts: the current global settings.
@@ -2418,16 +2613,24 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   /// Series name + issue number, e.g. "Batman #80".
-  String _topBarTitle(ComicInfo? info) {
-    final name = _seriesName ?? info?.series ?? info?.title ?? '';
-    final issue = _topBarIssue(info);
-    return issue.isEmpty ? name : '$name $issue';
+  String _topBarTitle(ReaderState? state) {
+    final info = state?.info;
+    final current = state?.currentIssue;
+    if (current != null && current.annual && _seriesName != null) {
+      return current.nameIn(_seriesName!);
+    }
+    return issueTitle(
+        _seriesName ?? info?.series ?? info?.title ?? '', info?.number,
+        fileName: state?.comicPath ?? '');
   }
 
-  /// The part of [_topBarTitle] that is never cut: "#80".
-  String _topBarIssue(ComicInfo? info) {
-    final number = info?.number ?? '';
-    return number.isEmpty ? '' : '#$number';
+  /// The part of [_topBarTitle] after the series' name, which is never cut:
+  /// "#80", "Annual 2".
+  String _topBarIssue(ReaderState? state) {
+    final name =
+        _seriesName ?? state?.info?.series ?? state?.info?.title ?? '';
+    final title = _topBarTitle(state);
+    return title.startsWith(name) ? title.substring(name.length).trim() : '';
   }
 
   /// The issue's own title when it has one, else the current chapter's.
@@ -2479,7 +2682,21 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     await ref.read(readerProvider(_readerKey).notifier).saveProgressNow();
-    if (mounted) Navigator.of(context).pop();
+    if (!mounted) return;
+    // No series around it means no end page: leaving from the last page is
+    // the only sign it's finished, so it counts and asks here.
+    final state = ref.read(readerProvider(_readerKey)).value;
+    final pageCount = state?.info?.pageCount ?? 0;
+    final finished = !_private &&
+        state != null &&
+        !state.hasSeriesContext &&
+        pageCount > 0 &&
+        state.currentPage == pageCount - 1;
+    final issueKey = '${ref.read(activeSourceProvider).id}/$_comicId';
+    Navigator.of(context).pop();
+    if (!finished) return;
+    await ReviewPrompt.recordFinish(issueKey);
+    await ReviewPrompt.maybeAsk();
   }
 
 
@@ -2504,6 +2721,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onFixBalloons:
           fixPage == null ? null : () => _fixPage(fixPage, LabelMode.balloons),
       onCredits: _showCredits,
+      onPrivate: canReadPrivately ? _turnPrivate : null,
+      private: _private,
       sheetTitle: sheetTitle,
       sheetIssue: sheetIssue,
       // The bar shows the moon only while the timer runs.
@@ -2514,13 +2733,35 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     );
   }
 
+  /// Private reading on or off, from here on in this comic.
+  Future<void> _turnPrivate() async {
+    if (!_private && !requirePro(context, ref,
+                reason: privateReadingIsPro, feature: ProFeature.private)) {
+      return;
+    }
+    final on = !_private;
+    final page = _lastReaderStateCapture?.currentPage ?? _startPage;
+    setState(() => _private = on);
+    _privateComics.onScreen.value += on ? 1 : -1;
+    // This sitting so far goes unrecorded too; going back starts a new one.
+    _sessionTracker.private = on;
+    on
+        ? unawaited(_sessionTracker.takeBack())
+        : _sessionTracker.resume(page);
+    _clipHint(on
+        ? 'Reading privately. Only your place is kept, on this '
+            '${LayoutBreakpoint.deviceNoun}.'
+        : 'Saving your progress again');
+    await ref.read(readerProvider(_readerKey).notifier).setPrivate(on);
+  }
+
   void _showMoreMenu() {
     setState(() => _moreOpen = true);
     final sheet = lookOn(context) && !_hasRail;
-    final info = ref.read(readerProvider(_readerKey)).value?.info;
+    final state = ref.read(readerProvider(_readerKey)).value;
     final menu = _moreMenu(
-        sheetTitle: sheet ? _topBarTitle(info) : null,
-        sheetIssue: _topBarIssue(info));
+        sheetTitle: sheet ? _topBarTitle(state) : null,
+        sheetIssue: _topBarIssue(state));
     // Look D's list grows out of the bar beside it.
     final from = !lookOn(context) || lookStill(context)
         ? Offset.zero
@@ -2675,7 +2916,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // The series page covers the reader: show the status bar, stop counting
     // reading time and release the wakelock until it pops. The sleep
     // deadline keeps running.
-    final page = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+    final page = _lastReaderStateCapture?.currentPage ?? _startPage;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _sessionTracker.pause(page);
     _screenController.setKeepScreenOn(false);
@@ -2697,7 +2938,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (!mounted || result == SeriesDetailScreen.replacedResult) return;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
     _sessionTracker.resume(
-        _lastReaderStateCapture?.currentPage ?? widget.initialPage);
+        _lastReaderStateCapture?.currentPage ?? _startPage);
     // Back to reading: restore per the setting whether or not the timer
     // fired meanwhile, and show a warning that came due on the series page.
     _restoreWakelock();
@@ -2759,7 +3000,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     hideChrome();
     await ref.read(readerProvider(_readerKey).notifier).saveProgressNow();
     if (!mounted) return;
-    final page = _lastReaderStateCapture?.currentPage ?? widget.initialPage;
+    final page = _lastReaderStateCapture?.currentPage ?? _startPage;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     _sessionTracker.pause(page);
     _screenController.setKeepScreenOn(false);
@@ -2769,7 +3010,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (!mounted) return;
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersive);
     _sessionTracker.resume(
-        _lastReaderStateCapture?.currentPage ?? widget.initialPage);
+        _lastReaderStateCapture?.currentPage ?? _startPage);
     _restoreWakelock();
     _showWarningIfInLead();
   }
@@ -2799,7 +3040,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // not unmount the PageView, or the remount lands on the provider's page.
     if ((settingsAsync.isLoading && !settingsAsync.hasValue) ||
         (readerAsync.isLoading && !readerAsync.hasValue)) {
-      final fetching = isOpdsFileComic(_comicId) && _localPagesPath == null;
+      final fetching = _localPagesPath == null &&
+          (ref.watch(isCloudSourceProvider)
+              ? isCloudWholeFile(_comicId)
+              : isOpdsFileComic(_comicId));
       if (fetching) CoverReveal.of(context)?.ready();
       return Scaffold(
         backgroundColor: Colors.black,
@@ -2839,7 +3083,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           // Its file just landed: read the pages from it, never the network.
           if (pageCount > 0 &&
               _localPagesPath == null &&
-              isOpdsFileComic(_comicId)) {
+              readerState.fromFile) {
             if (!_relookedForPages) {
               _relookedForPages = true;
               _checkLocalDownload();
@@ -2961,6 +3205,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     _lastReaderStateCapture = readerState;
+    _rememberBookDirection();
 
     final isRtl = _dir(settings) == 'rtl';
 
@@ -3016,10 +3261,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         // jumping controller to provider's default (0)
         if (!_initialPageApplied) {
           _initialPageApplied = true;
-          if (widget.initialPage > 0 &&
-              current == widget.initialPage &&
+          if (_startPage > 0 &&
+              current == _startPage &&
               !_scrollReported) {
-            ref.read(readerProvider(_readerKey).notifier).goToPage(widget.initialPage);
+            ref.read(readerProvider(_readerKey).notifier).goToPage(_startPage);
             return;
           }
         }
@@ -3055,6 +3300,28 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       pageUrlBuilder: (p) => client.pageUrl(_comicId, p),
       headersFor: (url) => imageHeadersFor(source, url),
     );
+    final cleanup = _cleanup(settings);
+    _prefetcher!.shownAs = cleanup == null
+        ? null
+        : (p, image) {
+            ImageProvider page(int p, ImageProvider image) {
+              final dir = _localPagesPath;
+              final file = dir == null ? null : localPageFile(dir, p);
+              return file == null ? image : FileImage(file);
+            }
+
+            final unit = _spreadController == null || _units.isEmpty
+                ? const <int>[]
+                : _units[unitOf(_units, p)];
+            final mate = unit.where((q) => q != p).firstOrNull;
+            return CleanPageImage(
+              page(p, image),
+              cleanup,
+              mate: mate == null
+                  ? null
+                  : page(mate, _prefetcher!.pageImage(mate)),
+            );
+          };
 
     final jumpChip = _buildJumpChip();
     final isTablet = LayoutBreakpoint.isTablet(context);
@@ -3064,9 +3331,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       rail: rail,
       railOnLeft: railOnLeft,
       entrance: _overlayAnim,
-      title: _topBarTitle(readerState.info),
-      issue: _topBarIssue(readerState.info),
+      title: _topBarTitle(readerState),
+      issue: _topBarIssue(readerState),
       subtitleLead: _topBarLead(readerState),
+      private: _private,
       pagesLeft: (pageCount - readerState.currentPage - 1)
           .clamp(0, pageCount),
       accent: accent,
@@ -3129,11 +3397,13 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               // still at 0, so use the page the reader was opened at.
               initialPage: _initialPageApplied || _scrollReported
                   ? readerState.currentPage
-                  : widget.initialPage,
+                  : _startPage,
               pageAspect: _knownPageAspect(readerState.currentPage),
+              cleanup: cleanup,
               onPageChanged: (page) {
                 _scrollReported = true;
                 ref.read(readerProvider(_readerKey).notifier).goToPage(page);
+                if (pageCount > 0 && page == pageCount) _onEndPage(pageCount);
               },
             ),
           )
@@ -3160,9 +3430,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             onPageChanged: (page) {
               ref.read(readerProvider(_readerKey).notifier).goToPage(page);
               _countTurn(page);
-              if (pageCount > 0 && page == pageCount) {
-                _markCurrentCompletedAndFlushSession();
-              }
+              if (pageCount > 0 && page == pageCount) _onEndPage(pageCount);
               if (!_placing) hideChrome();
               _panController.reset();
               _evictBubbleMasks(page);
@@ -3191,6 +3459,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             },
             prefetcher: _prefetcher,
             onImageLoaded: _onImageLoaded,
+            cleanup: cleanup,
+            onPagePart: _onPagePart,
             onPageProvider: (page, provider) {
               _pageProviders[page] = provider;
               // Called during build: start the cut-outs once the frame is done.
@@ -3282,9 +3552,24 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             offStep: () => _userZoomed,
             onShowChrome: showChrome,
             onHideChrome: hideChrome,
+            onIdleTap: () => _onIdleTap(settings),
             onDoubleTap: _handleDoubleTap,
             onLongPress: (pos) => _handleLongPress(settings, pos),
             onTwoFingerTap: _onTwoFingerTap,
+            page: readerState.currentPage,
+            pageCount: readerState.info!.pageCount,
+            onStep: (delta) {
+              if (settings.readingMode == 'scroll') {
+                // Nothing to step through here: go to the page itself.
+                final to = readerState.currentPage + delta;
+                if (to >= 0 && to < readerState.info!.pageCount) {
+                  _jumpToPage(to);
+                }
+              } else {
+                // The whole page, past any zoom steps left in it.
+                _turnPage(delta, settings);
+              }
+            },
           ),
 
         // "Clip a panel" armed: this layer takes the next tap whole, so it
@@ -3497,8 +3782,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             width: math.min(360, MediaQuery.sizeOf(context).width - 24),
             child: ReaderAaPanel(
               comicId: _comicId,
-              settings: effectiveReaderSettings(
-                  settings, _seriesId, ref.read(seriesDirectionProvider)),
+              settings: _effective(settings),
               onChanged: (next) => _saveSettings(next, settings),
             ),
           ),
@@ -3596,7 +3880,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       hasNextIssue: _nextReadable(readerState).issue != null,
       readingMode: settings.readingMode,
     );
-    ref.read(remoteSessionProvider).publishState(snapshot);
+    // The server passes it on to the remote: a private comic stays here.
+    if (!_private) ref.read(remoteSessionProvider).publishState(snapshot);
 
     return isMac ? _macKeys(wrapped) : wrapped;
   }

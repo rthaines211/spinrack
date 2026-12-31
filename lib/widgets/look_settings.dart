@@ -10,12 +10,15 @@ import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/download_item.dart';
 import '../models/server_source.dart';
+import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/download_provider.dart';
 import '../providers/free_shelf_provider.dart';
 import '../providers/grid_density_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/new_look_provider.dart';
+import '../providers/private_reading_provider.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
@@ -27,6 +30,7 @@ import '../screens/arcs_screen.dart';
 import '../screens/downloads_screen.dart';
 import '../screens/free_shelf_screen.dart';
 import '../screens/label_screen.dart';
+import '../screens/locked_series_screen.dart';
 import '../screens/log_viewer_screen.dart';
 import '../screens/queues_screen.dart';
 import '../screens/remote_screen.dart';
@@ -34,6 +38,10 @@ import '../screens/rename_templates_screen.dart';
 import '../screens/servers_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/stats_screen.dart';
+import '../services/widgets/widget_links.dart' show widgetsArePro;
+import '../services/widgets/widget_store.dart' show hasWidgets;
+import '../services/device_lock.dart';
+import '../services/review_prompt.dart';
 import 'focus_tap.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
@@ -44,6 +52,7 @@ import 'look_theme.dart';
 import 'privacy_sheet.dart';
 import 'pro_sheet.dart';
 import 'reader_settings_form.dart' show sleepSettingsRows;
+import 'series_lock.dart';
 import 'spinrack_mark.dart';
 import 'this_week_card.dart';
 
@@ -91,12 +100,11 @@ class LookMorePage extends ConsumerWidget {
     final online = ref.watch(connectivityProvider);
     final gutter = ref.watch(gutterFeaturesProvider);
     final week = ref.watch(readTabProvider.select((d) => d.value?.stats));
-    final downloads = ref.watch(downloadStateProvider).value;
-    final waiting = downloads?.queue.length ?? 0;
-    final here = downloads?.completed
-            .where((i) => i.status == DownloadStatus.completed)
-            .length ??
-        0;
+    final downloads = ref.watch(shownDownloadsProvider).state;
+    final waiting = downloads.queue.length;
+    final here = downloads.completed
+        .where((i) => i.status == DownloadStatus.completed)
+        .length;
     final queues = ref.watch(queuesProvider).value?.length ?? 0;
     final server = ref.watch(activeSourceProvider);
     final s = context.scheme;
@@ -147,7 +155,9 @@ class LookMorePage extends ConsumerWidget {
           icon: signedOut ? Icons.lock_outline_rounded : Icons.dns_rounded,
           // The fix for a refused login is a new one, on the next page.
           subtitle: signedOut
-              ? 'Signed out: wrong password'
+              ? server.type.isCloud
+                  ? 'Signed out: sign in again'
+                  : 'Signed out: wrong password'
               : [
                   server.type == SourceType.local
                       ? 'On this ${LayoutBreakpoint.deviceNoun}'
@@ -270,6 +280,12 @@ class LookSettingsPage extends ConsumerWidget {
               value: false,
               onChanged: ref.read(newLookProvider.notifier).useOldLook),
       ]),
+      LookGroup('Library', children: [
+        LookSwitchRow('Count annuals',
+            subtitle: 'A series is finished once its annuals are read too',
+            value: ref.watch(countAnnualsProvider),
+            onChanged: ref.read(countAnnualsProvider.notifier).set),
+      ]),
       // Hidden until the reader's settings load, so that a save can't write
       // defaults over the rest of them.
       if (reader != null)
@@ -335,12 +351,29 @@ class LookSettingsPage extends ConsumerWidget {
               onTap: () =>
                   _push(context, const LogViewerScreen(), '/log-viewer')),
         ]),
+      if (canReadPrivately)
+        const LookGroup('Privacy', children: [PrivacyRows()]),
+      if (hasWidgets)
+        LookGroup('Widgets', children: [
+          LookRow('Home and Lock Screen widgets',
+              subtitle: 'Your comic, your week, your streak and what is new',
+              trailing:
+                  ref.watch(proProvider) ? const _Next() : const ProTag(),
+              onTap: () => ref.read(proProvider)
+                  ? showLookSheet<void>(context, (_) => const _WidgetsSheet())
+                  : showProSheet(context,
+                      reason: widgetsArePro, feature: ProFeature.widgets)),
+        ]),
       LookGroup('About', children: [
         if (isStore)
           LookRow('SpinRack Pro',
               trailing: _Next(ref.watch(proProvider) ? 'Unlocked' : null),
               onTap: () => showProSheet(context)),
-        LookRow('Privacy',
+        if (isStore && !isMac && !isAndroid)
+          LookRow('Rate SpinRack',
+              trailing: const _Next(),
+              onTap: () => ReviewPrompt.openReviewPage().ignore()),
+        LookRow('Privacy policy',
             trailing: const _Next(),
             onTap: () => showLookSheet<void>(
                 context, (_) => const LookPrivacySheet())),
@@ -378,6 +411,87 @@ class LookSettingsPage extends ConsumerWidget {
           ],
         );
       }),
+    );
+  }
+}
+
+/// How to put a widget on the Home Screen or the Lock Screen: iOS lets only
+/// the person do it.
+class _WidgetsSheet extends StatelessWidget {
+  const _WidgetsSheet();
+
+  @override
+  Widget build(BuildContext context) => LookSheet(
+        title: 'Add a widget',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final (where, how) in const [
+              (
+                'Home Screen',
+                'Touch and hold an empty spot, tap Edit, then Add Widget '
+                    '(on iOS 17, tap the + instead). Search for SpinRack.'
+              ),
+              (
+                'Lock Screen',
+                'Touch and hold it, tap Customize, pick the Lock Screen, '
+                    'then tap the space for widgets.'
+              ),
+            ])
+              LookRow(where, subtitle: how, onTap: null),
+          ],
+        ),
+      );
+}
+
+/// Locked series and private reading, in Settings of either look.
+class PrivacyRows extends ConsumerWidget {
+  const PrivacyRows({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final locked = ref.watch(lockedCountProvider);
+    final reading = ref.watch(privateReadingProvider);
+    final name = ref.watch(unlockNameProvider).value ?? 'Face ID';
+    final kept = reading.places.length;
+    final opds = ref.watch(activeSourceProvider).type == SourceType.opds;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (canLockSeries)
+          LookRow('Locked series',
+              subtitle: 'Hidden until you unlock them with $name',
+              trailing: locked == 0 && !ref.watch(proProvider)
+                  ? const ProTag()
+                  : _Next(locked == 0 ? null : '$locked'),
+              onTap: () => _push(
+                  context, const LockedSeriesScreen(), '/locked-series')),
+        LookSwitchRow('Read everything privately',
+            subtitle: 'No history, no stats, not on Read, and your server '
+                "isn't told. Your place stays on this "
+                '${LayoutBreakpoint.deviceNoun}.'
+                '${opds ? ' A Kavita catalog still counts the pages it '
+                    'sends.' : ''}',
+            tag: reading.always ? null : const ProTag(),
+            value: reading.always, onChanged: (on) {
+          if (on && !requirePro(context, ref,
+                reason: privateReadingIsPro, feature: ProFeature.private)) {
+            return;
+          }
+          ref.read(privateReadingProvider.notifier).setAlways(on);
+        }),
+        if (kept > 0)
+          LookRow('Forget private places',
+              subtitle: '$kept ${kept == 1 ? 'comic' : 'comics'} left part '
+                  'way', onTap: () async {
+            final ok = await confirmLook(context,
+                title: 'Forget them?',
+                body: 'The comics you left part way in private reading open '
+                    'at the start again.',
+                action: 'Forget private places');
+            if (ok) ref.read(privateReadingProvider.notifier).forgetAll();
+          }),
+      ],
     );
   }
 }

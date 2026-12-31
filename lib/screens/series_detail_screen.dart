@@ -4,10 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../widgets/series_detail_panel.dart';
 
-class SeriesDetailScreen extends ConsumerWidget {
+class SeriesDetailScreen extends ConsumerStatefulWidget {
   final String seriesId;
 
   /// Opened over a reader (Issue details): opening an issue replaces that
@@ -21,12 +22,33 @@ class SeriesDetailScreen extends ConsumerWidget {
       {super.key, required this.seriesId, this.fromReader = false});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SeriesDetailScreen> createState() => _SeriesDetailScreenState();
+}
+
+class _SeriesDetailScreenState extends ConsumerState<SeriesDetailScreen> {
+  late final LockedPlaces _places;
+
+  @override
+  void initState() {
+    super.initState();
+    _places = ref.read(lockedPlacesProvider)..enter(this, () => widget.seriesId);
+  }
+
+  @override
+  void dispose() {
+    _places.leave(this);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     return Scaffold(
       backgroundColor: context.scheme.bg,
       body: SeriesDetailPanel(
-          seriesId: seriesId, accent: accent, fromReader: fromReader),
+          seriesId: widget.seriesId,
+          accent: accent,
+          fromReader: widget.fromReader),
     );
   }
 }

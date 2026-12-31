@@ -7,10 +7,13 @@ import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
+import '../services/device_lock.dart';
+import '../services/widgets/widget_store.dart' show hasWidgets;
 import 'guided_zoom_preview.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
 import 'look_wall.dart';
+import 'pro_sheet.dart' show ProFeature;
 
 /// A page that starts with a wall of covers: over [child] on a phone and an
 /// upright iPad, with the cut between them; beside it on an iPad on its side.
@@ -115,41 +118,83 @@ class LookWallPage extends ConsumerWidget {
 /// closes it once Pro is unlocked.
 class LookProPage extends ConsumerWidget {
   final String? reason;
+  final ProFeature? feature;
   final Future<ProductDetails?> product;
   final VoidCallback onBuy, onRestore;
   const LookProPage(
       {super.key,
       this.reason,
+      this.feature,
       required this.product,
       required this.onBuy,
       required this.onRestore});
 
-  static List<(IconData, String, String)> get _features => [
-        (
-          Icons.center_focus_strong_outlined,
-          'Guided zoom',
-          onDevicePanels
-              ? 'Tap through a page, panel by panel'
-              : 'Spreads in halves, and panels on LCS',
+  /// The rows, with what the person was after first. [unlock] is what opens
+  /// this device: "Face ID", "Touch ID" or "your passcode".
+  List<(IconData, String, String)> _rows(String unlock) {
+    final rows = {
+      ProFeature.zoom: (
+        Icons.center_focus_strong_outlined,
+        'Guided zoom',
+        onDevicePanels
+            ? 'Every comic, one panel at a time'
+            : 'Spreads in halves, and panels on LCS',
+      ),
+      if (canLockSeries) ...{
+        ProFeature.locks: (
+          Icons.lock_rounded,
+          unlock.endsWith('ID') ? '$unlock locks' : 'Passcode locks',
+          'Hide any series until you unlock it',
         ),
-        (
-          Icons.download_rounded,
-          'Download all you like',
-          '$freeDownloads are free',
+        ProFeature.private: (
+          Icons.visibility_off_rounded,
+          'Private reading',
+          'No history and no stats',
         ),
-        (Icons.menu_book_rounded, 'Page curl', 'Pages turn like paper'),
-        (
-          Icons.bar_chart_rounded,
-          'Your week as a comic page',
-          'And your reading history',
+      },
+      if (hasWidgets)
+        ProFeature.widgets: (
+          Icons.widgets_rounded,
+          'Five widgets',
+          'For your Home and Lock Screen',
         ),
-        (Icons.dns_rounded, 'More than one server', "Home, work, a friend's"),
-      ];
+      ProFeature.downloads: (
+        Icons.download_rounded,
+        'Unlimited downloads',
+        'Take your server comics offline',
+      ),
+      ProFeature.stats: (
+        Icons.bar_chart_rounded,
+        'Your week as a comic page',
+        'With streaks, hours and history',
+      ),
+      ProFeature.curl: (
+        Icons.menu_book_rounded,
+        'Page curl',
+        'Pages turn like paper',
+      ),
+      ProFeature.servers: (
+        Icons.dns_rounded,
+        'More than one server',
+        "Home, work, a friend's",
+      ),
+    };
+    return [?rows.remove(feature), ...rows.values];
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = context.scheme;
     final pro = ref.watch(proProvider);
+    final unlock = ref.watch(unlockNameProvider).value ?? 'Face ID';
+    // The one that people can't picture from its name: first when it is what
+    // they came for, or when they came for nothing in particular.
+    final zoomFirst = feature == null || feature == ProFeature.zoom;
+    final zoom = !onDevicePanels
+        ? null
+        : FittedBox(
+            fit: BoxFit.scaleDown,
+            child: GuidedZoomPreview(accent: ref.watch(highlightProvider)));
     return LookWallPage(
       onClose: () => Navigator.of(context).pop(),
       footer: Column(
@@ -186,6 +231,16 @@ class LookProPage extends ConsumerWidget {
               );
             },
           ),
+          if (!pro)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text('Pay once. No subscription, ever.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w500,
+                      color: s.tx)),
+            ),
           Wrap(
             alignment: WrapAlignment.center,
             children: [
@@ -204,26 +259,20 @@ class LookProPage extends ConsumerWidget {
           const SizedBox(height: 3),
           Text(
               reason ??
-                  'Pay once, keep it on every ${isAndroid ? 'phone and tablet' : 'iPhone and iPad'}.',
+                  'More ways to read, on every ${isAndroid ? 'phone and tablet' : 'iPhone and iPad'} you own.',
               style: TextStyle(
                   fontSize: 16.5,
                   height: 1.35,
                   fontWeight: FontWeight.w500,
                   color: reason == null ? s.t2 : s.tx)),
           const SizedBox(height: 12),
+          if (zoom != null && zoomFirst) ...[zoom, const SizedBox(height: 12)],
           const LookRule(),
-          for (final (icon, title, line) in _features)
+          for (final (icon, title, line) in _rows(unlock))
             LookRow(title, icon: icon, subtitle: line, onTap: null),
           const SizedBox(height: 12),
-          // The one that people can't picture from its name.
-          if (onDevicePanels) ...[
-            FittedBox(
-                fit: BoxFit.scaleDown,
-                child: GuidedZoomPreview(
-                    accent: ref.watch(highlightProvider))),
-            const SizedBox(height: 12),
-          ],
-          Text('One purchase, every future version. No subscription.',
+          if (zoom != null && !zoomFirst) ...[zoom, const SizedBox(height: 12)],
+          Text('One purchase covers every future version.',
               style: TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
         ],
       ),

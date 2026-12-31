@@ -11,6 +11,7 @@ Future<void> _pumpOverlay(
   bool Function()? chromeVisible,
   bool scrollMode = false,
   bool offStep = false,
+  int page = 4,
 }) async {
   await tester.pumpWidget(MaterialApp(
     home: Scaffold(
@@ -27,6 +28,9 @@ Future<void> _pumpOverlay(
           onShowChrome: () => log('show'),
           onHideChrome: () => log('hide'),
           onDoubleTap: (_) => log('double'),
+          page: page,
+          pageCount: 10,
+          onStep: (d) => log('step $d'),
         ),
       ),
     ),
@@ -34,6 +38,33 @@ Future<void> _pumpOverlay(
 }
 
 void main() {
+  testWidgets('VoiceOver: the page shows the controls and turns', (tester) async {
+    final events = <String>[];
+    var visible = false;
+    await _pumpOverlay(tester, 'standard',
+        log: events.add, chromeVisible: () => visible);
+    final page = find.semantics.byLabel('Comic page');
+    expect(
+        tester.getSemantics(find.bySemanticsLabel('Comic page')),
+        isSemantics(
+            value: 'Page 5 of 10',
+            increasedValue: 'Page 6 of 10',
+            decreasedValue: 'Page 4 of 10',
+            hint: 'Double tap to show the controls',
+            hasTapAction: true,
+            hasIncreaseAction: true,
+            hasDecreaseAction: true));
+    tester.semantics.tap(page);
+    visible = true;
+    tester.semantics.tap(page);
+    tester.semantics.increase(page);
+    tester.semantics.decrease(page);
+    expect(events, ['show', 'hide', 'step 1', 'step -1']);
+    await _pumpOverlay(tester, 'standard', log: events.add, page: 9);
+    expect(tester.getSemantics(find.bySemanticsLabel('Comic page')),
+        isSemantics(increasedValue: 'End of the comic'));
+  });
+
   testWidgets('standard: left third taps fire onLeft', (tester) async {
     final events = <String>[];
     await _pumpOverlay(tester, 'standard', log: events.add);

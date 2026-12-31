@@ -17,6 +17,7 @@ import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
+import '../widgets/match_key_form.dart' show comicVineKeyUrl;
 
 enum MacFirstRunStep { folders, scan, ipad, metadata }
 
@@ -425,7 +426,9 @@ class _MetadataStepState extends ConsumerState<_MetadataStep> {
       }
       return;
     }
-    if (mounted) await _finish();
+    if (!mounted) return;
+    ref.invalidate(macHasKeyProvider);
+    await _finish();
   }
 
   @override
@@ -435,8 +438,8 @@ class _MetadataStepState extends ConsumerState<_MetadataStep> {
       children: [
         const FirstRunHeading(
           'Metadata (optional)',
-          'A free ComicVine API key fills in series details like publisher, '
-              'years and creators.',
+          'With a free ComicVine API key, LCS looks up what your series are '
+              'and fills in publisher, years and creators.',
         ),
         Row(children: [
           Expanded(
@@ -450,7 +453,7 @@ class _MetadataStepState extends ConsumerState<_MetadataStep> {
           TextButton(
             onPressed: () => ref
                 .read(macServerClientProvider)
-                .openUrl('https://comicvine.gamespot.com/api/'),
+                .openUrl(comicVineKeyUrl),
             child: const Text('Get a key'),
           ),
         ]),

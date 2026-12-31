@@ -12,6 +12,11 @@ import '../config/source_urls.dart';
 import '../config/string_utils.dart';
 import '../models/server_source.dart';
 import '../services/download_manager.dart';
+import '../services/cloud/cloud_client.dart';
+import '../services/cloud/cloud_drive.dart';
+import '../services/cloud/clouds.dart';
+import '../services/cloud/remote_zip.dart' show NotRemoteZip;
+import '../services/local_pages.dart';
 import '../services/opds_client.dart' show isOpdsFileComic;
 import 'download_provider.dart' show downloadManagerProvider;
 import '../services/api_client.dart';
@@ -24,6 +29,7 @@ import 'source_provider.dart';
 import '../services/mirror/mirror_database.dart';
 import '../services/sync_queue.dart';
 import 'app_breadcrumbs.dart';
+import 'private_reading_provider.dart';
 
 String? _seriesIdFromComicId(String comicId) {
   try {
@@ -48,6 +54,10 @@ class ReaderState {
   final int? currentIssueIndex;
   final bool isOnLastPage;
 
+  /// Its pages are on the device, because its file had to be fetched whole:
+  /// the network has no pages of it.
+  final bool fromFile;
+
   const ReaderState({
     required this.comicId,
     required this.comicPath,
@@ -58,7 +68,13 @@ class ReaderState {
     this.seriesIssues,
     this.currentIssueIndex,
     this.isOnLastPage = false,
+    this.fromFile = false,
   });
+
+  SeriesIssue? get currentIssue {
+    final i = currentIssueIndex ?? -1;
+    return i < 0 || i >= (seriesIssues?.length ?? 0) ? null : seriesIssues![i];
+  }
 
   SeriesIssue? get nextIssue {
     if (seriesIssues == null || currentIssueIndex == null) return null;
@@ -91,6 +107,7 @@ class ReaderState {
       seriesIssues: seriesIssues ?? this.seriesIssues,
       currentIssueIndex: currentIssueIndex ?? this.currentIssueIndex,
       isOnLastPage: isOnLastPage ?? this.isOnLastPage,
+      fromFile: fromFile,
     );
   }
 }
@@ -116,8 +133,16 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
   // dispose-flush actually save instead of silently throwing.
   late MirrorDatabase _mirrorDb;
   late AppBreadcrumbsNotifier _breadcrumbs;
+  late PrivateReadingNotifier _privacy;
   Timer? _saveTimer;
   ({String comicId, int currentPage, int totalPages})? _pendingSave;
+
+  /// Where this comic stood before it was opened: what going private puts back.
+  ({int currentPage, int totalPages, String updatedAt})? _before;
+  bool _knowsBefore = false;
+
+  /// The saves under way.
+  Future<void> _saving = Future.value();
 
   /// While set, progress saves write this page instead of the current one:
   /// an undoable jump isn't "where I'm reading" until the reader reads on.
@@ -142,6 +167,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     _syncQueue = ref.read(syncQueueProvider);
     _mirrorDb = ref.read(mirrorDbProvider);
     _breadcrumbs = ref.read(appBreadcrumbsProvider.notifier);
+    _privacy = ref.read(privateReadingProvider.notifier);
     // read, not watch: only the initial info fetch needs it, and a flip
     // mid-read rebuilt the notifier at page 0, then saved page 0 as progress.
     final isOnline = ref.read(connectivityProvider);
@@ -163,14 +189,61 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       }
     });
 
-    // A catalog that serves whole files, not pages (Calibre-Web,
-    // BookOrbit): get the file first, then read it from the device like a
-    // download. Free, unlike a download: it's the only way to read these,
-    // and the copy goes when the reader closes (DownloadManager).
-    final source = isOpdsFileComic(comicId) ? ref.read(activeSourceProvider) : null;
-    final fileComic = source?.type == SourceType.opds;
+    // Once: when this is built again, the row is this sitting's own.
+    if (!_knowsBefore) {
+      if (await _mirrorDb.progressForComic(comicId) case final row?) {
+        _before = (
+          currentPage: row.currentPage,
+          totalPages: row.totalPages,
+          updatedAt: row.updatedAt
+        );
+      }
+      _knowsBefore = true;
+    }
+
+    late final source = ref.read(activeSourceProvider);
+
+    // A catalog that serves whole files, not pages (Calibre-Web, BookOrbit),
+    // and a cloud's CBR, PDF or ePUB: get the file first, then read it from the
+    // device like a download. Free, unlike a download: it's the only way to
+    // read these, and the copy goes when the reader closes (DownloadManager).
+    final cloud = _client is CloudClient;
+    var fileComic = cloud
+        ? isCloudWholeFile(comicId)
+        : isOpdsFileComic(comicId) && source.type == SourceType.opds;
+
+    ComicInfo? info;
+    String? infoSource;
+    if (cloud && !fileComic) {
+      // Here already: no need to ask the cloud about it.
+      final docs = await ref.read(docsDirProvider.future);
+      if (isDownloadComplete('$docs/downloads/${source.id}/$comicId')) {
+        fileComic = true;
+      } else if (isOnline) {
+        try {
+          info = await _client
+              .getComicInfo(comicId)
+              .timeout(const Duration(seconds: 45));
+          infoSource = 'network';
+        } on NotRemoteZip {
+          // A name that says CBZ on something else, or a zip made in an odd
+          // way: the whole file may still open.
+          fileComic = true;
+        } catch (e) {
+          AppLogger.instance.reader(
+            level: LogLevel.warn,
+            message: 'cloud comic failed to open',
+            context: {'comicId': comicId, 'error': e.toString()},
+          );
+          throw ReaderOpenException(cloudProblemText(
+              e is CloudException ? e.problem : CloudProblem.network,
+              source.type.label));
+        }
+      }
+    }
+
     final manager = fileComic ? ref.read(downloadManagerProvider) : null;
-    if (source != null && manager != null && isOnline) {
+    if (manager != null && isOnline) {
       try {
         await manager.fetchToRead(
           comicId: comicId,
@@ -192,9 +265,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       }
     }
 
-    ComicInfo? info;
-    String? infoSource;
-    if (isOnline && !fileComic) {
+    if (isOnline && !fileComic && !cloud) {
       try {
         info = await _client.getComicInfo(comicId)
             .timeout(const Duration(seconds: 5));
@@ -217,8 +288,8 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         try {
           final detail = await _client.fetchSeriesDetail(seriesId)
               .timeout(const Duration(seconds: 5));
-          resolvedIssues = detail.issues;
-          resolvedIndex = detail.issues.indexWhere((i) => i.id == comicId);
+          final run = resolvedIssues = detail.inReadingOrder;
+          resolvedIndex = run.indexWhere((i) => i.id == comicId);
           if (resolvedIndex < 0) resolvedIndex = null;
         } catch (e) {
           AppLogger.instance.reader(
@@ -240,8 +311,18 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         if (isDownloadComplete(comicDir)) {
           final pageCount =
               Directory('$comicDir/pages').listSync().whereType<File>().length;
-          info = ComicInfo(title: comicPath, pageCount: pageCount);
+          info = ComicInfo(
+              title: comicPath,
+              pageCount: pageCount,
+              rightToLeft: readsRightToLeft(comicDir));
           infoSource = 'local';
+          if (cloud) {
+            // The only time a CBR, PDF or ePUB shows its first page.
+            final first = localPageFile('$comicDir/pages', 0);
+            if (first != null) {
+              Clouds.of(source).keepCover(comicId, first).ignore();
+            }
+          }
         }
       }
     }
@@ -258,8 +339,9 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       },
     );
 
+    // The breadcrumbs land in the crash log: a private comic has no id there.
     ref.read(appBreadcrumbsProvider.notifier).readerOpened(
-      comicId: comicId,
+      comicId: _privacy.covers(comicId) ? 'private' : comicId,
       totalPages: pageCount,
       initialPage: 0,
     );
@@ -276,6 +358,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       bookmarks: await _mirrorDb.bookmarksFor(comicId),
       seriesIssues: resolvedIssues,
       currentIssueIndex: resolvedIndex,
+      fromFile: fileComic,
     );
   }
 
@@ -301,7 +384,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     state = AsyncData(
         current.copyWith(currentPage: clamped, isOnLastPage: onLastPage));
     ref.read(appBreadcrumbsProvider.notifier).readerPageTurn(
-      comicId: current.comicId,
+      comicId: _privacy.covers(comicId) ? 'private' : comicId,
       page: clamped,
     );
     _scheduleSave();
@@ -417,7 +500,13 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     _saveTimer = Timer(const Duration(seconds: 2), _saveProgress);
   }
 
-  Future<void> _saveProgress() async {
+  Future<void> _saveProgress() {
+    final save = _save();
+    _saving = Future.wait([_saving, save]).then((_) {}, onError: (_) {});
+    return save;
+  }
+
+  Future<void> _save() async {
     // Prefer live state (includes bookmarks). Reading state throws if the
     // provider is disposed (the onDispose flush path) — fall back to the
     // snapshot captured in _scheduleSave, which has no bookmarks.
@@ -440,6 +529,11 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       totalPages = pending.totalPages;
     }
     _pendingSave = null;
+    // Read privately: the page is kept on the device, and nowhere else.
+    if (_privacy.covers(comicId)) {
+      _privacy.savePlace(comicId, currentPage, totalPages);
+      return;
+    }
     lastWrittenPage = currentPage;
     // Progress only — chapters are NOT carried here. They persist separately via
     // _persistChapters() so a routine progress save can never wipe the chapter
@@ -487,8 +581,16 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     }
     if (current.info == null) return;
     final comicId = current.comicId;
-    final currentPage = _progressPage(current);
-    final totalPages = current.info!.pageCount;
+    var currentPage = _progressPage(current);
+    var totalPages = current.info!.pageCount;
+    if (_privacy.covers(comicId)) {
+      // Chapters are saved with a place. Privately that is the normal one,
+      // left as it was; with none, the chapters last until the comic closes.
+      final normal = await _mirrorDb.progressForComic(comicId);
+      if (normal == null || !ref.mounted) return;
+      currentPage = normal.currentPage;
+      totalPages = normal.totalPages;
+    }
     final chapters = current.chapters;
     lastWrittenPage = currentPage;
     final chaptersJson = chapters.map((c) => c.toJson()).toList();
@@ -519,6 +621,66 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
   }
 
   Future<void> saveProgressNow() => _saveProgress();
+
+  /// Goes private part way through a comic, or back. Going private takes back
+  /// what this sitting saved: the comic leaves Read, or returns to the page it
+  /// had. Going back saves the page on screen like any other.
+  Future<void> setPrivate(bool on) async {
+    if (_privacy.covers(comicId) == on) return;
+    _saveTimer?.cancel();
+    _privacy.set(comicId, on);
+    if (!on) _privacy.forgetPlace(comicId);
+    await _saveProgress();
+    if (!on) return;
+    // A save still on its way would reach the server after what takes it back.
+    await _saving;
+    await _takeBack();
+  }
+
+  Future<void> _takeBack() async {
+    final now = await _mirrorDb.progressForComic(comicId);
+    final before = _before;
+    final bookmarks = ref.mounted ? state.value?.bookmarks : null;
+    if (now == null ||
+        (now.currentPage == before?.currentPage &&
+            now.totalPages == before?.totalPages &&
+            now.updatedAt == before?.updatedAt)) {
+      return;
+    }
+    if (before == null) {
+      await _mirrorDb.deleteProgressLocal(comicId);
+      try {
+        await _client.batchDeleteProgress([comicId]);
+      } catch (_) {
+        await _syncQueue?.enqueue({
+          'type': 'progress_delete',
+          'payload': {'comic_id': comicId},
+        });
+      }
+      return;
+    }
+    await _mirrorDb.restoreProgressLocal(
+        comicId: comicId,
+        currentPage: before.currentPage,
+        totalPages: before.totalPages,
+        updatedAt: before.updatedAt);
+    try {
+      await _client.updateProgress(
+          comicId: comicId,
+          currentPage: before.currentPage,
+          totalPages: before.totalPages,
+          bookmarks: bookmarks);
+    } catch (_) {
+      await _syncQueue?.enqueue({
+        'type': 'progress',
+        'payload': {
+          'comic_id': comicId,
+          'current_page': before.currentPage,
+          'total_pages': before.totalPages,
+        },
+      });
+    }
+  }
 }
 
 /// Why a comic couldn't be opened, in words for the reader's dead end.

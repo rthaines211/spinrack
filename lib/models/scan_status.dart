@@ -9,6 +9,9 @@ class ScanStatus {
   final DateTime? lastScanAt;
   final bool pipelineRunning;
 
+  /// File names of ePUBs the server can't list: their store copy-locked them.
+  final List<String> lockedEpubs;
+
   const ScanStatus({
     this.isScanning = false,
     this.scanned = 0,
@@ -19,6 +22,7 @@ class ScanStatus {
     this.durationMs = 0,
     this.lastScanAt,
     this.pipelineRunning = false,
+    this.lockedEpubs = const [],
   });
 
   factory ScanStatus.fromJson(Map<String, dynamic> json) {
@@ -36,6 +40,7 @@ class ScanStatus {
           ? DateTime.tryParse(json['last_scan_at'] as String)
           : null,
       pipelineRunning: json['pipeline_running'] as bool? ?? false,
+      lockedEpubs: (json['locked_epubs'] as List?)?.cast<String>() ?? const [],
     );
   }
 

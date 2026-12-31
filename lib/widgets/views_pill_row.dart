@@ -6,6 +6,7 @@ import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/smart_filter.dart';
 import '../providers/collection_provider.dart';
+import '../providers/lock_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/smart_filter_provider.dart';
@@ -26,7 +27,7 @@ class ViewsPillRow extends ConsumerWidget {
     final smartFilterView = ref.watch(librarySmartFilterProvider);
     final activeCollection = ref.watch(activeCollectionProvider);
     final smartFiltersAsync = ref.watch(smartFilterListProvider);
-    final collectionsAsync = ref.watch(collectionsProvider);
+    final collectionsAsync = ref.watch(shownCollectionsProvider);
     // Smart filters and collections need the server: offline, status only.
     final online = ref.watch(connectivityProvider);
     final smartFilters = online ? smartFiltersAsync.value ?? <SmartFilter>[] : <SmartFilter>[];

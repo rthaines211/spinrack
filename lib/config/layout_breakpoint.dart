@@ -9,15 +9,17 @@ class LayoutBreakpoint {
 
   static const double tablet = 768.0;
 
-  static bool isTablet(BuildContext context) {
-    return MediaQuery.sizeOf(context).width >= tablet;
-  }
+  static bool isTablet(BuildContext context) =>
+      _MacWindowClass.of(context)?.tablet ??
+      MediaQuery.sizeOf(context).width >= tablet;
 
   static const double desktop = 900.0;
 
   /// The Mac window at a width that fits the desktop layouts.
   static bool isDesktop(BuildContext context) =>
-      isMac && MediaQuery.sizeOf(context).width >= desktop;
+      isMac &&
+      (_MacWindowClass.of(context)?.desktop ??
+          MediaQuery.sizeOf(context).width >= desktop);
 
   /// A window big enough for two comic pages side by side once it's wider
   /// than tall: the Mac, an iPad or tablet, an unfolded foldable. 600 on the
@@ -68,4 +70,35 @@ class LayoutBreakpoint {
     // tablet: the display is the screen in use.
     return d.size.shortestSide / d.devicePixelRatio >= 700;
   }
+}
+
+/// Tells [LayoutBreakpoint.isTablet] and [LayoutBreakpoint.isDesktop] when the
+/// Mac's window crosses one of their widths. Asking for the size itself builds
+/// the whole window again for every point it is dragged.
+class MacWindowClass extends StatelessWidget {
+  final Widget child;
+  const MacWindowClass({super.key, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    return _MacWindowClass(
+      tablet: width >= LayoutBreakpoint.tablet,
+      desktop: width >= LayoutBreakpoint.desktop,
+      child: child,
+    );
+  }
+}
+
+class _MacWindowClass extends InheritedWidget {
+  final bool tablet, desktop;
+  const _MacWindowClass(
+      {required this.tablet, required this.desktop, required super.child});
+
+  static _MacWindowClass? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MacWindowClass>();
+
+  @override
+  bool updateShouldNotify(_MacWindowClass old) =>
+      old.tablet != tablet || old.desktop != desktop;
 }

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../config/platform.dart';
 import '../models/server_source.dart';
+import '../services/cloud/cloud_drive.dart' show CloudTokenStore;
 import 'providers.dart';
 
 const _sourcesKey = 'server_sources';
@@ -173,6 +174,7 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
     _secureStorage.delete(key: '$_credentialPrefix${id}_password');
     _secureStorage.delete(key: '$_credentialPrefix${id}_apiKey');
     _secureStorage.delete(key: '$_credentialPrefix${id}_catalogPath');
+    const CloudTokenStore().delete(id).ignore();
   }
 
   /// Makes [server] (type, URL, credentials) the default source, keeping its

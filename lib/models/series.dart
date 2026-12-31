@@ -1,3 +1,4 @@
+import '../services/reading_order.dart' as order;
 import 'creator.dart';
 
 /// Null for 0, how the server says it doesn't know the year.
@@ -9,6 +10,9 @@ class Series {
   final String folderPath;
   final int issueCount;
   final int readCount;
+
+  /// Annuals read that [readCount] leaves out (Settings: annuals don't count).
+  final int uncountedRead;
 
   /// An issue is partly read. Set by the mirror; the server doesn't send it.
   final bool started;
@@ -31,6 +35,7 @@ class Series {
     required this.folderPath,
     required this.issueCount,
     required this.readCount,
+    this.uncountedRead = 0,
     this.started = false,
     required this.coverUrl,
     this.writer,
@@ -53,6 +58,7 @@ class Series {
       folderPath: json['folder_path'] as String? ?? '',
       issueCount: json['issue_count'] as int? ?? 0,
       readCount: json['read_count'] as int? ?? 0,
+      uncountedRead: json['uncounted_read'] as int? ?? 0,
       started: json['started'] as bool? ?? false,
       coverUrl: json['cover_url'] as String? ?? '',
       writer: json['writer'] as String?,
@@ -109,6 +115,14 @@ class Series {
   bool get isUnread => readCount == 0 && !started;
 }
 
+/// A series named beside another one: an annual series and the one it is
+/// shown in.
+typedef SeriesRef = ({String id, String name});
+
+SeriesRef? _seriesRef(Object? json) => json is Map && json['id'] is String
+    ? (id: json['id'] as String, name: json['name'] as String? ?? '')
+    : null;
+
 class SeriesDetail {
   final String id;
   final String name;
@@ -127,6 +141,18 @@ class SeriesDetail {
   final List<Creator> creators;
   final String? enrichmentStatus;
 
+  /// The annual series LCS shows in this one, each of which can be taken out.
+  final List<SeriesRef> annualSeries;
+
+  /// This series is annuals shown by itself, and LCS can put it in another.
+  final bool isAnnual;
+
+  /// The series it likely belongs to, when LCS wasn't sure.
+  final SeriesRef? annualSuggestion;
+
+  /// Whether annuals count in [issueCount] and [readCount] (Settings).
+  final bool countAnnuals;
+
   const SeriesDetail({
     required this.id,
     required this.name,
@@ -144,15 +170,29 @@ class SeriesDetail {
     this.startYear,
     this.creators = const [],
     this.enrichmentStatus,
+    this.annualSeries = const [],
+    this.isAnnual = false,
+    this.annualSuggestion,
+    this.countAnnuals = true,
   });
 
-  factory SeriesDetail.fromJson(Map<String, dynamic> json) {
+  factory SeriesDetail.fromJson(Map<String, dynamic> json,
+      {bool countAnnuals = true}) {
+    final issues = order.groupAnnuals([
+      for (final e in json['issues'] as List<dynamic>? ?? const [])
+        SeriesIssue.fromJson(e as Map<String, dynamic>),
+    ]);
+    final regular = countAnnuals || !issues.any((i) => i.annual)
+        ? null
+        : issues.where((i) => !i.annual);
     return SeriesDetail(
       id: json['id'] as String,
       name: json['name'] as String,
       folderPath: json['folder_path'] as String? ?? '',
-      issueCount: json['issue_count'] as int? ?? 0,
-      readCount: json['read_count'] as int? ?? 0,
+      issueCount: regular?.length ?? json['issue_count'] as int? ?? 0,
+      readCount: regular?.where((i) => i.status == 'completed').length ??
+          json['read_count'] as int? ??
+          0,
       coverUrl: json['cover_url'] as String? ?? '',
       writer: json['writer'] as String?,
       penciller: json['penciller'] as String?,
@@ -162,9 +202,7 @@ class SeriesDetail {
               .toList() ??
           const [],
       year: _year(json['year']),
-      issues: (json['issues'] as List<dynamic>? ?? [])
-          .map((e) => SeriesIssue.fromJson(e as Map<String, dynamic>))
-          .toList(),
+      issues: issues,
       description: json['description'] as String?,
       startYear: _year(json['start_year']),
       creators: (json['creators'] as List<dynamic>?)
@@ -172,17 +210,33 @@ class SeriesDetail {
               .toList() ??
           const [],
       enrichmentStatus: json['enrichment_status'] as String?,
+      annualSeries: [
+        for (final a in json['annual_series'] as List<dynamic>? ?? const [])
+          ?_seriesRef(a),
+      ],
+      isAnnual: json['is_annual'] as bool? ?? false,
+      annualSuggestion: _seriesRef(json['annual_suggestion']),
+      countAnnuals: countAnnuals,
     );
   }
 
-  SeriesIssue? get nextUnread {
-    for (final issue in issues) {
-      if (issue.status == 'unread' || issue.status == 'in_progress') {
-        return issue;
-      }
-    }
-    return null;
-  }
+  /// [issues] lists the regular issues, then the annuals.
+  List<SeriesIssue> get regular => [
+        for (final i in issues)
+          if (!i.annual) i,
+      ];
+  List<SeriesIssue> get annuals => [
+        for (final i in issues)
+          if (i.annual) i,
+      ];
+
+  /// The issues that count toward finishing the series.
+  List<SeriesIssue> get counted => countAnnuals ? issues : regular;
+
+  /// The issues as they are read one after another, for the reader's Next.
+  List<SeriesIssue> get inReadingOrder => order.readingOrder(issues);
+
+  SeriesIssue? get nextUnread => order.nextUnreadOf(issues);
 }
 
 class SeriesIssue {
@@ -207,6 +261,21 @@ class SeriesIssue {
   final String? seriesId;
   final String? seriesName;
 
+  /// Shown in its series' Annuals group, called [annualName].
+  final bool annual;
+  final String? annualName;
+
+  /// LCS says it's an annual, so LCS can also keep where it is read.
+  final bool movable;
+
+  /// The annual's own series on LCS, when it isn't in this series' folder.
+  final String? annualSeriesId;
+
+  /// Where the user put this annual in the reading order: the id of the issue
+  /// it follows, or [atEnd]. Null goes by when it came out.
+  final String? readAfter;
+  static const atEnd = 'end';
+
   const SeriesIssue({
     required this.id,
     required this.name,
@@ -226,13 +295,47 @@ class SeriesIssue {
     this.writebackError,
     this.seriesId,
     this.seriesName,
+    this.annual = false,
+    this.annualName,
+    this.movable = false,
+    this.annualSeriesId,
+    this.readAfter,
   });
+
+  SeriesIssue copyWith({String? coverUrl, bool? annual, String? annualName}) =>
+      SeriesIssue(
+        id: id,
+        name: name,
+        number: number,
+        coverUrl: coverUrl ?? this.coverUrl,
+        status: status,
+        currentPage: currentPage,
+        totalPages: totalPages,
+        title: title,
+        summary: summary,
+        coverDate: coverDate,
+        format: format,
+        writer: writer,
+        penciller: penciller,
+        characters: characters,
+        writebackStatus: writebackStatus,
+        writebackError: writebackError,
+        seriesId: seriesId,
+        seriesName: seriesName,
+        annual: annual ?? this.annual,
+        annualName: annualName ?? this.annualName,
+        movable: movable,
+        annualSeriesId: annualSeriesId,
+        readAfter: readAfter,
+      );
 
   factory SeriesIssue.fromJson(Map<String, dynamic> json) {
     return SeriesIssue(
       id: json['id'] as String,
       name: json['name'] as String,
-      number: json['number'] as String?,
+      // LCS keeps an annual's number apart, so SpinRack before 1.3, which
+      // knows nothing of annuals, doesn't list a second "#1".
+      number: json['annual_number'] as String? ?? json['number'] as String?,
       coverUrl: json['cover_url'] as String? ?? '',
       status: json['status'] as String? ?? 'unread',
       currentPage: json['current_page'] as int?,
@@ -251,17 +354,30 @@ class SeriesIssue {
       writebackError: json['writeback_error'] as String?,
       seriesId: json['series_id'] as String?,
       seriesName: json['series_name'] as String?,
+      annual: json['annual'] as bool? ?? false,
+      movable: json['annual'] as bool? ?? false,
+      annualSeriesId: json['annual_series_id'] as String?,
+      readAfter: json['read_after'] as String?,
     );
   }
 
   String get displayName {
+    if (annual) return annualName ?? order.annualNameOf(name, number);
     if (number != null && number!.isNotEmpty) {
       return '#$number';
     }
     // Un-numbered issues (one-shots, OGNs) fall back to the file name;
     // never show the archive extension.
-    return name.replaceFirst(RegExp(r'\.(cbz|cbr|cb7|cbt|zip|rar|pdf)$', caseSensitive: false), '');
+    return name.replaceFirst(RegExp(r'\.(cbz|cbr|cb7|cbt|zip|rar|pdf|epub)$', caseSensitive: false), '');
   }
+
+  /// [displayName] says which issue this is, not only its file's name.
+  bool get isNumbered => annual || (number ?? '').trim().isNotEmpty;
+
+  /// "Batman #4", "Batman Annual 2"; just [series] with no number to give.
+  String nameIn(String series) => annual && !series.contains('Annual')
+      ? '$series $displayName'
+      : order.issueTitle(series, number);
 
   /// "#N · Title" when ComicVine issue enrichment provided a title;
   /// null otherwise (callers supply their own un-enriched fallback).

@@ -16,13 +16,17 @@ class CollectionsNotifier extends AsyncNotifier<List<Collection>> {
     return client.fetchCollections();
   }
 
+  /// With [seriesId] in it, if given.
   Future<void> create({
     required String name,
     String icon = 'bookmark',
     String color = '#FFB74D',
+    String? seriesId,
   }) async {
     final client = ref.read(apiClientProvider);
-    await client.createCollection(name: name, icon: icon, color: color);
+    final id =
+        await client.createCollection(name: name, icon: icon, color: color);
+    if (seriesId != null) await client.addSeriesToCollection(id, seriesId);
     ref.invalidateSelf();
   }
 
