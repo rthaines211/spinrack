@@ -26,7 +26,7 @@ BRING YOUR OWN SERVER
 Connect to Komga, Kavita 0.9 or later, any OPDS catalog with page streaming or CBZ downloads (BookOrbit and Calibre-Web included), or LCS, our own free server. With Komga, Kavita or LCS, your place syncs both ways, free. Your library stays browsable when the server is out of reach.
 
 SPINRACK PRO
-One purchase covers every future version. No subscription, ever.
+SpinRack has no ads, tracking or subscription, so Pro is what pays for it. One purchase covers every future version.
 • Guided zoom: step through a page panel by panel. Free in your first 3 comics
 • Offline downloads from your server. Your first 3 are free
 • Locked series: hide them behind Face ID, Touch ID or your passcode
