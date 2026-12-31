@@ -516,7 +516,7 @@ void main() {
     await t.tap(find.text('Add a Key…'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Get a Key'), findsOneWidget);
+    expect(find.text('Open ComicVine'), findsOneWidget);
     await t.tap(find.text('Close'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
