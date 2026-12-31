@@ -1,9 +1,13 @@
 import 'dart:io';
+import 'package:flutter/cupertino.dart' show CupertinoSwitch;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/providers/settings_provider.dart';
+import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/widgets/bubble_pop_overlay.dart';
 import 'package:comic_reader_app/widgets/panel_dim_overlay.dart';
+import 'package:comic_reader_app/widgets/reader_aa_panel.dart';
+import 'package:comic_reader_app/widgets/reader_settings_form.dart' show SettingsToggleRow;
 
 import 'fake_comic_server.dart';
 import 'harness.dart';
@@ -363,6 +367,99 @@ void main() {
     await setDirection('ltr');
     await tapRight(tester);
     expect(popped(tester), const Rect.fromLTRB(0, 0, 500, 750));
+    await disposeReader(tester);
+  });
+
+  Future<void> doubleTap(WidgetTester tester, Offset at) async {
+    await tester.tapAt(at);
+    await tester.pump(const Duration(milliseconds: 80));
+    await tester.tapAt(at);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.pump(const Duration(milliseconds: 350));
+  }
+
+  double scaleOf(WidgetTester tester) => tester
+      .widget<InteractiveViewer>(find.byType(InteractiveViewer).first)
+      .transformationController!
+      .value
+      .entry(0, 0);
+
+  testWidgets('iPad: a double tap on a panel shows the whole page, and the next tap goes on', (tester) async {
+    server.settings = {'zoom_mode': 'panels', 'panel_dim': true, 'page_fit': 'fitHeight'};
+    server.bubbles['c1'] = {0: panelSidecar()};
+    final h = await pumpReader(tester, server: server, tempDir: env);
+    await settleImages(tester);
+    await waitForBubbles(tester);
+    await tapRight(tester);
+    expect(shown(tester), 1);
+    await doubleTap(tester, const Offset(400, 300));
+    expect(shown(tester), isNull);
+    expect(dimHole(tester), isNull);
+    expect(scaleOf(tester), closeTo(1, .01));
+    await tapRight(tester);
+    expect(shown(tester), 2);
+    expect(h.stateOf(tester).currentPage, 0);
+    await disposeReader(tester);
+  });
+
+  testWidgets('phone: the same', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    server.settings = {'zoom_mode': 'panels', 'page_fit': 'fitHeight'};
+    // The last panel is as wide as the page: its step is the page's own size.
+    server.bubbles['c1'] = {0: panelSidecar()};
+    final h = await pumpReader(tester, server: server, tempDir: env);
+    await settleImages(tester);
+    await waitForBubbles(tester);
+    Future<void> next() async {
+      await tester.tapAt(const Offset(360, 300));
+      await tester.pump(const Duration(milliseconds: 260));
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    await next();
+    expect(scaleOf(tester), greaterThan(1.5));
+    await doubleTap(tester, const Offset(200, 400));
+    expect(scaleOf(tester), closeTo(1, .01));
+    await next();
+    expect(scaleOf(tester), greaterThan(1.5));
+    await next();
+    await doubleTap(tester, const Offset(200, 400));
+    expect(scaleOf(tester), closeTo(1, .01), reason: 'not a zoom in on a wide panel');
+    expect(h.stateOf(tester).currentPage, 0);
+    await disposeReader(tester);
+  });
+
+  testWidgets('Show this page whole: no steps here, and off again brings them back', (tester) async {
+    server.settings = {'zoom_mode': 'panels', 'page_fit': 'fitHeight'};
+    server.bubbles['c1'] = {0: panelSidecar()};
+    final h = await pumpReader(tester, server: server, tempDir: env);
+    await settleImages(tester);
+    await waitForBubbles(tester);
+    await tapRight(tester);
+    expect(shown(tester), 1);
+    Future<void> flip() async {
+      if (find.byType(ReaderAaPanel).evaluate().isEmpty) {
+        tester.state<ReaderScreenState>(find.byType(ReaderScreen)).showChrome();
+        await tester.pump(const Duration(milliseconds: 260));
+        await tester.pump(const Duration(milliseconds: 350));
+        await tester.tap(find.bySemanticsLabel('Reader settings'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 600));
+      }
+      await tester.tap(find.descendant(
+          of: find.widgetWithText(SettingsToggleRow, 'Show this page whole'), matching: find.byWidgetPredicate((w) => w is Switch || w is CupertinoSwitch)));
+      await settleImages(tester, rounds: 3);
+    }
+
+    bool? whole() => tester.widget<ReaderAaPanel>(find.byType(ReaderAaPanel)).wholePage;
+    await flip();
+    expect(whole(), isTrue);
+    expect(shown(tester), isNull);
+    await flip();
+    expect(whole(), isFalse);
+    expect(h.stateOf(tester).currentPage, 0);
     await disposeReader(tester);
   });
 }

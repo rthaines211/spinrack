@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import '../config/platform.dart';
 import '../models/page_bubbles.dart';
 import 'api_client.dart';
 import 'mirror/mirror_database.dart';
@@ -71,7 +72,8 @@ class BubbleRepository {
   Future<PageBubbles?> detectedPanels(String comicId, int page, Future<ui.Image?> Function() image) async {
     final db = mirror;
     if (db == null) return null;
-    var row = await db.panelsFor(comicId, page, panelModel);
+    final whole = await db.panelsFor(comicId, page, _wholePage);
+    var row = whole ?? await db.panelsFor(comicId, page, panelModel);
     if (row == null) {
       final img = await image();
       if (img == null) return null;
@@ -95,11 +97,27 @@ class BubbleRepository {
       width: row.width,
       height: row.height,
       bubbles: const [],
+      foundHere: !isMac,
+      whole: whole != null,
       panels: [
         for (final r in (jsonDecode(row.panels) as List).cast<List>())
           ui.Rect.fromLTRB(r[0].toDouble(), r[1].toDouble(), r[2].toDouble(), r[3].toDouble()),
       ],
     );
+  }
+
+  /// The [PanelRow.model] of a page the reader wants whole. Like any other
+  /// row it goes stale with [panelModel], so better rules get a new try.
+  static String get _wholePage => '$panelModel whole';
+
+  /// Shows [pb]'s page whole from now on, or steps through its panels again.
+  /// Kept for panels found on the device ([keep] is false in private reading);
+  /// a server's page is only remembered while the comic is open.
+  Future<void> showWhole(String comicId, int page, PageBubbles pb, bool whole, {bool keep = true}) async {
+    pb.whole = whole;
+    if (!keep || !pb.foundHere) return;
+    final row = await mirror?.panelsFor(comicId, page, whole ? panelModel : _wholePage);
+    if (row != null) await mirror?.savePanels(row.copyWith(model: whole ? _wholePage : panelModel));
   }
 
   /// Persists [pb]'s current order: a small bubble_orders.json beside the download

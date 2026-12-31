@@ -49,9 +49,17 @@ class PageBubbles {
 
   final List<Rect> panels;
 
+  /// [panels] were found on this device, not by a server: their order is
+  /// [orderPanels]' slanted one.
+  final bool foundHere;
+
+  /// The reader asked to see this page whole: its panels are wrong. Kept by
+  /// [BubbleRepository.showWhole].
+  bool whole;
+
   /// [panels] for a right-to-left reader. Sidecars and cached detections are
   /// stored left to right, so the direction is applied here, at use.
-  late final List<Rect> _rtlPanels = orderPanels(panels, width: width, height: height, rtl: true);
+  late final List<Rect> _rtlPanels = orderPanels(panels, width: width, height: height, rtl: true, slanted: foundHere);
 
   List<Rect> panelsFor({required bool rtl}) => rtl ? _rtlPanels : panels;
 
@@ -61,6 +69,8 @@ class PageBubbles {
     required this.bubbles,
     this.mask,
     this.panels = const [],
+    this.foundHere = false,
+    this.whole = false,
   });
 
   factory PageBubbles.fromJson(Map<String, dynamic> json) => PageBubbles(
