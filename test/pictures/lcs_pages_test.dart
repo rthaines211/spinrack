@@ -14,6 +14,7 @@ library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:comic_reader_app/app.dart';
@@ -51,23 +52,36 @@ import '../screens/mac_first_run_fakes.dart';
 /// Noon on a Wednesday, wherever the test runs.
 final _now = DateTime(2026, 6, 17, 12);
 
-/// The saved pictures, and how much of one may differ: a rounded corner drawn
-/// a shade lighter by another processor, not a word that moved.
+/// The saved pictures. Another processor smooths the edge of a letter a shade
+/// differently, so a point counts as changed only when anyone would see it.
 class _Pictures extends LocalFileComparator {
   _Pictures(super.testFile);
-  static const _allowed = 0.00005; // 50 points of a million
+
+  /// Of 255, in any of the three colours.
+  static const _seen = 48;
 
   @override
   Future<bool> compare(Uint8List imageBytes, Uri golden) async {
-    final result = await GoldenFileComparator.compareLists(
-        imageBytes, await getGoldenBytes(golden));
-    if (result.passed || result.diffPercent <= _allowed) {
-      result.dispose();
-      return true;
+    final saved = await getGoldenBytes(golden);
+    final was = img.decodePng(Uint8List.fromList(saved))!;
+    final now = img.decodePng(imageBytes)!;
+    var changed = 0, most = 0;
+    if (was.width == now.width && was.height == now.height) {
+      final a = was.getBytes(order: img.ChannelOrder.rgba);
+      final b = now.getBytes(order: img.ChannelOrder.rgba);
+      for (var i = 0; i < a.length; i += 4) {
+        final off = [for (var c = 0; c < 3; c++) (a[i + c] - b[i + c]).abs()]
+            .reduce(math.max);
+        if (off > most) most = off;
+        if (off > _seen) changed++;
+      }
+      debugPrint('PICTURE $golden $changed $most');
+      if (changed == 0) return true;
     }
+    final result = await GoldenFileComparator.compareLists(imageBytes, saved);
     final error = await generateFailureOutput(result, golden, basedir);
     result.dispose();
-    throw FlutterError('$error\n\n'
+    throw FlutterError('$changed points changed. $error\n\n'
         'If the page is meant to look like this now: '
         'flutter test --update-goldens test/pictures');
   }

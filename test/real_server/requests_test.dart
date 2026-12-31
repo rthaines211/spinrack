@@ -308,6 +308,9 @@ void main() {
     expect([for (final i in saga.issues) i.number], ['1', '2', '3']);
     expect((saga.issues.first.status, saga.issues.first.currentPage), ('in_progress', 2));
 
+    // LCS sends the last second or so again, to be sure. Not the scan, then.
+    await Future<void>.delayed(const Duration(milliseconds: 2200));
+    await engine.sync(force: true);
     final since = int.parse((await db.getSyncState('last_server_time'))!);
     await Future<void>.delayed(const Duration(milliseconds: 1100));
     await api.updateProgress(comicId: saga1, currentPage: 3, totalPages: 4);
