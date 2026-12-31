@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/sort_title.dart';
 import '../models/library_filter.dart';
 import '../models/scan_status.dart';
 import '../models/series.dart';
+import '../services/mirror/mirror_database.dart' show NewIssue;
 import 'collection_provider.dart';
 import 'library_provider.dart';
 import 'mac_server_provider.dart';
@@ -44,12 +46,47 @@ final allSeriesProvider = Provider<List<Series>>((ref) => [
         m.series,
     ]);
 
-/// Newest first, without the ones already there when the server started
+/// A series that came in, or got new issues: [news] says which, "#12" or
+/// "3 new". Null when the series itself is the news.
+typedef JustIn = ({Series series, String? news});
+
+final newIssuesProvider = StreamProvider<Map<String, List<NewIssue>>>(
+    (ref) => ref.watch(mirrorDbProvider).watchNewIssues());
+
+/// Newest first, without what was already there when the server started
 /// recording when a series was added (1970).
-final justInProvider = Provider<List<Series>>((ref) => [
-      for (final s in ref.watch(allSeriesProvider))
-        if (s.createdAt.year > 2000) s,
-    ]..sort((a, b) => b.createdAt.compareTo(a.createdAt)));
+final justInProvider = Provider<List<JustIn>>((ref) => justIn(
+    ref.watch(allSeriesProvider),
+    ref.watch(newIssuesProvider).value ?? const {}));
+
+List<JustIn> justIn(
+    List<Series> all, Map<String, List<NewIssue>> newIssues) {
+  final out = <({DateTime at, JustIn it})>[];
+  for (final s in all) {
+    var at = s.createdAt;
+    // The issues a series came with are no news of their own.
+    final later = [
+      for (final i in newIssues[s.id] ?? const <NewIssue>[])
+        if (i.at.isAfter(s.createdAt)) i,
+    ];
+    String? news;
+    if (later.isNotEmpty) {
+      at = later.map((i) => i.at).reduce((a, b) => a.isAfter(b) ? a : b);
+      // What comes in over a few days is one lot.
+      final lot = [
+        for (final i in later)
+          if (at.difference(i.at) < const Duration(days: 7)) i,
+      ];
+      news = lot.length == 1 ? lot.single.name ?? '1 new' : '${lot.length} new';
+    }
+    if (at.year > 2000) out.add((at: at, it: (series: s, news: news)));
+  }
+  out.sort((a, b) {
+    final c = b.at.compareTo(a.at);
+    return c != 0 ? c : compareTitles(a.it.series.name, b.it.series.name);
+  });
+  return [for (final o in out) o.it];
+}
 
 /// Opens Series on one of its views, closing an open series: all of it, a
 /// reading [status], a [collection] or a [smartList]. All of it also drops the

@@ -9,4 +9,21 @@ void main() {
     expect(s.isBusy, true);
     expect(ScanStatus.fromJson({}).isBusy, false);
   });
+
+  test('reads why a scan failed and what was repaired', () {
+    final s = ScanStatus.fromJson({
+      'last_scan_error': "LCS can't read /x.",
+      'notices': [
+        {'id': 'a', 'kind': 'library', 'title': 'T', 'text': 'B'}
+      ],
+    });
+    expect(s.lastScanError, "LCS can't read /x.");
+    expect((s.notices.single.id, s.notices.single.title, s.notices.single.text),
+        ('a', 'T', 'B'));
+    // An older server says neither.
+    final old = ScanStatus.fromJson(const {});
+    expect(old.lastScanError, isEmpty);
+    expect(old.notices, isEmpty);
+    expect(ScanStatus.fromJson(const {'notices': null}).notices, isEmpty);
+  });
 }
