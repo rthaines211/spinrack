@@ -33,7 +33,8 @@ import 'package:comic_reader_app/widgets/mac_actions.dart';
 import 'package:comic_reader_app/providers/mac_history_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
-import 'package:comic_reader_app/widgets/smart_filter_editor.dart';
+import 'package:comic_reader_app/widgets/mac_smart_list_editor.dart';
+import 'package:comic_reader_app/widgets/series_drag.dart';
 
 class _FakeMac extends MacServerNotifier {
   @override
@@ -118,7 +119,8 @@ Widget _host(SharedPreferences prefs,
 
 class _NoDelete extends SmartFilterNotifier {
   @override
-  Future<void> delete(int id) async => throw Exception('off');
+  Future<Map<String, dynamic>?> delete(int id) async =>
+      throw Exception('off');
 }
 
 class _Online extends ConnectivityNotifier {
@@ -154,7 +156,7 @@ class _Collections extends CollectionsNotifier {
       String icon = '',
       String color = '',
       List<String> seriesIds = const []}) async {
-    calls.add('create $name');
+    calls.add('create $name $color');
     return 8;
   }
 
@@ -164,13 +166,28 @@ class _Collections extends CollectionsNotifier {
           required String name,
           required String icon,
           required String color}) async =>
-      calls.add('edit $id $name');
+      calls.add('edit $id $name $color');
   @override
-  Future<void> delete(int id) async => calls.add('delete $id');
+  Future<Map<String, dynamic>?> delete(int id) async {
+    calls.add('delete $id');
+    return {'id': id};
+  }
+
+  @override
+  Future<void> restore(Map<String, dynamic> deleted) async =>
+      calls.add('restore ${deleted['id']}');
+
+  @override
+  Future<void> addAll(int collectionId, List<String> seriesIds) async =>
+      calls.add('add $collectionId ${seriesIds.join(',')}');
 
   @override
   Future<List<Collection>> build() async => [
-        Collection(id: 7, name: 'Favourites', createdAt: _now, updatedAt: _now)
+        Collection(
+            id: 7,
+            name: 'Favourites',
+            seriesIds: const ['0', '1', '2', 'gone'],
+            createdAt: _now, updatedAt: _now)
       ];
 }
 
@@ -669,13 +686,14 @@ void main() {
     await t.tap(find.text('Create'));
     await settle(t);
     final made = c.read(collectionsProvider.notifier) as _Collections;
-    expect(made.calls, ['create Horror']);
+    // The first color no other collection has.
+    expect(made.calls, ['create Horror #E57373']);
     await t.tap(find.byTooltip('New Smart List…'));
     await settle(t);
-    expect(find.byType(SmartFilterEditor), findsOneWidget);
+    expect(find.byType(MacSmartListEditor), findsOneWidget);
   });
 
-  shellTest('a collection can be renamed or deleted, and deleting asks first',
+  shellTest('a collection can be edited or deleted; deleting asks, and has an Undo',
       (t) async {
     await pump(t);
     final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
@@ -689,19 +707,86 @@ void main() {
       await settle(t);
     }
 
-    await menu('Rename…');
+    await menu('Edit…');
     await t.enterText(find.byType(TextField).last, 'Best');
-    await t.tap(find.text('Rename'));
+    await t.tap(find.byTooltip('Blue'));
+    await t.tap(find.text('Save'));
     await settle(t);
     await menu('Delete…');
     await t.tap(find.text('Cancel'));
     await settle(t);
-    expect(made.calls, ['edit 7 Best']);
+    expect(made.calls, ['edit 7 Best #64B5F6']);
     await menu('Delete…');
     await t.tap(find.text('Delete'));
     await settle(t);
-    expect(made.calls, ['edit 7 Best', 'delete 7']);
+    expect(made.calls, ['edit 7 Best #64B5F6', 'delete 7']);
     expect(c.read(activeCollectionProvider), isNull);
+    expect(find.text('Deleted “Favourites”.'), findsOneWidget);
+    await t.tap(find.text('Undo'));
+    await settle(t);
+    expect(made.calls.last, 'restore 7');
+  });
+
+  /// A row with its dot and its number.
+  Finder whole(String label) => find.ancestor(
+      of: row(label), matching: find.byType(DragTarget<SeriesDrag>));
+
+  shellTest('a collection says how many of its series are here', (t) async {
+    await pump(t);
+    await settle(t);
+    expect(
+        find.descendant(of: whole('Favourites'), matching: find.text('3')),
+        findsOneWidget);
+  });
+
+  shellTest('a cover dropped on a collection goes in', (t) async {
+    await pump(t, nav: NavDestination.library);
+    await settle(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    final made = c.read(collectionsProvider.notifier) as _Collections;
+    final cover = find.byKey(const ValueKey('series-3'));
+    Color? fill() => (t
+            .widget<Ink>(find.descendant(
+                of: whole('Favourites'), matching: find.byType(Ink)))
+            .decoration! as BoxDecoration)
+        .color;
+
+    // A click that slips a little still opens it.
+    final slip = await t.startGesture(t.getCenter(cover),
+        kind: PointerDeviceKind.mouse);
+    await slip.moveBy(const Offset(3, 2));
+    await slip.up();
+    await t.pump();
+    expect(c.read(desktopSeriesProvider), '3');
+    c.read(desktopSeriesProvider.notifier).close();
+    await settle(t);
+
+    final plain = fill();
+    final drag = await t.startGesture(t.getCenter(cover),
+        kind: PointerDeviceKind.mouse);
+    await drag.moveBy(const Offset(20, 0));
+    await t.pump();
+    await drag.moveTo(t.getCenter(row('Favourites')));
+    await t.pump();
+    expect(fill(), isNot(plain));
+    await drag.up();
+    await settle(t);
+    expect(fill(), plain);
+    expect(made.calls, ['add 7 3']);
+    expect(find.text('Added S3 to Favourites.'), findsOneWidget);
+    expect(find.text('Undo'), findsOneWidget);
+
+    // One it has already.
+    final again = await t.startGesture(
+        t.getCenter(find.byKey(const ValueKey('series-1'))),
+        kind: PointerDeviceKind.mouse);
+    await again.moveBy(const Offset(20, 0));
+    await again.moveTo(t.getCenter(row('Favourites')));
+    await t.pump();
+    await again.up();
+    await settle(t);
+    expect(made.calls, ['add 7 3']);
+    expect(find.text('S1 is in Favourites already.'), findsOneWidget);
   });
 
   shellTest('offline, nothing can be added', (t) async {

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/flavor.dart';
 import '../config/layout_breakpoint.dart';
+import '../config/list_colors.dart';
 import '../config/shop_colors.dart';
 import '../models/collection.dart';
 import '../models/smart_filter.dart';
@@ -20,11 +21,15 @@ import '../providers/review_provider.dart';
 import '../providers/smart_filter_provider.dart';
 import '../services/mac_server.dart';
 import 'connect_device.dart';
+import 'cut_text.dart';
 import 'lcs_mark.dart';
 import 'mac_actions.dart';
+import 'mac_smart_list_editor.dart';
+import 'mark_with_undo.dart';
+import 'series_drag.dart';
+import 'series_menu.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
-import 'smart_filter_editor.dart';
 
 /// The Server row's dot: green while serving, amber when something needs
 /// fixing, grey when stopped.
@@ -170,14 +175,6 @@ class _DesktopSideState extends ConsumerState<DesktopSide>
   }
 }
 
-/// Opens the smart list editor, on [existing] or a new one, which can start
-/// from a [draft]. Gives a new one's id.
-Future<int?> editSmartList(BuildContext context,
-        [SmartFilter? existing, SmartFilter? draft]) =>
-    showShopPanel<int>(context,
-        child: SmartFilterEditor(
-            existing: existing, draft: draft, panel: true));
-
 /// What the sidebar's foot and the rail's both hold. These are in the menu bar
 /// too, where a Mac expects them, but nothing in the window says so.
 List<({IconData icon, String label, VoidCallback open})> _foot(
@@ -267,12 +264,14 @@ class DesktopSidebar extends ConsumerWidget {
     };
     final features = ref.watch(libraryFeaturesProvider);
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
-    final collections =
-        features ? ref.watch(collectionsProvider).value ?? const [] : const [];
+    final collections = features
+        ? ref.watch(collectionsProvider).value ?? const <Collection>[]
+        : const <Collection>[];
     final smartLists = features
         ? ref.watch(smartFilterListProvider).value ?? const <SmartFilter>[]
         : const <SmartFilter>[];
     final all = ref.watch(allSeriesProvider);
+    final known = {for (final s in all) s.id};
 
     // Which view of Series is on, so exactly one row is selected.
     final inSeries = current == NavDestination.library;
@@ -371,15 +370,24 @@ class DesktopSidebar extends ConsumerWidget {
                 add: 'New Collection…',
                 onAdd: online ? () => newCollection(context) : null),
             for (final k in collections)
-              _Row(
-                dot: _parseColor(k.color, accent),
-                label: k.name,
-                selected: inSeries && smart == 'all' && collection == k.id,
-                onTap: () => tap(() => showSeries(ref, collection: k.id)),
-                dimmed: !listsLive,
-                onMenu: listsLive
-                    ? (at) => _collectionMenu(context, ref, k, at)
-                    : null,
+              DragTarget<SeriesDrag>(
+                // Only the server can change one.
+                onWillAcceptWithDetails: (_) => listsLive,
+                onAcceptWithDetails: (drop) =>
+                    addToCollection(context, k, drop.data.series()),
+                builder: (_, over, _) => _Row(
+                  dot: parseListColor(k.color) ?? accent,
+                  label: k.name,
+                  selected: inSeries && smart == 'all' && collection == k.id,
+                  // As the shelves show it: a series can be gone from here.
+                  count: k.seriesIds.where(known.contains).length,
+                  lit: over.isNotEmpty,
+                  onTap: () => tap(() => showSeries(ref, collection: k.id)),
+                  dimmed: !listsLive,
+                  onMenu: listsLive
+                      ? (at) => _collectionMenu(context, ref, k, at)
+                      : null,
+                ),
               ),
           ],
           if (features) ...[
@@ -388,7 +396,7 @@ class DesktopSidebar extends ConsumerWidget {
                 onAdd: online ? () => editSmartList(context) : null),
             for (final f in smartLists)
               _Row(
-                dot: _parseColor(f.color, accent),
+                dot: parseListColor(f.color) ?? accent,
                 label: f.name,
                 selected: inSeries && smart == 'smart:${f.id}',
                 onTap: () => tap(() => showSeries(ref, smartList: f.id)),
@@ -420,19 +428,20 @@ class DesktopSidebar extends ConsumerWidget {
   Future<void> _collectionMenu(
       BuildContext context, WidgetRef ref, Collection list, Offset at) async {
     final choice = await showShopMenu(context, at, const [
-      ShopMenuItem('rename', 'Rename…'),
+      ShopMenuItem('edit', 'Edit…'),
       ShopMenuItem('delete', 'Delete…'),
     ]);
     if (!context.mounted) return;
     final collections = ref.read(collectionsProvider.notifier);
-    if (choice == 'rename') {
-      await askShopName(context,
-          title: 'Rename Collection',
-          action: 'Rename',
-          initial: list.name,
-          failed: "Couldn't rename it. Try again.",
-          save: (name) => collections.edit(
-              id: list.id, name: name, icon: list.icon, color: list.color));
+    if (choice == 'edit') {
+      await askCollection(context,
+          title: 'Edit Collection',
+          action: 'Save',
+          name: list.name,
+          color: list.color,
+          failed: "Couldn't save it. Try again.",
+          save: (name, color) => collections.edit(
+              id: list.id, name: name, icon: list.icon, color: color));
     }
     if (choice != 'delete' || !context.mounted) return;
     final yes = await confirmShop(
@@ -442,14 +451,10 @@ class DesktopSidebar extends ConsumerWidget {
       action: 'Delete',
     );
     if (!yes || !context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await collections.delete(list.id);
-    } catch (_) {
-      messenger.showSnackBar(
-          const SnackBar(content: Text("Couldn't delete it. Try again.")));
-      return;
-    }
+    final gone = await _delete(
+        context, list.name, () => collections.delete(list.id),
+        restore: collections.restore);
+    if (!gone || !context.mounted) return;
     if (ref.read(activeCollectionProvider) == list.id) {
       ref.read(activeCollectionProvider.notifier).select(null);
     }
@@ -471,24 +476,41 @@ class DesktopSidebar extends ConsumerWidget {
       action: 'Delete',
     );
     if (!yes || !context.mounted) return;
-    final messenger = ScaffoldMessenger.of(context);
-    try {
-      await ref.read(smartFilterNotifierProvider.notifier).delete(list.id);
-    } catch (_) {
-      messenger.showSnackBar(
-          const SnackBar(content: Text("Couldn't delete it. Try again.")));
-      return;
-    }
+    final lists = ref.read(smartFilterNotifierProvider.notifier);
+    final gone = await _delete(
+        context, list.name, () => lists.delete(list.id),
+        restore: lists.restore);
+    if (!gone || !context.mounted) return;
     if (ref.read(librarySmartFilterProvider) == 'smart:${list.id}') {
       ref.read(librarySmartFilterProvider.notifier).clear();
     }
   }
 
-  static Color _parseColor(String hex, Color fallback) {
-    final value = int.tryParse(hex.replaceFirst('#', ''), radix: 16);
-    return hex.replaceFirst('#', '').length == 6 && value != null
-        ? Color(0xFF000000 | value)
-        : fallback;
+  /// Deletes a list and says so, with an Undo that puts it back as it was.
+  /// False when it didn't work, which it says too.
+  static Future<bool> _delete(BuildContext context, String name,
+      Future<Map<String, dynamic>?> Function() delete,
+      {required Future<void> Function(Map<String, dynamic>) restore}) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final Map<String, dynamic>? deleted;
+    try {
+      deleted = await delete();
+    } catch (_) {
+      sayDone(messenger, "Couldn't delete it. Try again.");
+      return false;
+    }
+    sayDone(messenger, 'Deleted “$name”.',
+        undo: deleted == null
+            ? null
+            : () async {
+                try {
+                  await restore(deleted!);
+                } catch (e) {
+                  debugPrint('undo delete: $e');
+                  sayDone(messenger, "Couldn't undo that. Try again.");
+                }
+              });
+    return true;
   }
 }
 
@@ -501,6 +523,9 @@ class _Row extends ConsumerWidget {
 
   /// Faint: from before the server was off.
   final bool dimmed;
+
+  /// Something to drop on it is over it.
+  final bool lit;
 
   /// Shown at the end unless it's 0.
   final int count;
@@ -515,6 +540,7 @@ class _Row extends ConsumerWidget {
     required this.label,
     required this.selected,
     this.dimmed = false,
+    this.lit = false,
     this.count = 0,
     this.status,
     required this.onTap,
@@ -541,10 +567,16 @@ class _Row extends ConsumerWidget {
             focusColor: c.sideAccent.withValues(alpha: 0.35),
             child: Ink(
               height: 34,
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              // The border takes its own room.
+              padding: EdgeInsets.symmetric(horizontal: lit ? 8.5 : 10),
               decoration: BoxDecoration(
-                color: selected ? c.sideSelected : Colors.transparent,
+                color: lit
+                    ? c.sideAccent.withValues(alpha: 0.3)
+                    : selected
+                        ? c.sideSelected
+                        : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
+                border: lit ? Border.all(color: c.sideAccent, width: 1.5) : null,
               ),
               child: Opacity(
                 opacity: dimmed ? 0.5 : 1,
@@ -557,9 +589,7 @@ class _Row extends ConsumerWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: Text(label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  child: CutText(label,
                       style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: selected ? FontWeight.w600 : FontWeight.w500,

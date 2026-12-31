@@ -11,10 +11,12 @@ import '../models/series.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/mirror_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
+import '../widgets/desktop_series_detail.dart' show openSeriesIssue;
 import '../widgets/mac_actions.dart';
 import '../widgets/page_check.dart';
 import '../widgets/scan_report.dart';
@@ -73,6 +75,7 @@ class MacServerScreen extends ConsumerWidget {
                     _NeedsAttention(problems, skipped: skipped),
                   ],
                   const _LookingUp(),
+                  const _Continue(),
                   const SizedBox(height: 20),
                   _pair(width, _Connect(status: s), _Folders(folders: s.folders)),
                   _JustIn(width: width),
@@ -735,6 +738,53 @@ class _FolderRow extends ConsumerWidget {
 }
 
 /// The newest series, on a shelf at the bottom of the page.
+/// The comic someone was last reading, here or on an iPad.
+class _Continue extends ConsumerWidget {
+  const _Continue();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final last = ref.watch(continueProvider).value;
+    if (last == null) return const SizedBox.shrink();
+    final c = ShopColors.watch(ref, context);
+    final (:series, :issue) = last;
+    final page = (issue.currentPage ?? 0) + 1, pages = issue.totalPages ?? 0;
+    return Padding(
+      padding: const EdgeInsets.only(top: 20),
+      child: ShopCard(
+        child: Row(children: [
+          SizedBox(
+            height: 96,
+            width: 64,
+            child: ExcludeSemantics(
+                child: ShelfCover(url: ref.watch(issueCoverUrlProvider(issue.id)))),
+          ),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text('Keep reading', style: TextStyle(fontSize: 13, color: c.t2)),
+                const SizedBox(height: 3),
+                ShopHeading(issue.nameIn(series.name)),
+                const SizedBox(height: 3),
+                Text(pages < page ? 'Page $page' : 'Page $page of $pages',
+                    style: TextStyle(fontSize: 13, color: c.t2)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 16),
+          ShopButton('Continue',
+              primary: true,
+              height: 30,
+              onPressed: () => openSeriesIssue(context, series, issue)),
+        ]),
+      ),
+    );
+  }
+}
+
 class _JustIn extends ConsumerWidget {
   final double width;
   const _JustIn({required this.width});

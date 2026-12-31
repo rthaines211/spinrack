@@ -1334,13 +1334,13 @@ final class ServerSupervisorTests: XCTestCase {
         defer { Keychain.setPassword(nil, service: service, account: account) }
         XCTAssertNil(Keychain.savedLabel(service: service, account: account))
         XCTAssertTrue(Keychain.setPassword("k", service: service, account: account))
-        XCTAssertEqual(Keychain.savedLabel(service: service, account: account), "LCS ComicVine key")
+        XCTAssertEqual(Keychain.savedLabel(service: service, account: account), "\(TestCopy.name ?? "LCS") ComicVine key")
         // One an earlier LCS saved, named after its service.
         let old: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
                                   kSecAttrAccount as String: Keychain.passwordAccount, kSecValueData as String: Data("pw".utf8)]
         XCTAssertEqual(SecItemAdd(old as CFDictionary, nil), errSecSuccess)
         Keychain.nameItems(service: service)
-        XCTAssertEqual(Keychain.savedLabel(service: service, account: Keychain.passwordAccount), "LCS server password")
+        XCTAssertEqual(Keychain.savedLabel(service: service, account: Keychain.passwordAccount), "\(TestCopy.name ?? "LCS") server password")
         XCTAssertEqual(Keychain.password(service: service), "pw")
     }
 

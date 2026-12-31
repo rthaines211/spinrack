@@ -189,6 +189,18 @@ void main() {
     });
   });
 
+  testWidgets('a summary keeps its paragraphs, once it is open', (t) async {
+    const text = 'One.\n\nThe second one goes on for longer.';
+    await t.pumpWidget(MaterialApp(
+        theme: AppTheme.themeData(Scheme.whitePaper),
+        home: const Material(child: LookSummary(text))));
+    expect(find.text('One. The second one goes on for longer.'), findsOneWidget);
+    await t.tap(find.text('More'));
+    await t.pump();
+    expect(find.text(text), findsOneWidget);
+    expect(find.text('Less'), findsOneWidget);
+  });
+
   testWidgets('facts: publisher, how far, and the time left', (t) async {
     await _pump(
         t, _detail([('1', 'completed'), ('2', 'in_progress'), ('3', 'unread')]));

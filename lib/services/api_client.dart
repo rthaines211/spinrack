@@ -237,10 +237,16 @@ class ApiClient {
   Future<void> dismissNotice(String id) =>
       _delete('/admin/notices/${Uri.encodeComponent(id)}');
 
-  Future<void> _delete(String path) async {
+  /// Gives the answer; null when it says nothing.
+  Future<dynamic> _delete(String path) async {
     final response = await _request(method: 'DELETE', path: path);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, response.body);
+    }
+    try {
+      return jsonDecode(utf8.decode(response.bodyBytes));
+    } on FormatException {
+      return null;
     }
   }
 
@@ -592,9 +598,28 @@ class ApiClient {
     await _put('/smart-filters/$id', filter.toCreateJson());
   }
 
-  Future<void> deleteSmartFilter(int id) async {
-    await _delete('/smart-filters/$id');
+  /// Gives what [restoreSmartFilter] takes; null from an LCS that can't put a
+  /// list back.
+  Future<Map<String, dynamic>?> deleteSmartFilter(int id) async =>
+      _deleted(await _delete('/smart-filters/$id'));
+
+  /// Puts a deleted smart list back as it was, in its place.
+  Future<void> restoreSmartFilter(Map<String, dynamic> deleted) async {
+    await _postWithBody('/smart-filters/restore', deleted);
   }
+
+  /// How many series [conditions] fit now, before they're saved.
+  Future<int> countSmartFilter(List<FilterCondition> conditions) async {
+    final data = await _postWithBody('/smart-filters/preview', {
+      'conditions': [for (final c in conditions) c.toJson()],
+    });
+    return (data as Map<String, dynamic>)['count'] as int;
+  }
+
+  static Map<String, dynamic>? _deleted(dynamic answer) => switch (answer) {
+        {'deleted': final Map<String, dynamic> it} => it,
+        _ => null,
+      };
 
   Future<List<Series>> fetchSmartFilterSeries(int id) async {
     final data = await _get('/smart-filters/$id/series') as List<dynamic>;
@@ -694,8 +719,14 @@ class ApiClient {
     });
   }
 
-  Future<void> deleteCollection(int id) async {
-    await _delete('/collections/$id');
+  /// Gives what [restoreCollection] takes; null from an LCS that can't put a
+  /// collection back.
+  Future<Map<String, dynamic>?> deleteCollection(int id) async =>
+      _deleted(await _delete('/collections/$id'));
+
+  /// Puts a deleted collection back as it was: color, place and series.
+  Future<void> restoreCollection(Map<String, dynamic> deleted) async {
+    await _postWithBody('/collections/restore', deleted);
   }
 
   Future<void> addSeriesToCollection(int collectionId, String seriesId) async {

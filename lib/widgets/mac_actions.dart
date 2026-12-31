@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../config/flavor.dart';
+import '../config/list_colors.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../providers/collection_provider.dart';
@@ -210,20 +211,23 @@ Future<void> addComicsFolder(BuildContext context) async {
   }
 }
 
-/// Asks for a new collection's name and makes it, with [seriesIds] in it. Null
+/// Asks for a new collection's name and color and makes it, with [seriesIds] in it. Null
 /// when it was called off.
 Future<({int id, String name})?> newCollection(BuildContext context,
     {List<String> seriesIds = const []}) async {
   // Neither `ref` nor the page may still be there after the question.
-  final collections = ProviderScope.containerOf(context, listen: false)
-      .read(collectionsProvider.notifier);
+  final container = ProviderScope.containerOf(context, listen: false);
+  final collections = container.read(collectionsProvider.notifier);
+  final there = container.read(collectionsProvider).value ?? const [];
   ({int id, String name})? made;
-  await askShopName(context,
+  await askCollection(context,
       title: 'New Collection',
+      color: freeListColor([for (final c in there) c.color]),
       action: 'Create',
       failed: "Couldn't make the collection. Try again.",
-      save: (name) async => made = (
-            id: await collections.create(name: name, seriesIds: seriesIds),
+      save: (name, color) async => made = (
+            id: await collections.create(
+                name: name, color: color, seriesIds: seriesIds),
             name: name
           ));
   return made;

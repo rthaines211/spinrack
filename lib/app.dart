@@ -9,6 +9,7 @@ import 'config/flavor.dart';
 import 'config/layout_breakpoint.dart';
 import 'config/platform.dart';
 import 'config/scheme.dart';
+import 'widgets/lcs_splash.dart';
 import 'widgets/mac_menus.dart';
 import 'widgets/mac_title_bar.dart';
 import 'widgets/whats_new.dart';
@@ -70,7 +71,9 @@ class ComicReaderApp extends ConsumerWidget {
       // No server yet (every fresh store install) reads as offline: skip the
       // offline strip while onboarding.
       builder: (context, child) {
-        final splash = SpinRackSplash(child: child ?? const SizedBox.shrink());
+        final shown = child ?? const SizedBox.shrink();
+        final splash =
+            isMac ? LcsSplash(child: shown) : SpinRackSplash(child: shown);
         // On the Mac the Server page and Series' banner say it instead.
         final page = needsServer || isMac
             ? splash

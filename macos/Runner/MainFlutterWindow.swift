@@ -12,12 +12,14 @@ class MainFlutterWindow: NSWindow {
     let flutterViewController = FlutterViewController()
     // The desktop library layouts need room: 960x640 minimum.
     let minSize = NSSize(width: 960, height: 640)
-    var windowFrame = self.frame
-    windowFrame.size.width = max(windowFrame.width, minSize.width)
-    windowFrame.size.height = max(windowFrame.height, minSize.height)
     self.contentViewController = flutterViewController
     self.contentMinSize = minSize
-    self.setFrame(windowFrame, display: true)
+    self.setFrame(
+      Self.openingFrame(
+        saved: UserDefaults.standard.string(forKey: Self.frameKey).map(NSRectFromString),
+        screens: NSScreen.screens.map(\.visibleFrame), least: minSize),
+      display: true)
+    rememberPlace()
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     serverChannel = ServerChannel(messenger: flutterViewController.engine.binaryMessenger, supervisor: .shared)
@@ -65,6 +67,9 @@ class MainFlutterWindow: NSWindow {
     let windowChannel = FlutterMethodChannel(
       name: "app.spinrack/window", binaryMessenger: flutterViewController.engine.binaryMessenger)
     windowChannel.setMethodCallHandler { [weak self] call, result in
+      if call.method == "reduceMotion" {
+        return result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+      }
       guard call.method == "titleBar", let args = call.arguments as? [String: Any] else {
         return result(FlutterMethodNotImplemented)
       }
@@ -72,6 +77,10 @@ class MainFlutterWindow: NSWindow {
       result(nil)
     }
     self.windowChannel = windowChannel
+    // Flutter doesn't tell of this one on the Mac.
+    NSWorkspace.shared.notificationCenter.addObserver(
+      self, selector: #selector(displayOptionsChanged),
+      name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
 
     NotificationCenter.default.addObserver(
       self, selector: #selector(menuBarOpened), name: NSMenu.didBeginTrackingNotification,
@@ -82,6 +91,76 @@ class MainFlutterWindow: NSWindow {
 
   private var windowChannel: FlutterMethodChannel?
   private var readerChannel: FlutterMethodChannel?
+
+  @objc private func displayOptionsChanged() {
+    windowChannel?.invokeMethod(
+      "reduceMotion", arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+  }
+
+  // MARK: where the window was
+
+  static let frameKey = "windowFrame"
+  private var fillsScreen = false
+
+  /// Where the window opens: where it was left while its title bar can still be
+  /// grabbed there, or else in the middle of the first of `screens` (their
+  /// parts without menu bar and Dock).
+  static func openingFrame(saved: NSRect?, screens: [NSRect], least: NSSize) -> NSRect {
+    let first = screens.first ?? NSRect(x: 0, y: 0, width: 1280, height: 832)
+    var frame = NSRect(x: 0, y: 0, width: 1280, height: 832)
+    var screen = first
+    var stays = false
+    if let saved, saved.width >= least.width, saved.height >= least.height {
+      frame = saved
+      let bar = NSRect(x: saved.minX, y: saved.maxY - 28, width: saved.width, height: 28)
+      if let on = screens.first(where: {
+        let seen = $0.intersection(bar)
+        return seen.width >= 100 && seen.height >= 14
+      }) {
+        screen = on
+        stays = true
+      }
+    }
+    // The title bar stays where it is when the screen has become smaller.
+    let top = frame.maxY
+    frame.size.width = max(least.width, min(frame.width, screen.width))
+    frame.size.height = max(least.height, min(frame.height, screen.height))
+    frame.origin.y = top - frame.height
+    if !stays {
+      frame.origin.x = (screen.midX - frame.width / 2).rounded()
+      // The top is what must be in reach on a small screen.
+      frame.origin.y = min(
+        (screen.midY - frame.height / 2).rounded(), screen.maxY - frame.height)
+    }
+    return frame
+  }
+
+  /// Saved as it moves, so that it's kept however LCS ends. Not while it fills
+  /// the screen: a window comes back as a window.
+  private func rememberPlace() {
+    let center = NotificationCenter.default
+    for name in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+      center.addObserver(self, selector: #selector(placeChanged), name: name, object: self)
+    }
+    center.addObserver(
+      self, selector: #selector(entersFullScreen), name: NSWindow.willEnterFullScreenNotification,
+      object: self)
+    center.addObserver(
+      self, selector: #selector(leftFullScreen), name: NSWindow.didExitFullScreenNotification,
+      object: self)
+  }
+
+  @objc private func placeChanged() {
+    if fillsScreen || styleMask.contains(.fullScreen) { return }
+    UserDefaults.standard.set(NSStringFromRect(frame), forKey: Self.frameKey)
+  }
+
+  @objc private func entersFullScreen() { fillsScreen = true }
+
+  @objc private func leftFullScreen() {
+    fillsScreen = false
+    placeChanged()
+  }
 
   /// Puts a page's picture on the clipboard, for any app that takes one. False
   /// when macOS can't read it.

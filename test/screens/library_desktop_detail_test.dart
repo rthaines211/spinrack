@@ -17,7 +17,7 @@ import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/desktop_series_detail.dart';
-import 'package:comic_reader_app/widgets/facet_picker_sheet.dart';
+import 'package:comic_reader_app/widgets/mac_filter_panel.dart';
 import 'package:comic_reader_app/widgets/series_detail_panel.dart';
 import 'package:comic_reader_app/widgets/series_grid_tile.dart';
 import 'package:comic_reader_app/widgets/series_shelves.dart';
@@ -310,17 +310,17 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
     expect(
         find.descendant(
-            of: find.byType(Dialog), matching: find.byType(FacetPickerSheet)),
+            of: find.byType(Dialog), matching: find.byType(MacFilterPanel)),
         findsOneWidget);
     expect(find.text('Publisher'), findsOneWidget);
     await t.tap(find.text('Done'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.byType(FacetPickerSheet), findsNothing);
+    expect(find.byType(MacFilterPanel), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Filter… lists every name, and switches from one to another',
+  testWidgets('Filter… lists every name, and takes more than one',
       (t) async {
     final writers = [
       for (var i = 0; i < 2000; i++)
@@ -341,7 +341,7 @@ void main() {
     await t.pump();
     await t.pump();
     final list = find.descendant(
-        of: find.byType(FacetPickerSheet), matching: find.byType(CustomScrollView));
+        of: find.byType(MacFilterPanel), matching: find.byType(CustomScrollView));
     expect(find.text('Writer 0000'), findsOneWidget);
     // Only the rows in sight are built.
     expect(find.textContaining('Writer 0').evaluate().length, lessThan(60));
@@ -361,11 +361,11 @@ void main() {
     await t.pump();
     await t.pump();
     expect(c.read(libraryFilterProvider).writer, 'Writer 1999');
-    // Still there, with the rest to switch to.
+    // Still there, with the rest to add to it.
     expect(find.text('Writer 1998'), findsOneWidget);
     await t.tap(find.text('Writer 1998'));
     await t.pump();
-    expect(c.read(libraryFilterProvider).writer, 'Writer 1998');
+    expect(c.read(libraryFilterProvider).writers, ['Writer 1999', 'Writer 1998']);
     // The heading stays in reach; another kind closes this one.
     await toEnd();
     expect(find.text('Writer').hitTestable(), findsOneWidget);
@@ -388,7 +388,7 @@ void main() {
     await t.pump();
     expect(
         find.textContaining('your search for “sag” and the filters '
-            'Publisher: DC, Years: 1990.'),
+            'Publisher: DC, Year: 1990.'),
         findsOneWidget);
     await t.tap(find.text('Clear Search and Filters'));
     await t.pump();
