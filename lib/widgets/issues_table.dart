@@ -22,6 +22,7 @@ import 'issue_preview.dart';
 import 'issue_list_view.dart' show WritebackBadge;
 import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
+import 'pick_issue.dart';
 import 'series_menu.dart';
 import 'shop_parts.dart';
 
@@ -201,6 +202,8 @@ Future<void> showIssuesMenu(
   final editable = issues.length == 1 &&
       ref.read(libraryFeaturesProvider) &&
       ref.read(connectivityProvider);
+  final canPick =
+      ref.read(detailSourcesProvider(seriesId)).value?.canPick ?? false;
   final own = detail == null ? null : annualSeriesOf(detail, clicked);
   // For who comes to LCS halfway through a long series.
   final before = detail == null || issues.length > 1
@@ -218,6 +221,7 @@ Future<void> showIssuesMenu(
     if (files.isNotEmpty) const ShopMenuItem('finder', 'Show in Finder'),
     // One at a time: comics don't share a title or a number.
     if (editable) const ShopMenuItem('edit', 'Edit Details…', divided: true),
+    if (editable && canPick) const ShopMenuItem('pick', 'Pick Issue…'),
     if (detail != null && clicked.movable) ...[
       const ShopMenuItem('order', 'Choose When to Read It…', divided: true),
       if (own != null) const ShopMenuItem('out', 'Show as Its Own Series'),
@@ -240,6 +244,8 @@ Future<void> showIssuesMenu(
     case 'edit':
       await showIssueEditor(
           context, clicked, clicked.annualSeriesId ?? detail?.id ?? seriesId);
+    case 'pick':
+      await showPickIssue(context, clicked, seriesId);
     case 'order':
       await chooseReadAfter(context, detail!, clicked);
     case 'out':

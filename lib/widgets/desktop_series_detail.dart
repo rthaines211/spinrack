@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
-import '../models/review_item.dart' show missingLineOf;
+import '../models/review_item.dart';
 import '../models/series.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_history_provider.dart';
@@ -18,9 +18,11 @@ import '../providers/mac_series_page.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/providers.dart';
 import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../screens/reader_screen.dart';
+import '../services/api_error.dart';
 import '../services/issue_gaps.dart';
 import '../services/mirror/library_view.dart' show splitCreators;
 import 'annual_sheets.dart';
@@ -29,6 +31,7 @@ import 'cover_flight_route.dart';
 import 'issue_preview.dart';
 import 'issues_table.dart';
 import 'mac_details_editor.dart';
+import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'missing_issue_slot.dart' show DashedFramePainter;
 import 'page_ahead.dart';
@@ -410,6 +413,7 @@ class _Page extends ConsumerWidget {
             ]),
           ),
         ),
+      _MatchName(d),
       SameNumberLine(d),
       AnnualSuggestion(d,
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
@@ -424,6 +428,62 @@ class _Page extends ConsumerWidget {
         ]),
       ),
     ]);
+  }
+}
+
+/// Offers the match's own name for a series that goes by its folder's, once.
+class _MatchName extends ConsumerWidget {
+  final SeriesDetail detail;
+  const _MatchName(this.detail);
+
+  Future<void> _answer(BuildContext context, String name, bool take) async {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final id = detail.id, old = detail.name;
+    Future<bool> send(String answer) async {
+      try {
+        await container.read(apiClientProvider).answerMatchName(id, answer);
+      } catch (e) {
+        sayDone(messenger, "Couldn't change the name. ${apiErrorText(e)}");
+        return false;
+      }
+      container.invalidate(detailSourcesProvider(id));
+      container.read(syncEngineProvider)?.sync().ignore();
+      return true;
+    }
+
+    if (await send(take ? 'yes' : 'no') && take) {
+      sayDone(messenger, '$old is now called $name.', undo: () => send('undo'));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sources = ref.watch(detailSourcesProvider(detail.id)).value;
+    final name = sources?.offeredName ?? '';
+    // Taken: the new name can be here before the offer is gone.
+    if (name.isEmpty || name == detail.name) return const SizedBox.shrink();
+    final c = ShopColors.watch(ref, context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+      child: ShopCard(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Row(children: [
+          Expanded(
+            child: Text(
+                'Its match${sources!.isMatched ? ' on ${matchSiteName(sources.url)}' : ''} '
+                'is called $name. Your folder keeps its own name.',
+                style: TextStyle(fontSize: 13, color: c.tx)),
+          ),
+          const SizedBox(width: 12),
+          ShopButton('Use This Name',
+              onPressed: () => _answer(context, name, true)),
+          const SizedBox(width: 8),
+          ShopButton('No Thanks',
+              onPressed: () => _answer(context, name, false)),
+        ]),
+      ),
+    );
   }
 }
 
@@ -527,6 +587,17 @@ class _About extends ConsumerWidget {
                     tooltip: 'The places of missing issues between the covers',
                     onTap: ref.read(missingFramesProvider.notifier).toggle),
               ),
+          ],
+          if (sources != null && sources.sameAs.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('The same series as', style: quiet),
+            _Linked(style: quiet, links: [
+              for (final s in sources.sameAs)
+                ShopLink(s.name,
+                    tooltip: 'Another folder with the same match. Opens it',
+                    onTap: () =>
+                        ref.read(desktopSeriesProvider.notifier).open(s.id)),
+            ]),
           ],
           const SizedBox(height: 14),
           Row(children: [
