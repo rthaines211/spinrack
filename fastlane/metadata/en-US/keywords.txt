@@ -1,1 +1,1 @@
-opds,epub,manga,webtoon,graphic,novel,library,panel,offline,superhero,self,hosted,server,gutter
+opds,epub,manga,webtoon,graphic,novel,book,viewer,scan,offline,server,library,nas,superhero,archive
