@@ -36,7 +36,7 @@ void main() {
         (t) async {
       newLook = look;
       await pump(t);
-      expect(find.text('Home and Lock Screen widgets'), findsOneWidget);
+      expect(find.text(look ? 'Five widgets' : 'Home and Lock Screen widgets'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     });
 
@@ -44,7 +44,7 @@ void main() {
       newLook = look;
       isAndroid = true;
       await pump(t);
-      expect(find.text('Home and Lock Screen widgets'), findsNothing);
+      expect(find.text(look ? 'Five widgets' : 'Home and Lock Screen widgets'), findsNothing);
       await t.pumpWidget(const SizedBox());
     });
   }

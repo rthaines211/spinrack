@@ -16,6 +16,7 @@ import '../providers/download_provider.dart';
 import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
+import '../providers/pro_provider.dart' show curlTrialLast;
 import '../providers/reading_pace_provider.dart';
 import '../services/chapter_merge.dart';
 import 'end_card.dart';
@@ -24,6 +25,7 @@ import 'look_cover_header.dart' show FitHeading;
 import 'look_motion.dart';
 import 'look_parts.dart';
 import 'look_theme.dart';
+import 'pro_sheet.dart';
 
 /// Look D's reader: what lies over the page. The bars, the page counter and
 /// the page grid are black in both themes, like the bars around a page
@@ -336,6 +338,10 @@ class _NextPage extends ConsumerWidget {
                 colors: StripeColors(stripe.text, stripe.fill),
                 onTap: card.onNext,
               ),
+              if (card.proOffer case final offer?) ...[
+                const SizedBox(height: 16),
+                _EndOffer(offer),
+              ],
               if (card.totalCount > 0) ...[
                 const SizedBox(height: 18),
                 // Side by side, or under each other in large text.
@@ -454,6 +460,32 @@ class _NextPage extends ConsumerWidget {
   }
 }
 
+/// The end of a free trial, under the page's own button: a line and a way to
+/// the Pro page. It waits to be tapped, so it never stops the next issue.
+class _EndOffer extends StatelessWidget {
+  final String text;
+  const _EndOffer(this.text);
+
+  @override
+  Widget build(BuildContext context) => Column(
+        key: const Key('endcard.pro'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(text,
+              style: const TextStyle(
+                  fontSize: 15.5, height: 1.35, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          LookPlainButton('See SpinRack Pro',
+              icon: Icons.chevron_right_rounded,
+              onTap: () => showProSheet(context,
+                  reason: text,
+                  feature: text == curlTrialLast
+                      ? ProFeature.curl
+                      : ProFeature.zoom)),
+        ],
+      );
+}
+
 /// A series' last page, or the next issue isn't here.
 class _LastPage extends ConsumerWidget {
   final EndCard card;
@@ -545,6 +577,10 @@ class _LastPage extends ConsumerWidget {
                             : highlightStripe(ref),
                         onTap: card.onBackToSeries,
                       ),
+                      if (card.proOffer case final offer?) ...[
+                        const SizedBox(height: 18),
+                        _EndOffer(offer),
+                      ],
                     ],
                   ),
                 ),

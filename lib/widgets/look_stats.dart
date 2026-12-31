@@ -433,7 +433,7 @@ class _LookStatsPageState extends ConsumerState<LookStatsPage> {
             'cover, and adds streaks, hours and what you read most.',
       ].join(' '),
       button: 'See SpinRack Pro',
-      onTap: () => showProSheet(context),
+      onTap: () => showProSheet(context, feature: ProFeature.stats),
       under: 'One purchase. No subscription.',
     );
   }

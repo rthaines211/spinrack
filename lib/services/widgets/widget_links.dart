@@ -18,7 +18,7 @@ import '../../screens/series_detail_screen.dart';
 import '../../screens/stats_screen.dart';
 import '../../widgets/pro_sheet.dart';
 
-const widgetsArePro = 'Widgets are part of Pro.';
+const widgetsArePro = 'Put your own comics in the widgets with Pro.';
 
 /// Takes a tap on a widget to its place in the app (`widgetLink`).
 ///
@@ -52,7 +52,7 @@ class WidgetLinks {
     if (!container.read(proProvider)) {
       final context = _home(null);
       if (context != null) {
-        await showProSheet(context, reason: widgetsArePro);
+        await showProSheet(context, reason: widgetsArePro, feature: ProFeature.widgets);
       }
       return;
     }

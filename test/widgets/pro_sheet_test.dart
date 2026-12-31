@@ -196,4 +196,45 @@ void _tests() {
       expect(_restore, findsNothing);
     });
   });
+
+  group('look D page', () {
+    setUp(() => isStore = newLook = true);
+    tearDown(() => newLook = false);
+
+    testWidgets('what the person was after comes first', (t) async {
+      await pumpHost(t, (c, _) => showProSheet(c, feature: ProFeature.locks));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      double top(String text) => t.getTopLeft(find.text(text)).dy;
+      expect(top('Face ID locks'), lessThan(top('Guided zoom')));
+      expect(top('Guided zoom'),
+          lessThan(t.getTopLeft(find.byType(GuidedZoomPreview)).dy));
+    });
+
+    testWidgets('an iPhone shows the price terms without scrolling', (t) async {
+      t.view.physicalSize = const Size(393, 852);
+      t.view.devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await pumpHost(t, (c, _) => showProSheet(c));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      expect(find.text('Pay once. No subscription, ever.').hitTestable(),
+          findsOneWidget);
+      expect(find.byType(GuidedZoomPreview).hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('the Pro tag goes once Pro is unlocked', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final store = FakeProStore();
+      await t.pumpWidget(ProviderScope(overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        proStoreProvider.overrideWithValue(store),
+      ], child: const MaterialApp(home: Scaffold(body: ProTag()))));
+      expect(find.text('Pro'), findsOneWidget);
+      store.controller.add([purchase(PurchaseStatus.purchased)]);
+      await t.pumpAndSettle();
+      expect(find.text('Pro'), findsNothing);
+    });
+  });
 }
