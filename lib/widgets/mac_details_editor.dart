@@ -315,7 +315,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
           ),
         );
     Widget pair(Widget left, Widget right, {int flex = 1}) => Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(flex: flex, child: left),
             const SizedBox(width: 14),

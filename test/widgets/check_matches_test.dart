@@ -142,6 +142,7 @@ Future<void> _pumpInbox(WidgetTester t, _Server s, ReviewItem i) async {
 ProviderContainer _container(WidgetTester t) =>
     ProviderScope.containerOf(t.element(find.byType(MacInbox)));
 
+  // ignore: library_private_types_in_public_api
 late _Mac mac;
 late MirrorDatabase db;
 
