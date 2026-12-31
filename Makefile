@@ -25,7 +25,7 @@ DART_DEFINES = --dart-define=FLAVOR=personal $(CLOUD_DEFINES) \
 	$(if $(PUSH_API_KEY),--dart-define=PUSH_API_KEY=$(PUSH_API_KEY)) \
 	$(if $(BACKEND_URL),--dart-define=DEFAULT_SERVER_URL=$(BACKEND_URL))
 
-.PHONY: ipad ipad-release ipad-debug iphone iphone-release iphone-debug store-ipad store-ipa mac mac-debug lcs-release-check lcs-trial lcs-release lcs-publish clean devices backend-check backend-deploy unlock check
+.PHONY: ipad ipad-release ipad-debug iphone iphone-release iphone-debug store-ipad store-ipa dropbox-key mac mac-debug lcs-release-check lcs-trial lcs-release lcs-publish clean devices backend-check backend-deploy unlock check
 
 ## Install over the existing app instead of `flutter install`, which uninstalls
 ## first and wipes the app's data (server URL, mirror DB, downloads) every time.
@@ -130,10 +130,16 @@ store-ipad: check unlock
 	flutter build ios --release $(CLOUD_DEFINES)
 	$(call install_to,$(IPAD_DEVICE_ID))
 
-## Archive the store app for App Store Connect (build/ios/ipa).
-store-ipa: check unlock
+## Archive the store app for App Store Connect (build/ios/ipa). Without
+## Dropbox's app key in Makefile.local the app builds and leaves Dropbox out,
+## which its store page promises, so that stops here.
+store-ipa: dropbox-key check unlock
 	$(store_flavor)
 	flutter build ipa --release $(CLOUD_DEFINES)
+
+dropbox-key:
+	@test -n "$(DROPBOX_APP_KEY)" || \
+	  { echo "DROPBOX_APP_KEY is missing from Makefile.local: this build would have no Dropbox."; exit 1; }
 
 ## The Mac app, LCS (build/macos/Build/Products/<config>/LCS.app). Signed
 ## locally; nothing is installed.

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
+import 'look_controls.dart' show lookTagged;
 import 'pro_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import '../config/app_theme.dart';
+import '../config/flavor.dart' show offersBubbles;
 import '../config/scheme.dart';
 import '../models/reader_settings.dart';
 import '../providers/accent_provider.dart';
@@ -135,17 +137,19 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
         _s.readingMode == 'page' &&
         LayoutBreakpoint.fitsTwoPages(context);
 
-    Widget section(String title, Widget child) => Column(
+    Widget section(String title, Widget child, {Widget? tag}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        lookTagged(
+            look ? tag : null,
+            Text(
             look ? title[0] + title.substring(1).toLowerCase() : title,
             style: look
                 ? TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: context.scheme.tx)
-                : context.sectionHeader),
+                : context.sectionHeader)),
         SizedBox(height: look ? 6 : 8),
         child,
       ],
@@ -156,9 +160,11 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
       List<String> labels,
       List<String> values,
       String selected,
-      ReaderSettings? Function(String) apply,
-    ) => section(
+      ReaderSettings? Function(String) apply, {
+      Widget? tag,
+    }) => section(
       title,
+      tag: tag,
       SettingsSegControl(
         options: labels,
         values: values,
@@ -212,20 +218,22 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
             macFit(_s.pageFit),
             (v) => _s.copyWith(pageFit: v),
           ),
-          // Balloon data comes only from a Gutter server; panels are found on
-          // the device for other sources (not on Android yet or macOS 13: no row there).
+          // Balloon data comes only from a Gutter server ([offersBubbles]);
+          // panels are found on the device for other sources (not on Android
+          // yet or macOS 13: no row there).
           if (offersZoom(gutter: gutter)) ...[
             gap,
             seg(
               'ZOOM',
-              ['Off', 'Panels', if (gutter) 'Bubbles'],
-              ['off', 'panels', if (gutter) 'bubbles'],
+              ['Off', 'Panels', if (offersBubbles(gutter: gutter)) 'Bubbles'],
+              ['off', 'panels', if (offersBubbles(gutter: gutter)) 'bubbles'],
               // Two pages have no zoom steps, so what shows now is Off, and
               // turning zoom on goes to single pages.
               twoUp ? 'off' : _s.zoomMode,
               (v) => v == 'off' || _zoomAllowed()
                   ? _s.copyWith(zoomMode: v, pageLayout: twoUp && v != 'off' ? 'single' : null)
                   : null,
+              tag: const ProTag(),
             ),
           ],
         ]),
@@ -357,6 +365,7 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               children: [
                 SettingsSegRow(
                   label: 'Page turn',
+                  tag: const ProTag(text: 'Curl is Pro'),
                   options: const ['Slide', 'Curl', 'Fade', 'None'],
                   values: const ['slide', 'curl', 'fade', 'none'],
                   selected: _s.pageAnimation,

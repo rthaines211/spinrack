@@ -4,6 +4,8 @@ import 'package:archive/archive_io.dart';
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
+import 'zip_read.dart';
+
 /// The most a ComicInfo.xml may be. Real ones are a few kilobytes.
 const maxComicInfoBytes = 1024 * 1024;
 
@@ -32,18 +34,17 @@ Map<String, dynamic> readComicInfo(String path) {
   InputFileStream? input;
   try {
     input = InputFileStream(path);
-    final entry = ZipDecoder()
-        .decodeStream(input)
+    final entry = openZip(input)
         .files
         .where((f) =>
             f.isFile &&
             f.size <= maxComicInfoBytes &&
             isComicInfo(f.name))
         .firstOrNull;
-    final bytes = entry?.readBytes();
-    return bytes == null
+    return entry == null
         ? const {}
-        : parseComicInfo(utf8.decode(bytes, allowMalformed: true));
+        : parseComicInfo(utf8.decode(readEntry(entry, most: _maxBytes),
+            allowMalformed: true));
   } catch (_) {
     return const {};
   } finally {

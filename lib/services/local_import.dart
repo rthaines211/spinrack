@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter/services.dart' show PlatformException;
@@ -12,6 +13,7 @@ import 'download_manager.dart' show isDownloadComplete;
 import 'epub.dart';
 import 'pdf_pages.dart';
 import 'rar_unpack.dart';
+import 'zip_read.dart';
 
 enum LocalImportError {
   notAZip,
@@ -496,7 +498,7 @@ UnpackedComic unpackCbzSync(
   try {
     final Archive archive;
     try {
-      archive = ZipDecoder().decodeStream(input);
+      archive = openZip(input);
     } catch (_) {
       fail(LocalImportError.notAZip);
     }
@@ -519,7 +521,8 @@ UnpackedComic unpackCbzSync(
         ]..sort((a, b) => compareNatural(a.entry.name, b.entry.name)));
     if (pages.isEmpty) fail(LocalImportError.noImages);
     // The declared sizes, checked before anything is written.
-    if (pages.fold<int>(0, (n, f) => n + f.entry.size) > maxBytes) {
+    if (pages.any((f) => f.entry.size > maxPageBytes) ||
+        pages.fold<int>(0, (n, f) => n + f.entry.size) > maxBytes) {
       fail(LocalImportError.tooLarge);
     }
 
@@ -530,9 +533,15 @@ UnpackedComic unpackCbzSync(
       // Same names as a download (`001`, `002`…): the readers match on them.
       final dest = p.join(pagesDir, '${pageFileName(i)}${pages[i].extension}');
       first ??= dest;
-      final out = OutputFileStream(dest);
+      final out = File(dest).openSync(mode: FileMode.writeOnly);
       try {
-        pages[i].entry.writeContent(out);
+        // Counted as they come: a zip can lie about its sizes.
+        unpackEntry(pages[i].entry, (some) {
+          out.writeFromSync(some);
+          size += some.length;
+        }, most: min(maxPageBytes, maxBytes - size));
+      } on ZipEntryTooLarge {
+        fail(LocalImportError.tooLarge);
       } on FileSystemException {
         rethrow; // disk full: not the zip's fault
       } catch (_) {
@@ -542,9 +551,6 @@ UnpackedComic unpackCbzSync(
       } finally {
         out.closeSync();
       }
-      size += File(dest).lengthSync();
-      // A size the zip lied about.
-      if (size > maxBytes) fail(LocalImportError.tooLarge);
     }
     return (
       pageCount: pages.length,

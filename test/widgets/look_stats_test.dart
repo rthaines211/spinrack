@@ -176,6 +176,25 @@ Future<void> _close(WidgetTester t) async {
 void main() {
   setUpAll(() => CachedNetworkImageProvider.defaultCacheManager = _NoImages());
 
+  testWidgets('hours follow the 24-hour setting', (t) async {
+    addTearDown(t.platformDispatcher.clearAllTestValues);
+    Future<void> open() async {
+      await _pump(t, size: const Size(600, 2400));
+      await t.tap(find.text('All time'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 600));
+    }
+
+    await open();
+    expect(find.textContaining('9 PM', findRichText: true), findsWidgets);
+    await _close(t);
+    t.platformDispatcher.alwaysUse24HourFormatTestValue = true;
+    await open();
+    expect(find.textContaining('21:00', findRichText: true), findsWidgets);
+    expect(find.textContaining(' PM', findRichText: true), findsNothing);
+    await _close(t);
+  });
+
   testWidgets('the week: a panel for each day read, then its numbers',
       (t) async {
     final handle = t.ensureSemantics();
