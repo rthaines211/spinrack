@@ -24,10 +24,20 @@ class FakeProStore implements ProStore {
 
   @override
   Stream<List<PurchaseDetails>> get purchases => controller.stream;
+
+  /// Times the price was asked for.
+  int asked = 0;
+
+  /// The App Store is slow: no answer until this completes.
+  Future<void>? slow;
   @override
-  Future<ProductDetails?> product() async => offline ? null : ProductDetails(
+  Future<ProductDetails?> product() async {
+    asked++;
+    await slow;
+    return offline ? null : ProductDetails(
       id: proProductId, title: 'Gutter Pro', description: 'Pro',
       price: r'$12.99', rawPrice: 12.99, currencyCode: 'USD');
+  }
   @override
   Future<void> buy(ProductDetails p) async => buys++;
   @override
@@ -186,6 +196,72 @@ void main() {
       expect(store.completed, hasLength(1));
     });
 
+    group('waiting for a parent', () {
+      final asked = DateTime(2026, 12, 31, 18);
+      tearDown(() => ProWaitingNotifier.clock = DateTime.now);
+
+      Future<SharedPreferences> ask() async {
+        ProWaitingNotifier.clock = () => asked;
+        final (c, store) = await container();
+        c.read(proProvider);
+        store.controller.add([purchase(PurchaseStatus.pending)]);
+        await pumpEventQueue();
+        expect(c.read(proWaitingProvider), isTrue);
+        // A second try that was closed: the first is still with the parent.
+        store.controller.add([purchase(PurchaseStatus.canceled)]);
+        await pumpEventQueue();
+        expect(c.read(proWaitingProvider), isTrue);
+        return c.read(sharedPrefsProvider);
+      }
+
+      /// The app started again, with what it saved.
+      (ProviderContainer, FakeProStore) again(SharedPreferences prefs) {
+        final store = FakeProStore();
+        final c = ProviderContainer(overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          proStoreProvider.overrideWithValue(store),
+        ]);
+        addTearDown(c.dispose);
+        return (c, store);
+      }
+
+      test('survives a restart, for the day Apple keeps the request', () async {
+        final prefs = await ask();
+        for (final (hours, waits) in [(23, true), (24, false), (-1, false)]) {
+          ProWaitingNotifier.clock = () => asked.add(Duration(hours: hours));
+          expect(again(prefs).$1.read(proWaitingProvider), waits,
+              reason: '$hours hours later');
+        }
+      });
+
+      test('ends when the approval comes after a restart', () async {
+        final (c, store) = again(await ask());
+        c.read(proProvider);
+        store.controller.add([purchase(PurchaseStatus.purchased)]);
+        await pumpEventQueue();
+        expect(c.read(proProvider), isTrue);
+        expect(c.read(proWaitingProvider), isFalse);
+        expect(again(c.read(sharedPrefsProvider)).$1.read(proWaitingProvider), isFalse);
+      });
+    });
+
+    test('the price is fetched early once, and again after no answer', () async {
+      final (c, store) = await container();
+      final pro = c.read(proProvider.notifier);
+      store.offline = true;
+      await pro.fetchPriceEarly();
+      expect(pro.knownProduct, isNull);
+      store.offline = false;
+      await pro.fetchPriceEarly();
+      await pro.fetchPriceEarly();
+      expect(store.asked, 2);
+      expect(pro.knownProduct?.price, r'$12.99');
+      // A sheet asks again; no answer keeps the price it had.
+      store.offline = true;
+      expect(await pro.product, isNull);
+      expect(pro.knownProduct?.price, r'$12.99');
+    });
+
     test('buy asks the store for the Pro product', () async {
       final (c, store) = await container();
       await c.read(proProvider.notifier).buy();
@@ -277,6 +353,48 @@ void main() {
       expect(freeDownloadsLeft(p), 0);
       expect(useFreeDownloads(p, ['s/4']), FreeDownload.over);
       expect(useFreeDownloads(p, ['s/2']), FreeDownload.allowed);
+    });
+
+    test('one that brought nothing is given back', () async {
+      final p = await prefs();
+      useFreeDownloads(p, ['s/1', 's/2', 's/3']);
+      returnFreeDownload(p, 's/2');
+      expect(freeDownloadsLeft(p), 1);
+      returnFreeDownload(p, 's/2');
+      returnFreeDownload(p, 's/9');
+      expect(freeDownloadsLeft(p), 1);
+      expect(useFreeDownloads(p, ['s/4']), FreeDownload.last);
+      // Trying the failed one again takes one like any other.
+      expect(useFreeDownloads(p, ['s/2']), FreeDownload.over);
+    });
+
+    test('one that arrived stays used, also when fetched again', () async {
+      final p = await prefs();
+      useFreeDownloads(p, ['s/1']);
+      freeDownloadLanded(p, 's/1');
+      // Deleted, downloaded again (free), then cancelled.
+      expect(useFreeDownloads(p, ['s/1']), FreeDownload.allowed);
+      returnFreeDownload(p, 's/1');
+      expect(freeDownloadsLeft(p), 2);
+    });
+
+    test('nearly over: the last free download, zoom or curl issue', () async {
+      final p = await prefs();
+      expect(trialNearlyOver(p), isFalse);
+      useFreeDownloads(p, ['s/1', 's/2']);
+      expect(trialNearlyOver(p), isTrue);
+      useFreeDownloads(p, ['s/3']);
+      expect(trialNearlyOver(p), isFalse);
+      for (final id in ['a', 'b']) {
+        zoomTrialCovers(p, id);
+      }
+      expect(trialNearlyOver(p), isFalse);
+      zoomTrialCovers(p, 'c');
+      expect(trialNearlyOver(p), isTrue);
+      takeZoomTrialOffer(p);
+      expect(trialNearlyOver(p), isFalse);
+      curlTrialCovers(p, 'a');
+      expect(trialNearlyOver(p), isTrue);
     });
 
     test('a batch bigger than what is left uses none', () async {

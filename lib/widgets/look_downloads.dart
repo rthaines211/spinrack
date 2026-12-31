@@ -28,6 +28,7 @@ import 'look_motion.dart';
 import 'look_parts.dart';
 import 'look_shelf.dart';
 import 'look_stats.dart' show LookPageHead;
+import 'pro_sheet.dart';
 
 /// "902 MB", "1.1 GB".
 String formatDownloadBytes(int bytes) {
@@ -41,6 +42,15 @@ String _n(int n, String one) => '$n ${n == 1 ? one : '${one}s'}';
 
 /// One series' comics on the device.
 typedef _Held = ({String id, String name, Series? series, List<DownloadItem> items, int bytes});
+
+/// Tries a failed download again. Failing gave its free one back
+/// ([returnFreeDownload]), so without Pro this asks for one like any other.
+void retryDownload(BuildContext context, WidgetRef ref, DownloadItem item) {
+  if (!requireProDownloads(context, ref, ['${item.sourceId}/${item.comicId}'])) {
+    return;
+  }
+  ref.read(downloadManagerProvider)?.retry(item.comicId, item.sourceId);
+}
 
 /// Look D's Downloads: what's on the device as one shelf, each series as wide
 /// as the room it takes, then what is coming in, and each series to open or
@@ -449,9 +459,7 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
               leading: _Arriving(item, known: true),
               trailing: LookWord('Retry',
                   semanticLabel: 'Retry ${stripComicExtension(item.comicName)}',
-                  onTap: () => ref
-                      .read(downloadManagerProvider)
-                      ?.retry(item.comicId, item.sourceId)),
+                  onTap: () => retryDownload(context, ref, item)),
             ),
         ],
       );

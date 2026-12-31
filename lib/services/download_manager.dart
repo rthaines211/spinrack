@@ -124,6 +124,11 @@ class DownloadManager {
   /// [seriesId] is the series it was listed under ('' if it wasn't listed).
   final void Function(String sourceId, String seriesId)? onDeleted;
 
+  /// Called when a download the person asked for ends: [landed] when its
+  /// comic is here, false when it failed or was cancelled.
+  final void Function(String sourceId, String comicId, {required bool landed})?
+      onEnded;
+
   /// Each comic is downloaded page by page from the server's page endpoint,
   /// so page N on disk is the server's page N. Every queued comic's pages are
   /// handed to [fetcher] up front (a background fetcher keeps them all going
@@ -135,6 +140,7 @@ class DownloadManager {
     PageFetcher? fetcher,
     this.authFor,
     this.onDeleted,
+    this.onEnded,
     this.cloudFile,
     this.pdf = const PdfPages(),
   })  : _baseDir = baseDir,
@@ -634,7 +640,9 @@ class DownloadManager {
     }
     if (taskId != null) _fetcher.cancel(taskId);
     _queue.removeAt(i);
-    _downloadMeta.remove(key);
+    if (_downloadMeta.remove(key)?.temporary == false) {
+      onEnded?.call(sourceId, comicId, landed: false);
+    }
     _starts.remove(key);
     _waiters.remove(key)?.completeError(const DownloadCancelled());
     try {
@@ -679,7 +687,10 @@ class DownloadManager {
           // Racing native page writes after cancel; the disk scan sweeps it.
         }
         _queue.removeAt(0);
-        _downloadMeta.remove(_metaKey(item.comicId, item.sourceId));
+        final meta = _downloadMeta.remove(_metaKey(item.comicId, item.sourceId));
+        if (meta?.temporary == false) {
+          onEnded?.call(item.sourceId, item.comicId, landed: false);
+        }
         _persistJournal();
         _emit();
         _waiters
@@ -720,6 +731,7 @@ class DownloadManager {
           // Meta stays so retry() can re-queue it.
           _completed.add(
               failed.copyWith(status: DownloadStatus.failed, error: error));
+          onEnded?.call(item.sourceId, item.comicId, landed: false);
         }
         _persistJournal();
         _emit();
@@ -809,6 +821,7 @@ class DownloadManager {
     (temporary ? _temporary : _completed).add(done);
     _queue.removeAt(0);
     _downloadMeta.remove(key);
+    if (!temporary) onEnded?.call(item.sourceId, item.comicId, landed: true);
     _persistJournal();
     _emit();
     _waiters.remove(key)?.complete();

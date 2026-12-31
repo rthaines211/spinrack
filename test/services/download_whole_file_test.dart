@@ -122,6 +122,33 @@ void main() {
     m.dispose();
   });
 
+  test('says how each download ended, but not a comic fetched to read',
+      () async {
+    final ended = <String>[];
+    DownloadManager manager(List<int> file) => DownloadManager(
+        baseDir: tempDir.path,
+        httpClient: fileClient(file),
+        onEnded: (source, comic, {required landed}) =>
+            ended.add('$source/$comic $landed'));
+
+    final broken = manager(utf8.encode('Rar!...'));
+    enqueue(broken);
+    await pumpUntil(() => broken.currentState.completed.isNotEmpty);
+    expect(ended, ['src1/c1 false']);
+    await expectLater(fetch(broken), throwsA(anything));
+    expect(ended, hasLength(1));
+    broken.dispose();
+
+    final good = manager(threePages);
+    await fetch(good);
+    await good.discardTemporary('c1', 'src1');
+    expect(ended, hasLength(1));
+    enqueue(good);
+    await pumpUntil(() => good.isDownloaded('c1', 'src1'));
+    expect(ended.last, 'src1/c1 true');
+    good.dispose();
+  });
+
   group('an ePUB', () {
     List<int> epub(String name) =>
         File('test/fixtures/epub/$name').readAsBytesSync();

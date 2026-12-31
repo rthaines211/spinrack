@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -82,6 +84,28 @@ void _tests() {
     await t.pump(const Duration(seconds: 3));
     expect(find.text('No purchase to restore.'), findsOneWidget);
     await t.pumpAndSettle();
+  });
+
+  testWidgets('a price fetched early is there as the page opens', (t) async {
+    isStore = true;
+    final store = await pumpHost(t, (c, ref) =>
+            ref.read(proProvider.notifier).knownProduct == null
+        ? ref.read(proProvider.notifier).fetchPriceEarly()
+        : showProSheet(c));
+    await t.tap(find.text('go')); // fetches
+    await t.pump();
+    final answer = Completer<void>();
+    store.slow = answer.future;
+    await t.tap(find.text('go')); // opens
+    await t.pump();
+    await t.pump(const Duration(seconds: 1));
+    expect(find.textContaining(r'$12.99'), findsOneWidget);
+    // No answer in the end: it says so, as always.
+    store.offline = true;
+    answer.complete();
+    await t.pumpAndSettle();
+    expect(find.textContaining(r'$12.99'), findsNothing);
+    expect(find.text('Try again'), findsOneWidget);
   });
 
   testWidgets('no connection: says so, and Try again gets the price', (t) async {

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -211,6 +212,37 @@ FreeDownload useFreeDownloads(SharedPreferences prefs, Iterable<String> keys) {
   return now.length >= freeDownloads ? FreeDownload.last : FreeDownload.allowed;
 }
 
+/// The free downloads whose comic arrived, so they stay used.
+const _landedDownloadsKey = 'free_downloads_landed';
+
+/// The comic of the download [key] (source id + comic id) is here.
+void freeDownloadLanded(SharedPreferences prefs, String key) {
+  final landed = prefs.getStringList(_landedDownloadsKey) ?? const <String>[];
+  final used = prefs.getStringList(freeDownloadsKey) ?? const <String>[];
+  if (!used.contains(key) || landed.contains(key)) return;
+  prefs.setStringList(_landedDownloadsKey, [...landed, key]);
+}
+
+/// The download [key] failed or was cancelled: its free one can be used
+/// again. Not when that comic arrived before (deleted, and fetched again):
+/// deleting would otherwise make room for another.
+void returnFreeDownload(SharedPreferences prefs, String key) {
+  if (prefs.getStringList(_landedDownloadsKey)?.contains(key) ?? false) return;
+  final used = prefs.getStringList(freeDownloadsKey) ?? const <String>[];
+  if (!used.contains(key)) return;
+  prefs.setStringList(freeDownloadsKey, [...used]..remove(key));
+}
+
+/// True when a free try is nearly over, so a Pro offer can come soon: this
+/// is, or the next is, the last free issue of guided zoom or page curl, or
+/// the last free download.
+bool trialNearlyOver(SharedPreferences prefs) =>
+    (zoomTrialComics(prefs).length >= zoomTrialIssues &&
+        !(prefs.getBool(_trialOfferKey) ?? false)) ||
+    (_curlTrialComics(prefs).length >= curlTrialIssues &&
+        !(prefs.getBool(_curlOfferKey) ?? false)) ||
+    freeDownloadsLeft(prefs) == 1;
+
 final proStoreProvider = Provider<ProStore>((ref) => InAppPurchaseProStore());
 
 /// Whether Pro is unlocked. The personal build always is. The store build
@@ -247,9 +279,11 @@ class ProNotifier extends Notifier<bool> {
         } else if (bought) {
           await _set(true);
         }
-        ref
-            .read(proWaitingProvider.notifier)
-            .set(p.status == PurchaseStatus.pending);
+        // Anything else (a second try that was closed) leaves the first
+        // request with the parent.
+        if (bought || p.status == PurchaseStatus.pending) {
+          ref.read(proWaitingProvider.notifier).set(!bought);
+        }
       }
       // StoreKit re-delivers every uncompleted transaction on launch; on
       // Play, completing acknowledges. Play can't acknowledge a pending
@@ -265,9 +299,34 @@ class ProNotifier extends Notifier<bool> {
     await ref.read(sharedPrefsProvider).setBool(_unlockedKey, pro);
   }
 
+  ProductDetails? _known;
+  bool _asking = false;
+
+  /// The last answer of [product] since the app started: a price to show
+  /// while asking again. Buying always asks.
+  ProductDetails? get knownProduct => _known;
+
   /// The Pro product (for its localized price), or null when the store
   /// can't be reached.
-  Future<ProductDetails?> get product => ref.read(proStoreProvider).product();
+  Future<ProductDetails?> get product async =>
+      await ref.read(proStoreProvider).product().then((p) {
+        if (p != null) _known = p;
+        return p;
+      });
+
+  /// Gets the price before an offer needs it, so the Pro page doesn't open
+  /// on a waiting box. Says nothing when the store can't be reached.
+  Future<void> fetchPriceEarly() async {
+    if (state || _asking || _known != null) return;
+    _asking = true;
+    try {
+      await product;
+    } catch (_) {
+      // The Pro page asks again, and says so.
+    } finally {
+      _asking = false;
+    }
+  }
 
   /// Throws [StoreUnreachable] when the store can't be reached.
   Future<void> buy() async {
@@ -300,14 +359,42 @@ class StoreUnreachable implements Exception {
 
 /// A purchase of Pro waits for someone's approval (Ask to Buy). It unlocks by
 /// itself when that comes, also at a later launch. A "no" is never told, so
-/// buying stays possible meanwhile.
+/// buying stays possible meanwhile, and the wait ends by itself after
+/// [askToBuyLasts]. Kept in prefs: whoever asked may close the app.
 class ProWaitingNotifier extends Notifier<bool> {
   @override
-  bool build() => false;
-  void set(bool waiting) => state = waiting;
+  bool build() {
+    final asked = ref.read(sharedPrefsProvider).getInt(_askedKey);
+    if (asked == null) return false;
+    final age = clock().difference(DateTime.fromMillisecondsSinceEpoch(asked));
+    // Not from the future either: the clock was wrong.
+    return !age.isNegative && age < askToBuyLasts;
+  }
+
+  void set(bool waiting) {
+    final prefs = ref.read(sharedPrefsProvider);
+    if (waiting) {
+      prefs.setInt(_askedKey, clock().millisecondsSinceEpoch);
+    } else {
+      prefs.remove(_askedKey);
+    }
+    state = waiting;
+  }
+
+  static const _askedKey = 'pro_asked_to_buy_at';
+
+  /// Tests set the time.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
 }
 
+/// Apple: when a parent doesn't approve within 24 hours, the child has to ask
+/// again (support.apple.com/en-us/105055).
+const askToBuyLasts = Duration(hours: 24);
+
 final proWaitingProvider =
-    NotifierProvider<ProWaitingNotifier, bool>(ProWaitingNotifier.new);
+    // autoDispose: each time the Pro page opens it looks at the time again.
+    NotifierProvider.autoDispose<ProWaitingNotifier, bool>(
+        ProWaitingNotifier.new);
 
 final proProvider = NotifierProvider<ProNotifier, bool>(ProNotifier.new);

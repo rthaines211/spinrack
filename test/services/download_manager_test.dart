@@ -445,6 +445,28 @@ void main() {
       manager.dispose();
     });
 
+    test('a cancelled download, active or waiting, ends without landing',
+        () async {
+      final ended = <String>[];
+      final manager = DownloadManager(
+          baseDir: tempDir.path,
+          httpClient: comicClient(hangPages: true),
+          onEnded: (source, comic, {required landed}) =>
+              ended.add('$source/$comic $landed'));
+      enqueueTestItem(manager, comicId: 'c1');
+      enqueueTestItem(manager, comicId: 'c2');
+      await pumpUntil(() =>
+          manager.currentState.active?.status == DownloadStatus.downloading);
+      await Future.delayed(const Duration(milliseconds: 50));
+
+      manager.cancel('c2', 'src1');
+      manager.cancel('c1', 'src1');
+      await pumpUntil(() => manager.currentState.queue.isEmpty);
+
+      expect(ended, ['src1/c2 false', 'src1/c1 false']);
+      manager.dispose();
+    });
+
     test('cancel does not disturb the next queued item', () async {
       final hang = comicClient(hangPages: true);
       final ok = comicClient();

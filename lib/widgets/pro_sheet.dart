@@ -95,6 +95,7 @@ bool requireProDownloads(
       return true;
     case FreeDownload.allowed:
       final now = freeDownloadsLeft(prefs);
+      fetchPriceEarly(ref);
       if (now < left) {
         // Replace, not queue: quick taps should read the current count.
         ScaffoldMessenger.maybeOf(context)
@@ -123,6 +124,18 @@ bool takeFinishOffer(SharedPreferences prefs, {required bool pro}) {
   if (ReviewPrompt.finishedCount(prefs) < finishOfferAfter) return false;
   prefs.setBool(_finishOfferKey, true);
   return true;
+}
+
+/// Asks for the price now when the next Pro offer is near: a free try that is
+/// nearly over, or one finished issue to go to the general offer.
+void fetchPriceEarly(WidgetRef ref) {
+  if (!isStore || ref.read(proProvider)) return;
+  final prefs = ref.read(sharedPrefsProvider);
+  if (trialNearlyOver(prefs) ||
+      (ReviewPrompt.finishedCount(prefs) >= finishOfferAfter - 1 &&
+          !(prefs.getBool(_finishOfferKey) ?? false))) {
+    ref.read(proProvider.notifier).fetchPriceEarly();
+  }
 }
 
 /// The Pro page. [feature], what the person was after, comes first on it.
@@ -160,6 +173,10 @@ class ProSheet extends ConsumerStatefulWidget {
 class _ProSheetState extends ConsumerState<ProSheet> {
   late Future<ProductDetails?> _product =
       ref.read(proProvider.notifier).product;
+
+  /// The price from before the page opened, shown until [_product] answers.
+  late final ProductDetails? _known =
+      ref.read(proProvider.notifier).knownProduct;
 
   /// A purchase or a restore is on its way: a second tap waits for it.
   bool _busy = false;
@@ -228,6 +245,7 @@ class _ProSheetState extends ConsumerState<ProSheet> {
         reason: widget.reason,
         feature: widget.feature,
         product: _product,
+        known: _known,
         onBuy: _buy,
         onRetry: _retry,
         onRestore: _restore,
@@ -267,6 +285,7 @@ class _ProSheetState extends ConsumerState<ProSheet> {
             const SizedBox(height: 16),
             FutureBuilder(
               future: _product,
+              initialData: _known,
               builder: (context, snap) {
                 final product = snap.data;
                 final pro = ref.watch(proProvider);
