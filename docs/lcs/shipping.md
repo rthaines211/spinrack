@@ -19,7 +19,7 @@ The app works on Ryan's Macs. These are what it needs before anyone else can ins
 
 The new look for LCS (#167, #168) is in, first run shows the LCS mark, and a series with no year shows
 none. Since December 30 LCS also has an App Store code for SpinRack, folders named in any script are series of
-their own, and a folder of loose comics says why its library is empty.
+their own, and comics loose in the chosen folder are grouped into series by their names.
 
 **The first release is LCS 1.3.0**, made from this code (Ryan, December 30: "Yes, fix it", to making the newer LCS
 the public one). LCS 1.2.0 was built and never published: it could match a series wrongly with no screen to fix it,
@@ -172,5 +172,4 @@ Replace it only after the test account passes, and with Ryan's yes.
 
 Still to do:
 
-- **Loose files** in the chosen folder itself are skipped. Both layouts can have them.
 - **Reading progress** from Komga or Kavita is a separate import through their APIs, matched by file name.
