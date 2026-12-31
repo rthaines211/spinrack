@@ -12,6 +12,9 @@ import UniformTypeIdentifiers
 /// the copy after importing it. `stopComics` ends a listing or a fetch, and
 /// `closeComics` must follow every pick that wasn't cancelled. Errors carry a
 /// `ComicFiles.Failure` as the code.
+///
+/// `openedComics {extensions}` answers like a pick, with the comics opened with
+/// the app from somewhere else or dropped on it (`OpenedComics`), or nil when there are none.
 final class ComicPicker: NSObject, UIDocumentPickerDelegate {
   private var pending: FlutterResult?
   private var extensions: Set<String> = []
@@ -25,6 +28,14 @@ final class ComicPicker: NSObject, UIDocumentPickerDelegate {
     case "pickComics":
       extensions = Set(args?["extensions"] as? [String] ?? [])
       pick(folder: args?["folder"] as? Bool ?? false, result)
+    case "openedComics":
+      let opened = OpenedComics.shared.take()
+      guard !opened.isEmpty else {
+        result(nil)
+        return true
+      }
+      extensions = Set(args?["extensions"] as? [String] ?? [])
+      list(opened, result)
     case "fetchComic":
       guard let files, let index = args?["index"] as? Int, let name = args?["name"] as? String
       else {
@@ -43,7 +54,13 @@ final class ComicPicker: NSObject, UIDocumentPickerDelegate {
     case "closeComics":
       let done = files
       files = nil
-      queue.async { done?.close() }
+      queue.async {
+        done?.close()
+        // Copies made for the app; the import has its own.
+        done?.items.map(\.url).filter(OpenedComics.isCopy).forEach {
+          try? FileManager.default.removeItem(at: $0)
+        }
+      }
       result(nil)
     default:
       return false
@@ -86,6 +103,11 @@ final class ComicPicker: NSObject, UIDocumentPickerDelegate {
   func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
     guard let result = pending else { return }
     pending = nil
+    list(urls, result)
+  }
+
+  /// Makes [urls] the comics `fetchComic` counts from, and answers with them.
+  private func list(_ urls: [URL], _ result: @escaping FlutterResult) {
     let picked = ComicFiles()
     files?.close()
     files = picked

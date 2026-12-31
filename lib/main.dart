@@ -27,6 +27,7 @@ import 'services/widgets/widget_links.dart';
 import 'services/widgets/widget_store.dart' show hasWidgets;
 import 'config/flavor.dart';
 import 'config/platform.dart';
+import 'services/opened_comics.dart';
 import 'services/purchase_intent_service.dart';
 import 'services/push_service.dart';
 
@@ -141,6 +142,12 @@ void main() async {
       WidgetSync(container).start();
       WidgetLinks(container).start();
     });
+  }
+
+  // Comics opened with the app from outside, or dropped on the Library.
+  if (!isAndroid && !isMac) {
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => OpenedComics(container).start().ignore());
   }
 
   // After the first frame so a cold-start tap can push onto a live navigator.

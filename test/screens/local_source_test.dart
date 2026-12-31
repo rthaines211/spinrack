@@ -105,6 +105,9 @@ class FakeComicFiles implements ComicFiles {
   }
 
   @override
+  Future<ComicPick?> opened() => pickNext();
+
+  @override
   Future<String> fetch(PickedComic comic, {required String name}) async {
     await gate?.future;
     fetched.add(name);
