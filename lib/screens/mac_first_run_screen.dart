@@ -242,8 +242,8 @@ Widget _continue(Color accent, VoidCallback? onPressed, [String label = 'Continu
     );
 
 /// Why a folder that holds comics can give no series.
-const noComicsLine = 'LCS lists CBZ, CBR and PDF files, and ePUBs whose pages '
-    'are pictures. It found none it can read in the folder you picked.';
+const noComicsLine = 'LCS lists CBZ, CBR, CB7, CBT and PDF files, and ePUBs '
+    'whose pages are pictures. It found none it can read in the folder you picked.';
 
 class _ScanStep extends ConsumerStatefulWidget {
   /// How long a server that is up must have found nothing before
