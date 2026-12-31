@@ -16,6 +16,7 @@ import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'scan_report.dart';
+import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
 typedef _Act = Future<void> Function();
@@ -98,6 +99,18 @@ Future<void> showQueuesMenu(
         BuildContext context, Offset at, String id, String name) =>
     _Shelving(context, at, [id], name)._queuesMenu();
 
+/// Puts [series], dropped on [list] in the sidebar, in it.
+Future<void> addToCollection(
+        BuildContext context, Collection list, List<Series> series) =>
+    _Shelving(
+            context,
+            Offset.zero,
+            [for (final s in series) s.id],
+            series.length == 1
+                ? series.single.name
+                : '${series.length} series')
+        ._collect(list);
+
 /// Marks series, and puts them in collections and queues, each with a line that
 /// says how it went and an Undo. Keeps what outlives the cover it was asked
 /// from: the shelf can scroll that away under the open menu.
@@ -139,8 +152,10 @@ class _Shelving {
             ? ShopMenuItem(_newCollection, 'New Collection…', divided: true)
             : ShopMenuItem(_collectionsMenu, 'Collections',
                 divided: true, submenu: true),
-      if (queues.isNotEmpty)
-        ShopMenuItem(_queuesMenu, 'Queues', divided: !serverUp, submenu: true),
+      queues.isEmpty
+          ? ShopMenuItem(_newQueue, 'New Queue…', divided: !serverUp)
+          : ShopMenuItem(_queuesMenu, 'Queues',
+              divided: !serverUp, submenu: true),
     ];
   }
 
@@ -167,6 +182,7 @@ class _Shelving {
           ShopMenuItem(() => _unqueue(q), q.name, checked: true)
         else
           ShopMenuItem(() => _queue(q), q.name, checked: false),
+      ShopMenuItem(_newQueue, 'New Queue…', divided: true, checked: false),
     ]);
     await choice?.call();
   }
@@ -201,6 +217,18 @@ class _Shelving {
       for (final id in ids)
         if (!c.seriesIds.contains(id)) id,
     ];
+    if (added.isEmpty) {
+      sayDone(
+          messenger,
+          ids.length == 1
+              ? '${this.what} is in ${c.name} already.'
+              : 'They are all in ${c.name} already.');
+      return Future.value();
+    }
+    // Some of several can be in it already.
+    final what = added.length == ids.length
+        ? this.what
+        : '${added.length} more series';
     return _tell(() => lists.addAll(c.id, added),
         done: 'Added $what to ${c.name}.',
         failed: "Couldn't add $what to ${c.name}.",
@@ -224,6 +252,24 @@ class _Shelving {
         done: 'Added $what to ${made.name}.',
         failed: '',
         undo: () => lists.delete(made.id));
+  }
+
+  Future<void> _newQueue() async {
+    if (!context.mounted) return;
+    final queues = container.read(queueActionsProvider);
+    ReadingQueue? made;
+    await askShopName(context,
+        title: 'New Queue',
+        action: 'Create',
+        failed: "Couldn't make the queue. Try again.",
+        save: (name) async =>
+            made = await queues.create(name, seriesIds: ids));
+    final queue = made;
+    if (queue == null) return;
+    await _tell(() async {},
+        done: 'Added $what to ${queue.name}.',
+        failed: '',
+        undo: () => queues.delete(queue));
   }
 
   /// The queue as it is by now: Undo can come after other changes to it.

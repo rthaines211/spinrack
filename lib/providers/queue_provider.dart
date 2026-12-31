@@ -88,7 +88,8 @@ class QueueActions {
     unawaited(syncEngine?.sync().catchError((_) {}));
   }
 
-  Future<ReadingQueue> create(String name) async {
+  Future<ReadingQueue> create(String name,
+      {List<String> seriesIds = const []}) async {
     final existing = await db.watchQueues().first;
     final nextPos = existing.isEmpty
         ? 0
@@ -98,6 +99,7 @@ class QueueActions {
       id: newId(),
       name: name,
       position: nextPos,
+      seriesIds: seriesIds,
       createdAt: now,
       updatedAt: now,
     );

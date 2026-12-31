@@ -4,6 +4,7 @@ import '../services/chapter_merge.dart';
 import 'look_controls.dart';
 import 'look_reader.dart' show LookChapterList;
 import 'look_theme.dart';
+import 'shop_dialog.dart';
 
 /// Modal sheet listing merged chapters. Callbacks delegate mutations and
 /// navigation to the reader. Returns when dismissed.
@@ -68,8 +69,8 @@ class _ChapterListSheet extends StatelessWidget {
 
   Future<String?> _promptName(BuildContext context, {String initial = ''}) {
     final controller = TextEditingController(text: initial);
-    return showDialog<String>(
-      context: context,
+    return showBox<String>(
+      context,
       builder: (ctx) => AlertDialog(
         backgroundColor: ctx.scheme.s2,
         title: const Text('Chapter name'),
@@ -81,9 +82,7 @@ class _ChapterListSheet extends StatelessWidget {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, controller.text),
-              child: const Text('Save')),
+          boxAction('Save', () => Navigator.pop(ctx, controller.text)),
         ],
       ),
     );

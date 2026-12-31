@@ -19,6 +19,34 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(view.title, "View")
   }
 
+  @MainActor func testWindowOpensWhereItWas() {
+    let least = NSSize(width: 960, height: 640)
+    let main = NSRect(x: 0, y: 70, width: 1512, height: 875)
+    let second = NSRect(x: 1512, y: 0, width: 2560, height: 1415)
+    func open(_ saved: NSRect?, _ screens: [NSRect]) -> NSRect {
+      MainFlutterWindow.openingFrame(saved: saved, screens: screens, least: least)
+    }
+    // The first time: in the middle of the main screen.
+    XCTAssertEqual(open(nil, [main]), NSRect(x: 116, y: 92, width: 1280, height: 832))
+    // As it was left, also on the second screen or partly outside one.
+    let there = NSRect(x: 1700, y: 200, width: 1800, height: 1100)
+    XCTAssertEqual(open(there, [main, second]), there)
+    let partly = NSRect(x: 1300, y: 100, width: 1000, height: 700)
+    XCTAssertEqual(open(partly, [main]), partly)
+    // The second screen is gone: whole, on the one that's left.
+    let back = open(there, [main])
+    XCTAssertTrue(main.contains(back))
+    XCTAssertEqual(back.size, main.size)
+    // The title bar above every screen can't be grabbed.
+    XCTAssertTrue(main.contains(open(NSRect(x: 0, y: 600, width: 1000, height: 700), [main])))
+    // A smaller screen: the title bar stays, the window becomes shorter.
+    let small = NSRect(x: 0, y: 0, width: 1280, height: 720)
+    let fits = open(NSRect(x: 0, y: -280, width: 1400, height: 1000), [small])
+    XCTAssertEqual(fits, NSRect(x: 0, y: 0, width: 1280, height: 720))
+    // Nonsense in the preferences.
+    XCTAssertEqual(open(.zero, [main]).size, NSSize(width: 1280, height: 832))
+  }
+
   @MainActor func testCopyPagePutsAPictureOnTheClipboard() throws {
     let board = NSPasteboard(name: NSPasteboard.Name("app.spinrack.test"))
     defer { board.releaseGlobally() }

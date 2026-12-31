@@ -119,9 +119,16 @@ class SmartFilterNotifier extends Notifier<AsyncValue<void>> {
     if (isMac) ref.invalidate(smartFilterSeriesProvider(id)); // new rules
   }
 
-  Future<void> delete(int id) async {
+  /// Gives what [restore] takes to undo it, or null when it can't be undone.
+  Future<Map<String, dynamic>?> delete(int id) async {
     final client = ref.read(apiClientProvider);
-    await client.deleteSmartFilter(id);
+    final deleted = await client.deleteSmartFilter(id);
+    ref.invalidate(smartFilterListProvider);
+    return deleted;
+  }
+
+  Future<void> restore(Map<String, dynamic> deleted) async {
+    await ref.read(apiClientProvider).restoreSmartFilter(deleted);
     ref.invalidate(smartFilterListProvider);
   }
 }

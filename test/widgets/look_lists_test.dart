@@ -53,7 +53,8 @@ class _Net extends ConnectivityNotifier {
 class _Queues extends Fake implements QueueActions {
   final log = <String>[];
   @override
-  Future<ReadingQueue> create(String name) async {
+  Future<ReadingQueue> create(String name,
+      {List<String> seriesIds = const []}) async {
     log.add('create $name');
     return _q('new', name, const []);
   }

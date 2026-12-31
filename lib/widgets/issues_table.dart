@@ -12,10 +12,10 @@ import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
-import '../providers/queue_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/table_selection.dart';
 import 'annual_sheets.dart';
+import 'cut_text.dart';
 import 'issue_list_view.dart' show WritebackBadge;
 import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
@@ -148,9 +148,6 @@ Future<void> showIssuesMenu(
     SeriesDetail? detail,
     VoidCallback? onOpen,
     IssueMarker mark = markIssues}) async {
-  final queues = await queuesNow(
-      ProviderScope.containerOf(context, listen: false));
-  if (!context.mounted) return;
   final local =
       ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:') &&
           // Its file is in the annuals' own folder, not this series'.
@@ -164,7 +161,7 @@ Future<void> showIssuesMenu(
     const ShopMenuItem('read', 'Mark as Read'),
     const ShopMenuItem('unread', 'Mark as Unread'),
     // Queues hold series, not issues.
-    if (queues.isNotEmpty) const ShopMenuItem('queue', 'Queues of This Series', submenu: true),
+    const ShopMenuItem('queue', 'Queues of This Series', submenu: true),
     if (local && folderPath.isNotEmpty)
       const ShopMenuItem('finder', 'Show in Finder'),
     // One at a time: comics don't share a title or a number.
@@ -454,16 +451,13 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
                   if (titles)
                     Expanded(
                       flex: 2,
-                      child: Text(i.title ?? i.displayName,
-                          overflow: TextOverflow.ellipsis, style: cell()),
+                      child: CutText(i.title ?? i.displayName, style: cell()),
                     ),
                   Expanded(
                     flex: 3,
                     child: Row(children: [
                       Flexible(
-                        child: Text(i.name,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                        child: CutText(i.name,
                             style: cell(titles ? s.t2 : s.tx)),
                       ),
                       if (i.writebackStatus != null)
