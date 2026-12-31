@@ -793,7 +793,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       final id = int.tryParse(_viewMode.replaceFirst('smart:', ''));
       return id == null
           ? null
-          : ref.watch(smartFilterSeriesProvider(id)).value?.length;
+          : ref.watch(shownSmartFilterProvider(id)).value?.length;
     }
     final list = library.value;
     if (collection == null || list == null) return list?.length;
@@ -1205,6 +1205,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     );
   }
 
+  /// A search or a filter is on, which can empty a smart list on the Mac.
+  bool get _narrowed {
+    final filter = ref.watch(libraryFilterProvider);
+    return filter.query.isNotEmpty || filter.activeFilterCount > 0;
+  }
+
   /// Smart filter results grid.
   Widget _buildSmartFilterGrid(bool tablet, int columns, String serverUrl) {
     final filterId = int.tryParse(_viewMode.replaceFirst('smart:', ''));
@@ -1212,7 +1218,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
-    final async = ref.watch(smartFilterSeriesProvider(filterId));
+    final async = ref.watch(shownSmartFilterProvider(filterId));
     return async.when(
       loading: () => _buildShimmerGrid(tablet, columns),
       error: (err, _) => _buildErrorSliver(err),
@@ -1229,7 +1235,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               return SliverFillRemaining(
                 child: Center(
                   child: Text(
-                    'No series match this filter.',
+                    isMac && _narrowed
+                        ? 'No series in this list match the current filters.'
+                        : 'No series match this filter.',
                     style: TextStyle(color: context.scheme.t2),
                   ),
                 ),

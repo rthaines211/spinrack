@@ -41,13 +41,28 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     docsDir: ref.watch(docsDirProvider).value,
     onRequestOutcome: (reachedServer) =>
         ref.read(connectivityProvider.notifier).reportOutcome(reachedServer),
+    onProgressSaved: () {
+      if (ref.mounted) ref.read(progressSavedProvider.notifier).add();
+    },
   );
 });
+
+/// Goes up each time the server has taken what was read, for what it works out
+/// from that.
+class ProgressSavedNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+  void add() => state++;
+}
+
+final progressSavedProvider =
+    NotifierProvider<ProgressSavedNotifier, int>(ProgressSavedNotifier.new);
 
 /// The client for [source]'s server type, carrying its credentials.
 ApiClient clientFor(ServerSource source,
         {required String deviceId,
         RequestOutcomeCallback? onRequestOutcome,
+        void Function()? onProgressSaved,
         LocalSessionStore? sessions,
         String? docsDir}) =>
     switch (source.type) {
@@ -101,6 +116,7 @@ ApiClient clientFor(ServerSource source,
           deviceName: LayoutBreakpoint.deviceName,
           authHeaders: source.authHeaders,
           onRequestOutcome: onRequestOutcome,
+          onProgressSaved: onProgressSaved,
         ),
     };
 
