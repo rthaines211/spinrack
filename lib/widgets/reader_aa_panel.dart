@@ -400,7 +400,6 @@ class _MoreRow extends StatelessWidget {
               flex: 3,
               child: Text(
                 'More reader settings',
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                     fontSize: look ? 16.5 : 15,
                     fontWeight: look ? FontWeight.w700 : null,

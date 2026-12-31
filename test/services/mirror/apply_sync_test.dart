@@ -199,4 +199,39 @@ void main() {
     expect(await db.seriesIdForComic('c1'), 's1');
     expect(await db.seriesIdForComic('nope'), isNull);
   });
+
+  // SQLite takes at most 32,766 bound values in one statement.
+  test('a library past SQLite\'s limit on values syncs and prunes', () async {
+    const n = 33000;
+    SyncResponse sync(int from) {
+      final ids = [for (var i = from; i < n; i++) 'c$i'];
+      return SyncResponse(
+        serverTime: 1,
+        series: from > 0
+            ? const []
+            : [
+                seriesJson('s1', issues: [issueJson('c0'), issueJson('c1')]),
+                seriesJson('s2', issues: [issueJson('c2')]),
+              ],
+        progress: from > 0
+            ? const []
+            : [
+                for (final id in ['c0', 'c1', 'c2'])
+                  {'comic_id': id, 'current_page': 3, 'total_pages': 20, 'updated_at': '2026-01-02T00:00:00Z'}
+              ],
+        seriesIds: ['s1', for (var i = 3; i < n; i++) 's$i', if (from == 0) 's2'],
+        progressIds: ids,
+      );
+    }
+
+    await db.applySync(sync(0));
+    expect(await db.allSeriesIds(), {'s1', 's2'});
+    expect((await db.select(db.progressRows).get()).length, 3);
+
+    // s2 and the progress of c0 and c1 are gone; c0 is still in the outbox.
+    await db.applySync(sync(2), protectedComicIds: {'c0'});
+    expect(await db.allSeriesIds(), {'s1'});
+    expect((await db.select(db.issueRows).get()).map((r) => r.id).toSet(), {'c0', 'c1'});
+    expect((await db.select(db.progressRows).get()).map((r) => r.comicId).toSet(), {'c0', 'c2'});
+  });
 }

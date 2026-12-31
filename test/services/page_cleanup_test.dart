@@ -85,9 +85,23 @@ void main() {
       expect(b.top, greaterThan(0.05));
     });
 
+    test('so does one of a single thin digit', () {
+      // A "1" is a pixel wide on the small copy.
+      final p = Page()..art(28, 30, 28, 42);
+      p.fill(140, 400, 141, 403, black);
+      expect(1 - p.find()!.bottom, greaterThan(403 / 420));
+      // In the corner, beside the art as well as under it.
+      final q = Page()..art(28, 30, 28, 42);
+      q.fill(262, 390, 263, 393, black);
+      final b = q.find()!;
+      expect(1 - b.right, greaterThan(263 / 280));
+      expect(1 - b.bottom, greaterThan(393 / 420));
+    });
+
     test('a speck of dust does not hold the border', () {
       final p = Page()..art(28, 30, 28, 42);
       p.dot(100, 10, black);
+      p.fill(180, 12, 182, 14, black);
       expect(p.find()!.top, greaterThan(0.05));
     });
 

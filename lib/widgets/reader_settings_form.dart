@@ -324,10 +324,16 @@ class SettingsSwatchRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final look = lookOn(context);
-    return Row(
+    // A Wrap: at the largest text sizes the names don't fit on one line.
+    return Wrap(
+      runSpacing: 10,
       children: [
         for (final s in swatches)
-          FocusTap(
+          MergeSemantics(
+              child: Semantics(
+            button: true,
+            selected: s.value == selected,
+            child: FocusTap(
             ring: context.scheme.tx,
             radius: look ? 0 : 9,
             onTap: () {
@@ -382,7 +388,7 @@ class SettingsSwatchRow extends StatelessWidget {
                 ],
               ),
             ),
-          ),
+          ))),
       ],
     );
   }

@@ -172,6 +172,7 @@ void main() {
       await t.ensureVisible(find.text('SpinRack Pro'));
       await t.pump();
       _nothingPersonal();
+      expect(find.text('Rate SpinRack'), findsOneWidget);
       await t.tap(find.text('SpinRack Pro'));
       await t.pump();
       await t.pump(const Duration(milliseconds: 600));
