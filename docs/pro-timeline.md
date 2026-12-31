@@ -5,6 +5,14 @@ out of date. After a change: `UPDATE_TIMELINE=1 flutter test test/pro_timeline_t
 
 Comic 0 is the sample. Nothing here counts what someone opens by themselves.
 
+Worst gap (December 31, 2026): the heavy reader. The general offer only comes
+on Close or Back to series, never on Next issue, so it waits until comic 20,
+and someone who always taps Next issue never gets it.
+
+Worst pile up: the steady reader. The sample counts as a finished comic, so the
+general offer comes at comic 2, and the three days of rest then keep the end
+page of the last free guided zoom comic from offering Pro.
+
 ## Light: one comic every third day, closes each one
 
 | Comic | Day | Shown |
