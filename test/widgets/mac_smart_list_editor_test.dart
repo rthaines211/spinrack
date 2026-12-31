@@ -20,10 +20,14 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Lists extends SmartFilterNotifier {
   bool fail = false;
+
+  /// Why the server won't have it.
+  String? refuse;
   final saved = <SmartFilter>[];
   @override
   Future<int> create(SmartFilter filter) async {
     if (fail) throw Exception('off');
+    if (refuse case final why?) throw ApiException(400, '{"error":"$why"}');
     saved.add(filter);
     return 1;
   }
@@ -38,9 +42,10 @@ class _Api extends ApiClient {
   final asked = <String>[];
   final answers = <Completer<int>>[];
   @override
-  Future<int> countSmartFilter(List<FilterCondition> conditions) {
+  Future<int> countSmartFilter(List<FilterCondition> conditions,
+      {bool any = false}) {
     asked.add([for (final c in conditions) '${c.field} ${c.op} ${c.value}']
-        .join(', '));
+        .join(any ? ' or ' : ', '));
     answers.add(Completer());
     return answers.last.future;
   }
@@ -315,5 +320,96 @@ void main() {
     await t.pump();
     expect(find.textContaining('fit'), findsNothing);
     expect(canSave(t), isTrue);
+  });
+
+  testWidgets('all or any of the rules', (t) async {
+    final lists = await open(t);
+    await t.enterText(name(), 'x');
+    expect(find.text('any'), findsNothing); // one rule
+    await t.tap(find.text('Add Rule'));
+    await t.pumpAndSettle();
+    expect(find.text('of these fit'), findsOneWidget);
+    await pick(t, 'all', 'any');
+    expect(find.text('of these fits'), findsOneWidget);
+    await t.pump(const Duration(milliseconds: 300));
+    expect(api.asked.last, 'status eq unread or status eq unread');
+    await save(t);
+    expect(lists.saved.single.any, isTrue);
+
+    await t.pumpWidget(const SizedBox());
+    final again = await open(t, lists.saved.single);
+    expect(find.text('any'), findsOneWidget);
+    // With one rule left there is nothing to choose.
+    await t.tap(find.byTooltip('Remove This Rule').last);
+    await t.pumpAndSettle();
+    expect(find.text('any'), findsNothing);
+    await save(t);
+    expect(again.saved.single.any, isFalse);
+  });
+
+  testWidgets('rules about the name, the folder, the file and the last read',
+      (t) async {
+    final lists = await open(t);
+    await t.enterText(name(), 'x');
+    String rule() {
+      final r = lists.saved.last.conditions.single;
+      return '${r.field} ${r.op} ${r.value}';
+    }
+
+    await pick(t, 'Status', 'Name');
+    expect(find.text("Type a series' name."), findsOneWidget);
+    expect(find.text('contains'), findsOneWidget);
+    await t.enterText(value(), 'bat');
+    await t.pumpAndSettle();
+    await save(t);
+    expect(rule(), 'name contains bat');
+
+    await open(t, _list('folder', 'Marvel/Star Wars'));
+    expect(find.text('Folder'), findsOneWidget);
+    await pick(t, 'is', 'is any of');
+    await t.enterText(value(), 'Marvel');
+    await t.testTextInput.receiveAction(TextInputAction.done);
+    await t.pumpAndSettle();
+    await t.enterText(value(), 'DC');
+    await t.pumpAndSettle();
+    expect(canSave(t), isTrue);
+
+    await pick(t, 'Folder', 'File type');
+    expect(find.text('PDF'), findsOneWidget);
+    await pick(t, 'PDF', 'ePUB');
+    await pick(t, 'is', 'is not');
+    expect(canSave(t), isTrue);
+
+    await pick(t, 'File type', 'Last read');
+    expect(find.text('Type how many days.'), findsOneWidget);
+    await t.enterText(value(), '0');
+    await t.pump();
+    expect(find.text('Type how many days.'), findsOneWidget);
+    await t.enterText(value(), '90');
+    await t.pump();
+    await pick(t, 'in the last', 'not in the last');
+    expect(find.text('days'), findsOneWidget);
+    expect(canSave(t), isTrue);
+  });
+
+  testWidgets("the server's own reason, while typing and on saving", (t) async {
+    final lists = await open(t, _list('year', '1990'));
+    await t.enterText(value(), '199');
+    await t.pump();
+    expect(find.text('Type the year with four digits.'), findsOneWidget);
+    await t.enterText(value(), '1991');
+    await t.pump(const Duration(milliseconds: 300));
+    api.answers.last.completeError(
+        ApiException(400, '{"error":"No year is like that.","rule":0}'));
+    await t.pump();
+    await t.pump();
+    expect(find.text('No year is like that.'), findsOneWidget);
+    expect(canSave(t), isFalse);
+    await t.enterText(value(), '1992');
+    await t.pump();
+    expect(canSave(t), isTrue);
+    lists.refuse = 'That can never work.';
+    await save(t);
+    expect(find.text('That can never work.'), findsOneWidget);
   });
 }

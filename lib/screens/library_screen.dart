@@ -1037,8 +1037,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             final collections = collectionsAsync.value ?? [];
             final col = collections.where((c) => c.id == activeCollection).firstOrNull;
             if (col != null) {
-              final idSet = col.seriesIds.toSet();
-              filteredList = seriesList.where((s) => idSet.contains(s.id)).toList();
+              filteredList = inCollection(seriesList, col.seriesIds,
+                  own: LayoutBreakpoint.isDesktop(context) &&
+                      ref.watch(inOwnOrderProvider));
             }
           }
 

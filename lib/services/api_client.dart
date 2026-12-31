@@ -23,6 +23,7 @@ import '../models/reading_queue.dart';
 import '../models/chapter_candidate.dart';
 import '../models/template_rename_result.dart';
 import '../models/creator.dart';
+import '../models/hidden_series.dart';
 import '../models/creator_profile.dart';
 import 'app_logger.dart';
 
@@ -608,9 +609,12 @@ class ApiClient {
     await _postWithBody('/smart-filters/restore', deleted);
   }
 
-  /// How many series [conditions] fit now, before they're saved.
-  Future<int> countSmartFilter(List<FilterCondition> conditions) async {
+  /// How many series [conditions] fit now, before they're saved: all of them,
+  /// or [any].
+  Future<int> countSmartFilter(List<FilterCondition> conditions,
+      {bool any = false}) async {
     final data = await _postWithBody('/smart-filters/preview', {
+      'match': any ? 'any' : 'all',
       'conditions': [for (final c in conditions) c.toJson()],
     });
     return (data as Map<String, dynamic>)['count'] as int;
@@ -743,6 +747,25 @@ class ApiClient {
     await _put('/collections/$collectionId/series', {
       'series_ids': seriesIds,
     });
+  }
+
+  /// The series hidden from every shelf and device; none from an LCS that can't
+  /// hide any.
+  Future<List<HiddenSeriesEntry>> fetchHiddenSeries() async {
+    try {
+      final data = await _get('/library/hidden') as Map<String, dynamic>;
+      return [
+        for (final s in data['series'] as List)
+          HiddenSeriesEntry.fromJson(s as Map<String, dynamic>),
+      ];
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return const [];
+      rethrow;
+    }
+  }
+
+  Future<void> setSeriesHidden(List<String> seriesIds, bool hidden) async {
+    await _put('/library/hidden', {'series_ids': seriesIds, 'hidden': hidden});
   }
 
   // Reading Queues (snapshot upsert; id is client-generated)
