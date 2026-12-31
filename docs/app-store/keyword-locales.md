@@ -11,7 +11,7 @@ be true for the build.
 
 | Locale | Keywords | Length |
 |---|---|---|
-| English (U.S.) | see `fastlane/metadata/en-US/keywords.txt` (Option A, 1.0.6) | 98 |
+| English (U.S.) | see `fastlane/metadata/en-US/keywords.txt` (1.3) | 99 |
 | Spanish (Mexico) | `selfhosted,nas,homelab,collection,stats,streak,queue,bookmark,lector,tracker,unread,sync,vinetas` | 96 |
 | French | `manhwa,manhua,vertical,scroll,bd,bande,dessinee,lecteur,volume,chapter,series,rtl,zoom,spread` | 93 |
 

@@ -79,7 +79,8 @@ class SyncEngine {
     final last = _lastPull;
     if (!force &&
         last != null &&
-        DateTime.now().difference(last) < minPullInterval) {
+        // abs: after the clock is set back, the last pull is in the future.
+        DateTime.now().difference(last).abs() < minPullInterval) {
       return;
     }
 

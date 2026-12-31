@@ -1,41 +1,44 @@
-SpinRack is a comic reader for the comics you already own: CBZ, CBR and PDF files on your iPhone or iPad, or the library on your own server: Komga, Kavita, OPDS or LCS. Reading, file import and progress sync are free. Pro is one purchase, never a subscription.
+Read the comics you already own. Open your CBZ, CBR, PDF and comic ePUB files on iPhone or iPad, free, with no SpinRack account.
+Read two pages side by side on iPad, right to left for manga, or straight from your own Komga or Kavita server.
+No ads. No tracking. No subscription: SpinRack Pro is one purchase.
 
-TRY IT IN SECONDS
-No comics yet? Tap Try a sample comic on the first screen and you're reading. Have CBZ, CBR or PDF files? Tap Import comics from Files and pick them from your device, iCloud Drive, Dropbox, Google Drive or OneDrive. A whole folder works too, where your cloud allows it. No SpinRack account, nothing to set up.
+START IN SECONDS
+• Tap Try a sample comic and you're reading
+• Import comics from your device, iCloud Drive, Dropbox, Google Drive or OneDrive through the Files app, one at a time or a whole folder where your cloud allows it
+• Or sign in to Dropbox and browse it inside SpinRack
 
-BRING YOUR SERVER
-Connect to Komga or Kavita with your username and password or an API key, to BookOrbit, Calibre-Web or any OPDS catalog with page streaming (OPDS-PSE) or CBZ downloads, or to LCS, our own free server (it was called Gutter Server). Your series, covers and place in every issue show up. With Komga, Kavita or LCS, progress syncs both ways.
-
-READING
-• Page mode or vertical scroll mode, and two pages side by side on an iPad held sideways
-• Left-to-right or right-to-left, for manga
+MADE FOR READING
+• Page cleanup trims empty borders and sharpens blurry scans, free for everyone. Your files aren't changed
+• Turn pages or scroll down, left to right or right to left
+• Two pages side by side on an iPad held sideways
 • Fit to screen, width or height
-• Slide, page curl, fade or instant page turns
-• Choice of tap zone layouts, page background and brightness
-• Optional page turns with the volume buttons
-• Sleep timer for reading in bed
-• Reading times that learn your own pace
-• On iPad, tap the comic's title while reading to see its series in a side panel, without leaving the page
+• Slide, fade or instant page turns, and a choice of tap zones
+• A sleep timer for reading in bed
 
-YOUR LIBRARY
-• Pick up where you left off from the Read tab, with the cover of your comic as big as it fits
-• Searchable library with filters and sorting, and who made each comic when your files or server say so
-• In the list of issues, tap the box to mark one read or unread, with Undo
-• Reading queues to plan what to read next
-• White, dark or sepia, or follow your device
-• Your library stays browsable when the server is out of reach
+YOUR LIBRARY, IN ORDER
+• Pick up where you left off, with your comic's cover as big as it fits
+• Search, filter and sort
+• Annuals in their own tab inside a series
+• Queues to plan what to read next
+• White, dark or sepia
 
-SpinRack Pro
+BRING YOUR OWN SERVER
+Connect to Komga, Kavita 0.9 or later, any OPDS catalog with page streaming or CBZ downloads (BookOrbit and Calibre-Web included), or LCS, our own free server. With Komga, Kavita or LCS, your place syncs both ways, free. Your library stays browsable when the server is out of reach.
+
+SPINRACK PRO
 One purchase covers every future version. No subscription, ever.
-• Guided zoom: step through a page panel by panel, and through two-page spreads. Panels are found on your device, so it works with Komga and Kavita too. Reading right to left? The panels follow. Your first comic opens with it on. It's free in your first 3 comics, two-page spreads included
-• Offline downloads: take issues from your server with you. Your first 3 downloads are free
-• Page curl: the page bends under your finger as you turn it, with an optional page sound. Free in your first comic with it on
-• More than one server
-• Reading stats: your week drawn as a comic page, pages per day, streaks and more, with a card you can share. The card shows your numbers, never what you read
+• Guided zoom: step through a page panel by panel. Free in your first 3 comics
+• Offline downloads from your server. Your first 3 are free
+• Locked series: hide them behind Face ID, Touch ID or your passcode
+• Private reading: no history and no stats
+• Home Screen and Lock Screen widgets
+• Page curl, with an optional page sound
+• More than one server or cloud drive
+• Reading stats: your week drawn as a comic page
 
-PRIVACY
-SpinRack collects nothing. No accounts, analytics, ads or tracking. It talks only to the servers you add.
+PRIVATE BY DESIGN
+SpinRack collects nothing. No accounts, analytics, ads or tracking. It talks only to the servers and cloud drives you add.
 
-SpinRack does not include or sell comics. Apart from the free sample, you need your own CBZ, CBR or PDF files, or your own Komga, Kavita, OPDS or LCS server. LCS is free and open source: github.com/rthaines211/local-comic-server
+SpinRack does not include or sell comics. Apart from the free sample, you need your own comic files or your own server. LCS is free and open source: github.com/rthaines211/local-comic-server
 
 SpinRack was called Gutter before version 1.0.9.
