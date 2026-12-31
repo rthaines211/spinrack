@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../models/reading_progress.dart';
 import '../models/series.dart';
+import '../services/pro_offers.dart' show EndOffer;
 import 'end_card.dart';
 
 /// Builds an EndCard from a closure-captured set of inputs.
@@ -20,7 +21,7 @@ WidgetBuilder buildEndCardPageBuilder({
   String comicId = '',
   String? currentIssueName,
   ValueChanged<ReadingProgress>? onPick,
-  String? proOffer,
+  EndOffer? proOffer,
 }) {
   return (context) => EndCard(
         currentIssueTitle: currentIssueTitle,

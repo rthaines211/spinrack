@@ -9,6 +9,7 @@ import '../config/scheme.dart';
 import '../models/reading_progress.dart';
 import '../models/series.dart';
 import '../config/layout_breakpoint.dart';
+import '../services/pro_offers.dart' show EndOffer;
 import 'look_reader.dart';
 import 'look_theme.dart';
 
@@ -53,7 +54,7 @@ class EndCard extends StatefulWidget {
   final ValueChanged<ReadingProgress>? onPick;
 
   /// Look D: why Pro is offered here, or null for no offer.
-  final String? proOffer;
+  final EndOffer? proOffer;
 
   const EndCard({
     super.key,

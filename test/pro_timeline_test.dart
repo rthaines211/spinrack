@@ -9,13 +9,18 @@ import 'package:comic_reader_app/services/use_clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// Someone new, for their first 30 comics, after the sample.
+/// How someone who taps Next issue stops for the day.
+enum _Stop { atTheEnd, midComic, neverCloses }
+
+/// Someone new, for their first 40 comics, after the sample.
 class _Reader {
   final String name, about;
   final int perDay, minutes;
   final bool next, downloads, private, zoom;
 
-  /// A day between reading days.
+  final _Stop stop;
+
+  /// Days from one reading day to the next.
   final int every;
   const _Reader(this.name, this.about,
       {this.perDay = 1,
@@ -24,13 +29,19 @@ class _Reader {
       this.next = false,
       this.downloads = false,
       this.private = false,
-      this.zoom = true});
+      this.zoom = true,
+      this.stop = _Stop.atTheEnd});
 }
 
 const _readers = [
   _Reader('Light', 'one comic every third day, closes each one', every: 3),
   _Reader('Steady', 'one comic a day, closes each one'),
-  _Reader('Heavy', 'five comics a day, taps Next issue', perDay: 5, next: true),
+  _Reader('Heavy', 'five comics a day, taps Next issue, closes the last one',
+      perDay: 5, next: true),
+  _Reader('Always Next', 'five a day, only ever closes part way through one',
+      perDay: 5, next: true, stop: _Stop.midComic),
+  _Reader('Never closes', 'five a day, taps Next issue, leaves by going Home',
+      perDay: 5, next: true, stop: _Stop.neverCloses),
   _Reader('Server', 'two comics a day, downloads the first four',
       perDay: 2, downloads: true),
   _Reader('Flipper', 'six comics in the first hour, two minutes each',
@@ -49,13 +60,32 @@ Future<List<(int, int, String)>> _live(_Reader who) async {
   final clock = UseClock(prefs)..start();
   final seen = <(int, int, String)>[];
   var zoom = false;
-  for (var n = 0; n <= 30; n++) {
-    if (n > 1) {
-      final next = (n - 1) % who.perDay == 0;
-      if (next) now = now.add(Duration(days: who.every));
+  void page(int n, int day, FinishOffer? offer, ProFeature? again) {
+    if (again != null) {
+      seen.add((n, day, 'Pro page: free guided zoom is over (its line was passed)'));
+    } else if (offer != null) {
+      seen.add((
+        n,
+        day,
+        offer == FinishOffer.page
+            ? 'Pro page: general offer'
+            : 'Pro note: general offer, another feature'
+      ));
+    }
+  }
+
+  int today() => now.difference(DateTime(2027, 2, 1)).inDays + 1;
+  for (var n = 0; n <= 40; n++) {
+    if (n > 1 && (n - 1) % who.perDay == 0) {
+      if (who.stop == _Stop.midComic) {
+        final again = takePassedTrial(prefs, pro: false);
+        page(n, today(),
+            again == null ? takePassedFinish(prefs, pro: false) : null, again);
+      }
+      now = now.add(Duration(days: who.every));
     }
     final id = n == 0 ? sampleComicId : 'c$n';
-    final day = now.difference(DateTime(2027, 2, 1)).inDays + 1;
+    final day = today();
     void see(String what) => seen.add((n, day, what));
 
     if (who.downloads && n > 0) {
@@ -93,22 +123,30 @@ Future<List<(int, int, String)>> _live(_Reader who) async {
     // The end page.
     await ReviewPrompt.recordFinish(id);
     final end = trialExitOffer(prefs, id, zoomOn: zoom, curlOn: false);
+    final goesOn = who.next &&
+        (n % who.perDay != 0 || who.stop != _Stop.atTheEnd);
     if (end != null) {
       see('Pro line on the end page: last free guided zoom comic');
+      if (goesOn) passTrialOffer(prefs, ProFeature.zoom);
+      continue;
+    }
+    if (passedFinishLine(prefs, server: false, zoomOffered: true, take: true) !=
+        null) {
+      see('Pro line on the end page: general offer');
       continue;
     }
     if (await ReviewPrompt.maybeAsk(request: () async {}, version: '1.4')) {
       see('RATING ask');
       continue;
     }
-    // Leaving. Next issue goes straight on, but the day ends with Close.
-    if (who.next && n % who.perDay != 0) continue;
-    final offer = takeFinishOffer(prefs, pro: false);
-    if (offer != null) {
-      see(offer == FinishOffer.page
-          ? 'Pro page: general offer'
-          : 'Pro note: general offer, another feature');
+    // Leaving, or going on.
+    if (goesOn) {
+      passFinishOffer(prefs);
+      continue;
     }
+    final again = takePassedTrial(prefs, pro: false);
+    page(n, day, again == null ? takeFinishOffer(prefs, pro: false) : null,
+        again);
   }
   clock.stop();
   return seen;
@@ -126,16 +164,16 @@ void main() {
 
   test('what a new reader sees, comic by comic (docs/pro-timeline.md)', () async {
     final page = StringBuffer('''
-# What a new reader is shown in the first 30 comics
+# What a new reader is shown in the first 40 comics
 
 Made by `test/pro_timeline_test.dart` from the app's own rules, so it can't go
 out of date. After a change: `UPDATE_TIMELINE=1 flutter test test/pro_timeline_test.dart`.
 
 Comic 0 is the sample. Nothing here counts what someone opens by themselves.
 
-Worst gap (December 31, 2026): the heavy reader. The general offer only comes
-on Close or Back to series, never on Next issue, so it waits until comic 20,
-and someone who always taps Next issue never gets it.
+Next issue never opens the Pro page, so nothing comes between two issues. What
+it passed waits until the reader is closed, or, for who never closes it, for a
+line on the end page.
 
 Worst pile up: the steady reader. The sample counts as a finished comic, so the
 general offer comes at comic 2, and the three days of rest then keep the end
@@ -153,6 +191,10 @@ page of the last free guided zoom comic from offering Pro.
           '${pro.isEmpty ? '' : ' Last one at comic ${pro.last.$1}.'}\n');
 
       // The rules, for every kind of reader.
+      if (!who.private) {
+        expect(pro.where((s) => s.$3.contains(': general offer')), isNotEmpty,
+            reason: '${who.name} never gets the general offer');
+      }
       for (final n in {for (final s in seen) s.$1}) {
         final asks = seen.where((s) =>
             s.$1 == n && (_isPro(s.$3) || s.$3.startsWith('RATING')));
