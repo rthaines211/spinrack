@@ -1,3 +1,25 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
+
+/// The start of the SHA-256 of [ids], sorted, with a line feed after each.
+/// LCS does the same (`idDigest` in its `server/sync.go`).
+String idDigest(Iterable<String> ids) {
+  final text = StringBuffer();
+  for (final id in ids.toList()..sort()) {
+    text.write('$id\n');
+  }
+  return sha256.convert(utf8.encode(text.toString())).toString().substring(0, 32);
+}
+
+/// Which series, places, queues and arcs there are, without their ids.
+typedef IdDigests = ({
+  String series,
+  String progress,
+  String queues,
+  String arcs,
+});
+
 class SyncResponse {
   final int serverTime;
   final List<Map<String, dynamic>> series;
@@ -21,6 +43,11 @@ class SyncResponse {
   /// from every other kind of server.
   final String? serverId;
 
+  /// Sent by LCS in place of the id lists; null from any other server and from
+  /// an older LCS. The mirror prunes nothing then, and when it doesn't have the
+  /// same ids afterwards, `SyncEngine` asks for the lists.
+  final IdDigests? digests;
+
   const SyncResponse({
     required this.serverTime,
     required this.series,
@@ -34,9 +61,11 @@ class SyncResponse {
     this.serverHasQueues = true,
     this.complete = true,
     this.serverId,
+    this.digests,
   });
 
   factory SyncResponse.fromJson(Map<String, dynamic> json) {
+    final digests = json['id_digests'] as Map<String, dynamic>?;
     return SyncResponse(
       serverId: json['server_id'] as String?,
       serverTime: json['server_time'] as int? ?? 0,
@@ -52,6 +81,15 @@ class SyncResponse {
       queueIds: (json['queue_ids'] as List<dynamic>? ?? []).cast<String>(),
       arcs: (json['arcs'] as List<dynamic>? ?? []).cast<Map<String, dynamic>>(),
       arcIds: (json['arc_ids'] as List<dynamic>? ?? []).cast<String>(),
+      complete: digests == null,
+      digests: digests == null
+          ? null
+          : (
+              series: digests['series'] as String,
+              progress: digests['progress'] as String,
+              queues: digests['queues'] as String,
+              arcs: digests['arcs'] as String,
+            ),
     );
   }
 }

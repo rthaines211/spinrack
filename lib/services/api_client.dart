@@ -396,12 +396,24 @@ class ApiClient {
   /// Delta sync: everything changed since the given server watermark
   /// (unix milliseconds; 0 = full sync). [onSeries] reports per-series
   /// progress where the pull reads series one by one (Komga, Kavita).
+  ///
+  /// LCS leaves the id lists out and sends their digests: with thousands of
+  /// finished comics the lists are nearly all of a sync in which nothing
+  /// changed. An older LCS ignores `ids` and sends them.
   Future<SyncResponse> fetchSync(
       {required int since, void Function(int done, int total)? onSeries}) async {
     // The first sync of a fresh mirror is `since=0`: every series with inline
     // issues in one payload, which can take well over the default 60s on a
     // large library. Incremental syncs (since>0) return quickly, so the long
     // ceiling only ever applies to the one-time bootstrap.
+    final data = await _get('/sync?since=$since&ids=digest',
+        timeout: const Duration(minutes: 4)) as Map<String, dynamic>;
+    return SyncResponse.fromJson(data);
+  }
+
+  /// [fetchSync] with the id lists, for a mirror that turned out not to have
+  /// the same ids.
+  Future<SyncResponse> fetchSyncWithIds({required int since}) async {
     final data = await _get('/sync?since=$since',
         timeout: const Duration(minutes: 4)) as Map<String, dynamic>;
     return SyncResponse.fromJson(data);
