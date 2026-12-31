@@ -147,6 +147,17 @@ void main() {
     });
   }
 
+  testWidgets('two quick Escs close the reader only', (tester) async {
+    await pumpReader(tester, server: server, tempDir: env, overRoute: true);
+    await settle(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(tester);
+    expect(find.byType(ReaderScreen), findsNothing);
+    expect(find.text('below'), findsOneWidget);
+    await disposeReader(tester);
+  });
+
   testWidgets('cmd 2 sideways shows two pages and leaves zoom on',
       (tester) async {
     server.settings = {'page_fit': 'fitHeight', 'zoom_mode': 'panels'};

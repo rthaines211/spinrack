@@ -2722,7 +2722,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     await ref.read(readerProvider(_readerKey).notifier).saveProgressNow();
-    if (!mounted) return;
+    // A second Esc while the first one saves must not close the page under it.
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     // No series around it means no end page: leaving from the last page is
     // the only sign it's finished, so it counts and asks here.
     final state = ref.read(readerProvider(_readerKey)).value;
