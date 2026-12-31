@@ -2286,8 +2286,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       context,
       at ?? MediaQuery.sizeOf(context).center(Offset.zero),
       [
+        ShopMenuItem(() => _takePage(page, save: false), 'Copy Page'),
+        ShopMenuItem(() => _takePage(page, save: true), 'Save Page…'),
         ShopMenuItem(() => notifier.toggleBookmark(page),
-            notifier.isBookmarked(page) ? 'Remove Bookmark' : 'Bookmark Page ${page + 1}'),
+            notifier.isBookmarked(page) ? 'Remove Bookmark' : 'Bookmark Page ${page + 1}',
+            divided: true),
         if (_spreadController != null)
           ShopMenuItem(() => _shiftPairs(page), 'Shift Pairs by One Page'),
         ShopMenuItem(_readOnIPad, 'Read on iPad…', divided: true),
@@ -2296,6 +2299,33 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (act == null || !mounted) return;
     act();
     setState(() {});
+  }
+
+  /// Mac: the file of [page], as the server sent it, to the clipboard or to
+  /// where the person says.
+  Future<void> _takePage(int page, {required bool save}) async {
+    final title = ref.read(readerProvider(_readerKey)).value?.info?.title ?? '';
+    try {
+      final dir = _localPagesPath;
+      final file = (dir == null ? null : localPageFile(dir, page)) ??
+          await CachedNetworkImageProvider.defaultCacheManager.getSingleFile(
+              ref.read(apiClientProvider).pageUrl(_comicId, page));
+      final bytes = await file.readAsBytes();
+      final name = pageFileName(title, page, bytes);
+      final done = await _readerChannel.invokeMethod<bool>(
+          save ? 'savePage' : 'copyPage', {'bytes': bytes, 'name': name});
+      if (!mounted || (save && done != true)) return; // cancelled
+      _clipHint(done != true
+          ? "This page couldn't be copied."
+          : save
+              ? 'Page saved.'
+              : 'Page copied.');
+    } catch (e) {
+      final why = e is PlatformException ? e.message : null;
+      if (mounted) {
+        _clipHint(why ?? "This page couldn't be ${save ? 'saved' : 'copied'}.");
+      }
+    }
   }
 
   /// Mac: how to go on in SpinRack, at the page that is open here.

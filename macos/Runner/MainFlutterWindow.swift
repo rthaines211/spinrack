@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import UniformTypeIdentifiers
 
 class MainFlutterWindow: NSWindow {
   private(set) var serverChannel: ServerChannel?
@@ -40,6 +41,17 @@ class MainFlutterWindow: NSWindow {
     // the screen sleep. Flutter's own "hidden" is about the whole app, which the menu bar
     // item keeps visible.
     self.readerChannel = readerChannel
+    // Copy Page and Save Page…, with the page's own file as LCS sent it.
+    readerChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self, let args = call.arguments as? [String: Any],
+        let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data
+      else { return result(FlutterMethodNotImplemented) }
+      switch call.method {
+      case "copyPage": result(Self.copy(page: bytes, to: .general))
+      case "savePage": self.save(page: bytes, as: args["name"] as? String ?? "Page.jpg", result)
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
     for name in [NSWindow.didChangeOcclusionStateNotification, NSWindow.didBecomeKeyNotification] {
       NotificationCenter.default.addObserver(
         self, selector: #selector(visibilityChanged), name: name, object: self)
@@ -70,6 +82,33 @@ class MainFlutterWindow: NSWindow {
 
   private var windowChannel: FlutterMethodChannel?
   private var readerChannel: FlutterMethodChannel?
+
+  /// Puts a page's picture on the clipboard, for any app that takes one. False
+  /// when macOS can't read it.
+  static func copy(page: Data, to pasteboard: NSPasteboard) -> Bool {
+    guard let image = NSImage(data: page), image.isValid else { return false }
+    pasteboard.clearContents()
+    return pasteboard.writeObjects([image])
+  }
+
+  /// Asks where to keep a page. Answers whether it was saved: false is Cancel.
+  private func save(page: Data, as name: String, _ result: @escaping FlutterResult) {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = name
+    if let type = UTType(filenameExtension: (name as NSString).pathExtension) {
+      panel.allowedContentTypes = [type]
+    }
+    panel.canCreateDirectories = true
+    panel.beginSheetModal(for: self) { response in
+      guard response == .OK, let url = panel.url else { return result(false) }
+      do {
+        try page.write(to: url, options: .atomic)
+        result(true)
+      } catch {
+        result(FlutterError(code: "savePage", message: error.localizedDescription, details: nil))
+      }
+    }
+  }
 
   @objc private func visibilityChanged(_ note: Notification) {
     let visible = note.name == NSWindow.didBecomeKeyNotification || occlusionState.contains(.visible)

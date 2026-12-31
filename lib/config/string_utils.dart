@@ -50,3 +50,23 @@ String? serverSeriesSlug(String folder) {
   }
   return slug;
 }
+
+/// What a saved page is called: the comic, the page, and the ending its first
+/// [bytes] ask for.
+String pageFileName(String title, int page, List<int> bytes) {
+  bool at(int i, String s) =>
+      bytes.length >= i + s.length &&
+      String.fromCharCodes(bytes, i, i + s.length) == s;
+  final ending = at(1, 'PNG')
+      ? 'png'
+      : at(0, 'GIF')
+          ? 'gif'
+          : at(8, 'WEBP')
+              ? 'webp'
+              : at(4, 'ftypavi')
+                  ? 'avif'
+                  : 'jpg';
+  // A slash is no part of a name, and Finder shows a colon as one.
+  final name = stripComicExtension(title).replaceAll(RegExp(r'[/:]'), '-').trim();
+  return '${name.isEmpty ? 'Comic' : name} page ${page + 1}.$ending';
+}
