@@ -30,13 +30,14 @@ const _new = VolumeHit(
     publisher: 'New Press', issueCount: 24, coverUrl: '', likely: true);
 
 ReviewItem _item(String id, String name,
-        {List<VolumeHit> could = const [], String state = 'ambiguous'}) =>
+        {List<VolumeHit> could = const [], String state = 'ambiguous',
+        bool likely = false}) =>
     ReviewItem(
       seriesId: id, name: name, state: state, localCoverUrl: '',
       guessVolumeId: could.firstOrNull?.volumeId ?? '',
       guessSource: 'comicvine', guessName: could.firstOrNull?.name ?? '',
       guessPublisher: '', guessYear: '', guessIssueCount: 0,
-      guessCoverUrl: '', candidates: could,
+      guessCoverUrl: '', candidates: could, likely: likely,
     );
 
 /// LCS's server, in memory.
@@ -90,6 +91,38 @@ class _Server extends ApiClient {
   Future<void> resetMatch(String id) => _do('reset $id', id);
   @override
   Future<void> confirmReview(String id) => _do('confirm $id', id);
+
+  /// Refused by the server, because they changed since.
+  Set<String> changed = {};
+
+  /// After so many accepted, the server is off.
+  int? stopsAfter;
+  final parts = <int>[];
+  @override
+  Future<Set<String>> acceptReviews(List<ReviewItem> items,
+      {bool undo = false}) async {
+    if (parts.length == stopsAfter) throw Exception('refused');
+    parts.add(items.length);
+    final ids = {for (final i in items) i.seriesId}.difference(changed);
+    did.addAll(ids.map((i) => '${undo ? 'undo' : 'accept'} $i'));
+    inbox = undo
+        ? [...items, ...inbox]
+        : [...inbox.where((i) => !ids.contains(i.seriesId))];
+    return ids;
+  }
+
+  /// What LCS answers about ComicVine and its matching data file.
+  Map<String, dynamic>? lookups, dataFile;
+  @override
+  Future<dynamic> requestJson(String method, String path,
+      {Object? body, Duration timeout = const Duration(seconds: 60)}) async {
+    final answer = switch (path) {
+      '/enrichment/status' => lookups,
+      '/admin/match/data' => dataFile,
+      _ => null,
+    };
+    return answer ?? (throw ApiException(404, ''));
+  }
 }
 
 class _Mac extends MacServer {
@@ -97,6 +130,13 @@ class _Mac extends MacServer {
   _Mac(this.key);
   PlatformException? fail;
   final opened = <String>[];
+  int chose = 0;
+  @override
+  Future<void> chooseMatchingData() async {
+    if (fail case final e?) throw e;
+    chose++;
+  }
+
   @override
   Future<bool> hasComicVineKey() async => key.isNotEmpty;
   @override
@@ -110,8 +150,12 @@ class _Mac extends MacServer {
 }
 
 class _Status extends MacServerNotifier {
+  final String? file;
+  _Status([this.file]);
   @override
-  MacServerStatus? build() => MacServerStatus.fromMap({'state': 'running'});
+  MacServerStatus? build() => to(file);
+  MacServerStatus to(String? file) =>
+      MacServerStatus.fromMap({'state': 'running', 'matchingData': file});
 }
 
 final _vine = FakeComicVine();
@@ -119,7 +163,7 @@ final _vine = FakeComicVine();
 typedef _World = ({_Server server, _Mac mac, ProviderContainer c});
 
 Future<_World> _pump(WidgetTester t, Widget Function(BuildContext) body,
-    {_Server? server, String key = 'k'}) async {
+    {_Server? server, String key = 'k', String? file}) async {
   t.view.physicalSize = const Size(1100, 760);
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -131,7 +175,7 @@ Future<_World> _pump(WidgetTester t, Widget Function(BuildContext) body,
     overrides: [
       sharedPrefsProvider.overrideWithValue(prefs),
       apiClientProvider.overrideWithValue(s),
-      macServerProvider.overrideWith(_Status.new),
+      macServerProvider.overrideWith(() => _Status(file)),
       macServerClientProvider.overrideWithValue(mac),
       _vine.override,
       libraryFeaturesProvider.overrideWithValue(true),
@@ -434,5 +478,170 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('Every series has been decided.'), findsOneWidget);
     });
+
+    _Server forty() => _Server()
+      ..inbox = [
+        for (var i = 0; i < 40; i++)
+          _item('s$i', 'Tale $i', could: const [_new, _old], likely: true),
+        _item('pm', 'Paper Moons', could: const [_old, _new]),
+      ];
+
+    testWidgets('forty likely matches take two clicks, and Undo takes them back',
+        (t) async {
+      final w = await _pump(t, (_) => const MacInbox(), server: forty());
+      await t.tap(find.text('Accept 40 Likely Matches…'));
+      await t.pumpAndSettle();
+      expect(w.server.did, isEmpty); // a list to look over first
+      expect(find.text('Likely matches'), findsOneWidget);
+      await t.tap(find.text('Accept 40 Matches'));
+      await t.pumpAndSettle();
+      expect(w.server.did, [for (var i = 0; i < 40; i++) 'accept s$i']);
+      expect(w.server.parts, [25, 15]);
+      expect(find.text('40 matches accepted.'), findsOneWidget);
+      expect(find.text('1 series needs you to pick its match.'), findsOneWidget);
+      expect(find.textContaining('Likely Matches…'), findsNothing);
+
+      w.server.did.clear();
+      await _undo(t);
+      expect(w.server.did, [for (var i = 0; i < 40; i++) 'undo s$i']);
+      expect(find.text('41 series need you to pick their match.'), findsOneWidget);
+      await t.pump(const Duration(seconds: 21));
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('only the ticked ones; one that changed stays', (t) async {
+      final s = forty()..changed = {'s1'};
+      final w = await _pump(t, (_) => const MacInbox(), server: s);
+      await t.tap(find.text('Accept 40 Likely Matches…'));
+      await t.pumpAndSettle();
+      await t.tap(find.descendant(
+          of: find.byType(Dialog), matching: find.text('Tale 0')));
+      await t.pump();
+      await t.tap(find.text('Accept 39 Matches'));
+      await t.pumpAndSettle();
+      expect(w.server.did, isNot(contains('accept s0')));
+      expect(w.server.did, hasLength(38));
+      expect(find.text('38 matches accepted. 1 stays in the Inbox.'),
+          findsOneWidget);
+      await t.pump(const Duration(seconds: 21));
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('a server that stops half way: what was done can be undone',
+        (t) async {
+      final s = forty()..stopsAfter = 1;
+      final w = await _pump(t, (_) => const MacInbox(), server: s);
+      await t.tap(find.text('Accept 40 Likely Matches…'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Accept 40 Matches'));
+      await t.pumpAndSettle();
+      expect(
+          find.text('25 matches accepted. 15 stay in the Inbox. '
+              "Couldn't reach the server"),
+          findsOneWidget);
+      s.stopsAfter = null;
+      w.server.did.clear();
+      await _undo(t);
+      expect(w.server.did, hasLength(25));
+      await t.pump(const Duration(seconds: 21));
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('no button for one, or from a server that does not say',
+        (t) async {
+      final s = _Server()
+        ..inbox = [
+          _item('a', 'A', could: const [_new], likely: true),
+          _item('b', 'B', could: const [_new]),
+        ];
+      await _pump(t, (_) => const MacInbox(), server: s);
+      expect(find.textContaining('Likely'), findsNothing);
+      expect(ReviewItem.fromJson(const {'likely': true}).likely, isTrue);
+      expect(ReviewItem.fromJson(const {}).likely, isFalse);
+    });
+
+    testWidgets("says why ComicVine isn't answering, and when LCS tries again",
+        (t) async {
+      for (final (problem, text) in [
+        ('limit', "This hour's ComicVine lookups are used up. LCS tries again "
+            'at about '),
+        ('down', "ComicVine can't be reached right now. LCS tries again at "
+            'about '),
+      ]) {
+        final s = _Server()
+          ..waiting = 90
+          ..lookups = {
+            'total': 100, 'waiting': 90, 'problem': problem,
+            'continues_at': DateTime.now()
+                .add(const Duration(minutes: 20)).millisecondsSinceEpoch,
+          };
+        await _pump(t, (_) => const MacInbox(), server: s);
+        await t.pump(const Duration(milliseconds: 10));
+        expect(find.textContaining('Nothing to decide yet. $text'),
+            findsOneWidget, reason: problem);
+        await t.pumpWidget(const SizedBox());
+      }
+    });
   });
+
+  group("a matching data file that can't be read", () {
+    _Server bad() => _Server()
+      ..fail = ApiException(412, '{"error":"no file"}')
+      ..dataFile = {
+        'path': '/Volumes/Data/localcv.db', 'problem': 'missing',
+        'text': 'The matching data file "localcv.db" isn\'t where it was.',
+      };
+    final named = find.textContaining('"localcv.db" isn');
+
+    testWidgets('the match panel names it, and goes on with another', (t) async {
+      final s = bad();
+      final w = await _pump(t, _opener,
+          server: s, key: '', file: '/Volumes/Data/localcv.db');
+      await t.tap(find.text('open'));
+      await t.pumpAndSettle();
+      expect(named, findsOneWidget);
+      expect(find.text('Get a Key'), findsNothing);
+      w.mac.fail = PlatformException(code: 'x', message: 'Not a data file.');
+      await t.tap(find.text('Choose Again…'));
+      await t.pumpAndSettle();
+      expect(find.text('Not a data file.'), findsOneWidget);
+      w.mac.fail = null;
+      await t.tap(find.text('Choose Again…'));
+      await t.pumpAndSettle();
+      expect(w.mac.chose, 1);
+
+      s
+        ..fail = null
+        ..dataFile = {'path': '/new.db'};
+      final n = w.c.read(macServerProvider.notifier) as _Status;
+      n.state = n.to('/new.db');
+      await t.pumpAndSettle();
+      expect(named, findsNothing);
+      expect(find.text('Use This'), findsOneWidget);
+    });
+
+    testWidgets('so does the Inbox', (t) async {
+      final s = _BadQueue()..dataFile = bad().dataFile;
+      final w = await _pump(t, (_) => const MacInbox(),
+          server: s, key: '', file: '/Volumes/Data/localcv.db');
+      expect(named, findsOneWidget);
+      expect(find.text('Choose Again…'), findsOneWidget);
+      s
+        ..works = true
+        ..dataFile = {'path': '/new.db'};
+      final n = w.c.read(macServerProvider.notifier) as _Status;
+      n.state = n.to('/new.db');
+      await t.pumpAndSettle();
+      expect(find.textContaining('Every series has been decided.'), findsOneWidget);
+    });
+  });
+}
+
+class _BadQueue extends _Server {
+  bool works = false;
+  @override
+  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
+      fetchReviewQueue() => works
+          ? super.fetchReviewQueue()
+          : throw ApiException(412, '{"error":"no file"}');
 }

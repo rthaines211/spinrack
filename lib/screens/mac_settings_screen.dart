@@ -12,6 +12,7 @@ import '../models/reader_settings.dart';
 import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
 import '../providers/mac_lookups_provider.dart';
+import '../providers/mac_data_file_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
@@ -306,6 +307,9 @@ class _Section extends ConsumerWidget {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final reader = ref.watch(settingsProvider).value;
     final hasKey = ref.watch(macHasKeyProvider).value ?? false;
+    final badFile = section == SettingsSection.metadata
+        ? ref.watch(macDataFileProvider).value
+        : null;
     final refused = hasKey && ref.watch(macKeyRefusedProvider);
     final readingState = ref.watch(_readingServerProvider);
     final reading = readingState.hasError ? null : readingState.value;
@@ -495,11 +499,12 @@ class _Section extends ConsumerWidget {
           ),
           _Row(
             label: 'Matching data',
-            sub: s?.matchingData ??
+            sub: badFile?.text ??
+                s?.matchingData ??
                 'Optional. A matching data file knows many comics by their '
                     'pages.',
             trailing: [
-              ShopButton('Choose…',
+              ShopButton(badFile == null ? 'Choose…' : 'Choose Again…',
                   onPressed: () => _run(context, mac.chooseMatchingData)),
               if (s?.matchingData != null)
                 ShopButton('Remove',
