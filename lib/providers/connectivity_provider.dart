@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/mac_window.dart';
+import '../config/platform.dart';
 import '../services/app_logger.dart';
 import '../services/connectivity_state_machine.dart';
 import 'mirror_provider.dart';
@@ -38,6 +40,7 @@ class ConnectivityNotifier extends Notifier<bool> {
     _startSyncTimer();
     _lifecycleListener =
         AppLifecycleListener(onResume: onAppResumed, onHide: onAppHidden);
+    if (isMac) macWindowSeen.addListener(_onMacWindow);
     // At launch the engine may not exist yet (docsDir future unresolved), so
     // the first microtask drain can no-op. Kick a drain the moment the engine
     // becomes available so the initial sync is deterministic.
@@ -70,6 +73,7 @@ class ConnectivityNotifier extends Notifier<bool> {
       _pollTimer?.cancel();
       _syncTimer?.cancel();
       _lifecycleListener?.dispose();
+      macWindowSeen.removeListener(_onMacWindow);
     });
     Future.microtask(() async {
       await _readMissingLogins();
@@ -165,11 +169,28 @@ class ConnectivityNotifier extends Notifier<bool> {
     _syncTimer = null;
   }
 
+  /// With only the menu bar item left nobody sees what these two bring, and the
+  /// Mac's own side looks after the server.
+  void _onMacWindow() {
+    if (macWindowSeen.value) {
+      onAppResumed();
+      _scheduleTimer();
+    } else {
+      onAppHidden();
+      _pollTimer?.cancel();
+      _pollTimer = null;
+    }
+  }
+
+  /// Public for tests only.
+  bool get pollTimerActiveForTesting => _pollTimer != null;
+
   /// Public for tests only.
   bool get syncTimerActiveForTesting => _syncTimer != null;
 
   void _scheduleTimer() {
     _pollTimer?.cancel();
+    if (!macWindowSeen.value) return; // starts when it's back
     _pollTimer = Timer.periodic(_sm.pollInterval, (_) => check());
     _scheduleCountForTesting++;
   }
@@ -179,6 +200,7 @@ class ConnectivityNotifier extends Notifier<bool> {
   /// a missing engine and drains in flight.
   void _startSyncTimer() {
     _syncTimer?.cancel();
+    if (!macWindowSeen.value) return;
     _syncTimer =
         Timer.periodic(_foregroundSyncInterval, (_) => unawaited(_drain()));
   }

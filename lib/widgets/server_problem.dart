@@ -147,7 +147,7 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
       const ServerProblem(ServerProblemKind.firewall,
           "This Mac's firewall keeps your iPad out",
           line: 'Open Firewall → Options and allow incoming connections for '
-              'LCS and gutter-server. If “Block all incoming connections” is '
+              'LCS and LCS Server. If “Block all incoming connections” is '
               'on, turn it off.'),
     if (s.settingsAside case final name?)
       ServerProblem(ServerProblemKind.settings,

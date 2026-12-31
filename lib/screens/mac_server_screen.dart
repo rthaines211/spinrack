@@ -47,6 +47,7 @@ class MacServerScreen extends ConsumerWidget {
       for (final f in scan?.skippedFolders ?? const <SkippedFolder>[])
         if (!scan!.lastScanError.contains(f.path)) f
     ];
+    final cloud = scan?.cloudFolders ?? const <SkippedFolder>[];
     return Scaffold(
       backgroundColor: c.bg,
       body: Align(
@@ -66,9 +67,11 @@ class MacServerScreen extends ConsumerWidget {
                   )
                 else ...[
                   _Sign(status: s, width: width),
-                  if (problems.isNotEmpty || skipped.isNotEmpty) ...[
+                  if (problems.isNotEmpty ||
+                      skipped.isNotEmpty ||
+                      cloud.isNotEmpty) ...[
                     const SizedBox(height: 20),
-                    _NeedsAttention(problems, skipped: skipped),
+                    _NeedsAttention(problems, skipped: skipped, cloud: cloud),
                   ],
                   const _LookingUp(),
                   const _Continue(),
@@ -302,7 +305,11 @@ class _NeedsAttention extends StatelessWidget {
 
   /// Folders the last scan couldn't read.
   final List<SkippedFolder> skipped;
-  const _NeedsAttention(this.problems, {required this.skipped});
+
+  /// Folders whose comics are in a cloud and not on this Mac.
+  final List<SkippedFolder> cloud;
+  const _NeedsAttention(this.problems,
+      {required this.skipped, required this.cloud});
 
   @override
   Widget build(BuildContext context) {
@@ -315,6 +322,14 @@ class _NeedsAttention extends StatelessWidget {
             more == 1
                 ? 'It skipped 1 more folder.'
                 : 'It skipped $more more folders.',
+            style: TextStyle(fontSize: 12, color: context.scheme.t2)),
+      for (final f in cloud.take(maxSkippedShown))
+        SkippedFolderRow(f, inCloud: true),
+      if (cloud.length - maxSkippedShown case final more when more > 0)
+        Text(
+            more == 1
+                ? '1 more folder has comics in a cloud.'
+                : '$more more folders have comics in a cloud.',
             style: TextStyle(fontSize: 12, color: context.scheme.t2)),
     ];
     return ShopCard(

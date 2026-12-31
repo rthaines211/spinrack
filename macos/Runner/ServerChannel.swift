@@ -14,6 +14,7 @@ final class ServerChannel {
     /// has been shown, so a place asked for from the menu bar waits in `held`.
     private var listening = false
     private var held: [String: String]?
+    private let unpacker = ComicUnpacker()
 
     init(messenger: FlutterBinaryMessenger, supervisor: ServerSupervisor) {
         channel = FlutterMethodChannel(name: "app.spinrack/server", binaryMessenger: messenger)
@@ -32,6 +33,13 @@ final class ServerChannel {
     func open(_ place: MenuPanelModel.Place) {
         var args = ["place": place.name]
         if case .series(let id) = place { args["id"] = id }
+        ask(args)
+    }
+
+    /// Opens a comic file in the reader. Dart asks for its pages with `unpackComic`.
+    func openComic(_ path: String) { ask(["place": "comic", "id": path]) }
+
+    private func ask(_ args: [String: String]) {
         guard listening else { return held = args }
         channel.invokeMethod("open", arguments: args)
     }
@@ -116,6 +124,21 @@ final class ServerChannel {
             }
         case "chooseMatchingData": pickMatchingData(result)
         case "chooseComic": pickComic(result)
+        case "unpackComic":
+            unpacker.unpack(supervisor.helperURL, path: args["path"] as? String ?? "", into: args["dir"] as? String ?? "") {
+                [channel] in channel.invokeMethod("unpacked", arguments: ["done": $0, "total": $1])
+            } done: {
+                switch $0 {
+                case .success(let details): result(details)
+                case .failure(let e): result(FlutterError(code: "unpackComic", message: e.errorDescription, details: nil))
+                }
+            }
+        case "stopUnpacking": unpacker.stop(); result(nil)
+        case "setKeepDockIcon": supervisor.setKeepDockIcon(args["on"] as? Bool ?? false); result(nil)
+        case "setNotify":
+            supervisor.setNotify(args["about"] as? String == "newComics" ? Notifier.newComicsKey : Notifier.problemsKey,
+                                 args["on"] as? Bool ?? true)
+            result(nil)
         case "clearMatchingData":
             do { try supervisor.setMatchingData(nil); result(nil) } catch { result(Self.matchingError(error)) }
         case "copyDiagnostics":
@@ -208,6 +231,8 @@ final class ServerChannel {
         case "login": SMAppService.openSystemSettingsLoginItems()
         case "folders": open("com.apple.preference.security?Privacy_FilesAndFolders")
         case "firewall": open("com.apple.Network-Settings.extension?Firewall")
+        case "notifications":
+            open("com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")
         default: break
         }
         func open(_ page: String) {
