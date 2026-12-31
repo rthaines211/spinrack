@@ -8,6 +8,7 @@ import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/reader_settings.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart' show isCustomSourceProvider, sharedPrefsProvider;
+import 'package:comic_reader_app/widgets/pro_sheet.dart' show ProTag;
 import 'package:comic_reader_app/widgets/reader_aa_panel.dart';
 import 'package:comic_reader_app/widgets/reader_settings_form.dart' show SettingsSegControl, SettingsSegRow, SettingsToggleRow;
 
@@ -384,6 +385,30 @@ void main() {
       expect(t.takeException(), isNull);
     });
   }
+
+  for (final text in [1.0, 3.1]) {
+    testWidgets('without Pro: guided zoom and curl say they are Pro, text ×$text',
+        (t) async {
+      isStore = newLook = true;
+      addTearDown(() => isStore = newLook = false);
+      await pump(t, size: const Size(360, 3000), text: text);
+      expect(find.widgetWithText(ProTag, 'Pro'), findsOneWidget);
+      await t.tap(find.text('More reader settings'));
+      await t.pump();
+      expect(find.widgetWithText(ProTag, 'Curl is Pro'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+  }
+
+  testWidgets('with Pro: no tags', (t) async {
+    newLook = true;
+    addTearDown(() => newLook = false);
+    await pump(t, size: const Size(360, 3000));
+    await t.tap(find.text('More reader settings'));
+    await t.pump();
+    expect(find.text('Pro'), findsNothing);
+    expect(find.text('Curl is Pro'), findsNothing);
+  });
 
   testWidgets('every background fits at the largest text', (t) async {
     newLook = true;

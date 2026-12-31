@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../providers/pro_provider.dart';
 import '../providers/providers.dart';
+import 'look_controls.dart' show lookTagged;
 import 'pro_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:screen_brightness/screen_brightness.dart';
@@ -135,17 +136,19 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
         _s.readingMode == 'page' &&
         LayoutBreakpoint.fitsTwoPages(context);
 
-    Widget section(String title, Widget child) => Column(
+    Widget section(String title, Widget child, {Widget? tag}) => Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
+        lookTagged(
+            look ? tag : null,
+            Text(
             look ? title[0] + title.substring(1).toLowerCase() : title,
             style: look
                 ? TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: context.scheme.tx)
-                : context.sectionHeader),
+                : context.sectionHeader)),
         SizedBox(height: look ? 6 : 8),
         child,
       ],
@@ -156,9 +159,11 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
       List<String> labels,
       List<String> values,
       String selected,
-      ReaderSettings? Function(String) apply,
-    ) => section(
+      ReaderSettings? Function(String) apply, {
+      Widget? tag,
+    }) => section(
       title,
+      tag: tag,
       SettingsSegControl(
         options: labels,
         values: values,
@@ -226,6 +231,7 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               (v) => v == 'off' || _zoomAllowed()
                   ? _s.copyWith(zoomMode: v, pageLayout: twoUp && v != 'off' ? 'single' : null)
                   : null,
+              tag: const ProTag(),
             ),
           ],
         ]),
@@ -357,6 +363,7 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               children: [
                 SettingsSegRow(
                   label: 'Page turn',
+                  tag: const ProTag(text: 'Curl is Pro'),
                   options: const ['Slide', 'Curl', 'Fade', 'None'],
                   values: const ['slide', 'curl', 'fade', 'none'],
                   selected: _s.pageAnimation,
