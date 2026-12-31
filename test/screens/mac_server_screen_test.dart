@@ -727,7 +727,7 @@ void main() {
             ..unreadable = [bad]
             ..unreadableCount = 3);
       expect(find.textContaining('copy-locked'), findsNothing);
-      await t.tap(find.text("3 comics can't be opened"));
+      await t.tap(find.text("3 comics can't be read in full"));
       await t.pumpAndSettle();
       expect(find.text('Saga 001.cbz'), findsOneWidget);
       expect(find.text('This comic is damaged.'), findsOneWidget);
@@ -745,7 +745,7 @@ void main() {
           api: _Api()
             ..unreadable = List.filled(200, bad)
             ..unreadableCount = 200);
-      final link = find.text("200 comics can't be opened");
+      final link = find.text("200 comics can't be read in full");
       await t.ensureVisible(link);
       await t.tap(link);
       await t.pumpAndSettle();
@@ -755,7 +755,7 @@ void main() {
 
     testWidgets('none shows nothing', (t) async {
       await _pump(t, _status(), api: _Api()..unreadable = []);
-      expect(find.textContaining("can't be opened"), findsNothing);
+      expect(find.textContaining("can't be read in full"), findsNothing);
     });
 
     test('come from the status, which an older LCS sends without them', () {

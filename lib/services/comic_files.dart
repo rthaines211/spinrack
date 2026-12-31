@@ -51,6 +51,16 @@ class ComicFiles {
     if (isMac) return null;
     final answer = await _call(() => _channel.invokeMapMethod<String, Object?>(
         'pickComics', {'folder': folder, 'extensions': comicFileExtensions}));
+    return _picked(answer);
+  }
+
+  /// The comics opened with the app from Files, Mail or a share sheet since
+  /// the last call. Null when there are none.
+  Future<ComicPick?> opened() async =>
+      _picked(await _call(() => _channel.invokeMapMethod<String, Object?>(
+          'openedComics', {'extensions': comicFileExtensions})));
+
+  static ComicPick? _picked(Map<String, Object?>? answer) {
     if (answer == null) return null;
     final files = (answer['files'] as List).cast<Map>();
     return (
