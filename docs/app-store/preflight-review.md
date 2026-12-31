@@ -107,7 +107,7 @@ folders, two pages on iPad, the code scanner.
   and Dropbox, Google Drive and OneDrive are read through Apple's Files, with
   no account, key or SDK of theirs. `PrivacyInfo.xcprivacy` needs no new
   reason: importing checks free space, which is declared.
-  `getgutter.app/privacy` must have the camera line before 1.2 goes in
+  `getspinrack.app/privacy` must have the camera line before 1.2 goes in
   (spinrack-site PR 18).
 - **5.2 licenses:** PDF is Apple's own engine, no credit needed. CBR is
   `koni_archive`/`koni_rar` (MIT), with parts adapted from libarchive and
