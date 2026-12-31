@@ -3111,12 +3111,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           }
           if (pageCount == 0) {
             final online = ref.watch(connectivityProvider);
-            // The server couldn't open it, most likely as its drive is out.
+            // The server couldn't open it. LCS says why; without that, its
+            // drive is most likely out.
             if (online && readerState.info == null) {
               return _deadEnd(
                   context,
-                  "Couldn't open this comic. If it's on a drive or a network "
-                  "folder, check that it's connected, then open the comic again.",
+                  readerState.problem ??
+                      "Couldn't open this comic. If it's on a drive or a "
+                          "network folder, check that it's connected, then "
+                          'open the comic again.',
                   retry: true);
             }
             return _deadEnd(
