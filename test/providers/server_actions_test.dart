@@ -13,6 +13,7 @@ import 'package:comic_reader_app/providers/private_reading_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/server_actions.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
+import 'package:comic_reader_app/services/lcs_identity.dart';
 import 'package:comic_reader_app/services/series_locks.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
 
@@ -237,5 +238,89 @@ void main() {
         isDefault: true);
     final c = await _container([gutter]);
     expect(_active(c).authType, AuthType.basic);
+  });
+
+  group('the same LCS at a new address', () {
+    const lcs = ServerSource(
+        id: 'default',
+        name: 'My Server',
+        type: SourceType.custom,
+        baseUrl: 'http://192.168.1.10:8081',
+        authType: AuthType.basic,
+        username: 'spinrack',
+        password: 'pw',
+        isDefault: true);
+    final moved = _probed('http://192.168.1.57:8081', type: SourceType.custom);
+
+    /// [at]: which LCS answers at each address.
+    Future<ProviderContainer> start(Map<String, String> at,
+        {String? saved = 'aaaa', List<ServerSource> sources = const [lcs]}) async {
+      final c = await _container(sources);
+      if (saved != null) {
+        await c.read(sharedPrefsProvider).setString(lcsIdKey('default'), saved);
+      }
+      _actions(c).lookUpId = (url, {headers = const {}}) async {
+        if (url == lcs.baseUrl) expect(headers, isEmpty);
+        return at[url];
+      };
+      return c;
+    }
+
+    test('edited: keeps its id, files, locks and place in the list', () async {
+      final c = await start({moved.baseUrl: 'aaaa'});
+      final prefs = c.read(sharedPrefsProvider);
+      await prefs.setString(privatePlacesKey('default'), '{"c1":4}');
+      expect(await _actions(c).isSameServer(lcs, moved), isTrue);
+      await _actions(c).save(old: lcs, found: moved);
+      final s = _sources(c).single;
+      expect((s.id, s.name, s.baseUrl, s.password, s.isDefault),
+          ('default', 'My Server', moved.baseUrl, 'new', true));
+      expect(File(_mirror('default')).existsSync(), isTrue);
+      expect(prefs.getString(privatePlacesKey('default')), '{"c1":4}');
+    });
+
+    test('another LCS, or one whose id was never seen, is another server',
+        () async {
+      for (final (at, saved) in [
+        ({moved.baseUrl: 'bbbb'}, 'aaaa'),
+        ({moved.baseUrl: 'aaaa'}, null),
+        (<String, String>{}, 'aaaa'),
+        (<String, String>{}, null),
+      ]) {
+        final c = await start(at, saved: saved);
+        expect(await _actions(c).isSameServer(lcs, moved), isFalse);
+        await _actions(c).save(old: lcs, found: moved);
+        expect(_sources(c).single.id, isNot('default'));
+        expect(File(_mirror('default')).existsSync(), isFalse);
+        expect(c.read(sharedPrefsProvider).getString(lcsIdKey('default')),
+            isNull);
+      }
+    });
+
+    test('added while it is gone from the old address: moves, and is selected',
+        () async {
+      final c = await start({moved.baseUrl: 'aaaa'}, sources: [
+        lcs,
+        const ServerSource(
+            id: 'two',
+            name: 'Two',
+            type: SourceType.komga,
+            baseUrl: 'https://two.example',
+            authType: AuthType.none),
+      ]);
+      c.read(activeSourceIdProvider.notifier).select('two');
+      await _actions(c).save(found: moved);
+      expect(_sources(c).map((s) => s.id), ['default', 'two']);
+      expect(_active(c).baseUrl, moved.baseUrl);
+      expect(File(_mirror('default')).existsSync(), isTrue);
+    });
+
+    test('added while the old address still answers: a second server',
+        () async {
+      final c = await start({lcs.baseUrl: 'aaaa', moved.baseUrl: 'aaaa'});
+      await _actions(c).save(found: moved);
+      expect(_sources(c), hasLength(2));
+      expect(_sources(c).first.baseUrl, lcs.baseUrl);
+    });
   });
 }

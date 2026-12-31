@@ -11,6 +11,7 @@ import '../providers/connectivity_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../services/api_client.dart';
+import '../services/api_error.dart';
 import 'annual_sheets.dart';
 import 'look_controls.dart';
 import 'look_theme.dart';
@@ -386,7 +387,7 @@ void showRenameDialog({
               } on ApiException catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
-                    noteBar(context, e.statusCode == 409 ? 'A file with that name already exists' : 'Rename failed: ${e.message}', bad: true),
+                    noteBar(context, renameErrorText(e, taken: 'A file with that name already exists'), bad: true),
                   );
                 }
               } catch (e) {
@@ -559,14 +560,9 @@ void showRenameFolderDialog({
                   );
                 }
               } on ApiException catch (e) {
-                if (e.statusCode == 409) {
-                  // Keep dialog open, show inline error
-                  setError('A folder with that name already exists');
-                } else if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    noteBar(context, 'Rename failed: ${e.message}', bad: true),
-                  );
-                }
+                // Keep the dialog open and say why in it.
+                setError(renameErrorText(e,
+                    taken: 'A folder with that name already exists'));
               } catch (e) {
                 if (context.mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
@@ -582,7 +578,7 @@ typedef _SaveName = Future<void> Function(
     BuildContext dialog, String name, ValueChanged<String> setError);
 
 /// Asks for a new file or folder name. [onSave] gets one that differs from
-/// [value] and holds no slash; it closes the dialog, or says what is wrong.
+/// [value] and is allowed; it closes the dialog, or says what is wrong.
 void _askNewName(
   BuildContext context, {
   required String title,
@@ -627,16 +623,22 @@ class _NewNameState extends State<_NewName> {
     super.dispose();
   }
 
-  bool _slash(String name) => name.contains('/') || name.contains('\\');
+  String? _wrong(String name) {
+    if (name.contains('/') || name.contains('\\')) {
+      return 'Name cannot contain / or \\';
+    }
+    // It would hide the file or folder, and LCS leaves hidden ones out.
+    return name.trim().startsWith('.') ? 'Name cannot start with a dot' : null;
+  }
 
   void _typed(String name) {
-    final error = _slash(name) ? 'Name cannot contain / or \\' : null;
+    final error = _wrong(name);
     if (error != _error) setState(() => _error = error);
   }
 
   Future<void> _save() async {
     final name = _name.text.trim();
-    if (name.isEmpty || name == widget.value || _slash(name)) return;
+    if (name.isEmpty || name == widget.value || _wrong(name) != null) return;
     await widget.onSave(context, name, (error) {
       if (mounted) setState(() => _error = error);
     });

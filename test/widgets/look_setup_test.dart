@@ -332,6 +332,12 @@ void main() {
     await t.tap(find.text('Save'));
     await t.pump();
     expect(_api.sent, isEmpty);
+    await t.enterText(find.byType(TextField), '.Moth 001');
+    await t.pump();
+    expect(find.text('Name cannot start with a dot'), findsOneWidget);
+    await t.tap(find.text('Save'));
+    await t.pump();
+    expect(_api.sent, isEmpty);
     await t.enterText(find.byType(TextField), 'Moth 001');
     await t.pump();
     await t.tap(find.text('Save'));

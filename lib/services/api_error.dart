@@ -93,3 +93,15 @@ String loadProblem(Object e) =>
     'Something went wrong. Try again, or close $appName and open it once '
     'more. If it goes on, tell us in Settings, Send feedback.'
     '${isStore ? '' : '\n$e'}';
+
+/// Why a rename was refused, as a sentence: the server's own words, or [taken]
+/// from one that only said that something has the name already.
+String renameErrorText(Object e, {String taken = ''}) {
+  if (e is ApiException && e.statusCode == 409 && taken.isNotEmpty) {
+    final said = apiErrorText(e);
+    if (said == e.message) return taken;
+  }
+  final text = apiErrorText(e);
+  if (text.isEmpty) return "The server couldn't rename it";
+  return text[0].toUpperCase() + text.substring(1);
+}

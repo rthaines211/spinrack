@@ -8,6 +8,7 @@ import '../models/template_rename_result.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/new_look_provider.dart';
+import '../services/api_error.dart';
 import 'look_controls.dart';
 import 'look_motion.dart';
 import 'look_parts.dart';
@@ -376,7 +377,7 @@ class _RenamePreviewSheetState extends ConsumerState<RenamePreviewSheet> {
       if (mounted) {
         setState(() => _applying = false);
         messenger.showSnackBar(
-          noteBar(this.context, 'Apply failed: $e', bad: true),
+          noteBar(this.context, renameErrorText(e), bad: true),
         );
       }
     }

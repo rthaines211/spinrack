@@ -455,6 +455,40 @@ class DownloadManager {
     _starts[key] = _handOff(key, item.sourceId, dir.path)..ignore();
   }
 
+  /// Completes when the active download's server moves while it runs.
+  var _activeMoved = Completer<void>();
+
+  /// [sourceId]'s server answers at [to] now, not at [from]: what is queued or
+  /// failed is asked for there. Pages already here stay.
+  void moveSource(String sourceId, String from, String to) {
+    _DownloadMeta? movedMeta(DownloadItem item) {
+      final key = _metaKey(item.comicId, item.sourceId);
+      final meta = _downloadMeta[key];
+      if (item.sourceId != sourceId || meta == null || !meta.url.startsWith(from)) {
+        return null;
+      }
+      return _downloadMeta[key] = _DownloadMeta(
+          url: '$to${meta.url.substring(from.length)}',
+          headers: meta.headers,
+          taskId: _newTaskId(item.comicId, sourceId),
+          pageCount: meta.pageCount,
+          temporary: meta.temporary);
+    }
+
+    _completed.forEach(movedMeta);
+    for (final (i, item) in [..._queue].indexed) {
+      final key = _metaKey(item.comicId, item.sourceId);
+      final old = _downloadMeta[key]?.taskId;
+      if (movedMeta(item) == null) continue;
+      _fetcher.cancel(old!).ignore();
+      _startFetch(item, fresh: false);
+      if (_processing && i == 0 && !_activeMoved.isCompleted) {
+        _activeMoved.complete();
+      }
+    }
+    _persistJournal();
+  }
+
   static bool _isCloud(_DownloadMeta meta) => !meta.url.startsWith('http');
 
   Future<void> _handOff(String key, String sourceId, String comicDir,
@@ -515,6 +549,8 @@ class DownloadManager {
                   : info['page_count']) as int? ??
           0;
       if (count == 0) throw Exception('No pages in comic');
+      // Moved or cancelled while it answered.
+      if (_downloadMeta[key]?.taskId != meta.taskId) return;
       // Saved so a relaunch can resume without asking again.
       meta = _downloadMeta[key] = meta.withPageCount(count);
       _persistJournal();
@@ -737,10 +773,6 @@ class DownloadManager {
     _queue[0] = item.copyWith(status: DownloadStatus.downloading);
     _emit();
 
-    await (_starts.remove(key) ?? Future.value());
-    var meta = _downloadMeta[key];
-    if (meta == null) throw Exception('Missing download metadata');
-
     // ponytail: progress is pages, carried in the byte fields — the UI only
     // shows the ratio while downloading; real bytes are set on completion.
     void onProgress(int done, int total) {
@@ -749,19 +781,32 @@ class DownloadManager {
       _emit();
     }
 
-    try {
-      await _fetcher.wait(meta.taskId, onProgress);
-    } on DownloadCancelled {
-      rethrow;
-    } catch (_) {
-      if (!_isCloud(meta)) rethrow;
-      // Long in the queue, its address or token can have run out: once more
-      // with new ones.
-      meta = _downloadMeta[key] =
-          meta.again(_newTaskId(item.comicId, item.sourceId));
-      _persistJournal();
-      await _handOff(key, item.sourceId, downloadDir, fresh: true);
-      await _fetcher.wait(meta.taskId, onProgress);
+    late _DownloadMeta meta;
+    while (true) {
+      final moved = _activeMoved = Completer<void>();
+      try {
+        await Future.any([_starts.remove(key) ?? Future.value(), moved.future]);
+        if (moved.isCompleted) continue; // start over at the new address
+        meta = _downloadMeta[key] ??
+            (throw Exception('Missing download metadata'));
+      } catch (_) {
+        if (moved.isCompleted) continue;
+        rethrow;
+      }
+      try {
+        await _fetcher.wait(meta.taskId, onProgress);
+      } catch (e) {
+        if (moved.isCompleted) continue;
+        if (e is DownloadCancelled || !_isCloud(meta)) rethrow;
+        // Long in the queue, its address or token can have run out: once more
+        // with new ones.
+        meta = _downloadMeta[key] =
+            meta.again(_newTaskId(item.comicId, item.sourceId));
+        _persistJournal();
+        await _handOff(key, item.sourceId, downloadDir, fresh: true);
+        await _fetcher.wait(meta.taskId, onProgress);
+      }
+      break;
     }
 
     var rightToLeft = false;

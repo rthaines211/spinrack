@@ -40,6 +40,7 @@ final class ServerSupervisor {
     private var urls: [String] = []
     private var folders: [(path: String, online: Bool)] = []
     private var scanned = 0, total = 0
+    private var tuckedAnnuals: Int? // nil until the server says
     private var suggestedPort: Int?
     /// Background folder checks by path; cleared when the folder list changes.
     private var checks: [String: (writable: Bool, hasComics: Bool)] = [:]
@@ -271,12 +272,18 @@ final class ServerSupervisor {
             }
             lines.append("  \(f.path) (\(flags.joined(separator: ", ")))")
         }
+        lines.append(Self.tuckedAnnualsLine(tuckedAnnuals))
         lines.append("Log:")
         lines += log.split(separator: "\n").suffix(200).map(String.init)
         let config = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         let reading = Keychain.readSilently(service: keychainService, account: Keychain.readingAccount).password
         let secrets = [password, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
         return Self.redact(lines.joined(separator: "\n"), secrets: secrets)
+    }
+
+    /// Why the library has fewer series than folders. nil: the server hasn't said.
+    nonisolated static func tuckedAnnualsLine(_ n: Int?) -> String {
+        "Annual folders shown inside other series (not counted as series): " + (n.map { "\($0)" } ?? "unknown")
     }
 
     /// Values of every key that names a secret (metron_pass, push.register_secret, …), at any depth.
@@ -338,7 +345,7 @@ final class ServerSupervisor {
 
     /// True at the first comic file at any depth; hidden files and packages are skipped.
     nonisolated static func folderHasComics(_ url: URL) -> Bool {
-        let exts: Set<String> = ["cbz", "cbr", "cb7", "pdf", "epub"]
+        let exts: Set<String> = ["cbz", "cbr", "cb7", "cbt", "pdf", "epub"]
         guard let e = FileManager.default.enumerator(
             at: url, includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return false }
@@ -435,7 +442,7 @@ final class ServerSupervisor {
             activePort = p
             startedAt = Date()
             urls = Self.lanURLs(port: p)
-            scanned = 0; total = 0
+            scanned = 0; total = 0; tuckedAnnuals = nil
             note("helper pid \(pr.processIdentifier) on port \(p); addresses: \(urls.joined(separator: " "))")
             if !offline.isEmpty { note("serving without offline \(offline.joined(separator: ", "))") }
             state = .starting
@@ -635,7 +642,12 @@ final class ServerSupervisor {
 
     // MARK: status
 
-    private struct ScanStatus: Decodable { let is_scanning: Bool; let scanned: Int; let total: Int }
+    private struct ScanStatus: Decodable {
+        let is_scanning: Bool
+        let scanned: Int
+        let total: Int
+        let tucked_annuals: Int?
+    }
 
     private func startPolling() {
         poller?.invalidate()
@@ -652,6 +664,7 @@ final class ServerSupervisor {
         guard let (data, resp) = try? await URLSession.shared.data(for: req),
               (resp as? HTTPURLResponse)?.statusCode == 200,
               let s = try? JSONDecoder().decode(ScanStatus.self, from: data), proc != nil else { return }
+        tuckedAnnuals = s.tucked_annuals
         let next: State = s.is_scanning ? .scanning : .running
         let recovered = problem != folderProblem
         problem = folderProblem // it answers

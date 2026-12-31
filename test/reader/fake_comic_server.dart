@@ -53,14 +53,22 @@ class FakeComicServer {
   Future<void>? holdInfo, holdPages;
   final _pngCache = <String, Uint8List>{};
 
-  String get url => 'http://127.0.0.1:${_server!.port}';
+  String get url => 'http://127.0.0.1:$_port';
+  int _port = 0;
 
   Future<void> start() async {
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _port = _server!.port;
     _server!.listen(_handle);
   }
 
   Future<void> stop() async => _server?.close(force: true);
+
+  /// Answers again on the same port after [stop], as a restarted server does.
+  Future<void> startAgain() async {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, _port);
+    _server!.listen(_handle);
+  }
 
   List<RecordedRequest> requestsWhere(bool Function(RecordedRequest) test) =>
       requests.where(test).toList();
@@ -138,8 +146,8 @@ class FakeComicServer {
       });
     } else if (infoMatch != null) {
       await holdInfo;
-      final pages =
-          comics[Uri.decodeComponent(infoMatch.group(1)!)] ?? const [];
+      final pages = comics[Uri.decodeComponent(infoMatch.group(1)!)];
+      if (pages == null) return _notFound(req);
       _json(req, {
         'title': 'Test Comic',
         'page_count': pages.length,

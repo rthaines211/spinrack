@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -110,7 +112,7 @@ void main() {
     expect(t.takeException(), isNull);
     expect(find.textContaining('Paul Dini', findRichText: true), findsOneWidget);
     expect(find.text('20 PAGES'), findsOneWidget);
-    expect(find.byType(Image), findsWidgets);
+    expect(find.text('DC COMICS'), findsOneWidget);
   });
 
   testWidgets('iPad with no summary or credits grows the title', (t) async {
@@ -145,14 +147,10 @@ void main() {
         isEmpty);
   });
 
-  test('publisherLogo', () {
-    expect(publisherLogo('Marvel'), 'marvel');
-    expect(publisherLogo('DC Comics'), 'dc');
-    expect(publisherLogo('Image Comics'), 'image');
-    expect(publisherLogo('Dark Horse Comics'), 'darkhorse');
-    expect(publisherLogo('IDW Publishing'), 'idw');
-    expect(publisherLogo('BOOM! Studios'), isNull);
-    expect(publisherLogo('DCP Digital'), isNull);
+  test('the app ships no publisher logos', () {
+    expect(Directory('assets/publishers').existsSync(), isFalse);
+    expect(File('pubspec.yaml').readAsStringSync(),
+        isNot(contains('assets/publishers')));
   });
 
   test('progressCells', () {

@@ -72,6 +72,8 @@ class ConnectivityNotifier extends Notifier<bool> {
       _lifecycleListener?.dispose();
     });
     Future.microtask(() async {
+      await _readMissingLogins();
+      if (!ref.mounted) return;
       await check();
       await _drain();
     });
@@ -144,9 +146,16 @@ class ConnectivityNotifier extends Notifier<bool> {
   /// Called by [AppLifecycleListener] on resume. Public for testing.
   /// Always syncs — we now pull server deltas on resume, not just push.
   void onAppResumed() {
+    // A login read now changes the source, which syncs by itself.
+    unawaited(_readMissingLogins());
     unawaited(check());
     unawaited(_drain());
     _startSyncTimer();
+  }
+
+  Future<void> _readMissingLogins() async {
+    if (ref.read(unreadLoginsProvider).isEmpty) return;
+    await ref.read(sourceListProvider.notifier).readMissingLogins();
   }
 
   /// Called by [AppLifecycleListener] when the app is no longer visible.
@@ -186,6 +195,13 @@ class ConnectivityNotifier extends Notifier<bool> {
     }
     final engine = ref.read(syncEngineProvider);
     if (engine == null) return;
+    // Its login couldn't be read yet (see [SourceListNotifier]): the server
+    // would only refuse, and a catalog without its path isn't the same one.
+    final unread = ref.read(unreadLoginsProvider);
+    if (unread.isNotEmpty &&
+        isWaitingForLogin(unread, ref.read(activeSourceProvider))) {
+      return;
+    }
     final f = engine.sync(force: force).catchError((Object e) {
       AppLogger.instance.sync(
         level: LogLevel.warn,

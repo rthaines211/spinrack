@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/config/server_url.dart';
 import 'package:comic_reader_app/models/scan_status.dart';
+import 'package:comic_reader_app/models/seen_device.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
@@ -97,15 +98,32 @@ class _Api extends ApiClient {
   final calls = <String>[];
   DateTime? lastScan;
   List<String> locked = const [];
+  List<UnreadableComic>? unreadable;
+  int unreadableCount = 0;
+  int tucked = 0;
   bool fail = false;
 
   /// Holds a started scan open.
   bool busy = false;
+  List<SeenDevice> devices = [];
+  int asked = 0;
+  @override
+  Future<List<SeenDevice>> fetchSeenDevices() async {
+    asked++;
+    if (fail) throw ApiException(500, 'no');
+    return devices;
+  }
+
   @override
   Future<ScanStatus> getScanStatus() async {
     if (fail) throw ApiException(500, 'no');
     return ScanStatus(
-        lastScanAt: lastScan, isScanning: busy, lockedEpubs: locked);
+        lastScanAt: lastScan,
+        isScanning: busy,
+        lockedEpubs: locked,
+        unreadable: unreadable,
+        unreadableCount: unreadableCount,
+        tuckedAnnuals: tucked);
   }
 
   @override
@@ -401,6 +419,91 @@ void main() {
       expect(find.text('Show Code'), findsOneWidget);
     });
 
+    SeenDevice device(String id, DateTime at, [String name = 'iPad']) =>
+        SeenDevice(id: id, name: name, lastSeen: at, userAgent: 'Dart/3.11');
+
+    testWidgets('a device that connects shows by name, and the code hides',
+        (t) async {
+      final api = _Api();
+      await _pump(t, _status(), api: api);
+      expect(find.textContaining('Connected just now'), findsNothing);
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      await t.pump();
+      expect(find.byType(Image), findsOneWidget);
+
+      api.devices = [device('a', clock.now())];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('iPad  Connected just now'), findsOneWidget);
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('Show Code'), findsOneWidget);
+
+      // The same device again leaves a code shown for the next one up.
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      api.devices = [device('a', clock.now())];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('Hide Code'), findsOneWidget);
+
+      // A failed answer takes nothing away.
+      api.fail = true;
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('iPad  Connected just now'), findsOneWidget);
+    });
+
+    testWidgets('only SpinRacks of the last month are listed, three at most',
+        (t) async {
+      final now = DateTime(2026, 12, 31, 15);
+      await withClock(Clock.fixed(now), () async {
+        final api = _Api()
+          ..devices = [
+            device('ua:123', now, 'Safari'),
+            device('claude-lcs', now, 'Claude (LCS)'),
+            device('old-app', now, 'Dart/3.11'),
+            device('b', DateTime(2026, 12, 31, 9, 5), 'iPhone'),
+            device('c', DateTime(2026, 12, 22)),
+            device('d', DateTime(2026, 12, 21), 'iPad mini'),
+            device('gone', DateTime(2026, 11, 1), 'Gone'),
+          ];
+        // This window's own requests are on the list too.
+        await _pump(t, _status(), api: api, saved: {'device_id': 'own'});
+        api.devices = [device('own', now, 'Mac'), ...api.devices];
+        await t.pump(ConnectDevice.askEvery);
+        await t.pump();
+        expect(find.text('SpinRack  Connected just now'), findsOneWidget);
+        expect(find.text('iPhone  Last connected 9:05 AM'), findsOneWidget);
+        expect(find.text('iPad  Last connected Dec 22'), findsOneWidget);
+        expect(find.text('and 1 more'), findsOneWidget);
+        for (final no in ['Safari', 'Claude', 'Mac ', 'Gone', 'iPad mini']) {
+          expect(find.textContaining('$no  '), findsNothing, reason: no);
+        }
+      });
+    });
+
+    testWidgets('nobody asks while the server is off or the page is hidden',
+        (t) async {
+      final off = _Api();
+      await _pump(t, _status(state: 'stopped'), api: off);
+      await t.pump(ConnectDevice.askEvery);
+      expect(off.asked, 0);
+      await t.pumpWidget(const SizedBox());
+
+      final api = _Api();
+      await _pump(t, _status(), api: api);
+      expect(api.asked, 1);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await t.pump(ConnectDevice.askEvery);
+      expect(api.asked, 1);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pump(ConnectDevice.askEvery);
+      expect(api.asked, 2);
+    });
+
     testWidgets('the typed password has its own Show', (t) async {
       await _pump(t, _status());
       await t.tap(find.text('Show'));
@@ -436,7 +539,14 @@ void main() {
       await t.pump();
       await t.pump();
       // One code on screen, and it isn't the one with the password.
-      expect(codes(mac).last, 'qr https://apps.apple.com/app/id6831270255');
+      expect(codes(mac).last, 'qr $spinRackStoreUrl');
+      final link = Uri.parse(spinRackStoreUrl);
+      expect(link.path, '/app/id6831270255');
+      expect(link.queryParameters, {
+        'pt': '129074378',
+        'ct': 'lcs-mac',
+        'mt': '8',
+      });
       expect(find.byType(Image), findsOneWidget);
       expect(find.bySemanticsLabel('QR code for SpinRack in the App Store'),
           findsOneWidget);
@@ -513,6 +623,77 @@ void main() {
         findsOneWidget);
     expect(lockedEpubsLine(['A.epub']),
         "A.epub isn't listed: the store it came from copy-locked it.");
+  });
+
+  group("comics that can't be read", () {
+    const bad = UnreadableComic(
+        path: '/Users/me/Comics/Saga/Saga 001.cbz',
+        text: 'This comic is damaged.');
+
+    testWidgets('are listed with the reason and their file', (t) async {
+      final (mac, _) = await _pump(t, _status(),
+          api: _Api()
+            ..locked = ['A.epub']
+            ..unreadable = [bad]
+            ..unreadableCount = 3);
+      expect(find.textContaining('copy-locked'), findsNothing);
+      await t.tap(find.text("3 comics can't be opened"));
+      await t.pumpAndSettle();
+      expect(find.text('Saga 001.cbz'), findsOneWidget);
+      expect(find.text('This comic is damaged.'), findsOneWidget);
+      expect(find.text('And 2 more.'), findsOneWidget);
+      await t.tap(find.text('Show in Finder'));
+      expect(mac.calls, contains('reveal ${bad.path}'));
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(find.text('Saga 001.cbz'), findsNothing);
+    });
+
+    testWidgets('200 of them scroll in the smallest window', (t) async {
+      await _pump(t, _status(),
+          size: const Size(960, 640),
+          api: _Api()
+            ..unreadable = List.filled(200, bad)
+            ..unreadableCount = 200);
+      final link = find.text("200 comics can't be opened");
+      await t.ensureVisible(link);
+      await t.tap(link);
+      await t.pumpAndSettle();
+      expect(find.text('Close').hitTestable(), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('none shows nothing', (t) async {
+      await _pump(t, _status(), api: _Api()..unreadable = []);
+      expect(find.textContaining("can't be opened"), findsNothing);
+    });
+
+    test('come from the status, which an older LCS sends without them', () {
+      final s = ScanStatus.fromJson({
+        'unreadable_comics': [
+          {'id': 'x', 'series_id': 's', 'path': bad.path, 'code': 'damaged', 'text': bad.text}
+        ],
+        'unreadable_comic_count': 1,
+      });
+      expect(s.unreadable!.single.name, 'Saga 001.cbz');
+      expect(s.unreadable!.single.text, bad.text);
+      expect(s.unreadableCount, 1);
+      expect(ScanStatus.fromJson({}).unreadable, isNull);
+    });
+  });
+
+  testWidgets('annual folders inside other series are counted', (t) async {
+    await _pump(t, _status(), api: _Api()..tucked = 3);
+    expect(
+        find.text('3 folders of annuals are shown inside other series, so '
+            "they aren't counted as series."),
+        findsOneWidget);
+    expect(tuckedAnnualsLine(1), startsWith('1 folder of annuals is shown'));
+    expect(ScanStatus.fromJson({'tucked_annuals': 3}).tuckedAnnuals, 3);
+    expect(ScanStatus.fromJson({}).tuckedAnnuals, 0);
+
+    await _pump(t, _status());
+    expect(find.textContaining('of annuals'), findsNothing);
   });
 
   group('the sign', () {

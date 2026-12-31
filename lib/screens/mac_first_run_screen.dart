@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +9,7 @@ import '../config/comic_style.dart';
 import '../config/flavor.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
+import '../providers/connected_devices_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -18,6 +20,7 @@ import '../widgets/connect_device.dart';
 import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
+import 'mac_server_screen.dart';
 
 enum MacFirstRunStep { folders, scan, ipad, metadata }
 
@@ -239,12 +242,12 @@ Widget _continue(Color accent, VoidCallback? onPressed, [String label = 'Continu
     );
 
 /// Why a folder that holds comics can give no series.
-const looseComicsLine = 'LCS lists comics that are in a folder inside the one '
-    'you picked. Put yours in a folder there, or pick the folder above it.';
+const noComicsLine = 'LCS lists CBZ, CBR, CB7, CBT and PDF files, and ePUBs '
+    'whose pages are pictures. It found none it can read in the folder you picked.';
 
 class _ScanStep extends ConsumerStatefulWidget {
   /// How long a server that is up must have found nothing before
-  /// [looseComicsLine] shows: a new scan takes a moment to be reported.
+  /// [noComicsLine] shows: a new scan takes a moment to be reported.
   static const emptyAfter = Duration(seconds: 8);
 
 
@@ -275,6 +278,18 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
     }
   }
 
+  /// What keeps the server from starting; empty while it's up or on its way.
+  List<ServerProblem> _whyNot(MacServerStatus? s) {
+    if (s == null || s.isUp) return const [];
+    final problems = serverProblems(s, 0);
+    if (problems.isNotEmpty || s.state != 'stopped') return problems;
+    // Stopped from the menu bar.
+    return [
+      ServerProblem(ServerProblemKind.other,
+          s.detail.isEmpty ? 'The server is stopped' : s.detail)
+    ];
+  }
+
   @override
   void dispose() {
     _emptyTimer?.cancel();
@@ -302,7 +317,10 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(macServerProvider);
-    final line = s == null || !s.isUp
+    final problems = _whyNot(s);
+    final line = problems.isNotEmpty
+        ? '$appName can look for your comics once its server is running.'
+        : s == null || !s.isUp
         ? 'Starting the server…'
         : s.state == 'scanning' && s.total > 0
             // The server counts series folders, not issues.
@@ -314,9 +332,18 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        FirstRunHeading('Scanning your library', line),
+        FirstRunHeading(
+            problems.isNotEmpty
+                ? "The server isn't running"
+                : 'Scanning your library',
+            line),
+        for (final p in problems)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: ServerProblemRow(problem: p, tryAgain: true),
+          ),
         if (_empty && series.isEmpty)
-          Text(looseComicsLine,
+          Text(noComicsLine,
               style: TextStyle(
                   fontSize: 14, height: 1.4, color: context.scheme.tx)),
         Expanded(
@@ -342,7 +369,10 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
         const SizedBox(height: 12),
         Row(children: [
           Expanded(
-            child: Text('The scan keeps going in the background.',
+            child: Text(
+                problems.isNotEmpty
+                    ? ''
+                    : 'The scan keeps going in the background.',
                 style: TextStyle(fontSize: 13, color: context.scheme.t3)),
           ),
           _continue(widget.accent, widget.onContinue),
@@ -352,27 +382,47 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
   }
 }
 
-class _IpadStep extends ConsumerWidget {
+class _IpadStep extends ConsumerStatefulWidget {
   final Color accent;
   final VoidCallback onContinue;
   const _IpadStep({required this.accent, required this.onContinue});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_IpadStep> createState() => _IpadStepState();
+}
+
+class _IpadStepState extends ConsumerState<_IpadStep> {
+  /// A device seen since just before this step opened is connected now; one
+  /// from an earlier setup may not get in any more.
+  final _since = clock.now().subtract(const Duration(minutes: 5));
+
+  @override
+  Widget build(BuildContext context) {
     final s = ref.watch(macServerProvider);
+    final device = ref
+        .watch(connectedDevicesProvider)
+        ?.where((d) => d.lastSeen.isAfter(_since))
+        .firstOrNull;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const FirstRunHeading('Read on your iPad', scanCodeSteps),
+        if (device == null)
+          const FirstRunHeading('Read on your iPad', scanCodeSteps)
+        else
+          FirstRunHeading(
+              'Connected',
+              '${device.named ? 'Your ${device.shownName}' : 'SpinRack'} can '
+                  'read the comics on this Mac. Continue, or connect another '
+                  'device.'),
         Expanded(
           child: SingleChildScrollView(
             child: s == null
                 ? const SizedBox.shrink()
-                : ConnectDevice(status: s, steps: false),
+                : ConnectDevice(status: s, steps: device != null),
           ),
         ),
         const SizedBox(height: 12),
-        _continue(accent, onContinue),
+        _continue(widget.accent, widget.onContinue),
       ],
     );
   }

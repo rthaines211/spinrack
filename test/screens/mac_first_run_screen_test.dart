@@ -1,3 +1,6 @@
+import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/services/api_client.dart';
+import 'package:comic_reader_app/models/seen_device.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -47,6 +50,13 @@ class _SlowMacServer extends FakeMacServer {
 
 const _comics = MacFolder(path: '/tmp/lib', online: true, hasComics: true);
 const _empty = MacFolder(path: '/tmp/empty', online: true, hasComics: false);
+
+class _Api extends ApiClient {
+  _Api() : super(baseUrl: 'http://t', deviceId: 'mac');
+  List<SeenDevice> devices = [];
+  @override
+  Future<List<SeenDevice>> fetchSeenDevices() async => devices;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -123,10 +133,12 @@ void main() {
   group('steps', () {
     late StreamController<List<Series>> library;
     late _FakeSync sync;
+    late _Api api;
     var urls = <String>[];
     setUp(() {
       library = StreamController<List<Series>>.broadcast();
       sync = _FakeSync();
+      api = _Api();
       urls = [];
     });
     tearDown(() => library.close());
@@ -144,6 +156,7 @@ void main() {
           macServerClientProvider.overrideWithValue(fake),
           libraryProvider.overrideWith((ref) => library.stream),
           syncEngineProvider.overrideWithValue(sync),
+          apiClientProvider.overrideWithValue(api),
           issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
           activeSourceProvider.overrideWithValue(const ServerSource(
             id: 'mac',
@@ -198,10 +211,14 @@ void main() {
       final fake = await pump(t, [_comics]);
       await t.tap(find.text('Continue'));
       await t.pump();
+      fake.push(macStatus(state: 'starting', folders: [_comics]));
+      await t.pump();
+      await t.pump();
       expect(find.text('Scanning your library'), findsOneWidget);
       expect(find.text('Starting the server…'), findsOneWidget);
       fake.push(macStatus(
           state: 'scanning', folders: [_comics], scanned: 312, total: 1700));
+      await t.pump();
       await t.pump();
       expect(find.text('Found 312 of ~1,700 series'), findsOneWidget);
       fake.push(macStatus(
@@ -216,26 +233,109 @@ void main() {
       expect(find.byType(SeriesGridTile), findsNWidgets(3));
     });
 
+    for (final (name, status, reason, button, calls) in [
+      (
+        'a busy port',
+        macStatus(
+            folders: [_comics],
+            port: 8081,
+            detail: 'Port 8081 is in use by another app.',
+            problem: 'port',
+            suggestedPort: 8082),
+        'Port 8081 is in use by another app.',
+        'Use port 8082',
+        ['setPort 8082', 'start']
+      ),
+      (
+        'a crash',
+        macStatus(
+            folders: [_comics],
+            detail: 'Server exited (2); restarting in 4s. See logs.',
+            problem: 'crash'),
+        'Server exited (2); restarting in 4s. See logs.',
+        'Try Again',
+        ['restart']
+      ),
+      (
+        'a crash, while it starts again',
+        macStatus(state: 'starting', folders: [_comics], problem: 'crash'),
+        'The server stopped unexpectedly',
+        'Show Logs',
+        ['showLogs']
+      ),
+      (
+        'an offline folder',
+        macStatus(
+            state: 'offline',
+            folders: [const MacFolder(path: '/Volumes/Comics', online: false)],
+            detail: 'Waiting for Comics. Connect it, then retry.',
+            problem: 'offline'),
+        '/Volumes/Comics is offline',
+        'Retry',
+        ['retry']
+      ),
+      (
+        'a keychain that says no',
+        macStatus(
+            folders: [_comics],
+            detail: "Can't read the server password from the keychain.",
+            problem: 'other'),
+        "Can't read the server password from the keychain.",
+        'Try Again',
+        ['restart']
+      ),
+      (
+        'a stop from the menu bar',
+        macStatus(folders: [_comics]),
+        'The server is stopped',
+        'Try Again',
+        ['restart']
+      ),
+    ]) {
+      testWidgets('scan step says why the server is down: $name', (t) async {
+        final fake = await pump(t, [_comics]);
+        await t.tap(find.text('Continue'));
+        await t.pump();
+        fake.push(status);
+        await t.pump();
+        await t.pump();
+        expect(find.text("The server isn't running"), findsOneWidget);
+        expect(find.text(reason), findsOneWidget);
+        expect(find.text('Starting the server…'), findsNothing);
+        await t.tap(find.text(button));
+        await t.pump();
+        expect(fake.calls, calls);
+
+        // Up again: the scan, and no reason.
+        fake.push(macStatus(
+            state: 'running', folders: [_comics], scanned: 8, total: 8));
+        await t.pump();
+        await t.pump();
+        expect(find.text('Found 8 series'), findsOneWidget);
+        expect(find.text(reason), findsNothing);
+      });
+    }
+
     testWidgets('a scan that finds nothing says why, after a moment', (t) async {
       final fake = await pump(t, [_comics]);
       await t.tap(find.text('Continue'));
       await t.pump();
       fake.push(macStatus(state: 'running', folders: [_comics]));
       await t.pump();
-      expect(find.text(looseComicsLine), findsNothing); // may not have begun
+      expect(find.text(noComicsLine), findsNothing); // may not have begun
       fake.push(macStatus(
           state: 'scanning', folders: [_comics], scanned: 0, total: 40));
       await t.pump(const Duration(seconds: 9));
-      expect(find.text(looseComicsLine), findsNothing);
+      expect(find.text(noComicsLine), findsNothing);
       fake.push(macStatus(state: 'running', folders: [_comics]));
       await t.pump();
       await t.pump(const Duration(seconds: 9));
-      expect(find.text(looseComicsLine), findsOneWidget);
+      expect(find.text(noComicsLine), findsOneWidget);
       fake.push(macStatus(
           state: 'running', folders: [_comics], scanned: 3, total: 3));
       await t.pump();
       await t.pump();
-      expect(find.text(looseComicsLine), findsNothing);
+      expect(find.text(noComicsLine), findsNothing);
     });
 
     testWidgets('scan step syncs at most every 5 seconds', (t) async {
@@ -275,6 +375,33 @@ void main() {
       await t.tap(find.text('Show'));
       await t.pump();
       expect(find.text('secret-pw'), findsOneWidget);
+    });
+
+    testWidgets('ipad step turns to Connected once a device is in', (t) async {
+      urls = ['http://192.168.1.20:18081'];
+      final fake = await pump(t, [_comics]);
+      // From an earlier setup: it may not get in any more.
+      api.devices = [
+        SeenDevice(
+            id: 'a',
+            name: 'iPad',
+            lastSeen: DateTime.now().subtract(const Duration(days: 3))),
+      ];
+      await toIpad(t, fake);
+      expect(find.text('Read on your iPad'), findsOneWidget);
+      expect(find.text('Connected'), findsNothing);
+
+      api.devices = [
+        SeenDevice(id: 'a', name: 'iPad', lastSeen: DateTime.now()),
+      ];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('Connected'), findsOneWidget);
+      expect(find.textContaining('Your iPad can read'), findsOneWidget);
+      expect(find.text('iPad  Connected just now'), findsOneWidget);
+      expect(find.text('Read on your iPad'), findsNothing);
+      expect(find.text(scanCodeSteps), findsOneWidget); // for another device
+      expect(continueButton(t).onPressed, isNotNull);
     });
 
     testWidgets('ipad step offers SpinRack to someone who lacks it', (t) async {

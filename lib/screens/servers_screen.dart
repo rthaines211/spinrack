@@ -142,14 +142,17 @@ class ServersScreen extends ConsumerWidget {
 
   void _edit(BuildContext context, WidgetRef ref, ServerSource s) {
     _pushForm(context, s, (ctx, found) async {
-      if (!sameServer(s, found) &&
+      final actions = ref.read(serverActionsProvider);
+      final same = await actions.isSameServer(s, found);
+      if (!ctx.mounted) return;
+      if (!same &&
           !await confirmLeaveServer(ctx, ref, s,
               title: 'Replace ${s.name}?',
               body: 'Its library and downloads on this ${LayoutBreakpoint.deviceNoun} are removed.',
               action: 'Replace')) {
         return;
       }
-      await ref.read(serverActionsProvider).save(old: s, found: found);
+      await actions.save(old: s, found: found, same: same);
       if (ctx.mounted) Navigator.pop(ctx);
     });
   }

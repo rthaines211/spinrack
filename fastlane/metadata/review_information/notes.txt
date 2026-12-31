@@ -1,36 +1,28 @@
-SpinRack is a comic reader for a person's own comics: CBZ, CBR, PDF and comic ePUB files on the device, or the library on their own comic server. It has no content of its own and no accounts with us. On first launch it offers Connect a server, Import comics from Files and Try a sample comic; the last two need no server.
+1. Sign-in: SpinRack has no accounts of its own. To try a server, tap Connect a server, keep Komga selected, enter the demo details below and tap Connect. Then tap a series and an issue.
+2. No server needed: on the first screen, tap Try a sample comic, or Import comics from Files (.cbz, .cbr, .pdf, .epub).
+3. Content: this is a reader for people's own comic files and servers. It includes and sells no comics, except one free sample (CC BY).
+4. In-app purchase: "SpinRack Pro", one-time, non-consumable ($12.99). On iPhone: More > SpinRack Pro. On iPad: Settings > SpinRack Pro. Restore purchases is on that page. Reading, importing, and progress sync with Komga, Kavita and LCS are free.
+5. Privacy and network: no data is collected, with no analytics, ads or tracking. App Transport Security allows arbitrary loads because people type in their own servers, usually at home and often plain HTTP. The only other service is Dropbox, over HTTPS, if the user signs in.
 
-New in 1.3: page cleanup, comic ePUB files, browsing Dropbox inside the app, annuals in their own tab, series locks, private reading, Home Screen and Lock Screen widgets, and iOS 17 as the minimum.
-
-Demo server (public-domain and CC BY comics, read-only reviewer account):
-- Server type: Komga (selected by default)
+DEMO SERVER (read-only account, public-domain and CC BY comics; login also in Sign-In Information)
 - Address: TODO_DEMO_SERVER_URL
 - Username: TODO_DEMO_USERNAME
 - Password: TODO_DEMO_PASSWORD
-(Also enter the username and password in the Sign-In Information fields.)
+- Series with annuals: TODO_DEMO_ANNUALS_SERIES
+- For OPDS, add /opds/v1.2/catalog to the address. Same login.
+- If the demo server doesn't answer: Connect a server > OPDS, enter spinrack.pages.dev/demo.xml, leave the login empty, and tap Connect.
 
-Steps: tap Connect a server, keep Komga selected, enter the details, then tap Connect. Tap any series, then an issue to read. Swipe or tap the page edges to turn pages. Swipe up for the reader controls.
+NEW IN 1.3 (in the reader, swipe up for the controls)
+- Page cleanup, on by default: Aa > More reader settings > Clean up. It changes the view, not the file.
+- Dropbox, optional and read only: Open Dropbox, on the first screen or under Servers. Any Dropbox account works.
+- Locked series (Pro): open a series, then ... > Lock with Face ID. The passcode works too. The app only learns yes or no.
+- Private reading (Pro): the reader's More menu > Read privately. Nothing goes in history or stats.
+- Widgets (Pro): add them from the Home Screen or Lock Screen. Without Pro they show an example.
+- Comic ePUB files (free): Import comics from Files, then pick an .epub.
+- Annuals (free): a series that has annuals shows them in a tab beside Issues. The demo server has one, named above.
+- Works on iOS 17 and iPadOS 17 or later.
 
-No server: on the first screen, or under Servers, tap Import comics from Files, then Choose comics, and pick .cbz, .cbr, .pdf or .epub files. Import a whole folder is on the same sheet. Google Drive and OneDrive show there through their own apps; SpinRack has no sign-in for them. Dropbox works there too, or can be browsed inside SpinRack (see Dropbox). Import and reading of local files are free and need no account or network.
-
-In-app purchase: "SpinRack Pro" is a one-time, non-consumable unlock ($12.99): offline downloads, guided zoom (panel by panel, and through two-page spreads), page curl, more than one server or cloud drive, reading stats, and new in 1.3, locked series, private reading and widgets. Free to try: guided zoom in three comics (Aa > ZOOM > Panels), page curl in one (Aa > More reader settings > Page turn), and three downloads; the next one opens the SpinRack Pro page. It is also under More > SpinRack Pro on iPhone and Settings > SpinRack Pro on iPad, with Restore purchases on it. A purchase started on the App Store opens the app on that page.
-
-Dropbox (new in 1.3): optional. On the first screen, or under Servers, tap Open Dropbox. Sign-in is on Dropbox's own page, and any Dropbox account works. Then pick a folder of comics. Access is read only, and nothing is sent to us.
-
-Face ID (new in 1.3, Pro): open a series, then its ... menu, then Lock with Face ID. The series is hidden from the Library until the device confirms it's the owner. The passcode works too. The app only learns yes or no.
-
-Private reading (new in 1.3, Pro): in the reader's More menu, tap Read privately. That comic adds nothing to history or stats.
-
-Page cleanup (new in 1.3, free): on by default (Aa > More reader settings > Clean up). It changes how the page is shown, not the file.
-
-Volume buttons (2.5.9): turning pages with them is off by default (Aa > More reader settings > Volume keys), and works only while a comic is open.
-
-Network security: servers are ones the user types in, usually on their home network, often over plain HTTP. That is why App Transport Security allows arbitrary loads. The only other service it talks to is Dropbox, over HTTPS, if the user signs in.
-
-OPDS: the demo server also has an OPDS catalog at the same address plus /opds/v1.2/catalog, with the same login. With OPDS, progress stays on the device.
-
-Camera: used only by Connect a server > LCS > Scan the code in LCS (our own free server for a home computer), to read its address, and its password if included, from a QR code. Optional. No picture is saved or sent.
-
-Two pages: hold an iPad sideways, open a comic, swipe up, then Aa > PAGES > Two Pages. Free.
-
-Privacy: no data is collected. No analytics, ads or tracking. Settings, progress and downloads stay on the device and the user's own server.
+THE REST
+- Pro also has offline downloads, guided zoom, page curl, more than one server or cloud drive, and reading stats. Free to try: guided zoom in three comics (Aa > ZOOM > Panels), page curl in one (Aa > More reader settings > Page turn), and three downloads.
+- Volume buttons (2.5.9): turning pages with them is off by default (Aa > More reader settings > Volume keys) and works only while a comic is open.
+- Camera, optional: only for Connect a server > LCS > Scan the code in LCS, our free server for a home computer. It reads the server's address, and its password if the code includes one. No picture is saved or sent.

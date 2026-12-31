@@ -1,5 +1,8 @@
 # Extra keyword fields
 
+Check any change with `python3 tools/check_store_text.py`. Which words are
+safe or risky under Apple's rules: `keyword-risk.md`.
+
 The US storefront also indexes the keyword fields of some other locales
 (Spanish (Mexico), French, Portuguese (Brazil) and more). Source: AppTweak,
 Nov 2025; Apple lists the locales but does not document the indexing, so the
@@ -11,7 +14,7 @@ be true for the build.
 
 | Locale | Keywords | Length |
 |---|---|---|
-| English (U.S.) | see `fastlane/metadata/en-US/keywords.txt` (Option A, 1.0.6) | 98 |
+| English (U.S.) | see `fastlane/metadata/en-US/keywords.txt` (1.3) | 100 |
 | Spanish (Mexico) | `selfhosted,nas,homelab,collection,stats,streak,queue,bookmark,lector,tracker,unread,sync,vinetas` | 96 |
 | French | `manhwa,manhua,vertical,scroll,bd,bande,dessinee,lecteur,volume,chapter,series,rtl,zoom,spread` | 93 |
 
@@ -22,8 +25,10 @@ Notes:
   vertical scroll mode; remove it if that mode goes.
 - Not used: `epub`,
   competitor names and publisher names.
-- English (UK/Australia/Canada) fields replace the U.S. field in those
-  stores, so they would need the full U.S. set; not added.
+- From 1.3, `en-GB`, `en-CA` and `en-AU` hold a full copy of the `en-US` text,
+  search words included, because those stores use their own fields in place of
+  the U.S. ones. Change all four together; `tools/check_store_text.py` warns
+  when they differ.
 
 ## Translated listings
 

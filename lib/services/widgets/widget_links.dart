@@ -38,7 +38,7 @@ class WidgetLinks {
   Future<void> open(String url) async {
     // iOS 26 can hand over one tap twice.
     final now = clock.now();
-    if (url == _last && now.difference(_at!) < const Duration(seconds: 2)) {
+    if (url == _last && now.difference(_at!).abs() < const Duration(seconds: 2)) {
       return;
     }
     _last = url;

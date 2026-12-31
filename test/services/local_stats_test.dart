@@ -58,6 +58,16 @@ void main() {
     expect(st.allTime.seriesCompleted, 1);
   });
 
+  test('a session dated ahead of today is not of this week or month', () {
+    final st = computeLocalStats([
+      s('a', DateTime(2026, 12, 30, 20)),
+      s('a', DateTime(2030, 1, 1, 20)), // the clock was wrong
+    ], {'a': series('a')}, DateTime(2026, 12, 30, 21));
+    expect(st.thisWeek.pagesRead, 10);
+    expect(st.thisMonth.pagesRead, 10);
+    expect(st.streak.current, 1);
+  });
+
   // Fails without calendar-day math in DST zones (run with
   // TZ=America/New_York: clocks went forward on 2027-03-14).
   test('streaks and the day chart hold across a DST change', () {

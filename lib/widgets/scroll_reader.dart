@@ -3,6 +3,7 @@ import '../providers/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as p;
+import 'retry_page.dart';
 import 'zoom_wrapper.dart';
 import '../services/clean_page_image.dart';
 import '../services/page_cleanup.dart';
@@ -180,8 +181,8 @@ class ScrollReaderState extends State<ScrollReader> {
             key: _keys.putIfAbsent(index, GlobalKey.new),
             child: widget.localPagesPath != null
                 ? _buildLocalImage(index)
-                : widget.cleanup != null
-                ? _cleaned(_networkPage(index))
+                : RetryPage(builder: (context) => widget.cleanup != null
+                ? _page(_networkPage(index))
                 : CachedNetworkImage(
                     imageUrl: widget.pageUrlBuilder(index),
                     httpHeaders: imageHeadersOf(context, widget.pageUrlBuilder(index)),
@@ -195,17 +196,8 @@ class ScrollReaderState extends State<ScrollReader> {
                       aspectRatio: widget.pageAspect,
                       child: const Center(child: CircularProgressIndicator()),
                     ),
-                    errorWidget: (_, _, _) => const SizedBox(
-                      height: 200,
-                      child: Center(
-                        child: Icon(
-                          Icons.broken_image,
-                          size: 64,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    ),
-                  ),
+                    errorWidget: (_, _, _) => _broken(),
+                  )),
           );
         },
       ),
@@ -231,14 +223,10 @@ class ScrollReaderState extends State<ScrollReader> {
     if (pageFile == null) {
       return const SizedBox(
         height: 200,
-        child: Center(
-          child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
-        ),
+        child: BrokenPage(),
       );
     }
-    if (widget.cleanup != null) return _cleaned(FileImage(pageFile));
-    return _shown(
-        Image.file(pageFile, fit: BoxFit.fitWidth, width: double.infinity));
+    return _page(FileImage(pageFile));
   }
 
   Widget _shown(Widget page) {
@@ -251,9 +239,14 @@ class ScrollReaderState extends State<ScrollReader> {
     return CachedNetworkImageProvider(url, headers: imageHeadersOf(context, url));
   }
 
-  /// [page] cleaned, keeping a page's shape while it loads.
-  Widget _cleaned(ImageProvider page) => Image(
-        image: CleanPageImage(page, widget.cleanup!),
+  /// [page], cleaned when that's on, keeping a page's shape while it loads:
+  /// with no height until then, every page is built at once and there is
+  /// nowhere to scroll to, so the comic opens at its start.
+  Widget _page(ImageProvider page) => Image(
+        image: switch (widget.cleanup) {
+          final c? => CleanPageImage(page, c),
+          null => page,
+        },
         fit: BoxFit.fitWidth,
         width: double.infinity,
         gaplessPlayback: true,
@@ -263,13 +256,12 @@ class ScrollReaderState extends State<ScrollReader> {
                 aspectRatio: widget.pageAspect,
                 child: const Center(child: CircularProgressIndicator()),
               ),
-        errorBuilder: (_, _, _) => const SizedBox(
-          height: 200,
-          child: Center(
-            child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
-          ),
-        ),
+        errorBuilder: (_, _, _) => _broken(),
       );
+
+  /// As tall as the page would be, so the place holds when it loads after all.
+  Widget _broken() => AspectRatio(
+      aspectRatio: widget.pageAspect, child: const BrokenPage());
 
   void _checkPrefetch(BuildContext context) {
     final controller = _effectiveController;
@@ -290,11 +282,16 @@ class ScrollReaderState extends State<ScrollReader> {
   void _checkPageChanged() {
     if (widget.onPageChanged == null) return;
     // At the bottom it's the end page, or the last one without an end page,
-    // whatever is still at the top.
-    final atEnd = _effectiveController.hasClients &&
-        _effectiveController.position.extentAfter < 1;
+    // whatever is still at the top. The end page stays the page while most of
+    // it shows: a nudge back up doesn't make the comic unfinished.
     final last =
         widget.endCardBuilder != null ? widget.pageCount : widget.pageCount - 1;
+    final c = _effectiveController;
+    final atEnd = c.hasClients &&
+        c.position.extentAfter <
+            (last == widget.pageCount && _lastReportedPage == last
+                ? c.position.viewportDimension / 2
+                : 1);
     final page = atEnd ? last : _pageAtTop();
     if (page == null) return;
     if (page != _lastReportedPage) {

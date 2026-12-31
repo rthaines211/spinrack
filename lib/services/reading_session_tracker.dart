@@ -4,6 +4,12 @@ import '../services/sync_queue.dart';
 
 class ReadingSessionTracker {
   DateTime? _sessionStart;
+
+  /// Times the session, not the clock on the wall: setting that right midway
+  /// would count as years of reading.
+  Stopwatch _time = Stopwatch();
+  Duration _before = Duration.zero;
+
   int _sessionStartPage;
   /// Pages read before the last jump; pages read is measured from the start
   /// page, so a jump re-bases it instead of counting the pages it skipped.
@@ -23,14 +29,23 @@ class ReadingSessionTracker {
   void Function()? onRecorded;
 
   @visibleForTesting
-  set startedAtForTesting(DateTime t) => _sessionStart = t;
+  set startedAtForTesting(DateTime t) {
+    _sessionStart = t;
+    _before = DateTime.now().difference(t);
+  }
 
   ReadingSessionTracker({
     required this.comicId,
     required this.deriveSeriesId,
     required int initialPage,
   }) : _sessionStartPage = initialPage {
+    _start();
+  }
+
+  void _start() {
     _sessionStart = DateTime.now();
+    _time = Stopwatch()..start();
+    _before = Duration.zero;
   }
 
   void updateCaptures(
@@ -47,7 +62,7 @@ class ReadingSessionTracker {
   }
 
   void resume(int currentPage) {
-    _sessionStart = DateTime.now();
+    _start();
     _sessionStartPage = currentPage;
     _pagesBeforeJump = 0;
   }
@@ -82,7 +97,7 @@ class ReadingSessionTracker {
     }
     if (_sessionStart == null || client == null) return;
     final startedAt = _sessionStart!;
-    final durationS = DateTime.now().difference(startedAt).inSeconds;
+    final durationS = (_before + _time.elapsed).inSeconds;
     if (durationS < 5) return;
 
     final pagesRead =
@@ -101,7 +116,7 @@ class ReadingSessionTracker {
         'payload': {
           'comic_id': comicId,
           'series_id': seriesId,
-          'started_at': startedAt.toIso8601String(),
+          'started_at': startedAt.toUtc().toIso8601String(),
           'pages_read': pagesRead,
           'duration_s': durationS,
         },

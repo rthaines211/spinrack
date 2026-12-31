@@ -109,7 +109,9 @@ List<Map<String, Object?>> widgetDays({
   final today = _date(now);
   final read = {
     for (final s in sessions)
-      if (s.pagesRead > 0) _date(s.startedAt)
+      // A day still to come was read while the clock was wrong.
+      if (s.pagesRead > 0 && !_date(s.startedAt).isAfter(today))
+        _date(s.startedAt)
   };
   final last = read.isEmpty
       ? null
