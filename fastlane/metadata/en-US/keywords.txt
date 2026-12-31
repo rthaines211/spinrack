@@ -1,1 +1,1 @@
-opds,epub,manga,webtoon,graphic,novel,book,viewer,scan,offline,server,library,nas,superhero,archive
+opds,epub,manga,webtoon,graphic,novel,book,viewer,scan,offline,server,library,nas,superhero,zip,file

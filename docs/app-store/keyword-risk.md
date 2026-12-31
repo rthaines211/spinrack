@@ -43,7 +43,7 @@ only, with both names kept in the description.
 They are ordinary words or file types, true of the app, and not a rival's name.
 
 - **en-US:** opds, manga, graphic, novel, viewer, scan, offline, server,
-  library, nas, archive
+  library, nas, zip, file
 - **de-DE:** manga, lesen, leser, cbz, cbr, graphic, novel, zoom, offline,
   download, sync, server, nas, opds, pdf
 - **fr-FR:** manhwa, manhua, vertical, scroll, bande, dessinee, lecteur, volume,
