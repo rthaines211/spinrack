@@ -21,7 +21,7 @@ class PageJumpPill extends StatefulWidget {
   final Color accent;
 
   /// Whether the field is open, shared with the owner: setting it opens or
-  /// closes the field (the Mac's ⌘G and Esc); the pill keeps it current.
+  /// closes the field (Esc, and the Mac's ⌘G); the pill keeps it current.
   final ValueNotifier<bool>? editing;
 
   const PageJumpPill({

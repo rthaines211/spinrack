@@ -11,6 +11,7 @@ import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/widgets/reader_aa_panel.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/widgets/focus_tap.dart';
+import 'package:comic_reader_app/widgets/one_hand_menu.dart';
 import 'package:comic_reader_app/widgets/page_jump_pill.dart';
 import 'package:comic_reader_app/widgets/scroll_reader.dart';
 import 'package:comic_reader_app/widgets/spread_reader.dart';
@@ -18,8 +19,9 @@ import 'package:comic_reader_app/widgets/spread_reader.dart';
 import 'fake_comic_server.dart';
 import 'harness.dart';
 
-/// The Mac reader's keys: arrows and space turn pages, ⌘1–⌘3 pick the
-/// layout, ⌘G opens the page jump, Esc closes it or the reader.
+/// The reader's keys. Mac and iPad: arrows and space turn pages, Esc closes
+/// what is open or the reader. Mac only: ⌘1–⌘3 pick the layout, ⌘G opens the
+/// page jump.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Directory env;
@@ -181,16 +183,111 @@ void main() {
     await disposeReader(tester);
   });
 
-  testWidgets('ios ignores the keys', (tester) async {
-    isMac = false;
-    server.settings = {'page_fit': 'fitHeight'};
-    final h = await pumpReader(tester, server: server, tempDir: env);
-    await settle(tester);
-    await key(tester, LogicalKeyboardKey.arrowRight);
-    await key(tester, LogicalKeyboardKey.space);
-    expect(h.stateOf(tester).currentPage, 0);
-    expect(pageOnScreen(tester), 0);
-    await disposeReader(tester);
+  group('iPad', () {
+    setUp(() => isMac = false);
+
+    testWidgets('arrows and space turn pages', (tester) async {
+      server.settings = {'page_fit': 'fitHeight'};
+      final h = await pumpReader(tester, server: server, tempDir: env);
+      await settle(tester);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      expect(pageOnScreen(tester), 1);
+      await key(tester, LogicalKeyboardKey.space);
+      expect(pageOnScreen(tester), 2);
+      await key(tester, LogicalKeyboardKey.space, shift: true);
+      await key(tester, LogicalKeyboardKey.arrowLeft);
+      expect(pageOnScreen(tester), 0);
+      expect(h.stateOf(tester).currentPage, 0);
+      await disposeReader(tester);
+    });
+
+    testWidgets('right to left: the left arrow goes on', (tester) async {
+      server.settings = {'page_fit': 'fitHeight', 'reading_direction': 'rtl'};
+      await pumpReader(tester, server: server, tempDir: env);
+      await settle(tester);
+      await key(tester, LogicalKeyboardKey.arrowLeft);
+      expect(pageOnScreen(tester), 1);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      expect(pageOnScreen(tester), 0);
+      await disposeReader(tester);
+    });
+
+    testWidgets('scroll mode: the arrows scroll', (tester) async {
+      server.settings = {'page_fit': 'fitHeight', 'reading_mode': 'scroll'};
+      await pumpReader(tester, server: server, tempDir: env);
+      await settle(tester);
+      final list = find.descendant(
+          of: find.byType(ScrollReader), matching: find.byType(Scrollable));
+      double offset() =>
+          tester.state<ScrollableState>(list.first).position.pixels;
+      await key(tester, LogicalKeyboardKey.arrowDown);
+      expect(offset(), greaterThan(0));
+      await key(tester, LogicalKeyboardKey.arrowUp);
+      expect(offset(), moreOrLessEquals(0, epsilon: 1));
+      await disposeReader(tester);
+    });
+
+    testWidgets('the Mac\'s ⌘ keys do nothing', (tester) async {
+      server.settings = {'page_fit': 'fitHeight'};
+      final h = await pumpReader(tester, server: server, tempDir: env);
+      await settle(tester);
+      await key(tester, LogicalKeyboardKey.digit3, meta: true);
+      expect(h.containerOf(tester).read(settingsProvider).value!.readingMode,
+          'page');
+      await disposeReader(tester);
+    });
+
+    testWidgets('two quick Escs close the reader only', (tester) async {
+      server.settings = {'page_fit': 'fitHeight'};
+      await pumpReader(tester, server: server, tempDir: env, overRoute: true);
+      await settle(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await settle(tester);
+      expect(find.byType(ReaderScreen), findsNothing);
+      expect(find.text('below'), findsOneWidget);
+      await disposeReader(tester);
+    });
+
+    testWidgets('the go-to field has the keys while it is open',
+        (tester) async {
+      server.settings = {'page_fit': 'fitHeight'};
+      final h = await pumpReader(tester, server: server, tempDir: env);
+      await settle(tester);
+      tester.state<ReaderScreenState>(find.byType(ReaderScreen)).showChrome();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('pageJumpPill.pill')));
+      await settle(tester);
+      final field = find.byKey(const Key('pageJumpPill.field'));
+      expect(field, findsOneWidget);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      await key(tester, LogicalKeyboardKey.space);
+      expect(h.stateOf(tester).currentPage, 0);
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(field, findsNothing);
+      expect(find.byType(ReaderScreen), findsOneWidget);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      expect(h.stateOf(tester).currentPage, 1);
+      await disposeReader(tester);
+    });
+
+    testWidgets('Esc closes the one-hand menu first', (tester) async {
+      server.settings = {'page_fit': 'fitHeight', 'tap_zone_layout': 'thumb'};
+      final h = await pumpReader(tester, server: server, tempDir: env);
+      await settle(tester);
+      await tester.longPressAt(const Offset(400, 300));
+      await tester.pump();
+      expect(find.byType(OneHandMenu), findsOneWidget);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      expect(h.stateOf(tester).currentPage, 0);
+      await key(tester, LogicalKeyboardKey.escape);
+      expect(find.byType(OneHandMenu), findsNothing);
+      expect(find.byType(ReaderScreen), findsOneWidget);
+      await key(tester, LogicalKeyboardKey.arrowRight);
+      expect(h.stateOf(tester).currentPage, 1);
+      await disposeReader(tester);
+    });
   });
 
   testWidgets('rtl series opens right to left', (tester) async {

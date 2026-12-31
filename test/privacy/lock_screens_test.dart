@@ -568,6 +568,29 @@ void main() {
       await done(t);
     });
 
+    testWidgets('the page gets the keyboard back after Face ID', (t) async {
+      await openSaga(t);
+      final page = FocusNode();
+      addTearDown(page.dispose);
+      navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => Focus(
+              focusNode: page, autofocus: true, child: const _Page('saga'))));
+      await settle(t);
+      expect(page.hasPrimaryFocus, isTrue);
+      lock.answer = UnlockResult.no;
+      life(t, leave);
+      await t.pump();
+      life(t, back);
+      await settle(t);
+      expect(find.byType(LockCover), findsOneWidget);
+      expect(page.hasFocus, isFalse, reason: 'no keys under the cover');
+      lock.answer = UnlockResult.ok;
+      await tap(t, 'Open with Face ID');
+      await settle(t);
+      expect(page.hasPrimaryFocus, isTrue);
+      await done(t);
+    });
+
     // In the app the Library under the page has read what is hidden while the
     // locks were open. The cover must not go by that old answer.
     testWidgets('covered too when the Library is under it', (t) async {

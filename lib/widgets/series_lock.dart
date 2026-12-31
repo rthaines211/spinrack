@@ -219,6 +219,9 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
   AppLifecycleListener? _life;
   bool _covered = false;
 
+  /// What had the keyboard when the cover went on, to get it back after.
+  FocusNode? _focusBefore;
+
   /// The app went to the background since it last came back.
   bool _left = false;
   late final ValueNotifier<int> _private;
@@ -279,7 +282,13 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
   void _onOpen(bool? was, bool open) {
     _tellCover();
     if (open) {
-      if (_covered) setState(() => _covered = false);
+      if (_covered) {
+        setState(() => _covered = false);
+        final before = _focusBefore;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (before?.context?.mounted ?? false) before!.requestFocus();
+        });
+      }
       return;
     }
     if (was != true) return;
@@ -289,6 +298,7 @@ class _LockKeeperState extends ConsumerState<LockKeeper> {
         ref.read(lockedSeriesIdsProvider), ref.read(seriesLocksProvider));
     if (hidden.isEmpty) return;
     if (ref.read(lockedPlacesProvider).showsAny(hidden.ids)) {
+      _focusBefore = FocusManager.instance.primaryFocus;
       setState(() => _covered = true);
     } else {
       // A menu or a sheet can be about a locked series.

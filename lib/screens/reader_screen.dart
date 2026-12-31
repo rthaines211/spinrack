@@ -2682,7 +2682,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     await ref.read(readerProvider(_readerKey).notifier).saveProgressNow();
-    if (!mounted) return;
+    // A second Esc while the first one saves must not close the page under it.
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     // No series around it means no end page: leaving from the last page is
     // the only sign it's finished, so it counts and asks here.
     final state = ref.read(readerProvider(_readerKey)).value;
@@ -3703,7 +3704,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                     onOpenGrid: _openPageGrid,
                     onPageSelected: _jumpToPage,
                     accent: accent,
-                    jumpEditing: isMac ? _jumpEditing : null,
+                    jumpEditing: _jumpEditing,
                     line: lookOn(context) ? _scrubberLine(readerState, pageCount) : '',
                   )),
                 ],
@@ -3883,14 +3884,21 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // The server passes it on to the remote: a private comic stays here.
     if (!_private) ref.read(remoteSessionProvider).publishState(snapshot);
 
-    return isMac ? _macKeys(wrapped) : wrapped;
+    return _keys(wrapped);
   }
 
-  /// Mac keyboard: arrows/space page, ⌘1–⌘3 layouts, ⌘G jump, Esc close.
-  /// The View menu sends the same intents; the keys are bound only here, so
-  /// Flutter handles them and the menu never sees them too. The scope keeps
-  /// focus in the reader when the jump field closes.
-  Widget _macKeys(Widget child) => Actions(
+  /// The keyboard, on the Mac and beside an iPad: arrows/space page, Esc
+  /// closes. The scope keeps focus in the reader when the jump field closes.
+  Widget _keys(Widget child) {
+    final scope =
+        FocusScope(autofocus: true, onKeyEvent: _onKey, child: child);
+    return isMac ? _macShortcuts(scope) : scope;
+  }
+
+  /// ⌘1–⌘3 layouts, ⌘G jump: the Mac's only. The View menu sends the same
+  /// intents; the keys are bound only here, so Flutter handles them and the
+  /// menu never sees them too.
+  Widget _macShortcuts(Widget child) => Actions(
         actions: {
           ReaderLayoutIntent: CallbackAction<ReaderLayoutIntent>(
               onInvoke: (i) => _setLayout(i.layout)),
@@ -3899,11 +3907,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         },
         child: Shortcuts(
           shortcuts: {for (final r in readerMenuItems) r.key: r.intent},
-          child: FocusScope(autofocus: true, onKeyEvent: _onMacKey, child: child),
+          child: child,
         ),
       );
 
-  KeyEventResult _onMacKey(FocusNode _, KeyEvent e) {
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
     if (keys.isMetaPressed || keys.isControlPressed || keys.isAltPressed) {
@@ -3914,8 +3922,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       if (e is KeyDownEvent) _onEscape();
       return KeyEventResult.handled;
     }
-    // The jump field is typing, the Aa menu is open: the keys are theirs.
-    if (_jumpEditing.value || _quickSettingsOpen) return KeyEventResult.ignored;
+    // The jump field is typing, the Aa menu or the one-hand menu is open: the
+    // keys are theirs.
+    if (_jumpEditing.value || _quickSettingsOpen || _oneHandAt != null) {
+      return KeyEventResult.ignored;
+    }
     final settings = ref.read(settingsProvider).value ?? const ReaderSettings();
     final back = k == LogicalKeyboardKey.space && keys.isShiftPressed;
     if (settings.readingMode == 'scroll') {
@@ -3960,6 +3971,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       _jumpEditing.value = false;
     } else if (_quickSettingsOpen) {
       _closeSettings();
+    } else if (_oneHandAt != null) {
+      _closeOneHandMenu();
     } else {
       _exitReader();
     }
