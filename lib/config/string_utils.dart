@@ -5,6 +5,9 @@ String stripComicExtension(String name) {
       RegExp(r'\.(cbz|cbr|cb7|cbt|zip|rar|pdf|epub)$', caseSensitive: false), '');
 }
 
+/// A text without its line breaks, for where only its first lines fit.
+String onOneLine(String text) => text.replaceAll(RegExp(r'\s*\n\s*'), ' ').trim();
+
 /// "640 MB" or "2.1 GB".
 String formatBytes(int bytes) {
   final mb = bytes / (1024 * 1024);
