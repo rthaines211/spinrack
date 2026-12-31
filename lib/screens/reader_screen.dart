@@ -185,6 +185,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   bool _foundControls = false;
   // Mac: the page-jump field is open (⌘G opens it, Esc closes it).
   final _jumpEditing = ValueNotifier(false);
+
+  /// Has the keyboard while the reader is on screen.
+  final _keysScope = FocusScopeNode(debugLabel: 'Reader');
   // Mac: chrome shows on mouse move and hides after this long idle, unless
   // the pointer is over the bars.
   Timer? _idleTimer;
@@ -655,6 +658,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _progressWatch?.cancel();
     _idleTimer?.cancel();
     _jumpEditing.dispose();
+    _keysScope.dispose();
     WidgetsBinding.instance.removeObserver(this);
     SleepTimer.instance.detach(this);
     _bedtimeSnooze?.cancel();
@@ -923,6 +927,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
 
+
+  /// Laid over the pages with multiply, so white takes the color and black ink
+  /// stays black. Night is darker as well as warmer.
+  Color? _tintColor(ReaderSettings s) => isMac
+      ? null
+      : switch (s.pageTint) {
+          'warm' => const Color(0xFFFFE8C4),
+          'night' => const Color(0xFFC9955F),
+          _ => null,
+        };
 
   void _onImageLoaded(int page, int width, int height) {
     if (_imageDimensions[page] == (width, height) &&
@@ -2555,6 +2569,30 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     });
   }
 
+  /// Every series' direction before it was picked in this reader.
+  String? _directionBefore;
+
+  /// Aa's "Direction just for this series" (not the Mac): on, the direction showing now is
+  /// this series' own, and a pick just made for every series is taken back.
+  void _setSeriesOnly(bool on) {
+    final sid = _seriesId;
+    if (sid == null || sid.isEmpty) return;
+    final own = ref.read(seriesDirectionProvider.notifier);
+    if (!on) {
+      own.clear(sid);
+      return;
+    }
+    final global = ref.read(settingsProvider).value ?? const ReaderSettings();
+    own.set(sid, _dir(global));
+    final before = _directionBefore;
+    _directionBefore = null;
+    if (before != null && before != global.readingDirection) {
+      ref
+          .read(settingsProvider.notifier)
+          .save(global.copyWith(readingDirection: before));
+    }
+  }
+
   void _saveSettings(ReaderSettings next, ReaderSettings prev) {
     final sid = _seriesId;
     if (sid != null &&
@@ -2570,6 +2608,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         ref.read(seriesDirectionProvider.notifier).set(sid, next.readingDirection);
       }
       next = next.copyWith(readingDirection: global.readingDirection);
+    } else if (next.readingDirection != prev.readingDirection) {
+      _directionBefore ??= prev.readingDirection;
     }
     ref.read(settingsProvider.notifier).save(next);
     if (next.keepScreenOn != prev.keepScreenOn) {
@@ -3021,6 +3061,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final settingsAsync = ref.watch(settingsProvider);
     final settings = settingsAsync.value ?? const ReaderSettings();
     ref.watch(seriesDirectionProvider); // rebuild when a series direction changes
+    // The cover over a locked series takes the keyboard; once Face ID lifts it,
+    // the keys turn pages again without a tap first.
+    ref.listen(locksOpenProvider, (_, open) {
+      if (!open) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+          _keysScope.requestFocus();
+        }
+      });
+    });
     final client = ref.watch(apiClientProvider);
 
     // Capture for dispose() — ref is invalid after unmount
@@ -3519,6 +3569,17 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             ],
           ),
         ),
+        // Over the pages and what pops out of them, under every control.
+        if (_tintColor(settings) case final tint?)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: DecoratedBox(
+                key: const Key('reader.tint'),
+                decoration: BoxDecoration(
+                    color: tint, backgroundBlendMode: BlendMode.modulate),
+              ),
+            ),
+          ),
         if (_clipOutline case final r?)
           Positioned.fromRect(
             rect: r.inflate(2),
@@ -3703,7 +3764,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                     onOpenGrid: _openPageGrid,
                     onPageSelected: _jumpToPage,
                     accent: accent,
-                    jumpEditing: isMac ? _jumpEditing : null,
+                    jumpEditing: _jumpEditing,
                     line: lookOn(context) ? _scrubberLine(readerState, pageCount) : '',
                   )),
                 ],
@@ -3784,6 +3845,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               comicId: _comicId,
               settings: _effective(settings),
               onChanged: (next) => _saveSettings(next, settings),
+              seriesOnly: isMac || _bookIsRtl || (_seriesId ?? '').isEmpty
+                  ? null
+                  : ref.read(seriesDirectionProvider).containsKey(_seriesId),
+              onSeriesOnly: _setSeriesOnly,
             ),
           ),
         ),
@@ -3883,14 +3948,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // The server passes it on to the remote: a private comic stays here.
     if (!_private) ref.read(remoteSessionProvider).publishState(snapshot);
 
-    return isMac ? _macKeys(wrapped) : wrapped;
+    return _keys(wrapped);
   }
 
-  /// Mac keyboard: arrows/space page, ⌘1–⌘3 layouts, ⌘G jump, Esc close.
-  /// The View menu sends the same intents; the keys are bound only here, so
+  /// Keyboard: arrows/space page, ⌘1–⌘3 layouts, ⌘G jump, Esc close. An
+  /// iPad's (or a phone's) has more, listed for people in [readerKeysHelp].
+  /// The Mac's View menu sends the same intents; the keys are bound only here, so
   /// Flutter handles them and the menu never sees them too. The scope keeps
   /// focus in the reader when the jump field closes.
-  Widget _macKeys(Widget child) => Actions(
+  Widget _keys(Widget child) => Actions(
         actions: {
           ReaderLayoutIntent: CallbackAction<ReaderLayoutIntent>(
               onInvoke: (i) => _setLayout(i.layout)),
@@ -3898,12 +3964,34 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               CallbackAction<GoToPageIntent>(onInvoke: (_) => _openPageJump()),
         },
         child: Shortcuts(
-          shortcuts: {for (final r in readerMenuItems) r.key: r.intent},
-          child: FocusScope(autofocus: true, onKeyEvent: _onMacKey, child: child),
+          shortcuts: {
+            for (final r in readerMenuItems) r.key: r.intent,
+            if (!isMac) ...{
+              const SingleActivator(LogicalKeyboardKey.keyD,
+                  meta: true, includeRepeats: false): VoidCallbackIntent(_bookmarkByKey),
+              // Many iPad keyboards have no Esc.
+              const SingleActivator(LogicalKeyboardKey.period,
+                  meta: true, includeRepeats: false): VoidCallbackIntent(_onEscape),
+            },
+          },
+          child: FocusScope(
+              node: _keysScope,
+              autofocus: true,
+              onKeyEvent: _onKey,
+              child: child),
         ),
       );
 
-  KeyEventResult _onMacKey(FocusNode _, KeyEvent e) {
+  void _bookmarkByKey() {
+    final page = ref.read(readerProvider(_readerKey)).value?.currentPage;
+    if (page == null) return;
+    ref.read(readerProvider(_readerKey).notifier).toggleBookmark(page);
+    setState(() {});
+    // The bookmark button says which way it went.
+    showChrome();
+  }
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
     if (e is KeyUpEvent) return KeyEventResult.ignored;
     final keys = HardwareKeyboard.instance;
     if (keys.isMetaPressed || keys.isControlPressed || keys.isAltPressed) {
@@ -3917,6 +4005,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // The jump field is typing, the Aa menu is open: the keys are theirs.
     if (_jumpEditing.value || _quickSettingsOpen) return KeyEventResult.ignored;
     final settings = ref.read(settingsProvider).value ?? const ReaderSettings();
+    if (!isMac) {
+      if (_oneHandAt != null) return KeyEventResult.ignored;
+      // Someone with a keyboard needs no word on where to tap.
+      if (_showOnboarding) setState(() => _showOnboarding = false);
+      if (_onPadKey(k, e, settings)) return KeyEventResult.handled;
+    }
     final back = k == LogicalKeyboardKey.space && keys.isShiftPressed;
     if (settings.readingMode == 'scroll') {
       final screens = switch (k) {
@@ -3941,6 +4035,35 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     return KeyEventResult.handled;
   }
 
+  /// The keys the Mac reader doesn't have. True when [k] was one of them.
+  bool _onPadKey(LogicalKeyboardKey k, KeyEvent e, ReaderSettings settings) {
+    final state = ref.read(readerProvider(_readerKey)).value;
+    final pageCount = state?.info?.pageCount ?? 0;
+    if (state == null || pageCount == 0) return false;
+    final scroll = settings.readingMode == 'scroll';
+    switch (k) {
+      case LogicalKeyboardKey.home || LogicalKeyboardKey.end:
+        if (e is KeyDownEvent) {
+          _jumpToPage(k == LogicalKeyboardKey.home ? 0 : pageCount - 1);
+        }
+      case LogicalKeyboardKey.pageDown || LogicalKeyboardKey.pageUp:
+        final forward = k == LogicalKeyboardKey.pageDown;
+        scroll
+            ? _scrollReaderKey.currentState?.scrollByScreens(forward ? 0.9 : -0.9)
+            : _keyStep(forward, settings);
+      case LogicalKeyboardKey.arrowUp when !scroll:
+        showChrome();
+      case LogicalKeyboardKey.arrowDown when !scroll:
+        hideChrome();
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter
+          when state.currentPage >= pageCount:
+        if (e is KeyDownEvent) _advanceToNextIssue();
+      default:
+        return false;
+    }
+    return true;
+  }
+
   /// One step in reading order, zoom steps first. Not _handleLeft/_Right:
   /// their RTL turn is mirrored twice (a right tap goes to the next page in
   /// RTL too, see page_curl_test), and → must go back in RTL.
@@ -3960,6 +4083,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       _jumpEditing.value = false;
     } else if (_quickSettingsOpen) {
       _closeSettings();
+    } else if (_oneHandAt != null) {
+      _closeOneHandMenu();
+    } else if (_clipArmed) {
+      setState(() => _clipArmed = false);
     } else {
       _exitReader();
     }
@@ -3967,6 +4094,13 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   /// ⌘1–⌘3 / View menu: saved like the Aa layout controls.
   void _setLayout(String layout) {
+    if (layout == 'double' && !isMac) {
+      if (!LayoutBreakpoint.offersTwoPages(context)) return;
+      if (!LayoutBreakpoint.fitsTwoPages(context)) {
+        _clipHint(
+            'Two pages show when the ${LayoutBreakpoint.deviceNoun} is sideways.');
+      }
+    }
     // Effective settings: built from the global ones, this series' direction
     // would read as a pick and be overwritten.
     final s = _effective(ref.read(settingsProvider).value ?? const ReaderSettings());
@@ -3976,8 +4110,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             readingMode: 'page',
             pageLayout: layout,
             // Two Pages has no zoom steps; zoom turned on elsewhere left
-            // the stored double showing single pages.
-            zoomMode: layout == 'double' ? 'off' : s.zoomMode);
+            // the stored double showing single pages. On an iPad zoom may
+            // stay on: it's for the upright pages.
+            zoomMode: layout == 'double' && isMac ? 'off' : s.zoomMode);
     if (next.readingMode == s.readingMode &&
         next.pageLayout == s.pageLayout &&
         next.zoomMode == s.zoomMode) {

@@ -33,6 +33,8 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
   // Page cleanup: kept on the device for the same reason.
   static const _cropKey = 'reader_crop_borders';
   static const _sharpenKey = 'reader_sharpen_pages';
+  // Page tint: kept on the device for the same reason.
+  static const _tintKey = 'reader_page_tint';
 
   @override
   Future<ReaderSettings> build() async {
@@ -44,6 +46,7 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
       pageSound: prefs.getBool(_pageSoundKey) ?? s.pageSound,
       cropBorders: prefs.getBool(_cropKey) ?? pageCleanupDefault,
       sharpenPages: prefs.getBool(_sharpenKey) ?? pageCleanupDefault,
+      pageTint: prefs.getString(_tintKey),
     );
     if (!isStore) return s;
     return s.copyWith(volumeKeys: prefs.getBool(_volumeOptInKey) ?? false);
@@ -84,6 +87,7 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
     await prefs.setBool(_pageSoundKey, settings.pageSound);
     await prefs.setBool(_cropKey, settings.cropBorders);
     await prefs.setBool(_sharpenKey, settings.sharpenPages);
+    await prefs.setString(_tintKey, settings.pageTint);
     try {
       await _client.updateSettings(settings);
       await prefs.setBool(_dirtyKey, false);

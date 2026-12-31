@@ -30,6 +30,9 @@ class ReaderSettings {
   /// the device, not in toJson; settingsProvider fills them in (on by default).
   final bool cropBorders;
   final bool sharpenPages;
+  /// 'off' | 'warm' | 'night': a color laid over the pages. Kept on the
+  /// device, not in toJson. The Mac has none.
+  final String pageTint;
 
   const ReaderSettings({
     this.readingMode = 'page',
@@ -50,6 +53,7 @@ class ReaderSettings {
     this.zoomLock = false,
     this.cropBorders = false,
     this.sharpenPages = false,
+    this.pageTint = 'off',
   });
 
   factory ReaderSettings.fromJson(Map<String, dynamic> json) {
@@ -129,6 +133,7 @@ class ReaderSettings {
     bool? zoomLock,
     bool? cropBorders,
     bool? sharpenPages,
+    String? pageTint,
   }) {
     return ReaderSettings(
       readingMode: readingMode ?? this.readingMode,
@@ -149,6 +154,7 @@ class ReaderSettings {
       zoomLock: zoomLock ?? this.zoomLock,
       cropBorders: cropBorders ?? this.cropBorders,
       sharpenPages: sharpenPages ?? this.sharpenPages,
+      pageTint: pageTint ?? this.pageTint,
     );
   }
 }
