@@ -279,6 +279,16 @@ class ProNotifier extends Notifier<bool> {
 
   Future<void> restore() => ref.read(proStoreProvider).restore();
 
+  /// Opens Apple's sheet for an offer code. Pro unlocks on the purchase
+  /// stream; asking again for what is owned covers a code whose purchase
+  /// StoreKit would only send at the next launch. Throws when the sheet can't
+  /// open.
+  Future<void> redeemCode() async {
+    final store = ref.read(proStoreProvider);
+    await store.redeemCode();
+    if (!state) await store.restore().catchError((_) {});
+  }
+
   /// Restore Purchases was tapped: what the device knows first, then the App
   /// Store, which may ask for a sign-in. True when Pro is unlocked.
   Future<bool> restoreFromStore() async {

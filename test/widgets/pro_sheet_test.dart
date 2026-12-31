@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/flavor.dart';
+import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/providers/pro_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/widgets/guided_zoom_preview.dart';
@@ -34,6 +35,8 @@ Future<FakeProStore> pumpHost(WidgetTester t, void Function(BuildContext, Widget
 
 /// `Restore Purchases` in the old look.
 final _restore = find.textContaining(RegExp('^restore purchases\$', caseSensitive: false));
+
+final _redeem = find.text('Redeem a code');
 
 /// In both looks: the App Store app has look D since 1.2.
 void main() {
@@ -82,6 +85,54 @@ void _tests() {
     await t.pump(const Duration(seconds: 3));
     expect(find.text('No purchase to restore.'), findsOneWidget);
     await t.pumpAndSettle();
+  });
+
+  testWidgets('Redeem a code: opens the sheet once per tap, and a code unlocks',
+      (t) async {
+    isStore = true;
+    final store = await pumpHost(t, (c, _) => showProSheet(c));
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(_redeem);
+    await t.tap(_redeem);
+    await t.pumpAndSettle();
+    expect(store.redeems, 1);
+    expect(store.restores, 2, reason: 'one at launch, one after the sheet');
+    expect(store.syncs, 0, reason: 'never a sign-in');
+    expect(store.buys, 0);
+    // Closed without a code: the page stays, with nothing to say.
+    expect(find.byType(SnackBar), findsNothing);
+    expect(_redeem, findsOneWidget);
+    await t.tap(_redeem);
+    store.controller.add([purchase(PurchaseStatus.purchased, pending: true)]);
+    await t.pumpAndSettle();
+    expect(find.text('SpinRack Pro is unlocked.'), findsOneWidget);
+    expect(_redeem, findsNothing);
+    expect(store.completed, hasLength(1));
+  });
+
+  testWidgets("Redeem a code: says so when the sheet can't open", (t) async {
+    isStore = true;
+    final store = await pumpHost(t, (c, _) => showProSheet(c));
+    store.redeemError = Exception('no window');
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(_redeem);
+    await t.tap(_redeem);
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining("Couldn't open the page for codes"), findsOneWidget);
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('Android has no Redeem a code', (t) async {
+    isStore = isAndroid = true;
+    addTearDown(() => isAndroid = false);
+    await pumpHost(t, (c, _) => showProSheet(c));
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(_restore, findsOneWidget);
+    expect(_redeem, findsNothing);
   });
 
   testWidgets('no connection: says so, and Try again gets the price', (t) async {
