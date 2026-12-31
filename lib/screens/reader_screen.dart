@@ -276,6 +276,18 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   // The zoom trial's Pro sheet showed in this open (see the settings listener).
   bool _zoomSheetShown = false;
 
+  /// This opening said that guided zoom is free in this comic.
+  bool _zoomNoted = false;
+
+  /// Pages turned to with guided zoom on, for [useZoomTrial], and the page
+  /// before the next turn.
+  final _zoomTurns = <int>{};
+  late int _turnedFrom = _startPage;
+
+  /// Times the page was zoomed by hand in this opening, and whether it is now.
+  int _handZooms = 0;
+  bool _handZoomed = false;
+
   late ReadingSessionTracker _sessionTracker;
   late ReaderScreenController _screenController;
 
@@ -515,50 +527,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       final a = prev?.value, b = next.value;
       if (b == null) return;
       SleepTimer.instance.warningLead = Duration(seconds: b.sleepWarningSec);
-      // Without Pro, guided zoom runs in a few free issues only. Elsewhere it
-      // goes back to Off, so every reader of the setting agrees, with a note.
-      // ponytail: on a Gutter server this also turns it off for the user's
-      // other devices; fine unless one of them has Pro and this one doesn't.
-      // The first free issue is the first one opened, with zoom already on
-      // (the save fires this listener again, which shows the "free" note);
-      // the others are the next ones it is on in.
-      if (b.zoomMode == 'off' &&
-          !ref.read(proProvider) &&
-          (_serverBubbles || onDevicePanels) &&
-          claimZoomTrial(ref.read(sharedPrefsProvider), _comicId)) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted) {
-            ref.read(settingsProvider.notifier).save(b.copyWith(zoomMode: 'panels'));
-          }
-        });
-        return;
-      }
-      if (b.zoomMode != 'off' && !ref.read(proProvider)) {
-        final prefs = ref.read(sharedPrefsProvider);
-        final wasFree = inZoomTrial(prefs, _comicId);
-        final free = zoomTrialCovers(prefs, _comicId);
-        if (!free) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (!mounted) return;
-            ref.read(settingsProvider.notifier).save(b.copyWith(zoomMode: 'off'));
-            // The offer is due at the end of the last free issue; this is
-            // the fallback when that issue wasn't finished.
-            if (takeZoomTrialOffer(prefs)) {
-              _zoomSheetShown = true;
-              showProSheet(context,
-                  reason: zoomTrialOver, feature: ProFeature.zoom);
-            } else {
-              _clipHint(zoomTrialOver);
-            }
-          });
-          return;
-        }
-        if (!wasFree || (a != null && a.zoomMode == 'off')) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _clipHint(zoomTrialNote(prefs, _comicId));
-          });
-        }
-      }
+      if (_restoreZoom(b) || _checkZoomTrial(a, b)) return;
       // Page curl without Pro: one free issue, opt-in (nothing turns it on).
       // Elsewhere it goes back to Slide. After the zoom block, which returns
       // when it saves, so two saves never race on a stale copy. Scroll mode
@@ -619,6 +588,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         });
       }
     }, fireImmediately: true);
+    // Bought while this comic is open.
+    ref.listenManual<bool>(proProvider, (_, pro) {
+      final s = ref.read(settingsProvider).value;
+      if (pro && s != null) _restoreZoom(s);
+    });
     _checkLocalDownload();
     // Enable wakelock if setting is on. Opening a comic never arms the
     // sleep timer — only the moon button does.
@@ -887,6 +861,136 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
+  /// Without Pro, guided zoom runs in a few free issues only. Elsewhere it
+  /// goes back to Off, so every reader of the setting agrees, with a note.
+  /// The first comic opened starts with zoom on (the save comes back here and
+  /// shows the "free" note). Scroll and two pages have no zoom, so nothing
+  /// happens there until single pages show. True when it saves [b] changed.
+  // ponytail: on a Gutter server this also turns it off for the user's
+  // other devices; fine unless one of them has Pro and this one doesn't.
+  bool _checkZoomTrial(ReaderSettings? a, ReaderSettings b) {
+    if (ref.read(proProvider) || !_showsSinglePages(b)) return false;
+    final prefs = ref.read(sharedPrefsProvider);
+    if (b.zoomMode == 'off') {
+      if (!(_serverBubbles || onDevicePanels) ||
+          !startZoomTrial(prefs, _comicId)) {
+        return false;
+      }
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          ref.read(settingsProvider.notifier).save(b.copyWith(zoomMode: 'panels'));
+        }
+      });
+      return true;
+    }
+    if (!zoomTrialCovers(prefs, _comicId)) {
+      prefs.setString(zoomToRestoreKey, b.zoomMode);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        ref.read(settingsProvider.notifier).save(b.copyWith(zoomMode: 'off'));
+        // The offer is due at the end of the last free issue; this is
+        // the fallback when that issue wasn't finished.
+        if (takeZoomTrialOffer(prefs)) {
+          _zoomSheetShown = true;
+          showProSheet(context,
+              reason: zoomTrialOver, feature: ProFeature.zoom);
+        } else {
+          _clipHint(zoomTrialOver);
+        }
+      });
+      return true;
+    }
+    // On again in a free issue: from here Off is the reader's own choice.
+    prefs.remove(zoomToRestoreKey);
+    if (a?.zoomMode == 'off' ||
+        (!_zoomNoted && !inZoomTrial(prefs, _comicId))) {
+      _zoomNoted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _clipHint(zoomTrialNote(prefs, _comicId));
+      });
+    }
+    return false;
+  }
+
+  /// With Pro: turns zoom back on when the end of the free issues had turned
+  /// it off. True when it saves [now] changed.
+  bool _restoreZoom(ReaderSettings now) {
+    if (!ref.read(proProvider)) return false;
+    final prefs = ref.read(sharedPrefsProvider);
+    final mode = prefs.getString(zoomToRestoreKey);
+    if (mode == null) return false;
+    prefs.remove(zoomToRestoreKey);
+    if (now.zoomMode != 'off') return false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final s = ref.read(settingsProvider).value ?? now;
+      ref.read(settingsProvider.notifier).save(s.copyWith(zoomMode: mode));
+      if (_showsSinglePages(s)) _clipHint('Guided zoom is back on.');
+    });
+    return true;
+  }
+
+  /// Single pages show, or will: the one layout with zoom steps. Like
+  /// [_twoUp], but safe before the first build.
+  bool _showsSinglePages(ReaderSettings s) {
+    if (s.readingMode != 'page') return false;
+    if (s.pageLayout != 'double') return true;
+    final screen =
+        context.getInheritedWidgetOfExactType<MediaQuery>()?.data.size;
+    return screen == null || !LayoutBreakpoint.twoPagesFit(screen);
+  }
+
+  /// A page turned to in single pages (or the end page, [atEnd]): enough of
+  /// them with guided zoom on use up a free issue. A jump isn't a turn.
+  void _countZoomTurn(int page, {required bool atEnd}) {
+    final turned = (page - _turnedFrom).abs() == 1;
+    _turnedFrom = page;
+    if (!turned || ref.read(proProvider)) return;
+    if ((ref.read(settingsProvider).value?.zoomMode ?? 'off') == 'off') return;
+    _zoomTurns.add(page);
+    if (atEnd || _zoomTurns.length >= zoomTrialTurns) {
+      useZoomTrial(ref.read(sharedPrefsProvider), _comicId);
+    }
+  }
+
+  static const _zoomHintKey = 'zoom_hint_comics';
+
+  /// After three zooms by hand on a phone, guided zoom is suggested, once for
+  /// each comic. It waits for the next page: nobody is mid-lettering then,
+  /// and that page isn't zoomed. Only where it would work now, so never as an
+  /// advert for Pro; and not in private reading, which leaves no list behind.
+  void _maybeSuggestZoom() {
+    if (_handZooms < 3 || _private || isMac) return;
+    if (MediaQuery.sizeOf(context).shortestSide >= 600) return;
+    final s = ref.read(settingsProvider).value;
+    if (s == null || s.zoomMode != 'off' || s.zoomLock) return;
+    if (!offersZoom(gutter: ref.read(isCustomSourceProvider))) return;
+    final prefs = ref.read(sharedPrefsProvider);
+    if (!ref.read(proProvider) && !zoomTrialCovers(prefs, _comicId)) return;
+    _handZooms = 0;
+    final told = prefs.getStringList(_zoomHintKey) ?? const <String>[];
+    if (told.contains(_comicId)) return;
+    // ponytail: the newest 200 comics; an older one can be told again.
+    prefs.setStringList(_zoomHintKey,
+        [...told.skip(told.length > 199 ? told.length - 199 : 0), _comicId]);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: const Text('Small lettering? Guided zoom goes panel by panel.'),
+        duration: const Duration(seconds: 6),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Turn on',
+          onPressed: () {
+            final now = ref.read(settingsProvider).value;
+            if (mounted && now != null && now.zoomMode == 'off') {
+              _toggleOneHandPanels(now);
+            }
+          },
+        ),
+      ));
+  }
+
   void _onZoomChanged(bool zoomed) {
     if (_isZoomed != zoomed) {
       setState(() => _isZoomed = zoomed);
@@ -901,6 +1005,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   void _onTransformEnd(Matrix4 transform) {
+    final byHand = _offStep &&
+        transform.entry(0, 0) > 1.2 * _panController.currentTransform.entry(0, 0);
+    if (byHand && !_handZoomed) _handZooms++;
+    _handZoomed = byHand;
     final settings = ref.read(settingsProvider).value ?? const ReaderSettings();
     if (!settings.zoomLock) return;
     final scale = transform.entry(0, 0);
@@ -1103,9 +1211,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       viewportSize: viewport,
       // Spread zoom steps are Pro, and free in the guided-zoom trial
       // issues; elsewhere a spread shows whole.
-      isSpread: (ref.read(proProvider) ||
-              inZoomTrial(ref.read(sharedPrefsProvider), _comicId)) &&
-          isSpread(imageWidth, imageHeight),
+      isSpread: isSpread(imageWidth, imageHeight) &&
+          (ref.read(proProvider) ||
+              (settings.zoomMode == 'off' ? inZoomTrial : zoomTrialCovers)(
+                  ref.read(sharedPrefsProvider), _comicId)),
       isPortrait: viewport.height > viewport.width,
       isRtl: _dir(settings) == 'rtl',
       fitMode: macFit(settings.pageFit),
@@ -1486,7 +1595,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   /// The menu's Panels button: guided zoom on or off. Turning it on is
   /// gated as the Aa panel's ZOOM row is (Pro, or a free trial issue).
-  void _toggleOneHandPanels(ReaderSettings global) {
+  Future<void> _toggleOneHandPanels(ReaderSettings global) async {
     _closeOneHandMenu();
     final settings = _effective(global);
     // Zoom left on for upright reading isn't showing over two pages.
@@ -1496,8 +1605,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     if (!ref.read(proProvider) &&
         !zoomTrialCovers(ref.read(sharedPrefsProvider), _comicId)) {
-      showProSheet(context,
-                  reason: zoomTrialOver, feature: ProFeature.zoom);
+      await showProSheet(context,
+          reason: zoomTrialOver, feature: ProFeature.zoom);
+      if (!mounted || !ref.read(proProvider)) return;
+      // Bought there: the tap goes through, unless buying did that already.
+      final now = ref.read(settingsProvider).value ?? global;
+      if (now.zoomMode == 'off' || _spreadController != null) {
+        unawaited(_toggleOneHandPanels(now));
+      }
       return;
     }
     _saveSettings(
@@ -3248,7 +3363,12 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (leftSpread) {
       final old = _spreadController!;
       _spreadController = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) => old.dispose());
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        old.dispose();
+        // Zoom left on shows again: is it free here?
+        final now = mounted ? ref.read(settingsProvider).value : null;
+        if (now != null) _checkZoomTrial(null, now);
+      });
       _dropZoom();
       // The last pair reports its last page (finishing reads as finished).
       // Turned upright, start at its first: that one may not be read yet.
@@ -3489,7 +3609,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             onPageChanged: (page) {
               ref.read(readerProvider(_readerKey).notifier).goToPage(page);
               _countTurn(page);
-              if (pageCount > 0 && page == pageCount) _onEndPage(pageCount);
+              final atEnd = pageCount > 0 && page == pageCount;
+              _countZoomTurn(page, atEnd: atEnd);
+              _handZoomed = false;
+              if (!atEnd) _maybeSuggestZoom();
+              if (atEnd) _onEndPage(pageCount);
               if (!_placing) hideChrome();
               _panController.reset();
               _evictBubbleMasks(page);

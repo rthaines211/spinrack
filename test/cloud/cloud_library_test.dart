@@ -120,7 +120,7 @@ void main() {
             comic(
               3,
               info:
-                  '<ComicInfo><Title>One</Title><Writer>B. Writer</Writer></ComicInfo>',
+                  '<ComicInfo><Title>One</Title><Writer>B. Writer</Writer><Manga>YesAndRightToLeft</Manga></ComicInfo>',
             ),
             id: 'id:s1',
           )
@@ -221,8 +221,8 @@ void main() {
           e,
         ).getComicInfo(cloudComicId(_f('a.cbz', id: 'id:s1')));
         expect(
-          (info.pageCount, info.title, info.writer),
-          (3, 'One', 'B. Writer'),
+          (info.pageCount, info.title, info.writer, info.rightToLeft),
+          (3, 'One', 'B. Writer', true),
         );
         expect(box.ranges.length, lessThanOrEqualTo(3));
         // A RAR that calls itself CBZ.

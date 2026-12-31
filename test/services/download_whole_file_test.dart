@@ -84,6 +84,20 @@ void main() {
         headers: const {},
       );
 
+  test('a fetched CBZ that says it is manga reads right to left', () async {
+    final m = DownloadManager(
+      baseDir: tempDir.path,
+      httpClient: fileClient(cbz({
+        '1.jpg': [1],
+        'ComicInfo.xml': utf8.encode(
+            '<ComicInfo><Manga>YesAndRightToLeft</Manga></ComicInfo>'),
+      })),
+    );
+    enqueue(m);
+    await pumpUntil(() => m.isDownloaded('c1', 'src1'));
+    expect(readsRightToLeft(comicDir('c1')), isTrue);
+  });
+
   test('a download fetches the file once and unpacks its pages in order',
       () async {
     final requests = <String>[];

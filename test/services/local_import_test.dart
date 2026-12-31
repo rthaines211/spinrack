@@ -177,6 +177,26 @@ void main() {
     expect(written(), isEmpty);
   });
 
+  test('a CBZ that says it is manga reads right to left', () async {
+    Future<(bool, Object?)> read(String name, String manga) async {
+      final got = await importCbz(
+          cbzPath: writeZip(tmp, name, {
+            '1.jpg': [1],
+            'ComicInfo.xml':
+                utf8.encode('<ComicInfo><Manga>$manga</Manga></ComicInfo>'),
+          }),
+          docsDir: docs,
+          sourceId: 'local');
+      final meta = jsonDecode(File(p.join(docs, 'downloads', 'local',
+              got.comicId, 'metadata.json'))
+          .readAsStringSync()) as Map;
+      return (got.rightToLeft, meta['reading_direction']);
+    }
+
+    expect(await read('Moth 001.cbz', 'YesAndRightToLeft'), (true, 'rtl'));
+    expect(await read('Lamp 001.cbz', 'No'), (false, null));
+  });
+
   test('a zip with no images fails and leaves nothing behind', () async {
     final zip = writeZip(tmp, 'Notes.cbz', {'readme.txt': [1], 'ComicInfo.xml': [2]});
     expect(await errorOf(zip), LocalImportError.noImages);

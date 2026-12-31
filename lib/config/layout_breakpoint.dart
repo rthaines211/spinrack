@@ -29,10 +29,12 @@ class LayoutBreakpoint {
 
   /// [offersTwoPages], and turned that way now. An upright iPad keeps single
   /// pages and shows two when it's turned sideways.
-  static bool fitsTwoPages(BuildContext context) {
-    final size = MediaQuery.sizeOf(context);
-    return isMac || (offersTwoPages(context) && size.width > size.height);
-  }
+  static bool fitsTwoPages(BuildContext context) =>
+      isMac || twoPagesFit(MediaQuery.sizeOf(context));
+
+  /// [fitsTwoPages] on an iPad's [screen], where there is no context to ask.
+  static bool twoPagesFit(Size screen) =>
+      screen.shortestSide >= 600 && screen.width > screen.height;
 
   /// The detail panel's share of a split view: 46% portrait, 40% landscape;
   /// on a foldable with a vertical hinge (or a half-open fold) the panel
