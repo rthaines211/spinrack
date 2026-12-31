@@ -212,6 +212,11 @@ class _MacInboxState extends ConsumerState<MacInbox> {
                           ].join(' '),
                           style: TextStyle(fontSize: 13, color: c.t2),
                         ),
+                        if (item.reason.isNotEmpty) ...[
+                          const SizedBox(height: 4),
+                          Text(item.reason,
+                              style: TextStyle(fontSize: 13, color: c.t2)),
+                        ],
                       ]),
                 ),
                 const SizedBox(width: 12),
@@ -271,7 +276,9 @@ class _InboxRow extends ConsumerWidget {
             ? '$n possible'
             : item.hasGuess
                 ? 'A guess to check'
-                : 'Nothing found';
+                : item.reason.isNotEmpty
+                    ? "Couldn't be looked up"
+                    : 'Nothing found';
     return Semantics(
       selected: selected,
       child: Padding(
