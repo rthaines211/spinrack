@@ -23,11 +23,11 @@ import '../screens/mac_first_run_fakes.dart';
 
 class _Mac extends FakeMacServer {
   _Mac() : super(macStatus());
-  final calls = <String>[];
+  final did = <String>[];
   @override
-  Future<void> copyDiagnostics() async => calls.add('diagnostics');
+  Future<void> copyDiagnostics() async => did.add('diagnostics');
   @override
-  Future<void> openUrl(String url) async => calls.add(url);
+  Future<void> openUrl(String url) async => did.add(url);
 }
 
 class _NoStatus extends MacServerNotifier {
@@ -328,7 +328,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('LCS Help'), findsOneWidget);
       await t.tap(find.text('More on GitHub'));
-      expect(mac.calls, [macReadmeUrl]);
+      expect(mac.did, [macReadmeUrl]);
       await t.tap(find.text('Show Code…'));
       await t.pumpAndSettle();
       expect(find.text('Connect your iPad or iPhone'), findsOneWidget);
@@ -341,17 +341,17 @@ void main() {
       expect(find.text('⌃Return'), findsOneWidget);
       await close();
 
-      mac.calls.clear();
+      mac.did.clear();
       actions.report();
       await t.pumpAndSettle();
-      expect(mac.calls, isEmpty); // nothing before it's asked
+      expect(mac.did, isEmpty); // nothing before it's asked
       expect(find.textContaining('Reports on GitHub are public'), findsOneWidget);
       await t.tap(find.text('Copy and Open GitHub'));
       await t.pumpAndSettle();
-      expect(mac.calls, ['diagnostics', macProblemUrl]);
+      expect(mac.did, ['diagnostics', macProblemUrl]);
       expect(find.textContaining('are on the clipboard'), findsOneWidget);
       await t.tap(find.text('No GitHub account?'));
-      expect(mac.calls.last, macSupportUrl);
+      expect(mac.did.last, macSupportUrl);
       await close();
 
       actions.getSpinRack();
