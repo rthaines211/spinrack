@@ -23,6 +23,11 @@ const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, pick LCS and tap '
     'Scan the code in LCS. If SpinRack already has a server, tap Add server '
     'first.';
 
+/// What a new address does to a device whose SpinRack can't tell yet that it's
+/// the same LCS.
+const oldSpinRackWarning = 'SpinRack 1.2 and older removes its downloaded '
+    "comics when you change its server's address.";
+
 /// The provider token in App Store Connect's campaign links: the number after
 /// `pt=`, the same in every link of this developer. Not a secret. Apple counts
 /// a campaign only with it.
@@ -617,18 +622,21 @@ class _CodeBox extends ConsumerWidget {
 bool _scanCodeOpen = false;
 
 /// The scan code in a panel over whatever is in front (LCS → Show Scan Code…).
-Future<void> showScanCode(BuildContext context) async {
+/// After a change that every device needs, [changed] names what is new:
+/// 'password' or 'address'.
+Future<void> showScanCode(BuildContext context, {String? changed}) async {
   if (_scanCodeOpen) return;
   _scanCodeOpen = true;
   try {
-    await showShopPanel<void>(context, width: 460, child: const _ScanCodePanel());
+    await showShopPanel<void>(context, width: 460, child: _ScanCodePanel(changed));
   } finally {
     _scanCodeOpen = false;
   }
 }
 
 class _ScanCodePanel extends ConsumerWidget {
-  const _ScanCodePanel();
+  final String? changed;
+  const _ScanCodePanel(this.changed);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -640,13 +648,24 @@ class _ScanCodePanel extends ConsumerWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const ShopHeading('Connect your iPad or iPhone', size: 20),
+          ShopHeading(
+              changed == null
+                  ? 'Connect your iPad or iPhone'
+                  : 'Connect your devices again',
+              size: 20),
           const SizedBox(height: 6),
+          if (changed != null) ...[
+            Text(
+                'Every iPad and iPhone needs the new $changed. In SpinRack, go '
+                'to Servers, edit this server, and scan this code.',
+                style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+            const SizedBox(height: 12),
+          ],
           if (s == null)
             Text('Checking the server…',
                 style: TextStyle(fontSize: 13, color: c.t2))
           else
-            ConnectDevice(status: s),
+            ConnectDevice(status: s, steps: changed == null),
           const SizedBox(height: 18),
           Align(
             alignment: Alignment.centerRight,

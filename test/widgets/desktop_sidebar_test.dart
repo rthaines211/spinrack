@@ -566,6 +566,7 @@ void main() {
     await settle(t);
     await settle(t);
     expect(find.text('Version 9.8.7 (65)'), findsOneWidget);
+    expect(find.textContaining('names of your folders'), findsOneWidget);
     await t.tap(find.text('Check for Updates…'));
     await t.tap(find.text('Report a Problem…'));
     await settle(t);

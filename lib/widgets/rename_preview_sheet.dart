@@ -8,6 +8,7 @@ import '../models/template_rename_result.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/new_look_provider.dart';
+import '../services/api_client.dart';
 import '../services/api_error.dart';
 import 'look_controls.dart';
 import 'look_motion.dart';
@@ -359,19 +360,27 @@ class _RenamePreviewSheetState extends ConsumerState<RenamePreviewSheet> {
       final appliedCount = results.where((r) => r.applied).length;
       final skipped = results.where((r) => r.conflict).length;
 
-      if (mounted) {
-        final engine = ref.read(syncEngineProvider);
-        if (engine != null) {
-          await engine.sync().catchError((_) {});
-        }
-      }
+      if (!mounted) return;
+      final engine = ref.read(syncEngineProvider);
+      Future<void> sync() async => engine?.sync().catchError((_) {});
+      final last = appliedCount == 0
+          ? null
+          : await client.lastRenames().catchError((_) => null);
+      await sync();
 
       if (!context.mounted) return;
+      final page = navigator.context;
       navigator.pop();
       messenger.showSnackBar(
         noteBar(
             context,
-            skipped > 0 ? 'Renamed $appliedCount files, skipped $skipped' : 'Renamed $appliedCount files'),
+            skipped > 0
+                ? 'Renamed $appliedCount files, skipped $skipped'
+                : 'Renamed $appliedCount files',
+            // Another count is another rename's, from another device.
+            undo: last == null || last.count != appliedCount
+                ? null
+                : () => _undo(client, last.id, messenger, page, sync)),
       );
     } catch (e) {
       if (mounted) {
@@ -380,6 +389,35 @@ class _RenamePreviewSheetState extends ConsumerState<RenamePreviewSheet> {
           noteBar(this.context, renameErrorText(e), bad: true),
         );
       }
+    }
+  }
+
+  /// Runs after the sheet is gone, so it takes what it needs along.
+  static Future<void> _undo(
+      ApiClient client,
+      int batch,
+      ScaffoldMessengerState messenger,
+      BuildContext page,
+      Future<void> Function() sync) async {
+    String text;
+    var bad = false;
+    try {
+      final r = await client.undoRenames(batch);
+      await sync();
+      text = r.undone == 1
+          ? '1 file has its old name back'
+          : '${r.undone} files have their old names back';
+      if (r.errors.isNotEmpty) {
+        bad = true;
+        text += ', ${r.errors.length} '
+            '${r.errors.length == 1 ? "doesn't" : "don't"}. ${r.errors.first}';
+      }
+    } catch (e) {
+      bad = true;
+      text = renameErrorText(e);
+    }
+    if (page.mounted) {
+      messenger.showSnackBar(noteBar(page, text, bad: bad));
     }
   }
 }
