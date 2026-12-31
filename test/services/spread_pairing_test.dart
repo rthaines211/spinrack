@@ -44,4 +44,12 @@ void main() {
       Rect.fromLTWH(600, 0, 600, 800),
     ]);
   });
+  test('a page put alone shifts the pairs after it, up to a landscape page', () {
+    expect(shiftPoint([p, p, p, p, p], 4), 1);
+    expect(pairPages([p, p, p, p, p], alone: {1}), [[0], [1], [2, 3], [4]]);
+    final sizes = [p, p, p, l, p, p, p];
+    expect(shiftPoint(sizes, 1), 1);
+    expect(shiftPoint(sizes, 5), 4);
+    expect(pairPages(sizes, alone: {4}), [[0], [1, 2], [3], [4], [5, 6]]);
+  });
 }

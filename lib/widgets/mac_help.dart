@@ -204,6 +204,8 @@ const macShortcutGroups = [
       ('Space  ⇧Space', 'Forward and back'),
       ('⌘1  ⌘2  ⌘3', 'One page, two pages, continuous'),
       ('⌘G', 'Go to a page'),
+      ('⌘+  ⌘-  ⌘0', 'Zoom in, zoom out, actual size'),
+      ('⌃Return', 'Open the menu of the page, as a right-click does'),
       ('Esc', 'Close the comic'),
     ]
   ),
@@ -223,6 +225,8 @@ String spokenKeys(String keys) {
     '[': 'Left Bracket',
     ']': 'Right Bracket',
     ',': 'Comma',
+    '+': 'Plus',
+    '-': 'Minus',
   };
   return keys
       .split(RegExp(' +'))
