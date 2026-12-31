@@ -183,7 +183,11 @@ Future<void> addComicsFolder(BuildContext context) async {
   final mac = ProviderScope.containerOf(context, listen: false)
       .read(macServerClientProvider);
   try {
-    final listed = (await mac.addFolder())?.listed ?? const [];
+    final now = await mac.addFolder();
+    if (now?.refused case final refused? when context.mounted) {
+      return await tellShop(context, title: refused.title, body: refused.text);
+    }
+    final listed = now?.listed ?? const [];
     if (listed.isEmpty || !context.mounted) return;
     final offline = [for (final f in listed) if (!f.online) f.path];
     final title = listed.length == 1

@@ -119,7 +119,7 @@ final class ProblemToolsTests: XCTestCase {
         let name = "lcs-tests-\(UUID().uuidString)", defaults = settings(name)
         defer { defaults.removePersistentDomain(forName: name) }
         let support = d.appendingPathComponent("SpinRack")
-        for f in ["gutter.db", "gutter.db-wal", "config.yaml", "helper.pid", "covers/a/1.jpg", "db-backups/x.db"] {
+        for f in ["gutter.db", "gutter.db-wal", "config.yaml", "helper.pid", "lcs.lock", "covers/a/1.jpg", "db-backups/x.db"] {
             try write(f, support.appendingPathComponent(f))
         }
         let start = StartOver(support: support, defaults: defaults, domain: name)
@@ -130,7 +130,7 @@ final class ProblemToolsTests: XCTestCase {
         XCTAssertFalse(StartOver.hasCopies(support))
         start.runIfAsked(now: Date(timeIntervalSince1970: 1_798_747_501))
         XCTAssertNil(defaults.string(forKey: StartOver.failedKey))
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: support.path).sorted(), ["Before Starting Over", "helper.pid"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: support.path).sorted(), ["Before Starting Over", "helper.pid", "lcs.lock"])
         XCTAssertTrue(StartOver.hasCopies(support))
         let copies = support.appendingPathComponent(StartOver.copies)
         let copy = copies.appendingPathComponent(try FileManager.default.contentsOfDirectory(atPath: copies.path)[0])

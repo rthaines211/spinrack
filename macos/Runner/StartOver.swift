@@ -17,8 +17,9 @@ struct StartOver {
     /// The bundle id: whose settings they are.
     let domain: String
 
-    /// Stays where it is: how the next start finds a server that hasn't ended yet.
-    private static let stays: Set<String> = [copies, "helper.pid"]
+    /// Stay where they are: how the next start finds a server that hasn't ended yet, and what
+    /// keeps a second LCS from running beside the first (OneCopy).
+    private static let stays: Set<String> = [copies, "helper.pid", "lcs.lock"]
 
     /// Settings of macOS, of the updater and of the one-time move from an older app, which
     /// would bring its folders back.

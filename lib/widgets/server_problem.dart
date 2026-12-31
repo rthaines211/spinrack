@@ -121,7 +121,15 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
     for (final f in s.folders)
       if (f.online) ?folderDenied(f),
     if (s.suggestedPort case final port?)
-      ServerProblem(ServerProblemKind.port, s.detail, suggestedPort: port)
+      ServerProblem(ServerProblemKind.port, s.detail,
+          suggestedPort: port,
+          line: switch (s.portHolder) {
+            null => 'LCS starts by itself once the port is free.',
+            '' => 'Quit the other one, or let both run, each on its own port.',
+            _ => 'Both can run, each on its own port and with its own library. '
+                'To use only that one, connect your devices to it and quit LCS '
+                'here.',
+          })
     else if (s.gaveUp)
       ServerProblem(
           ServerProblemKind.gaveUp, 'The server fails each time it starts',
@@ -207,11 +215,21 @@ class ServerProblemRow extends ConsumerWidget {
             body: 'Every connected device needs the new address before it can '
                 'read again. LCS shows the new scan code next.\n\n'
                 '$oldSpinRackWarning To keep the address instead, cancel, quit '
-                'the other app that uses the port, and start the server again.',
+                'the other app that uses the port. LCS then starts by itself.',
             action: 'Use Port $port')) {
       return;
     }
-    await mac.setPort(port);
+    try {
+      await mac.setPort(port);
+    } on PlatformException catch (e) {
+      // Someone took it since; the row then has the next one.
+      if (window.mounted) {
+        await tellShop(window,
+            title: "LCS can't use port $port", body: e.message ?? 'Try again.');
+      }
+      await mac.start();
+      return;
+    }
     await mac.start();
     if (!firstRun && window.mounted) {
       await showScanCode(window, changed: 'address');

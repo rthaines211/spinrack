@@ -5,7 +5,8 @@ import Foundation
 /// macOS from slowing LCS down once its window is closed. `stop` ends it.
 @MainActor
 final class BesideServer {
-    private let watch: FolderWatch
+    private var watch: FolderWatch
+    private let request: URLRequest
     private let awake: NSObjectProtocol
     private var name: AnnouncedName?
     private let port: Int
@@ -14,13 +15,24 @@ final class BesideServer {
     init(port: Int, password: String, folders: [String], announce: Bool) {
         self.port = port
         let request = Self.changedRequest(port: port, password: password)
-        // If it doesn't arrive, the next scan by the clock finds the comic.
-        watch = FolderWatch(folders) { URLSession.shared.dataTask(with: request).resume() }
+        self.request = request
+        watch = Self.watch(folders, request)
         // Without this an app that shows no window can be put to sleep (App Nap), and with it
         // the timers that look after the server. The Mac itself may still go to sleep.
         awake = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep, reason: "Serving comics to your devices")
         self.announce(announce)
+    }
+
+    /// Other folders, for the same server.
+    func watch(_ folders: [String]) {
+        watch.stop()
+        watch = Self.watch(folders, request)
+    }
+
+    /// If the request doesn't arrive, the next scan by the clock finds the comic.
+    private static func watch(_ folders: [String], _ request: URLRequest) -> FolderWatch {
+        FolderWatch(folders) { URLSession.shared.dataTask(with: request).resume() }
     }
 
     func announce(_ on: Bool) {

@@ -120,6 +120,12 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(st.warnings(series: [:]).map(\.title), ["Your devices need the new address"])
     }
 
+    func testAnotherAccountsLCSIsNamed() {
+        let st = status(["state": "stopped", "problem": "port", "suggestedPort": 8082, "portHolder": "Sam"])
+        XCTAssertEqual(st.sign.line, "LCS already runs in Sam’s account on this Mac.")
+        XCTAssertEqual(st.sign.buttons.map(\.action), [.usePort(8082)])
+    }
+
     func testOfflineFolderIsNamedWhileTheOthersAreServed() {
         let folders: [[String: Any]] = [["path": "/Users/me/Comics", "online": true], ["path": "/Volumes/LongBox", "online": false]]
         let st = status(["state": "running", "problem": "offline", "folders": folders])

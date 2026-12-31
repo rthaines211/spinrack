@@ -18,7 +18,9 @@ enum FilePanel {
         let finish: (NSApplication.ModalResponse) -> Void = { response in
             MainActor.assumeIsolated {
                 open = nil
-                done(response == .OK)
+                // Gone first: `done` may ask something, or open the next panel.
+                panel.orderOut(nil)
+                DispatchQueue.main.async { done(response == .OK) }
             }
         }
         if let window = NSApp.windows.first(where: { $0 is MainFlutterWindow }),

@@ -24,6 +24,7 @@ class AppDelegate: FlutterAppDelegate {
       mainFlutterWindow?.orderOut(nil)
     }
     if !TestCopy.isOne, ApplicationMover.offer() { return NSApp.terminate(nil) }
+    if OneCopy.handOver(quietly: atLogin) { return NSApp.terminate(nil) }
     // Not before the question: the xib doesn't show the window by itself.
     if !atLogin { mainFlutterWindow?.makeKeyAndOrderFront(nil) }
     statusMenu = StatusMenu(supervisor: .shared) { [weak self] place in
@@ -73,7 +74,7 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   @MainActor private func addFolders(_ urls: [URL]) {
-    for url in urls { ServerChannel.addAndSay(url, to: .shared) }
+    ServerChannel.addAndSay(urls, to: .shared)
   }
 
   override func applicationWillTerminate(_ notification: Notification) {
