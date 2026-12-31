@@ -19,9 +19,9 @@ void main() {
   });
   tearDown(() => isStore = false);
 
-  test('asks once, only after the 3rd finished issue', () async {
-    expect(ReviewPrompt.threshold, 3);
-    for (var i = 0; i < ReviewPrompt.threshold - 1; i++) {
+  test('asks once, only after the 2nd finished issue', () async {
+    expect(ReviewPrompt.firstAsk, 2);
+    for (var i = 0; i < ReviewPrompt.firstAsk - 1; i++) {
       await finish();
     }
     await ReviewPrompt.maybeAsk(request: request, version: '1.0.8');
@@ -38,7 +38,7 @@ void main() {
 
   test('never asks in the personal build', () async {
     isStore = false;
-    for (var i = 0; i < ReviewPrompt.threshold; i++) {
+    for (var i = 0; i < ReviewPrompt.firstAsk; i++) {
       await finish();
     }
     await ReviewPrompt.maybeAsk(request: request, version: '1.0.8');
@@ -46,7 +46,7 @@ void main() {
   });
 
   test('maybeAsk says whether it asked', () async {
-    for (var i = 0; i < ReviewPrompt.threshold; i++) {
+    for (var i = 0; i < ReviewPrompt.firstAsk; i++) {
       await finish();
     }
     expect(await ReviewPrompt.maybeAsk(request: request, version: '1.0.8'), isTrue);
@@ -56,7 +56,7 @@ void main() {
   group('Pro offer after a finished issue', () {
     test('once, from the 3rd finish, without Pro', () async {
       final p = await SharedPreferences.getInstance();
-      for (var i = 0; i < ReviewPrompt.threshold - 1; i++) {
+      for (var i = 0; i < finishOfferAfter - 1; i++) {
         await finish();
       }
       expect(takeFinishOffer(p, pro: false), isFalse);
@@ -67,7 +67,7 @@ void main() {
 
     test('never with Pro or in the personal build', () async {
       final p = await SharedPreferences.getInstance();
-      for (var i = 0; i < ReviewPrompt.threshold; i++) {
+      for (var i = 0; i < finishOfferAfter; i++) {
         await finish();
       }
       expect(takeFinishOffer(p, pro: true), isFalse);
@@ -87,16 +87,16 @@ void main() {
   });
 
   test('keeps a count from an older version', () async {
-    SharedPreferences.setMockInitialValues({'review_finished_count': 2});
+    SharedPreferences.setMockInitialValues({'review_finished_count': 1});
     final p = await SharedPreferences.getInstance();
     await ReviewPrompt.recordFinish('s/new');
-    expect(ReviewPrompt.finishedCount(p), 3);
+    expect(ReviewPrompt.finishedCount(p), 2);
     expect(await ReviewPrompt.maybeAsk(request: request, version: '1.0.8'), isTrue);
   });
 
   group('per version', () {
     test('asks once per version, after 3 more finished issues', () async {
-      for (var i = 0; i < ReviewPrompt.threshold; i++) {
+      for (var i = 0; i < ReviewPrompt.firstAsk; i++) {
         await finish();
       }
       expect(await askOn('1.0.8'), isTrue);
@@ -109,11 +109,11 @@ void main() {
     });
 
     test('a new version waits for 3 more finishes', () async {
-      for (var i = 0; i < ReviewPrompt.threshold; i++) {
+      for (var i = 0; i < ReviewPrompt.firstAsk; i++) {
         await finish();
       }
       expect(await askOn('1.0.8'), isTrue);
-      for (var i = 0; i < ReviewPrompt.threshold - 1; i++) {
+      for (var i = 0; i < ReviewPrompt.askAgain - 1; i++) {
         await finish();
         expect(await askOn('1.0.9'), isFalse);
       }
@@ -126,7 +126,7 @@ void main() {
       SharedPreferences.setMockInitialValues(
           {'review_finished_count': 7, 'review_prompt_asked': true});
       expect(await askOn('1.0.8'), isFalse);
-      for (var i = 0; i < ReviewPrompt.threshold - 1; i++) {
+      for (var i = 0; i < ReviewPrompt.askAgain - 1; i++) {
         await finish();
         expect(await askOn('1.0.8'), isFalse);
       }
@@ -136,7 +136,7 @@ void main() {
     });
 
     test('works without a version from the platform', () async {
-      for (var i = 0; i < ReviewPrompt.threshold; i++) {
+      for (var i = 0; i < ReviewPrompt.firstAsk; i++) {
         await finish();
       }
       expect(await ReviewPrompt.maybeAsk(request: request), isTrue);

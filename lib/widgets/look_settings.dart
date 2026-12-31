@@ -39,6 +39,7 @@ import '../screens/servers_screen.dart';
 import '../screens/settings_screen.dart';
 import '../screens/stats_screen.dart';
 import '../services/device_lock.dart';
+import '../services/review_prompt.dart';
 import 'focus_tap.dart';
 import 'look_controls.dart';
 import 'look_library.dart' show lookMargin;
@@ -355,6 +356,10 @@ class LookSettingsPage extends ConsumerWidget {
           LookRow('SpinRack Pro',
               trailing: _Next(ref.watch(proProvider) ? 'Unlocked' : null),
               onTap: () => showProSheet(context)),
+        if (isStore && !isMac && !isAndroid)
+          LookRow('Rate SpinRack',
+              trailing: const _Next(),
+              onTap: () => ReviewPrompt.openReviewPage().ignore()),
         LookRow('Privacy policy',
             trailing: const _Next(),
             onTap: () => showLookSheet<void>(

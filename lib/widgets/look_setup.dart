@@ -106,6 +106,9 @@ class LookServerForm extends ConsumerWidget {
   /// Opens Settings, while [error] is about camera access.
   final VoidCallback? onCameraSettings;
 
+  /// Tries the address over http, while [error] is about that.
+  final VoidCallback? onHttp;
+
   /// Null until there is enough to connect with.
   final VoidCallback? onConnect;
 
@@ -124,6 +127,7 @@ class LookServerForm extends ConsumerWidget {
       required this.onKey,
       this.onScan,
       this.onCameraSettings,
+      this.onHttp,
       required this.busy,
       required this.onConnect,
       this.clouds = false});
@@ -224,6 +228,11 @@ class LookServerForm extends ConsumerWidget {
                         offset: const Offset(-8, 0),
                         child:
                             LookWord('Open Settings', onTap: open)),
+                  ),
+                if (onHttp case final http?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 10),
+                    child: LookPlainButton('Try http', onTap: http),
                   ),
               ],
             ),

@@ -49,7 +49,7 @@ class SyncQueueDrainer {
           message: 'dropping malformed entry',
           context: {'entry': entry.toString()},
         );
-        await queue.removeFirst();
+        await queue.removeFirst(entry);
         continue;
       }
       final queuedAtRaw = entry['queued_at'] as String?;
@@ -65,7 +65,7 @@ class SyncQueueDrainer {
 
       try {
         await _replay(type, payload, readAtMs);
-        await queue.removeFirst();
+        await queue.removeFirst(entry);
       } on ApiException catch (e) {
         if (e.statusCode >= 400 &&
             e.statusCode < 500 &&
@@ -82,7 +82,7 @@ class SyncQueueDrainer {
               'status': e.statusCode,
             },
           );
-          await queue.removeFirst();
+          await queue.removeFirst(entry);
           continue;
         }
         AppLogger.instance.sync(
@@ -110,7 +110,7 @@ class SyncQueueDrainer {
           message: 'dropping entry (unreplayable)',
           context: {'type': type, 'error': e.toString()},
         );
-        await queue.removeFirst();
+        await queue.removeFirst(entry);
       }
     }
   }

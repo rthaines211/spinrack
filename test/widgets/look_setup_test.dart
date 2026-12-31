@@ -177,6 +177,25 @@ void main() {
     expect(find.text('the app'), findsOneWidget);
   });
 
+  testWidgets('the form offers http for a home server', (t) async {
+    ServerSource? found;
+    await _pump(
+        t,
+        OnboardingScreen(
+            probe: (s) async => s.baseUrl.startsWith('http://') ? 200 : null,
+            onConnected: (s) async => found = s));
+    await t.enterText(find.byType(TextField).at(0), '192.168.1.5:25600');
+    await t.enterText(find.byType(TextField).at(1), 'reader');
+    await t.enterText(find.byType(TextField).at(2), 'made-up');
+    await t.pump();
+    await t.tap(find.text('Connect'));
+    await t.pumpAndSettle();
+    expect(found, isNull);
+    await t.tap(find.text('Try http'));
+    await t.pumpAndSettle();
+    expect(found!.baseUrl, 'http://192.168.1.5:25600');
+  });
+
   testWidgets('the form says what went wrong, and forgets it for a new address',
       (t) async {
     await _pump(

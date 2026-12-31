@@ -18,6 +18,7 @@ import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/series_locks.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/painting.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -247,6 +248,37 @@ void main() {
     crumbs.readerClosed();
     await eventually(() => (shown()['reading'] as Map)['page'], (p) => p == 15);
     expect((shown()['reading'] as Map)['page'], 15);
+  });
+
+  test('what is recorded once the app is left shows, the reader still open',
+      () async {
+    await start();
+    final crumbs = c.read(appBreadcrumbsProvider.notifier)
+      ..readerOpened(comicId: 'bone-1', totalPages: 20, initialPage: 9);
+    final binding = TestWidgetsFlutterBinding.instance;
+    void go(List<AppLifecycleState> states) =>
+        states.forEach(binding.handleAppLifecycleStateChanged);
+    addTearDown(() => go([AppLifecycleState.resumed]));
+    go([AppLifecycleState.inactive, AppLifecycleState.hidden,
+        AppLifecycleState.paused]);
+    await sync.flush();
+    // The reader's session arrives after the app was hidden.
+    server.sessions = [...server.sessions, sessionOf('bone', now, 10)];
+    server.stats = statsWith(streak: 7, best: 14);
+    c.read(sessionsRecordedProvider.notifier).bump();
+    await eventually(() => today()['pages'], (p) => p == 27);
+    expect(today()['pages'], 27);
+    expect(today()['streak'], 7);
+    await sync.flush(); // that write is all done
+
+    // Back in the app, they wait for the reader to close again.
+    go([AppLifecycleState.hidden, AppLifecycleState.inactive,
+        AppLifecycleState.resumed]);
+    final before = bridge.reloads;
+    await readNow('bone-1', page: 14);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(bridge.reloads, before);
+    crumbs.readerClosed();
   });
 
   test('nothing new, nothing written', () async {

@@ -76,6 +76,10 @@ class VolumeHit {
   final int issueCount;
   final String coverUrl;
 
+  /// The server puts the likeliest first, and says here when that one is
+  /// clearly ahead of the others. False from a server that doesn't say.
+  final bool likely;
+
   const VolumeHit({
     required this.source,
     required this.volumeId,
@@ -84,6 +88,7 @@ class VolumeHit {
     required this.publisher,
     required this.issueCount,
     required this.coverUrl,
+    this.likely = false,
   });
 
   factory VolumeHit.fromJson(Map<String, dynamic> j) => VolumeHit(
@@ -94,6 +99,7 @@ class VolumeHit {
         publisher: j['publisher'] as String? ?? '',
         issueCount: (j['issue_count'] as num?)?.toInt() ?? 0,
         coverUrl: j['cover_url'] as String? ?? '',
+        likely: j['likely'] == true,
       );
 
   /// The same published series; ids alone overlap between databases.

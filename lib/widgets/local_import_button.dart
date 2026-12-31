@@ -6,17 +6,50 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../config/app_theme.dart';
 import '../providers/local_import_provider.dart';
+import '../providers/lock_provider.dart';
+import '../providers/mirror_provider.dart';
+import '../providers/navigation_provider.dart';
 import '../providers/new_look_provider.dart';
-import '../services/local_import.dart' show LocalImportError;
+import '../services/local_import.dart' show LocalImportError, importedComicId;
 import '../models/server_source.dart';
 import '../providers/source_provider.dart';
+import 'desktop_series_detail.dart' show openSeriesIssue;
 import 'focus_tap.dart';
 import 'import_sheet.dart';
 import 'look_controls.dart';
 
+/// Opens the comic just imported as [fileName], when the Library is what shows
+/// (someone who went on to something else is left there) and its series isn't
+/// locked away. False when it stays in the Library.
+Future<bool> _openImported(
+    ProviderContainer container, NavigatorState navigator, String fileName) async {
+  bool atLibrary() =>
+      navigator.mounted &&
+      !navigator.canPop() &&
+      container.read(navigationProvider) == NavDestination.library;
+  if (!atLibrary()) return false;
+  final comicId = importedComicId(fileName);
+  final db = container.read(mirrorDbProvider);
+  final seriesId = await db.seriesIdForComic(comicId);
+  if (seriesId == null) return false;
+  final detail = await db.watchSeriesDetail(seriesId).first;
+  final issue = detail?.issues.where((i) => i.id == comicId).firstOrNull;
+  if (detail == null ||
+      issue == null ||
+      !navigator.mounted ||
+      !atLibrary() ||
+      container.read(hiddenSeriesProvider).ids.contains(seriesId)) {
+    return false;
+  }
+  openSeriesIssue(navigator.context, detail, issue,
+      page: issue.status == 'completed' ? 0 : null);
+  return true;
+}
+
 /// "Import comics" for the local source: picks files or a folder in Files,
-/// imports the comics, and says what happened. A tap while it runs offers to
-/// stop. [compact] is the Library header's icon button.
+/// imports the comics, and says what happened, or opens the comic when it was
+/// just one. A tap while it runs offers to stop. [compact] is the Library
+/// header's icon button.
 class LocalImportButton extends ConsumerWidget {
   final bool compact;
 
@@ -39,14 +72,15 @@ class LocalImportButton extends ConsumerWidget {
     // the shell mid-import, so this button is gone by the end: ask and report
     // on the navigator, which stays.
     final navigator = Navigator.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     final import = ref.read(localImportProvider.notifier);
     final look = ref.read(newLookProvider);
     // Importing beside a server leaves it: say so, and offer the way back.
     final server = ref.read(activeSourceProvider);
-    final leaves = look &&
-        intoLocal &&
+    final fromServer = intoLocal &&
         server.type != SourceType.local &&
         server.baseUrl.isNotEmpty;
+    final leaves = look && fromServer;
     final sources = ref.read(activeSourceIdProvider.notifier);
     final from = await showImportSheet(context, look: look, leaves: leaves);
     if (from == null) return;
@@ -70,6 +104,18 @@ class LocalImportButton extends ConsumerWidget {
       return;
     }
     if (report == null) return;
+    // One comic, and nothing else to say: read it. From a server's Library the
+    // way back is what matters, so that stays there.
+    if (!fromServer &&
+        report.outcomes.length == 1 &&
+        report.imported == 1 &&
+        report.alreadyHere == 0 &&
+        report.ended == null &&
+        report.unread.isEmpty &&
+        await _openImported(
+            container, navigator, report.outcomes.single.fileName)) {
+      return;
+    }
     showImportReport(
         report, messenger, navigator.mounted ? navigator.context : null,
         look: look,
@@ -211,7 +257,7 @@ class LocalImportButton extends ConsumerWidget {
 }
 
 /// "Try a sample comic": imports the bundled Pepper&Carrot #1 into the local
-/// source and opens the Library on it (see
+/// source and opens it, with the Library behind it (see
 /// [LocalImportNotifier.importSample]). Secondary to [LocalImportButton],
 /// with the CC BY credit under it. Free, no Pro gate.
 class SampleComicButton extends ConsumerWidget {
@@ -221,6 +267,7 @@ class SampleComicButton extends ConsumerWidget {
     HapticFeedback.selectionClick();
     final messenger = ScaffoldMessenger.of(context);
     final navigator = Navigator.of(context);
+    final container = ProviderScope.containerOf(context, listen: false);
     final outcomes =
         await ref.read(localImportProvider.notifier).importSample();
     if (outcomes.isNotEmpty && navigator.mounted) {
@@ -230,6 +277,8 @@ class SampleComicButton extends ConsumerWidget {
     if (problem != null && problem != importProblem(LocalImportError.alreadyImported)) {
       messenger.showSnackBar(
           const SnackBar(content: Text('Could not add the sample comic.')));
+    } else if (outcomes.isNotEmpty) {
+      await _openImported(container, navigator, outcomes.single.fileName);
     }
   }
 

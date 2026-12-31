@@ -70,6 +70,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _askUser = false;
   // The address came from a scanned code and hasn't been edited since.
   bool _scanned = false;
+  // The same address over plain http, to offer under the error: https got no
+  // answer, and only the person may send a login unencrypted.
+  String? _httpUrl;
   // Camera access is off: offer Settings under the error.
   bool _cameraOff = false;
 
@@ -272,16 +275,20 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     setState(() {
       _probing = true;
       _error = null;
+      _httpUrl = null;
       _cameraOff = false;
     });
     ServerSource? found;
     String? needsAuth;
     // OPDS: a catalog that answered but refused the login.
     String? loginRefused;
+    // Something answered over https, so http isn't what's wrong.
+    var answered = false;
     for (final c in candidates) {
       final source = await _withKavitaKey(_candidate(c));
       if (source == null) continue;
       final status = await (widget.probe ?? _defaultProbe)(source);
+      if (status != null) answered = true;
       if (_ok(status)) {
         found = source;
         break;
@@ -311,8 +318,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             : 'This server needs a password';
       });
     } else {
+      // With a login, http is never tried unasked (see above): say so, since
+      // most servers at home have no https.
+      final http = _komga && !answered && !_urlCtrl.text.contains('://')
+          ? serverUrlCandidates(_urlCtrl.text).last
+          : null;
       setState(() {
         _probing = false;
+        _httpUrl = http;
         _error = _opds && loginRefused != null
             ? 'The catalog at $loginRefused needs a username and password '
                 'it accepts. Check your login.'
@@ -325,8 +338,21 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                 'Check the address and your login.'
             : "Couldn't reach a server at ${candidates.first}. "
                 'Check the address and that the server is running.';
+        if (http != null) {
+          _error = '$_error Many servers at home use http, not https.'
+              '${_sendsLogin ? ' Over http your login is sent '
+                  'unencrypted, so only try it on a network you trust.' : ''}';
+        }
       });
     }
+  }
+
+  bool get _sendsLogin => !_opds || _userCtrl.text.trim().isNotEmpty;
+
+  /// [_httpUrl], picked by the person: from here on it's the address typed.
+  void _connectHttp() {
+    _urlCtrl.text = _httpUrl!;
+    _connect();
   }
 
   Widget _field(TextEditingController c, String label,
@@ -354,6 +380,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         _type = type;
         if (_opds) _useKey = false;
         _error = null;
+        _httpUrl = null;
         _cameraOff = false;
         _authUrl = null;
         _scanned = false;
@@ -401,6 +428,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               () => _komga ? _useKey = !_useKey : _askUser = !_askUser),
           onScan: !_komga && canScanServerCode ? _scan : null,
           onCameraSettings: _cameraOff ? openCameraSettings : null,
+          onHttp: _httpUrl != null && _canConnect ? _connectHttp : null,
           error: _error,
           clouds: widget.initial == null,
           busy: _probing,
@@ -446,6 +474,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     setState(() {
       _authUrl = null;
       _error = null;
+      _httpUrl = null;
       _cameraOff = false;
     });
   }
@@ -589,6 +618,13 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       const TextButton(
                           onPressed: openCameraSettings,
                           child: Text('Open Settings')),
+                    if (_httpUrl != null)
+                      ListenableBuilder(
+                        listenable: _fields,
+                        builder: (context, _) => TextButton(
+                            onPressed: _canConnect ? _connectHttp : null,
+                            child: const Text('Try http')),
+                      ),
                   ],
                   if (widget.initial == null) ...[
                     const SizedBox(height: 12),

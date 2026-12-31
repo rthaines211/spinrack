@@ -1,1 +1,1 @@
-cbz,cbr,manga,webtoon,gutter,graphic,novel,library,panel,pdf,offline,superhero,self,hosted,server
+opds,epub,manga,webtoon,graphic,novel,library,panel,offline,superhero,self,hosted,server,gutter

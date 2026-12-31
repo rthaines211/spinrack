@@ -14,6 +14,7 @@ import '../widgets/look_settings.dart';
 import '../widgets/privacy_sheet.dart';
 import '../widgets/spinrack_mark.dart';
 import '../services/device_lock.dart';
+import '../services/review_prompt.dart';
 import '../widgets/reader_settings_form.dart' show sleepSettingsRows;
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
@@ -352,6 +353,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       label: 'SpinRack Pro',
                       value: ref.watch(proProvider) ? 'Unlocked' : null,
                       onTap: () => showProSheet(context),
+                    ),
+                    if (isStore && !isMac && !isAndroid) _NavRow(
+                      label: 'Rate SpinRack',
+                      onTap: () => ReviewPrompt.openReviewPage().ignore(),
                     ),
                     _NavRow(
                       label: 'Privacy policy',
