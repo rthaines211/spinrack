@@ -79,8 +79,15 @@ class LookFormField {
   final bool obscure;
   final TextInputType? keyboard;
   final ValueChanged<String>? onChanged;
+
+  /// What a password app may put here ([AutofillHints]).
+  final List<String> autofill;
   const LookFormField(this.controller, this.label,
-      {this.hint, this.obscure = false, this.keyboard, this.onChanged});
+      {this.hint,
+      this.obscure = false,
+      this.keyboard,
+      this.onChanged,
+      this.autofill = const []});
 }
 
 /// Look D's server form. `OnboardingScreen` keeps the fields and does the
@@ -135,6 +142,8 @@ class LookServerForm extends ConsumerWidget {
     final margin = lookMargin(context);
     final connect = onConnect;
     final form = AutofillGroup(
+      // Only a login that worked is worth saving: `OnboardingScreen` says so.
+      onDisposeAction: AutofillContextAction.cancel,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -171,6 +180,7 @@ class LookServerForm extends ConsumerWidget {
                     hint: f.hint,
                     obscure: f.obscure,
                     keyboard: f.keyboard,
+                    autofill: f.autofill,
                     onChanged: f.onChanged,
                     onSubmitted: (_) => connect?.call(),
                   ),
@@ -369,6 +379,9 @@ class LookTextBox extends StatelessWidget {
   final FocusNode? focusNode;
   final List<TextInputFormatter>? formatters;
 
+  /// What a password app may put here ([AutofillHints]).
+  final List<String> autofill;
+
   /// What is wrong with it, under it.
   final String? error;
   final ValueChanged<String>? onChanged, onSubmitted;
@@ -383,6 +396,7 @@ class LookTextBox extends StatelessWidget {
       this.keyboard,
       this.focusNode,
       this.formatters,
+      this.autofill = const [],
       this.error,
       this.onChanged,
       this.onSubmitted});
@@ -408,6 +422,7 @@ class LookTextBox extends StatelessWidget {
               focusNode: focusNode,
               obscureText: obscure,
               inputFormatters: formatters,
+              autofillHints: autofill,
               keyboardType: keyboard ?? (multiline ? TextInputType.multiline : null),
               maxLines: multiline ? null : 1,
               minLines: multiline ? 3 : null,

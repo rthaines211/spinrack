@@ -339,6 +339,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     } else {
       _interrupted = false;
     }
+    // The login worked, so a password app may offer to save it.
+    if (found != null && (!_komga || !_useKey)) {
+      TextInput.finishAutofillContext();
+    }
     if (found != null && widget.onConnected != null) {
       await widget.onConnected!(found);
       if (mounted) setState(() => _probing = false);
@@ -399,6 +403,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           bool obscure = false,
           bool autofocus = false,
           TextInputType? keyboard,
+          List<String> autofill = const [],
           ValueChanged<String>? onChanged}) =>
       Padding(
         padding: const EdgeInsets.only(bottom: 12),
@@ -407,6 +412,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           obscureText: obscure,
           autofocus: autofocus,
           keyboardType: keyboard,
+          autofillHints: autofill,
           autocorrect: false,
           enableSuggestions: false,
           onChanged: onChanged,
@@ -475,7 +481,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           onConnect: _canConnect ? _connect : null,
           fields: [
             LookFormField(_urlCtrl, 'Address',
-                hint: _urlHint, keyboard: TextInputType.url, onChanged: _newUrl),
+                hint: _urlHint,
+                keyboard: TextInputType.url,
+                autofill: _urlFill,
+                onChanged: _newUrl),
             if (_komga && !_useKey || !_komga && _authUrl != null) ...[
               if (_komga || _askUser)
                 LookFormField(_userCtrl, 'Username',
@@ -484,15 +493,24 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         : _komga
                             ? null
                             : _userHint,
-                    keyboard: TextInputType.emailAddress),
+                    keyboard: TextInputType.emailAddress,
+                    autofill: _userFill),
               LookFormField(_passCtrl, 'Password',
-                  hint: _opds ? 'Optional' : null, obscure: true),
+                  hint: _opds ? 'Optional' : null,
+                  obscure: true,
+                  autofill: _passFill),
             ],
             if (_komga && _useKey)
               LookFormField(_keyCtrl, 'API key', obscure: true),
           ],
         ),
       );
+
+  /// What each field is, for a saved login. The address says so too, or iOS
+  /// takes it for the username when a password stands right under it (LCS).
+  static const _urlFill = [AutofillHints.url];
+  static const _userFill = [AutofillHints.username];
+  static const _passFill = [AutofillHints.password];
 
   /// LCS: a username is only for a proxy in front of it.
   static const _userHint = 'For a proxy with its own login';
@@ -573,7 +591,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   const SizedBox(height: 20),
                   ListenableBuilder(
                     listenable: _fields,
-                    builder: (context, _) => Column(
+                    builder: (context, _) => AutofillGroup(
+                      onDisposeAction: AutofillContextAction.cancel,
+                      child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         if (!_komga && canScanServerCode) ...[
@@ -588,20 +608,26 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         _field(_urlCtrl, 'Server address',
                             hint: _urlHint,
                             keyboard: TextInputType.url,
+                            autofill: _urlFill,
                             onChanged: _newUrl),
                         if (_komga && !_useKey) ...[
                           _field(_userCtrl, 'Username',
                               hint: _opds ? 'Optional' : null,
-                              keyboard: TextInputType.emailAddress),
+                              keyboard: TextInputType.emailAddress,
+                              autofill: _userFill),
                           _field(_passCtrl, 'Password',
-                              hint: _opds ? 'Optional' : null, obscure: true),
+                              hint: _opds ? 'Optional' : null,
+                              obscure: true,
+                              autofill: _passFill),
                         ],
                         if (!_komga && _authUrl != null) ...[
                           if (_askUser)
                             _field(_userCtrl, 'Username',
-                                hint: _userHint),
+                                hint: _userHint, autofill: _userFill),
                           _field(_passCtrl, 'Password',
-                              obscure: true, autofocus: widget.initial == null),
+                              obscure: true,
+                              autofill: _passFill,
+                              autofocus: widget.initial == null),
                           Align(
                             alignment: Alignment.centerLeft,
                             child: TextButton(
@@ -647,7 +673,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               : const Text('Connect'),
                         ),
                       ],
-                    ),
+                    )),
                   ),
                   if (_error != null) ...[
                     const SizedBox(height: 16),

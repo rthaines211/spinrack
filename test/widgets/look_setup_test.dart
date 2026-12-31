@@ -195,6 +195,67 @@ void main() {
     expect(found!.baseUrl, 'http://192.168.1.5:25600');
   });
 
+  for (final look in [true, false]) {
+    testWidgets(
+        'a password app can fill the login, and is asked to save one that '
+        'works${look ? '' : ' (old look)'}', (t) async {
+      newLook = look;
+      int? answer = 401;
+      await _pump(t,
+          OnboardingScreen(probe: (_) async => answer, onConnected: (_) async {}));
+      List<Iterable<String>?> fills() => [
+            for (final f in t.widgetList<TextField>(find.byType(TextField)))
+              f.autofillHints,
+          ];
+      expect(fills(), [
+        [AutofillHints.url],
+        [AutofillHints.username],
+        [AutofillHints.password],
+      ]);
+      expect(find.byType(AutofillGroup), findsOneWidget);
+
+      Iterable<Object?> saves() => t.testTextInput.log
+          .where((c) => c.method == 'TextInput.finishAutofillContext')
+          .map((c) => c.arguments);
+      Future<void> connect() async {
+        await t.tap(find.text('Connect'));
+        await t.pumpAndSettle();
+      }
+
+      await t.enterText(find.byType(TextField).at(0), 'https://komga.home');
+      await t.enterText(find.byType(TextField).at(1), 'reader');
+      await t.enterText(find.byType(TextField).at(2), 'made-up');
+      await t.pump();
+      await connect();
+      expect(saves(), isEmpty);
+      answer = 200;
+      await connect();
+      expect(saves(), [true]);
+
+      // An API key is not a password to save.
+      await t.tap(find.text('Use an API key'));
+      await t.pumpAndSettle();
+      expect(fills().last, isEmpty);
+      await t.enterText(find.byType(TextField).last, 'made-up-key');
+      await t.pump();
+      await connect();
+      expect(saves(), [true]);
+
+      // LCS asks for its password only once it wants one.
+      await t.tap(find.text('LCS'));
+      await t.pumpAndSettle();
+      answer = 401;
+      await connect();
+      expect(fills(), [
+        [AutofillHints.url],
+        [AutofillHints.password],
+      ]);
+      // Leaving saves nothing.
+      await t.pumpWidget(const SizedBox());
+      expect(saves(), [true, false]);
+    });
+  }
+
   testWidgets('the form says what went wrong, and forgets it for a new address',
       (t) async {
     await _pump(
