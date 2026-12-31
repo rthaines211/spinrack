@@ -2,6 +2,8 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/screens/reader_screen.dart';
+import 'package:comic_reader_app/widgets/filmstrip_scrubber.dart';
 import 'package:comic_reader_app/widgets/scroll_reader.dart';
 
 import 'fake_comic_server.dart';
@@ -80,6 +82,29 @@ void main() {
     expect(puts, isNotEmpty);
     expect(puts.last.jsonBody!['current_page'] as int, greaterThan(0),
         reason: 'scroll progress must reach the server, not just local state');
+    await disposeReader(tester);
+  });
+
+  // GitHub issue 92: the page grid, the scrubber and chapters all jump so.
+  testWidgets('a jump moves the view, and what is saved is the page on screen',
+      (tester) async {
+    final h = await pumpReader(tester, server: server, tempDir: env);
+    await settleImages(tester);
+    tester.state<ReaderScreenState>(find.byType(ReaderScreen)).showChrome();
+    await tester.pump(const Duration(milliseconds: 300));
+    tester
+        .widget<FilmstripScrubber>(find.byType(FilmstripScrubber))
+        .onPageSelected(9);
+    await tester.pump();
+    await settleImages(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(h.stateOf(tester).currentPage, 9);
+    final view = tester.getRect(find.byType(ScrollReader));
+    final page = tester.getRect(find.byWidgetPredicate((w) =>
+        pageImages.evaluate().any((e) => e.widget == w) &&
+        pageUrlOf(w).endsWith('/pages/9')));
+    expect(page.top, lessThanOrEqualTo(view.top + 1));
+    expect(page.bottom, greaterThan(view.top + 1));
     await disposeReader(tester);
   });
 

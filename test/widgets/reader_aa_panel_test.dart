@@ -171,6 +171,19 @@ void main() {
     expect(find.text('Bubbles'), findsNothing);
   });
 
+  testWidgets('store on LCS: no Bubbles, which only the owner has; the Mac '
+      'keeps it', (t) async {
+    isStore = true;
+    addTearDown(() => isStore = isMac = false);
+    await pump(t);
+    expect(find.text('Panels'), findsOneWidget);
+    expect(find.text('Bubbles'), findsNothing);
+    isMac = true;
+    await t.pumpWidget(const SizedBox());
+    await pump(t);
+    expect(find.text('Bubbles'), findsOneWidget);
+  });
+
   group('Android (no on-device panel model yet)', () {
     setUp(() => isAndroid = true);
     tearDown(() => isAndroid = false);

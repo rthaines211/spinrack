@@ -5,6 +5,7 @@ import 'pro_sheet.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:screen_brightness/screen_brightness.dart';
 import '../config/app_theme.dart';
+import '../config/flavor.dart' show offersBubbles;
 import '../config/scheme.dart';
 import '../models/reader_settings.dart';
 import '../providers/accent_provider.dart';
@@ -212,14 +213,15 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
             macFit(_s.pageFit),
             (v) => _s.copyWith(pageFit: v),
           ),
-          // Balloon data comes only from a Gutter server; panels are found on
-          // the device for other sources (not on Android yet or macOS 13: no row there).
+          // Balloon data comes only from a Gutter server ([offersBubbles]);
+          // panels are found on the device for other sources (not on Android
+          // yet or macOS 13: no row there).
           if (offersZoom(gutter: gutter)) ...[
             gap,
             seg(
               'ZOOM',
-              ['Off', 'Panels', if (gutter) 'Bubbles'],
-              ['off', 'panels', if (gutter) 'bubbles'],
+              ['Off', 'Panels', if (offersBubbles(gutter: gutter)) 'Bubbles'],
+              ['off', 'panels', if (offersBubbles(gutter: gutter)) 'bubbles'],
               // Two pages have no zoom steps, so what shows now is Off, and
               // turning zoom on goes to single pages.
               twoUp ? 'off' : _s.zoomMode,
