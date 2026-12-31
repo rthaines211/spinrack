@@ -222,20 +222,20 @@ void main() {
       await t.pump();
       fake.push(macStatus(state: 'running', folders: [_comics]));
       await t.pump();
-      expect(find.text(looseComicsLine), findsNothing); // may not have begun
+      expect(find.text(noComicsLine), findsNothing); // may not have begun
       fake.push(macStatus(
           state: 'scanning', folders: [_comics], scanned: 0, total: 40));
       await t.pump(const Duration(seconds: 9));
-      expect(find.text(looseComicsLine), findsNothing);
+      expect(find.text(noComicsLine), findsNothing);
       fake.push(macStatus(state: 'running', folders: [_comics]));
       await t.pump();
       await t.pump(const Duration(seconds: 9));
-      expect(find.text(looseComicsLine), findsOneWidget);
+      expect(find.text(noComicsLine), findsOneWidget);
       fake.push(macStatus(
           state: 'running', folders: [_comics], scanned: 3, total: 3));
       await t.pump();
       await t.pump();
-      expect(find.text(looseComicsLine), findsNothing);
+      expect(find.text(noComicsLine), findsNothing);
     });
 
     testWidgets('scan step syncs at most every 5 seconds', (t) async {

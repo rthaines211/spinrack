@@ -239,12 +239,12 @@ Widget _continue(Color accent, VoidCallback? onPressed, [String label = 'Continu
     );
 
 /// Why a folder that holds comics can give no series.
-const looseComicsLine = 'LCS lists comics that are in a folder inside the one '
-    'you picked. Put yours in a folder there, or pick the folder above it.';
+const noComicsLine = 'LCS lists CBZ, CBR and PDF files, and ePUBs whose pages '
+    'are pictures. It found none it can read in the folder you picked.';
 
 class _ScanStep extends ConsumerStatefulWidget {
   /// How long a server that is up must have found nothing before
-  /// [looseComicsLine] shows: a new scan takes a moment to be reported.
+  /// [noComicsLine] shows: a new scan takes a moment to be reported.
   static const emptyAfter = Duration(seconds: 8);
 
 
@@ -316,7 +316,7 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
       children: [
         FirstRunHeading('Scanning your library', line),
         if (_empty && series.isEmpty)
-          Text(looseComicsLine,
+          Text(noComicsLine,
               style: TextStyle(
                   fontSize: 14, height: 1.4, color: context.scheme.tx)),
         Expanded(
