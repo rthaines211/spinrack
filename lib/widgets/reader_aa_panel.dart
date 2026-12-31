@@ -29,6 +29,8 @@ class ReaderAaPanel extends ConsumerStatefulWidget {
     required this.settings,
     required this.onChanged,
     this.comicId,
+    this.wholePage,
+    this.onWholePage,
     this.setBrightness,
     this.readBrightness,
   });
@@ -38,6 +40,11 @@ class ReaderAaPanel extends ConsumerStatefulWidget {
 
   /// The issue being read: without Pro, guided zoom works in one issue.
   final String? comicId;
+
+  /// Whether the page on screen is shown whole although Panels is on. Null
+  /// hides the switch: this page has no panel steps.
+  final bool? wholePage;
+  final ValueChanged<bool>? onWholePage;
 
   /// Injectable for tests; default to the `screen_brightness` plugin.
   final Future<void> Function(double)? setBrightness;
@@ -235,6 +242,13 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
                   : null,
               tag: const ProTag(),
             ),
+            if (widget.wholePage case final whole? when _s.zoomMode == 'panels' && !twoUp)
+              SettingsToggleRow(
+                label: 'Show this page whole',
+                sub: 'For a page whose panels are wrong',
+                value: whole,
+                onChanged: (v) => widget.onWholePage?.call(v),
+              ),
           ],
         ]),
         between,

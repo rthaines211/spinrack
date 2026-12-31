@@ -410,6 +410,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   void initState() {
     super.initState();
     _liveReaders++;
+    _panController.addListener(_endPeek);
     _comicId = widget.comicId;
     _comicPath = widget.comicPath;
     _seriesIssues = widget.seriesIssues;
@@ -1055,6 +1056,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       _panController.setTransforms([Matrix4.identity()]);
     }
 
+    // On a panel, whatever its size: the whole page. A second one zooms in.
+    final step = _panController.currentIndex;
+    if (!isMac && step > 0 && _peekStep == null && !_offStep && _panelActive(page, settings)) {
+      setState(() => _peekStep = step);
+      _animateTo(Matrix4.identity());
+      return;
+    }
+
     final currentScale = _transformController.value.entry(0, 0);
     final isCurrentlyZoomed = currentScale > 1.5;
 
@@ -1172,7 +1181,31 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   bool _panelActive(int page, ReaderSettings settings) {
     final pb = _bubbles[page];
     if (settings.zoomMode != 'panels' || settings.zoomLock || settings.readingMode != 'page') return false;
-    return pb != null && pb.panels.length >= 2;
+    return pb != null && !pb.whole && pb.panels.length >= 2;
+  }
+
+  /// Aa's "Show this page whole": null where there are no panel steps to leave
+  /// out. Not on the Mac.
+  bool? _wholePage(int page, ReaderSettings settings) {
+    final pb = _bubbles[page];
+    if (isMac || settings.zoomMode != 'panels' || settings.readingMode != 'page' || _spreadController != null) return null;
+    return pb == null || pb.panels.length < 2 ? null : pb.whole;
+  }
+
+  void _showWhole(int page, bool whole) {
+    final pb = _bubbles[page];
+    if (pb == null) return;
+    unawaited(_bubbleRepo?.showWhole(_comicId, page, pb, whole, keep: !_private));
+    setState(() {});
+    _refreshBubbleSteps();
+  }
+
+  /// The panel step a double tap set aside to show the whole page. The next
+  /// step ends it, so reading goes on from the same place.
+  int? _peekStep;
+
+  void _endPeek() {
+    if (_peekStep != _panController.currentIndex) _peekStep = null;
   }
 
   /// [pb]'s panels in the reading direction in force. Anything that
@@ -1643,7 +1676,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   Widget? _buildPanelOverlay(int page, ReaderSettings settings) {
     final k = _panController.currentIndex;
     final provider = _pageProviders[page];
-    if (k == 0 || _offStep || provider == null || !LayoutBreakpoint.isTablet(context)) return null;
+    if (k == 0 || _peekStep != null || _offStep || provider == null || !LayoutBreakpoint.isTablet(context)) return null;
     if (!_panelActive(page, settings)) return null;
     final pb = _bubbles[page]!;
     final on = _panelRectOnScreen(page, k, MediaQuery.sizeOf(context), settings);
@@ -1667,7 +1700,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final k = _panController.currentIndex;
     Rect? hole;
     // Mid-slide the scale is off the step's; that's travel, not a pinch: keep the hole.
-    if (settings.panelDim && k > 0 && (_panAnim.isAnimating || !_offStep) && _panelActive(page, settings)) {
+    if (settings.panelDim && k > 0 && _peekStep == null && (_panAnim.isAnimating || !_offStep) && _panelActive(page, settings)) {
       final on = _panelRectOnScreen(page, k, MediaQuery.sizeOf(context), settings);
       if (on != null) hole = MatrixUtils.transformRect(_transformController.value, on);
     }
@@ -3811,6 +3844,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               comicId: _comicId,
               settings: _effective(settings),
               onChanged: (next) => _saveSettings(next, settings),
+              wholePage: _wholePage(readerState.currentPage, settings),
+              onWholePage: (v) => _showWhole(readerState.currentPage, v),
             ),
           ),
         ),

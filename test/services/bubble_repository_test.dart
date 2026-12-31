@@ -13,6 +13,7 @@ import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/bubble_repository.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
+import 'package:comic_reader_app/services/panel_detector.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
 
 Map<String, dynamic> sidecar(List<int> labels) => {
@@ -198,6 +199,33 @@ void main() {
       expect(again.panelsFor(rtl: true), [right, left], reason: 'cached boxes follow the direction');
     });
     expect(detects, 1);
+  });
+
+  testWidgets('a page shown whole stays whole, and its panels come back', (tester) async {
+    final db = MirrorDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    BubbleRepository open() => BubbleRepository(
+      client: ApiClient(baseUrl: 'http://x', deviceId: 't', httpClient: MockClient((_) async => http.Response('', 404))),
+      mirror: db,
+    );
+    await tester.runAsync(() async {
+      await db.savePanels(PanelRow(
+          comicId: 'c1', page: 3, model: panelModel, width: 100, height: 100, panels: '[[0,0,50,100],[50,0,100,100]]'));
+      Future<PageBubbles> page() async => (await open().detectedPanels('c1', 3, () async => fail('no image needed')))!;
+
+      final private = await page();
+      await open().showWhole('c1', 3, private, true, keep: false);
+      expect(private.whole, isTrue);
+      expect((await page()).whole, isFalse, reason: 'private reading leaves nothing behind');
+
+      await open().showWhole('c1', 3, await page(), true);
+      final whole = await page();
+      expect(whole.whole, isTrue);
+      expect(whole.panels, hasLength(2), reason: 'kept for the way back');
+
+      await open().showWhole('c1', 3, whole, false);
+      expect((await page()).whole, isFalse);
+    });
   });
 }
 
