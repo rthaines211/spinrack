@@ -287,6 +287,7 @@ void main() {
     expect(find.byType(LookProPage), findsOneWidget);
     expect(find.text('Stats are Pro.'), findsOneWidget);
     expect(find.text(r'Unlock for $12.99'), findsOneWidget);
+    _store.ownsPro = true;
     await t.tap(find.text('Restore purchases'));
     await t.pump();
     expect(_store.restores, 2, reason: 'one at launch, one for the tap');

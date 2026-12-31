@@ -60,6 +60,7 @@ void _tests() {
     expect(find.text('Downloads are part of Pro.'), findsOneWidget);
     expect(find.textContaining(r'$12.99'), findsOneWidget);
     await t.ensureVisible(_restore);
+    store.ownsPro = true;
     await t.tap(_restore);
     await t.pump();
     expect(store.restores, 2, reason: 'one at launch, one for the tap');
@@ -81,9 +82,51 @@ void _tests() {
     await t.tap(_restore);
     await t.pump(const Duration(milliseconds: 1100));
     expect(store.syncs, 1);
-    await t.pump(const Duration(seconds: 3));
+    expect(find.text('Checking your purchases…'), findsOneWidget);
+    expect(find.text('No purchase to restore.'), findsNothing);
+    for (var i = 0; i < 7; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
     expect(find.text('No purchase to restore.'), findsOneWidget);
     await t.pumpAndSettle();
+  });
+
+  testWidgets('Restore: a purchase that reaches the device late still counts',
+      (t) async {
+    isStore = true;
+    final store = await pumpHost(t, (c, _) => showProSheet(c));
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    await t.ensureVisible(_restore);
+    await t.tap(_restore);
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
+    expect(find.text('No purchase to restore.'), findsNothing);
+    store.ownsPro = true; // nothing on the purchase stream
+    await t.pump(const Duration(seconds: 1));
+    await t.pumpAndSettle();
+    expect(find.text('SpinRack Pro is unlocked.'), findsOneWidget);
+    expect(find.byType(ProSheet), findsNothing);
+    await t.pump(restoreWait);
+    expect(find.text('No purchase to restore.'), findsNothing);
+    expect(find.text('Checking your purchases…'), findsNothing);
+  });
+
+  testWidgets('bought on another device a moment ago: unlocks, buys nothing',
+      (t) async {
+    isStore = true;
+    final store = await pumpHost(t, (c, _) => showProSheet(c));
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    store.ownsPro = true;
+    final buy = find.textContaining(RegExp(r'unlock for|\$12\.99', caseSensitive: false));
+    await t.ensureVisible(buy);
+    await t.tap(buy);
+    await t.pumpAndSettle();
+    expect(store.buys, 0);
+    expect(find.text('SpinRack Pro is unlocked.'), findsOneWidget);
+    expect(find.byType(ProSheet), findsNothing);
   });
 
   testWidgets('a price fetched early is there as the page opens', (t) async {
@@ -179,7 +222,9 @@ void _tests() {
     await t.pumpAndSettle();
     await t.ensureVisible(_restore);
     await t.tap(_restore);
-    await t.pump(const Duration(seconds: 6));
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(seconds: 1));
+    }
     expect(find.text('No purchase to restore.'), findsOneWidget);
   });
 

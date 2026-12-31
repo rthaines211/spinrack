@@ -221,6 +221,19 @@ Future<void> showProSheet(BuildContext context,
     );
 }
 
+_ProSheetState? _openPage;
+
+/// Buys on the Pro page that is already open, so a purchase started on the App
+/// Store doesn't put a second page over it. False when none is.
+bool buyOnOpenProPage() {
+  final page = _openPage;
+  if (page == null || !page.mounted) return false;
+  // On its way out: it can't say how the purchase went.
+  if (!(ModalRoute.of(page.context)?.isActive ?? false)) return false;
+  if (!page.ref.read(proProvider)) page._buy();
+  return true;
+}
+
 /// The one-time Pro unlock: features, price, Buy and Restore Purchases.
 /// Closes itself once Pro unlocks.
 class ProSheet extends ConsumerStatefulWidget {
@@ -254,6 +267,7 @@ class _ProSheetState extends ConsumerState<ProSheet> {
   @override
   void initState() {
     super.initState();
+    _openPage = this;
     if (widget.buyNow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _buy();
@@ -261,8 +275,18 @@ class _ProSheetState extends ConsumerState<ProSheet> {
     }
   }
 
-  void _say(ScaffoldMessengerState messenger, String text) =>
-      messenger.showSnackBar(SnackBar(content: Text(text)));
+  @override
+  void dispose() {
+    if (identical(_openPage, this)) _openPage = null;
+    super.dispose();
+  }
+
+  /// In place of the last word, not after it.
+  void _say(ScaffoldMessengerState messenger, String text,
+          {Duration duration = const Duration(seconds: 4)}) =>
+      messenger
+        ..removeCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(text), duration: duration));
 
   Future<void> _buy() async {
     if (_busy) return;
@@ -285,9 +309,15 @@ class _ProSheetState extends ConsumerState<ProSheet> {
     _busy = true;
     // The sheet may close (unlocked) before this ends.
     final messenger = ScaffoldMessenger.of(context);
+    // Until there is an answer: Apple may ask for a sign-in meanwhile.
+    _say(messenger, 'Checking your purchases…',
+        duration: const Duration(minutes: 5));
     try {
       if (!await ref.read(proProvider.notifier).restoreFromStore()) {
         _say(messenger, 'No purchase to restore.');
+      } else if (!mounted) {
+        // Closed meanwhile, so nothing else takes the note away.
+        _say(messenger, 'SpinRack Pro is unlocked.');
       }
     } catch (_) {
       // No connection, or the sign-in was closed.

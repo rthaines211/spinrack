@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:in_app_purchase_storekit/store_kit_2_wrappers.dart';
 
@@ -11,9 +12,12 @@ const proProductId = 'com.ryanhaines.gutter.pro';
 /// True when the store took [purchase] back: a refund, or a family member who
 /// no longer shares it. StoreKit sends these as `purchased`, with the date in
 /// the transaction's JSON.
-bool isRevoked(PurchaseDetails purchase) {
+bool isRevoked(PurchaseDetails purchase) =>
+    _revoked(purchase.verificationData.localVerificationData);
+
+bool _revoked(String transaction) {
   try {
-    final json = jsonDecode(purchase.verificationData.localVerificationData);
+    final json = jsonDecode(transaction);
     return json is Map && json['revocationDate'] != null;
   } on FormatException {
     return false;
@@ -37,6 +41,10 @@ abstract class ProStore {
   /// Whether this account owns Pro now (not refunded), as far as the device
   /// knows.
   Future<bool> owned();
+
+  /// Whether every purchase of Pro this account made was taken back. False
+  /// when the device knows of none: that proves nothing.
+  Future<bool> refunded();
   Future<void> complete(PurchaseDetails purchase);
 }
 
@@ -71,5 +79,30 @@ class InAppPurchaseProStore implements ProStore {
       .any((t) => t.productId == proProductId);
 
   @override
+  Future<bool> refunded() async {
+    final pro = [
+      for (final t in await SK2Transaction.transactions())
+        if (t.productId == proProductId) t,
+    ];
+    return pro.isNotEmpty &&
+        pro.every((t) => _revoked(t.jsonRepresentation ?? ''));
+  }
+
+  @override
   Future<void> complete(PurchaseDetails purchase) => _iap.completePurchase(purchase);
+}
+
+/// Remembers, on this device only, that the store once said Pro is owned here.
+/// The saved unlock itself travels in a backup, also to a device with another
+/// Apple Account; a "this device only" keychain item doesn't.
+class ProMark {
+  const ProMark();
+  static const _storage = FlutterSecureStorage(
+      iOptions: IOSOptions(
+          accessibility: KeychainAccessibility.first_unlock_this_device),
+      mOptions: MacOsOptions(useDataProtectionKeyChain: false));
+  static const _key = 'pro_seen_on_this_device';
+
+  Future<bool> isSet() async => await _storage.read(key: _key) != null;
+  Future<void> set() => _storage.write(key: _key, value: '1');
 }
