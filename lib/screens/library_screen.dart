@@ -49,6 +49,7 @@ import '../widgets/sort_picker_sheet.dart';
 import '../widgets/library_section_header.dart';
 import '../providers/library_mode_provider.dart';
 import '../widgets/library_index_rail.dart';
+import '../widgets/match_key_form.dart';
 import '../widgets/library_mode_pill.dart';
 import 'free_shelf_screen.dart';
 import 'series_detail_screen.dart';
@@ -611,6 +612,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   Widget _underServerBanner(Widget body) => isMac
       ? Column(children: [
           const _ServerStoppedBanner(),
+          const _KeyCard(),
           Expanded(child: body),
         ])
       : body;
@@ -1646,6 +1648,47 @@ class _LookPlaceholder extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Why series have no writers and dates, for someone without a ComicVine key.
+class _KeyCard extends ConsumerWidget {
+  const _KeyCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(keyCardProvider) ||
+        !ref.watch(macServerProvider.select((s) => s?.isUp ?? false)) ||
+        // Known to be missing, not still being asked for.
+        ref.watch(macHasKeyProvider).value != false ||
+        ref.watch(macMatchingProvider) ||
+        !ref.watch(allSeriesProvider.select(
+            (all) => all.any((s) => (s.writer ?? '').isEmpty)))) {
+      return const SizedBox.shrink();
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+      child: ShopCard(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Row(children: [
+          Expanded(
+            child: Text(
+                'No writers, dates or summaries? A free ComicVine key fills '
+                'them in.',
+                style: TextStyle(fontSize: 13, color: context.scheme.tx)),
+          ),
+          const SizedBox(width: 8),
+          ShopButton('Add a Key…', onPressed: () => showMatchKeyPanel(context)),
+          IconButton(
+            tooltip: 'Hide this',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+            icon: Icon(Icons.close_rounded, size: 14, color: context.scheme.t2),
+            onPressed: ref.read(keyCardProvider.notifier).close,
+          ),
+        ]),
+      ),
+    );
+  }
 }
 
 /// On the Mac, Series still lists what's in the mirror while the server is

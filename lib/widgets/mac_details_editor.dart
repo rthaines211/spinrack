@@ -12,14 +12,17 @@ import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
 /// Edits what LCS says about a series, over the page it was opened from.
-Future<void> showSeriesEditor(BuildContext context, SeriesDetail series) =>
-    showShopPanel<void>(context,
-        width: 540, child: MacDetailsEditor.series(series));
+/// Whether anything was saved.
+Future<bool> showSeriesEditor(BuildContext context, SeriesDetail series) async =>
+    await showShopPanel<bool>(context,
+        width: 540, child: MacDetailsEditor.series(series)) ??
+    false;
 
-/// Edits what LCS says about one comic.
-Future<void> showIssueEditor(BuildContext context, SeriesIssue issue) =>
+/// Edits what LCS says about one comic of the series [seriesId].
+Future<void> showIssueEditor(
+        BuildContext context, SeriesIssue issue, String seriesId) =>
     showShopPanel<void>(context,
-        width: 540, child: MacDetailsEditor.issue(issue));
+        width: 540, child: MacDetailsEditor.issue(issue, seriesId));
 
 /// The Mac's Edit Details form. It saves to the server first and stays open,
 /// with what was typed, when that fails; only what changed is sent, because
@@ -27,9 +30,12 @@ Future<void> showIssueEditor(BuildContext context, SeriesIssue issue) =>
 class MacDetailsEditor extends ConsumerStatefulWidget {
   final SeriesDetail? series;
   final SeriesIssue? issue;
-  const MacDetailsEditor.series(SeriesDetail this.series, {super.key})
-      : issue = null;
-  const MacDetailsEditor.issue(SeriesIssue this.issue, {super.key})
+  final String seriesId;
+  MacDetailsEditor.series(SeriesDetail this.series, {super.key})
+      : issue = null,
+        seriesId = series.id;
+  const MacDetailsEditor.issue(SeriesIssue this.issue, this.seriesId,
+      {super.key})
       : series = null;
 
   @override
@@ -38,7 +44,10 @@ class MacDetailsEditor extends ConsumerStatefulWidget {
 
 class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
   /// What each field holds when the form opens, by the server's name for it.
-  late final Map<String, String> _was = switch ((widget.series, widget.issue)) {
+  late final Map<String, String> _was = _valuesOf(widget.series, widget.issue);
+
+  static Map<String, String> _valuesOf(SeriesDetail? series, SeriesIssue? issue) =>
+      switch ((series, issue)) {
     (final s?, _) => {
         'name': s.name,
         'publisher': s.publisher ?? '',
@@ -60,10 +69,95 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
     for (final MapEntry(:key, :value) in _was.entries)
       key: TextEditingController(text: value),
   };
-  late final String _wasFormat = widget.issue?.format ?? '';
+  late String _wasFormat = widget.issue?.format ?? '';
   late String _format = _wasFormat;
   String? _error;
   bool _busy = false;
+
+  /// The fields someone typed before, and whether there is a match to hand
+  /// them back to.
+  Set<String> _typed = {};
+  bool _matched = false;
+
+  /// What a field held before it was handed back, to undo that.
+  final _before = <String, String>{};
+  bool _handedBack = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadTyped();
+  }
+
+  Future<void> _loadTyped() async {
+    try {
+      final s = await ref
+          .read(apiClientProvider)
+          .fetchDetailSources(widget.seriesId);
+      if (!mounted) return;
+      setState(() {
+        _typed = {
+          ...widget.issue == null
+              ? s.typed
+              : s.typedIssues[widget.issue!.id] ?? const [],
+        };
+        _matched = s.isMatched;
+      });
+    } catch (_) {
+      // Then nothing is marked.
+    }
+  }
+
+  void _put(String key, String value) {
+    if (key == 'format') {
+      _format = value;
+    } else {
+      _text[key]!.text = value;
+    }
+  }
+
+  /// Takes back what was typed in [key], and shows what the match or the file
+  /// says instead. What was typed in the other fields stays.
+  Future<void> _handBack(String key) async {
+    if (_busy) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final api = ref.read(apiClientProvider);
+    final sync = ref.read(syncEngineProvider);
+    final issue = widget.issue;
+    try {
+      await api.handBackDetail(key,
+          seriesId: widget.seriesId, comicId: issue?.id);
+      _handedBack = true;
+      _typed.remove(key);
+      sync?.sync().ignore();
+      final now = await api.fetchSeriesDetail(widget.seriesId);
+      if (!mounted) return;
+      final comic = issue == null
+          ? null
+          : now.issues.where((i) => i.id == issue.id).firstOrNull;
+      setState(() {
+        _busy = false;
+        if (issue != null && comic == null) return;
+        final value = key == 'format'
+            ? comic?.format ?? ''
+            : _valuesOf(comic == null ? now : null, comic)[key]!;
+        _before[key] = key == 'format' ? _wasFormat : _was[key]!;
+        key == 'format' ? _wasFormat = value : _was[key] = value;
+        _put(key, value);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _busy = false;
+        _error = !_typed.contains(key)
+            ? "That's done, but LCS couldn't show it here. Close this to see it."
+            : "That wasn't changed. ${_sentence(apiErrorText(e))}";
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -88,7 +182,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
   Future<void> _save() async {
     if (_busy) return;
     final changed = _changed;
-    if (changed.isEmpty) return Navigator.pop(context);
+    if (changed.isEmpty) return Navigator.pop(context, _handedBack);
     if (changed['name'] == '') {
       return setState(() => _error = 'Type a name for the series.');
     }
@@ -145,7 +239,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
     sync?.sync().ignore();
     if (!mounted) return;
     setState(() => _busy = false);
-    Navigator.pop(context);
+    Navigator.pop(context, true);
   }
 
   static String _sentence(String s) =>
@@ -160,7 +254,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
             action: "Don't Save")) {
       return;
     }
-    if (mounted) Navigator.pop(context);
+    if (mounted) Navigator.pop(context, _handedBack);
   }
 
   @override
@@ -169,10 +263,29 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
     final issue = widget.issue;
     final label = TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: c.t2);
 
-    Widget labelled(String text, Widget child) => Column(
+    // Typed: say so, and offer what the match says.
+    Widget? mark(String key, String text) => _typed.contains(key)
+        ? ShopLink(_matched ? "Use the match's own" : "Use the file's own",
+            tooltip: 'You typed the ${text.toLowerCase()}',
+            onTap: () => _handBack(key))
+        : _before.containsKey(key)
+            ? ShopLink('Undo',
+                tooltip: 'Put back what you had typed; Save keeps it',
+                onTap: () => setState(() => _put(key, _before.remove(key)!)))
+            : null;
+    Widget labelled(String key, String text, Widget child) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ExcludeSemantics(child: Text(text, style: label)),
+            Wrap(
+              spacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                ExcludeSemantics(child: Text(text, style: label)),
+                if (_typed.contains(key))
+                  Text('Typed', style: label.copyWith(color: c.tx)),
+                ?mark(key, text),
+              ],
+            ),
             const SizedBox(height: 4),
             child,
           ],
@@ -180,6 +293,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
     Widget field(String key, String text,
             {String hint = '', int lines = 1, bool first = false}) =>
         labelled(
+          key,
           text,
           Semantics(
             label: text,
@@ -201,7 +315,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
           ),
         );
     Widget pair(Widget left, Widget right, {int flex = 1}) => Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             Expanded(flex: flex, child: left),
             const SizedBox(width: 14),
@@ -222,6 +336,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
             pair(
               field('number', 'Number'),
               labelled(
+                'format',
                 'Format',
                 ShopPopup<String>(
                   label: kFormatLabels[_format] ?? (_format.isEmpty ? 'Not set' : _format),

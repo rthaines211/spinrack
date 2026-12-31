@@ -57,6 +57,23 @@ class IPadLineNotifier extends Notifier<bool> {
 final iPadLineProvider =
     NotifierProvider<IPadLineNotifier, bool>(IPadLineNotifier.new);
 
+const _keyCardKey = 'mac_key_card';
+
+/// Whether Series has its card about the free ComicVine key; gone for good
+/// once it's closed.
+class KeyCardNotifier extends Notifier<bool> {
+  @override
+  bool build() => ref.watch(sharedPrefsProvider).getBool(_keyCardKey) ?? true;
+
+  void close() {
+    state = false;
+    ref.read(sharedPrefsProvider).setBool(_keyCardKey, false);
+  }
+}
+
+final keyCardProvider =
+    NotifierProvider<KeyCardNotifier, bool>(KeyCardNotifier.new);
+
 /// Every series in the library, whatever Series is filtered to.
 final allSeriesProvider = Provider<List<Series>>((ref) => [
       for (final m in ref.watch(mirrorLibraryProvider).value ?? const [])

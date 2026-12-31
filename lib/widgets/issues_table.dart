@@ -159,7 +159,8 @@ Future<void> showIssuesMenu(
           .read(macServerClientProvider)
           .revealInFinder(issuePath(folderPath, clicked));
     case 'edit':
-      await showIssueEditor(context, clicked);
+      await showIssueEditor(
+          context, clicked, clicked.annualSeriesId ?? detail?.id ?? seriesId);
     case 'order':
       await chooseReadAfter(context, detail!, clicked);
     case 'out':
