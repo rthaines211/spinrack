@@ -26,6 +26,7 @@ import '../providers/free_shelf_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/lock_provider.dart';
 import '../providers/grid_density_provider.dart';
+import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_offline.dart';
 import '../providers/mac_server_provider.dart';
@@ -195,6 +196,49 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   late final FocusNode _searchFocus;
+
+  /// The Mac's shelves on show, and where each was scrolled to.
+  Object? _shelves;
+  final _shelfOffsets = <Object, double>{};
+
+  /// Where to scroll once what's listed reaches that far, and until when: a
+  /// smart list comes from the server.
+  double? _returnTo;
+  DateTime _returnBy = DateTime(0);
+
+  /// Every view of Series starts at its top; the arrows lead back to where it
+  /// was left.
+  void _onPlace(MacPlace place) {
+    if (place.dest != NavDestination.library) return;
+    final next = shelvesOf(place), last = _shelves;
+    _shelves = next;
+    if (last == null || last == next || !_scrollController.hasClients) return;
+    _shelfOffsets[last] = _returnTo ?? _scrollController.offset;
+    final back =
+        ref.read(macHistoryProvider.notifier).returnedTo == place;
+    final to = back ? _shelfOffsets[next] ?? 0.0 : 0.0;
+    _returnTo = to > 0 ? to : null;
+    _returnBy = DateTime.now().add(const Duration(seconds: 5));
+    // Before this frame is laid out, so the new shelves are never seen at the
+    // old place. Told to those who listen after it.
+    _scrollController.position.correctPixels(to);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      if (to == 0) _scrollController.jumpTo(0);
+    });
+  }
+
+  void _scrollBack() {
+    final to = _returnTo;
+    if (to == null || !mounted || !_scrollController.hasClients) return;
+    final position = _scrollController.position;
+    if (position.maxScrollExtent >= to) {
+      _returnTo = null;
+      _scrollController.jumpTo(to);
+    } else if (DateTime.now().isAfter(_returnBy)) {
+      _returnTo = null;
+    }
+  }
 
   void _onSearchFocus() {
     if (_searchFocus.hasFocus && LayoutBreakpoint.isDesktop(context)) {
@@ -379,6 +423,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       }
     });
     ref.listen(locksOpenProvider, (_, open) => _onLocks(open));
+    if (isMac) {
+      _shelves ??= switch (ref.read(macPlaceProvider)) {
+        final p when p.dest == NavDestination.library => shelvesOf(p),
+        _ => null,
+      };
+      ref.listen(macPlaceProvider, (_, place) => _onPlace(place));
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollBack());
+    }
     // The Mac's arrows and links change the search too.
     ref.listen(libraryFilterProvider.select((f) => f.query), (_, query) {
       if (_searchController.text != query) _searchController.text = query;

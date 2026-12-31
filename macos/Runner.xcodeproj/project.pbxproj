@@ -34,6 +34,12 @@
 		5A1E0000000000000000001E /* ClaudeExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001D /* ClaudeExtensionTests.swift */; };
 		5A1E00000000000000000020 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001F /* Updater.swift */; };
 		5A1E00000000000000000022 /* UpdaterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000021 /* UpdaterTests.swift */; };
+		5A1E00000000000000000024 /* ShopPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000023 /* ShopPalette.swift */; };
+		5A1E00000000000000000026 /* PanelFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000025 /* PanelFacts.swift */; };
+		5A1E00000000000000000028 /* MenuPanelModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000027 /* MenuPanelModel.swift */; };
+		5A1E0000000000000000002A /* MenuPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000029 /* MenuPanel.swift */; };
+		5A1E0000000000000000002C /* StatusPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000002B /* StatusPanel.swift */; };
+		5A1E0000000000000000002E /* MenuPanelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000002D /* MenuPanelTests.swift */; };
 		5A1E00000000000000000018 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000017 /* main.swift */; };
 		5A1E0000000000000000000E /* LCSMigrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000000D /* LCSMigrationTests.swift */; };
 		5A1E0000000000000000001A /* ReadingServerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000019 /* ReadingServerTests.swift */; };
@@ -93,6 +99,12 @@
 		5A1E0000000000000000001B /* ClaudeExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClaudeExtension.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001F /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000021 /* UpdaterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdaterTests.swift; sourceTree = "<group>"; };
+		5A1E00000000000000000023 /* ShopPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopPalette.swift; sourceTree = "<group>"; };
+		5A1E00000000000000000025 /* PanelFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFacts.swift; sourceTree = "<group>"; };
+		5A1E00000000000000000027 /* MenuPanelModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelModel.swift; sourceTree = "<group>"; };
+		5A1E00000000000000000029 /* MenuPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanel.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000002B /* StatusPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusPanel.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000002D /* MenuPanelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelTests.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000017 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000000D /* LCSMigrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LCSMigrationTests.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000019 /* ReadingServerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingServerTests.swift; sourceTree = "<group>"; };
@@ -157,6 +169,7 @@
 				5A1E00000000000000000019 /* ReadingServerTests.swift */,
 				5A1E0000000000000000001D /* ClaudeExtensionTests.swift */,
 				5A1E00000000000000000021 /* UpdaterTests.swift */,
+				5A1E0000000000000000002D /* MenuPanelTests.swift */,
 				5A1E0000000000000000000F /* PanelBridgeTests.swift */,
 			);
 			path = RunnerTests;
@@ -225,6 +238,11 @@
 				5A1E00000000000000000007 /* ServerChannel.swift */,
 				5A1E00000000000000000009 /* StatusMenu.swift */,
 				5A1E0000000000000000B001 /* LibraryBackup.swift */,
+				5A1E00000000000000000023 /* ShopPalette.swift */,
+				5A1E00000000000000000025 /* PanelFacts.swift */,
+				5A1E00000000000000000027 /* MenuPanelModel.swift */,
+				5A1E00000000000000000029 /* MenuPanel.swift */,
+				5A1E0000000000000000002B /* StatusPanel.swift */,
 				5A1E0000000000000000000B /* LCSMigration.swift */,
 				5A1E000000000000000000D1 /* Drives.swift */,
 				5A1E00000000000000000015 /* ReadingServer.swift */,
@@ -510,6 +528,7 @@
 				5A1E0000000000000000001A /* ReadingServerTests.swift in Sources */,
 				5A1E0000000000000000001E /* ClaudeExtensionTests.swift in Sources */,
 				5A1E00000000000000000022 /* UpdaterTests.swift in Sources */,
+				5A1E0000000000000000002E /* MenuPanelTests.swift in Sources */,
 				5A1E00000000000000000010 /* PanelBridgeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -525,6 +544,11 @@
 				5A1E00000000000000000008 /* ServerChannel.swift in Sources */,
 				5A1E0000000000000000000A /* StatusMenu.swift in Sources */,
 				5A1E0000000000000000B002 /* LibraryBackup.swift in Sources */,
+				5A1E00000000000000000024 /* ShopPalette.swift in Sources */,
+				5A1E00000000000000000026 /* PanelFacts.swift in Sources */,
+				5A1E00000000000000000028 /* MenuPanelModel.swift in Sources */,
+				5A1E0000000000000000002A /* MenuPanel.swift in Sources */,
+				5A1E0000000000000000002C /* StatusPanel.swift in Sources */,
 				5A1E0000000000000000000C /* LCSMigration.swift in Sources */,
 				5A1E000000000000000000D2 /* Drives.swift in Sources */,
 				5A1E00000000000000000016 /* ReadingServer.swift in Sources */,

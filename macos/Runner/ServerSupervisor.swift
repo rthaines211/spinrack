@@ -66,7 +66,9 @@ final class ServerSupervisor {
     private var failures = 0
     /// It failed five times in a row: it waits for someone to do something about it.
     private var gaveUp: Bool { failures >= 5 && proc == nil }
-    private var startedAt = Date()
+    private(set) var startedAt = Date()
+    /// When the helper last stopped; nil until it has, since LCS opened.
+    private(set) var stoppedAt: Date?
     private var scoped: [URL] = [] // security scope held while the helper runs
     private var poller: Timer?
     private var observers: [() -> Void] = []
@@ -224,6 +226,7 @@ final class ServerSupervisor {
     /// its drive lets go; the next LCS waits for it.
     func stop(quitting: Bool = false) {
         wantRunning = false
+        if proc != nil { stoppedAt = Date() }
         startAfterLook = false
         waitingSince = nil
         minder?.invalidate()
@@ -311,6 +314,12 @@ final class ServerSupervisor {
         guard Self.validPort(p) else { return }
         defaults.set(p, forKey: "port")
         settingChanged()
+    }
+
+    /// Saves the free port LCS suggests and starts on it, also when the user had stopped it.
+    func usePort(_ p: Int) {
+        setPort(p)
+        boot()
     }
 
     /// False if the keychain refused the write; nothing changes then. A password that is
@@ -681,6 +690,7 @@ final class ServerSupervisor {
         proc = nil
         poller?.invalidate()
         releaseScope()
+        stoppedAt = Date()
         note("helper exited with status \(p.terminationStatus)")
         failed("Server exited (\(p.terminationStatus))")
     }
@@ -1175,8 +1185,7 @@ final class ServerSupervisor {
         polling = true
         defer { polling = false }
         checkNetworks()
-        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(p)/library/refresh/status")!, timeoutInterval: 4)
-        req.setValue("Basic " + Data("spinrack:\(password ?? "")".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        guard let req = localRequest("library/refresh/status", port: p, timeout: 4) else { return }
         let answer = try? await URLSession.shared.data(for: req)
         guard proc === mine, !asleep else { return }
         guard let (data, resp) = answer else { return unansweredPoll() }
@@ -1192,8 +1201,32 @@ final class ServerSupervisor {
         state = next
         scanned = s.scanned
         total = s.total
-        detail = s.is_scanning && s.total > 0 ? "\(s.scanned) of \(s.total) files" : ""
+        detail = s.is_scanning && s.total > 0 ? "\(s.scanned) of \(s.total) series" : ""
         changed()
+    }
+
+    /// A request to this server; nil while the helper doesn't run. Another app can take the
+    /// port then, and must not be sent the password.
+    func localRequest(_ path: String, method: String = "GET", timeout: TimeInterval = 5) -> URLRequest? {
+        guard proc != nil, let p = activePort else { return nil }
+        return localRequest(path, port: p, method: method, timeout: timeout)
+    }
+
+    private func localRequest(_ path: String, port: Int, method: String = "GET", timeout: TimeInterval) -> URLRequest? {
+        guard let url = URL(string: "http://127.0.0.1:\(port)/\(path)") else { return nil }
+        var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
+        req.httpMethod = method
+        req.setValue("Basic " + Data("spinrack:\(password ?? "")".utf8).base64EncodedString(), forHTTPHeaderField: "Authorization")
+        return req
+    }
+
+    /// Looks through the folders now. False when the server didn't take it: it is off, or is
+    /// already looking.
+    func scanNow() async -> Bool {
+        guard let req = localRequest("library/refresh", method: "POST"),
+              let (_, resp) = try? await URLSession.shared.data(for: req) else { return false }
+        await poll()
+        return (resp as? HTTPURLResponse)?.statusCode == 202
     }
 
     /// A server that runs but no longer answers is as good as closed. Not one that hasn't
@@ -1203,6 +1236,7 @@ final class ServerSupervisor {
         guard hasAnswered, unanswered >= patience.frozenPolls else { return }
         note("the server stopped answering; starting it again")
         frozeAt = Date()
+        stoppedAt = Date()
         killHelper()
         failed("The server stopped answering")
     }

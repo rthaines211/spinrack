@@ -3,11 +3,16 @@ import CoreImage
 import FlutterMacOS
 
 /// The `app.spinrack/server` channel: Dart calls into `ServerSupervisor`,
-/// and every supervisor change is pushed back as `status`.
+/// every supervisor change is pushed back as `status`, and the menu bar panel's
+/// buttons as `open`.
 @MainActor
 final class ServerChannel {
     private let channel: FlutterMethodChannel
     private let supervisor: ServerSupervisor
+    /// Dart has asked once. Before that nobody listens: Flutter doesn't run until the window
+    /// has been shown, so a place asked for from the menu bar waits in `held`.
+    private var listening = false
+    private var held: [String: String]?
 
     init(messenger: FlutterBinaryMessenger, supervisor: ServerSupervisor) {
         channel = FlutterMethodChannel(name: "app.spinrack/server", binaryMessenger: messenger)
@@ -22,10 +27,24 @@ final class ServerChannel {
         }
     }
 
+    /// Opens a place in the window, for the menu bar panel.
+    func open(_ place: MenuPanelModel.Place) {
+        var args = ["place": place.name]
+        if case .series(let id) = place { args["id"] = id }
+        guard listening else { return held = args }
+        channel.invokeMethod("open", arguments: args)
+    }
+
     private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
         let args = call.arguments as? [String: Any] ?? [:]
         switch call.method {
-        case "status": result(supervisor.status())
+        case "status":
+            listening = true
+            result(supervisor.status())
+            if let args = held {
+                held = nil
+                channel.invokeMethod("open", arguments: args)
+            }
         case "start": supervisor.boot(); result(nil)
         case "stop": supervisor.stop(); result(nil)
         case "restart": supervisor.restart(); result(nil)
@@ -277,7 +296,7 @@ final class ServerChannel {
         try supervisor.setMatchingData(url)
     }
 
-    /// The folder panel, shared with the menu bar item. `done` gets [] when cancelled.
+    /// The folder panel, shared with the menu bar panel. `done` gets [] when cancelled.
     static func chooseFolders(_ done: @escaping ([URL]) -> Void) {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
