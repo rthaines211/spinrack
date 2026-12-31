@@ -739,6 +739,27 @@ class MirrorDatabase extends _$MirrorDatabase {
     );
   }
 
+  /// Where each of [comicIds] is, and when it was read; without the unread ones.
+  Future<Map<String, ({int currentPage, int totalPages, String updatedAt})>>
+      placesOf(List<String> comicIds) async {
+    final out =
+        <String, ({int currentPage, int totalPages, String updatedAt})>{};
+    // SQLite takes only so many values at once.
+    for (var i = 0; i < comicIds.length; i += 500) {
+      final some = comicIds.skip(i).take(500);
+      for (final r in await (select(progressRows)
+            ..where((t) => t.comicId.isIn(some)))
+          .get()) {
+        out[r.comicId] = (
+          currentPage: r.currentPage,
+          totalPages: r.totalPages,
+          updatedAt: r.updatedAt,
+        );
+      }
+    }
+    return out;
+  }
+
   /// Decodes the stored chapters JSON for [comicId]; empty list if none.
   Future<List<Map<String, dynamic>>> chaptersForComic(String comicId) async {
     final row = await (select(progressRows)
