@@ -435,6 +435,22 @@ class _Section extends ConsumerWidget {
             if (s != null) _Value('${s.port}'),
             ShopButton('Change…', onPressed: s == null ? null : changePort),
           ]),
+          _Row(
+            label: 'On your network',
+            sub: 'Shows other devices that $appName is on this Mac, by the '
+                "Mac's name. It never shows your password or your comics. "
+                'macOS may ask whether $appName can find devices on your '
+                'network.',
+            trailing: [
+              _Check(
+                label: 'Let devices find this Mac by name',
+                value: s?.announced ?? false,
+                onChanged: s == null
+                    ? null
+                    : (on) => _run(context, () => mac.setAnnounced(on)),
+              ),
+            ],
+          ),
         ],
       SettingsSection.metadata => [
           _Row(

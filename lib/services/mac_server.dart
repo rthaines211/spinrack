@@ -68,6 +68,10 @@ class MacNetwork {
   final String url;
   final bool vpn;
 
+  /// The Mac's own name instead of a number: it stays right when the router
+  /// gives the Mac a new number. Never the one used until it's picked.
+  final bool lasting;
+
   /// The one the scan code uses.
   final bool used;
   const MacNetwork(
@@ -75,7 +79,14 @@ class MacNetwork {
       required this.name,
       required this.url,
       this.vpn = false,
+      this.lasting = false,
       this.used = false});
+}
+
+/// Go's zero time means that there was no scan yet.
+DateTime? _scanTime(String? text) {
+  final at = DateTime.tryParse(text ?? '');
+  return at == null || at.year < 2000 ? null : at;
 }
 
 /// The bundled server's state, as `ServerSupervisor.status()` reports it.
@@ -92,6 +103,12 @@ class MacServerStatus {
   final List<MacFolder> folders;
   final int scanned, total;
   final bool launchAtLogin;
+
+  /// Whether other devices can find this Mac's LCS by name on the network.
+  final bool announced;
+
+  /// When the server last finished a scan; null until it has.
+  final DateTime? lastScan;
   final int? suggestedPort;
 
   /// Why comics can't be served: 'offline', 'port', 'crash' or 'other'; null
@@ -119,6 +136,8 @@ class MacServerStatus {
     required this.scanned,
     required this.total,
     required this.launchAtLogin,
+    this.announced = false,
+    this.lastScan,
     required this.suggestedPort,
     this.problem,
     this.matchingData,
@@ -139,6 +158,7 @@ class MacServerStatus {
               name: n['name'] as String,
               url: n['url'] as String,
               vpn: n['vpn'] as bool? ?? false,
+              lasting: n['lasting'] as bool? ?? false,
               used: n['used'] as bool? ?? false,
             ),
         ],
@@ -158,6 +178,8 @@ class MacServerStatus {
         scanned: m['scanned'] as int? ?? 0,
         total: m['total'] as int? ?? 0,
         launchAtLogin: m['launchAtLogin'] as bool? ?? false,
+        announced: m['announced'] as bool? ?? false,
+        lastScan: _scanTime(m['lastScan'] as String?),
         suggestedPort: m['suggestedPort'] as int?,
         problem: m['problem'] as String?,
         matchingData: m['matchingData'] as String?,
@@ -185,6 +207,17 @@ class MacServerStatus {
       if (!u.contains('//127.0.0.1')) return MacNetwork(id: '', name: '', url: u);
     }
     return null;
+  }
+
+  /// [address] as a number, for this Mac to try itself: macOS asks about the
+  /// local network when an app looks up a name on it.
+  MacNetwork? get numericAddress {
+    final used = address;
+    if (used == null || !used.lasting) return used;
+    for (final n in networks) {
+      if (!n.lasting && !n.vpn) return n;
+    }
+    return used;
   }
 
   bool get isUp => state == 'running' || state == 'scanning';
@@ -299,6 +332,10 @@ class MacServer {
 
   Future<void> setLaunchAtLogin(bool on) =>
       _channel.invokeMethod('setLaunchAtLogin', {'on': on});
+
+  /// Lets other devices find LCS by name on the network. macOS may ask.
+  Future<void> setAnnounced(bool on) =>
+      _channel.invokeMethod('setAnnounced', {'on': on});
   Future<void> showLogs() => _channel.invokeMethod('showLogs');
 
   /// Opens a file picker for the matching data; cancelling changes nothing.

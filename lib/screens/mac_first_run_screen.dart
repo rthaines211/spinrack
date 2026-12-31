@@ -395,6 +395,9 @@ class _ScanStep extends ConsumerStatefulWidget {
 class _ScanStepState extends ConsumerState<_ScanStep> {
   DateTime? _lastSync;
 
+  /// Pulls what came within 5 s of the last pull: the scan's last series.
+  Timer? _nextSync;
+
   /// Running while the server is up and has found nothing.
   Timer? _emptyTimer;
   bool _empty = false;
@@ -426,7 +429,17 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
   @override
   void dispose() {
     _emptyTimer?.cancel();
+    _nextSync?.cancel();
     super.dispose();
+  }
+
+  static const _between = Duration(seconds: 5);
+
+  void _sync() {
+    _nextSync = null;
+    _lastSync = DateTime.now();
+    // A failed pull just waits for the next status push.
+    ref.read(syncEngineProvider)?.sync().catchError((Object _) {});
   }
 
   @override
@@ -437,13 +450,16 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
     // fill in as they're found.
     ref.listenManual(macServerProvider, (_, s) {
       _watchEmpty(s);
-      final now = DateTime.now();
-      if (_lastSync != null && now.difference(_lastSync!) < const Duration(seconds: 5)) {
-        return;
+      if (_nextSync != null) return;
+      final last = _lastSync;
+      // abs: the clock may be set back meanwhile.
+      final since =
+          last == null ? _between : DateTime.now().difference(last).abs();
+      if (since >= _between) {
+        _sync();
+      } else {
+        _nextSync = Timer(_between - since, _sync);
       }
-      _lastSync = now;
-      // A failed pull just waits for the next status push.
-      ref.read(syncEngineProvider)?.sync().catchError((Object _) {});
     });
   }
 

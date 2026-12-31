@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/platform.dart';
 import '../models/server_source.dart';
 import '../services/mac_server.dart';
+import 'mirror_provider.dart';
 import 'providers.dart';
 import 'scan_status_provider.dart';
 import 'source_provider.dart';
@@ -70,6 +71,7 @@ class MacServerNotifier extends Notifier<MacServerStatus?> {
 
   void _apply(MacServerStatus status) {
     if (!ref.mounted) return;
+    final scannedBefore = state?.lastScan;
     state = status;
     final own = _ownSource();
     if (!status.isUp) {
@@ -83,6 +85,13 @@ class MacServerNotifier extends Notifier<MacServerStatus?> {
       ref.read(sourceListProvider.notifier).edit(own.id, next);
     }
     unawaited(_scanChangedFolders(status));
+    // A scan the server started by itself, because comics were added.
+    if (status.lastScan != null && status.lastScan != scannedBefore) {
+      unawaited(ref
+          .read(syncEngineProvider)
+          ?.sync()
+          .catchError((Object e) => debugPrint('sync after a scan: $e')));
+    }
   }
 
   bool _scanStarting = false;
