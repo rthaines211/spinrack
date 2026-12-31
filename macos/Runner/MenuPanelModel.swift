@@ -123,7 +123,7 @@ final class MenuPanelModel: ObservableObject {
         close()
         NSApp.activate(ignoringOtherApps: true) // else the folder panel opens behind other apps
         ServerChannel.chooseFolders { [supervisor] urls in
-            for url in urls { ServerChannel.addAndSay(url, to: supervisor) }
+            ServerChannel.addAndSay(urls, to: supervisor)
         }
     }
 

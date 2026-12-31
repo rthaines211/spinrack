@@ -119,6 +119,8 @@ final class ServerSupervisor {
         var poll = 5.0
         var frozenPolls = 8      // unanswered in a row
         var retry = 1.0          // times `backoff`
+        var portRefused = 60.0   // before a port is tried again that looks free and isn't
+        var tell = 15.0          // the server has this long to take other folders
         var restore = 30.0       // a stopped helper that is still there then holds up a restore
     }
     var patience = Patience()
@@ -137,7 +139,23 @@ final class ServerSupervisor {
     private var lookID = 0
     private var startAfterLook = false
     /// The folders the running helper was given, or the last start was tried with.
-    private var servedOnline: [Bool] = []
+    private var served: [Served] = []
+    private struct Served: Equatable {
+        let path: String
+        let online: Bool
+        /// An offline one is only a name to the helper.
+        static func == (a: Served, b: Served) -> Bool { a.online == b.online && (!a.online || a.path == b.path) }
+    }
+    /// Folders that are somewhere else than where the helper knows them.
+    private var moved: [String: String] = [:]
+    /// The helper that is being told of other folders.
+    private var telling: Process?
+    /// Lets only this app tell it: with the password alone a device could have any folder shared.
+    private let appKey = UUID().uuidString
+    private var seeking: Set<String> = [] // folders asked whether they are still there
+    /// The helper itself couldn't have the port, though it looked free: not tried again before this.
+    private var portAgain = Date.distantPast
+    private var portHolder: Ports.Holder?
     private var minder: Timer?
     private var asleep = false
     private var ejectWatch: EjectWatch?
@@ -169,6 +187,7 @@ final class ServerSupervisor {
         on(NSWorkspace.willUnmountNotification) { s, vol in if let vol { s.volumeLeaving(vol) } }
         on(NSWorkspace.didUnmountNotification) { s, vol in if let vol { s.volumeUnmounted(vol) } }
         on(NSWorkspace.didMountNotification) { s, _ in s.volumeMounted() }
+        on(NSWorkspace.didRenameVolumeNotification) { s, _ in s.look() }
         on(NSWorkspace.willSleepNotification) { s, _ in s.asleep = true }
         on(NSWorkspace.didWakeNotification) { s, _ in s.woke() }
         // willUnmount alone isn't promised to come in time; this is asked, and waited for.
@@ -202,7 +221,8 @@ final class ServerSupervisor {
             "state": state.rawValue,
             "detail": detail,
             "port": port,
-            "activePort": activePort ?? port,
+            // What the running server has, else the one it will have.
+            "activePort": proc == nil ? port : activePort ?? port,
             "password": password ?? "",
             "guestPassword": guestPassword ?? "",
             "urls": urls,
@@ -231,6 +251,9 @@ final class ServerSupervisor {
             "loginNeedsApproval": loginNeedsApproval,
             "settingsAside": defaults.string(forKey: Self.settingsAsideKey).map { $0 as Any } ?? NSNull(),
             "suggestedPort": suggestedPort.map { $0 as Any } ?? NSNull(),
+            "portHolder": suggestedPort == nil ? NSNull() : portHolder.map {
+                switch $0 { case .account(let name): name as Any; case .lcs: "" as Any }
+            } ?? NSNull(),
             "problem": problem.map { $0.rawValue as Any } ?? NSNull(),
             "gaveUp": problem == .crash && gaveUp,
             "matchingData": matchingData.map { $0 as Any } ?? NSNull(),
@@ -269,31 +292,89 @@ final class ServerSupervisor {
 
     enum Added: Equatable { case added, listed(path: String, online: Bool) }
 
-    /// `listed`: it was here already. One that was offline is taken up again when what was
-    /// picked is the folder itself, not the empty one a lost drive leaves in its place.
+    /// What became of each folder that was picked.
+    struct Picked: Equatable {
+        struct Listed: Equatable { let path: String; let online: Bool }
+        struct Refused: Equatable { let name, why: String }
+        var added: [String] = []
+        /// Here already.
+        var listed: [Listed] = []
+        var refused: [Refused] = []
+    }
+
+    /// Adds what can be added, and has the server take them all at once. One that is refused
+    /// doesn't keep the others out.
+    @discardableResult
+    func addFolders(_ urls: [URL]) -> Picked {
+        var out = Picked(), changes = false, keys: Set<String> = []
+        for url in urls where keys.insert(url.resolvingSymlinksInPath().path).inserted {
+            do {
+                let (what, changed) = try take(url)
+                changes = changes || changed
+                switch what {
+                case .added: out.added.append(url.path)
+                case .listed(let path, let online): out.listed.append(.init(path: path, online: online))
+                }
+            } catch {
+                note("could not add \(url.path): \(error.localizedDescription)")
+                out.refused.append(.init(name: url.lastPathComponent, why: error.localizedDescription))
+            }
+        }
+        if changes { folderListChanged() }
+        return out
+    }
+
     @discardableResult
     func addFolder(_ url: URL) throws -> Added {
+        let (what, changed) = try take(url)
+        if changed { folderListChanged() }
+        return what
+    }
+
+    /// `listed`: it was here already. One that was offline is taken up again when what was
+    /// picked is the folder itself, not the empty one a lost drive leaves in its place.
+    private func take(_ url: URL) throws -> (what: Added, changed: Bool) {
         let key = url.resolvingSymlinksInPath().path
         if let i = folders.firstIndex(where: { $0.path == url.path || $0.path == key || $0.found.key == key }) {
             let f = folders[i]
-            guard !f.online else { return .listed(path: f.path, online: true) }
+            guard !f.online else { return (.listed(path: f.path, online: true), false) }
             let recorded = URL.resourceValues(forKeys: [.volumeURLKey], fromBookmarkData: f.bookmark)?.volume
             let current = try? url.resourceValues(forKeys: [.volumeURLKey]).volume
             guard FileManager.default.fileExists(atPath: url.path), !silent.contains(f.path),
                   !Drives.leftoverMountPoint(recorded: recorded, current: current, path: url)
-            else { return .listed(path: f.path, online: false) }
+            else { return (.listed(path: f.path, online: false), false) }
             var bms = bookmarks
             bms[i] = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
             bookmarks = bms
+            remember(bms[i], at: url.path)
             note("comics folder is back: \(url.path)")
-            folderListChanged()
-            return .listed(path: url.path, online: true)
+            return (.listed(path: url.path, online: true), true)
         }
         let bm = try url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
         bookmarks.append(bm)
+        remember(bm, at: url.path)
         note("comics folder added: \(url.path)")
-        folderListChanged()
-        return .added
+        return (.added, true)
+    }
+
+    /// Where each folder was the last time, beside its bookmark: one whose bookmark can't be
+    /// read any more still has its name, so the server can keep its series.
+    private var paths: [String: Data] {
+        get { defaults.dictionary(forKey: "folderPaths") as? [String: Data] ?? [:] }
+        set { defaults.set(newValue, forKey: "folderPaths") }
+    }
+
+    private func remember(_ bookmark: Data, at path: String) {
+        var now = paths.filter { $0.value != bookmark && bookmarks.contains($0.value) }
+        now[path] = bookmark
+        if now != paths { paths = now }
+    }
+
+    private func lastPath(_ bookmark: Data) -> String? { paths.first { $0.value == bookmark }?.key }
+
+    private func away(_ bookmark: Data) -> FoundFolder {
+        guard let path = lastPath(bookmark) else { return Drives.away(bookmark) }
+        return FoundFolder(path: path, key: path)
     }
 
     func removeFolder(path: String) {
@@ -352,7 +433,21 @@ final class ServerSupervisor {
     func setPort(_ p: Int) {
         guard Self.validPort(p) else { return }
         defaults.set(p, forKey: "port")
+        if proc == nil, !networks.isEmpty { networks = Self.lanNetworks(port: p) }
         settingChanged()
+    }
+
+    struct PortTaken: LocalizedError {
+        let port, free: Int
+        var errorDescription: String? { "Another app on this Mac uses port \(port). Port \(free) is free." }
+    }
+
+    /// `setPort` for a port someone typed: one that another app has is refused, and the server
+    /// goes on where it is.
+    func choosePort(_ p: Int) throws {
+        guard Self.validPort(p), proc == nil || p != activePort else { return }
+        guard Ports.free(p) else { throw PortTaken(port: p, free: Ports.next(after: p)) }
+        setPort(p)
     }
 
     /// Saves the free port LCS suggests and starts on it, also when the user had stopped it.
@@ -525,7 +620,7 @@ final class ServerSupervisor {
             "State: \(state.rawValue)",
             "Problem: \(problem?.rawValue ?? "none")",
             "Detail: \(detail)",
-            "Port: \(activePort ?? port)",
+            "Port: \(proc == nil ? port : activePort ?? port)",
             "Comics folders:",
         ]
         for f in folders {
@@ -581,7 +676,9 @@ final class ServerSupervisor {
         checks = [:]
         checking = []
         checkGeneration += 1
-        if wantRunning { restart() } else { look(); changed() }
+        guard wantRunning else { look(); return changed() }
+        // A server that answers takes them as it is, once it's known where they are.
+        if proc != nil, hasAnswered { look(); changed() } else { restart() }
     }
 
     /// Starts a background check for every online folder not checked yet.
@@ -691,7 +788,8 @@ final class ServerSupervisor {
         guard proc == nil, wantRunning, !restoring else { return }
         suggestedPort = nil
         if problem != .crash { problem = nil }
-        servedOnline = folders.map(\.online)
+        served = nowServed
+        portHolder = nil
         startMinding()
         guard !folders.isEmpty else {
             state = .stopped; detail = "Add a comics folder to start the server."; problem = nil; return
@@ -712,14 +810,7 @@ final class ServerSupervisor {
         }
         guard oldHelpersGone() else { return }
         let p = port
-        if Self.portInUse(p) {
-            state = .stopped
-            problem = .port
-            suggestedPort = Self.nextFreePort(after: p)
-            detail = "Port \(p) is in use by another app."
-            note("not starting: port \(p) in use")
-            return
-        }
+        guard Ports.free(p) else { return portTaken(p) }
         guard let exe = helperURL else {
             state = .stopped; detail = "A part of LCS is missing. Download LCS again."; problem = .other; return
         }
@@ -739,15 +830,7 @@ final class ServerSupervisor {
             }
         }
         do {
-            for u in folderURLs { if u.startAccessingSecurityScopedResource() { scoped.append(u) } }
-            // The helper can't use our app-scoped bookmarks; plain bookmarks made
-            // while we hold access carry the grant.
-            var files: [URL] = []
-            for (i, u) in folderURLs.enumerated() {
-                let f = support.appendingPathComponent("folder-\(i).bookmark")
-                try u.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil).write(to: f)
-                files.append(f)
-            }
+            let files = try bookmarkFiles(folderURLs)
             // Only the keys the app owns are set; anything the status page saved stays.
             let cfg = configURL
             try Self.mergeConfig(try settingsFile(), setting: [
@@ -769,6 +852,7 @@ final class ServerSupervisor {
             pr.terminationHandler = { [weak self] done in Task { @MainActor in self?.exited(done) } }
             try pr.run()
             proc = pr
+            moved = [:]
             try? "\(pr.processIdentifier)\n".write(to: pidURL, atomically: true, encoding: .utf8)
             unanswered = 0; hasAnswered = false
             activePort = p
@@ -791,6 +875,89 @@ final class ServerSupervisor {
         }
     }
 
+    /// The helper can't use our app-scoped bookmarks; plain bookmarks made while we hold
+    /// access carry the grant.
+    private func bookmarkFiles(_ urls: [URL]) throws -> [URL] {
+        for u in urls where !scoped.contains(u) { if u.startAccessingSecurityScopedResource() { scoped.append(u) } }
+        return try urls.enumerated().map { i, u in
+            let f = support.appendingPathComponent("folder-\(i).bookmark")
+            try u.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil).write(to: f)
+            return f
+        }
+    }
+
+    // MARK: a port that is taken
+
+    /// Waits for the port: `mind` starts the server once it's free.
+    private func portTaken(_ p: Int) {
+        state = .stopped
+        problem = .port
+        suggestedPort = Ports.next(after: p)
+        detail = "Port \(p) is in use by another app."
+        note("not starting: port \(p) in use")
+        Asking { Ports.holder(of: p) }.then { [weak self] holder in
+            MainActor.assumeIsolated {
+                guard let self, let holder, self.problem == .port, self.proc == nil, self.port == p else { return }
+                self.portHolder = holder
+                self.detail = Self.taken(p, by: holder)
+                self.note(self.detail)
+                self.changed()
+            }
+        }
+    }
+
+    nonisolated static func taken(_ port: Int, by holder: Ports.Holder) -> String {
+        switch holder {
+        case .account(let name): "LCS already runs in \(name)’s account on this Mac, on port \(port)."
+        case .lcs: "Another LCS on this Mac uses port \(port)."
+        }
+    }
+
+    // MARK: other folders for a running server
+
+    private var nowServed: [Served] { folders.map { Served(path: $0.path, online: $0.online) } }
+
+    /// Has the server serve the folders as they are now. It takes a changed list as it is, so
+    /// nobody's page or download is cut off. When it can't, it is started again, once for all
+    /// of the changes.
+    private func serveChanges() {
+        let now = nowServed
+        // A drive that went away: the helper may be stuck on it, and whoever reads from it too.
+        let lost = served.contains { s in s.online && now.contains { !$0.online && $0.path == s.path } }
+        guard !lost, let helper = proc, hasAnswered, now.contains(where: \.online),
+              now.allSatisfy({ $0.path.hasPrefix("/") }) else { return restart() }
+        guard telling !== helper else { return } // looks again when that is done
+        var body: [String: Any] = ["offline": now.filter { !$0.online }.map(\.path)]
+        do {
+            body["bookmarks"] = try bookmarkFiles(folders.compactMap { $0.online ? $0.found.url : nil }).map(\.path)
+        } catch { return restart() }
+        let moves = moved.filter { m in now.contains { $0.online && $0.path == m.value } }
+        body["moved"] = moves.map { ["from": $0.key, "to": $0.value] }
+        guard var request = localRequest("library/folders", method: "PUT", timeout: patience.tell) else { return restart() }
+        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(appKey, forHTTPHeaderField: "X-LCS-App-Key")
+        telling = helper
+        Task { @MainActor [weak self] in
+            let answer = try? await URLSession.shared.data(for: request)
+            guard let self, self.telling === helper else { return }
+            self.telling = nil
+            guard self.proc === helper else { return }
+            let code = (answer?.1 as? HTTPURLResponse)?.statusCode ?? 0
+            guard code == 204 else {
+                self.note("the server didn't take the changed folders (\(code)); starting it again")
+                return self.restart()
+            }
+            self.served = now
+            moves.keys.forEach { self.moved[$0] = nil }
+            self.note("serving \(now.filter(\.online).map(\.path).joined(separator: ", "))")
+            self.beside?.watch(now.filter(\.online).map(\.path))
+            if self.problem != .crash { self.problem = self.folderProblem }
+            self.changed()
+            if self.nowServed != now { self.serveChanges() }
+        }
+    }
+
     /// What stays wrong while the server is up.
     private var folderProblem: Problem? { folders.contains { !$0.online } ? .offline : nil }
 
@@ -800,6 +967,11 @@ final class ServerSupervisor {
         env["GUTTER_PASSWORD"] = password ?? ""
         if let k = comicVineKey() { env["GUTTER_COMICVINE_KEY"] = k }
         if let g = guestPassword { env["GUTTER_GUEST_PASSWORD"] = g }
+        env["LCS_APP_KEY"] = appKey
+        // For a start: later it is told (serveChanges).
+        if !moved.isEmpty, let moves = try? JSONSerialization.data(withJSONObject: moved) {
+            env["LCS_MOVED"] = String(decoding: moves, as: UTF8.self)
+        }
         env["LCS_APP"] = "1" // no settings site in the browser: this app has all of it
         return env
     }
@@ -814,6 +986,12 @@ final class ServerSupervisor {
         let why = StopReason.text(log: StopReason.tail(of: logURL, from: logStart),
                                   signal: p.terminationReason == .uncaughtSignal ? p.terminationStatus : nil)
         note("why: \(why)")
+        if wantRunning, let p = activePort, StopReason.isPort(why) {
+            // Someone has it whom the check can't see. Trying again and again wouldn't help.
+            portAgain = Date().addingTimeInterval(patience.portRefused)
+            portTaken(p)
+            return changed()
+        }
         failed(why)
     }
 
@@ -927,12 +1105,15 @@ final class ServerSupervisor {
         let bms = bookmarks
         let known = Dictionary(folders.map { ($0.bookmark, $0) }, uniquingKeysWith: { a, _ in a })
         // Shown until it's known better. Whether it's there isn't said before that.
-        folders = bms.map { known[$0] ?? Folder(bookmark: $0, found: Drives.away($0), online: true) }
+        folders = bms.map { known[$0] ?? Folder(bookmark: $0, found: away($0), online: true) }
         // One that is known not to answer, or is being ejected, is left alone.
         let asked = folders.filter { !keptAway($0.path) }.map(\.bookmark)
         for bm in asked where finding[bm] == nil || finding[bm]?.answer != nil { // an old answer may be out of date
-            let find = drives.find
-            finding[bm] = Asking { find(bm) }
+            let find = drives.find, repair = drives.repair, last = lastPath(bm)
+            finding[bm] = Asking {
+                let found = find(bm)
+                return found.url == nil ? last.flatMap { repair(bm, $0) } ?? found : found
+            }
         }
         let waiting = asked.compactMap { finding[$0] }
         let soon = Date().addingTimeInterval(patience.look)
@@ -956,7 +1137,7 @@ final class ServerSupervisor {
             let was = folders[i]
             guard !keptAway(was.path) else { folders[i].online = false; continue }
             guard let asking = finding[was.bookmark] else { continue }
-            guard let found = asking.answer else {
+            guard var found = asking.answer else {
                 // The drive is there, but doesn't say anything. Asked again below.
                 folders[i].online = false
                 goneSilent(was.path)
@@ -964,6 +1145,7 @@ final class ServerSupervisor {
                 continue
             }
             finding[was.bookmark] = nil
+            if found.url == nil { found = away(was.bookmark) }
             folders[i] = Folder(bookmark: found.fresh ?? was.bookmark, found: found, online: found.url != nil)
             if let fresh = found.fresh, bms.indices.contains(i), bms[i] == was.bookmark {
                 bms[i] = fresh
@@ -972,23 +1154,35 @@ final class ServerSupervisor {
             if found.url != nil {
                 ejected.remove(found.path)
                 trouble[found.path] = nil
+                noteMove(from: was.path, to: found.path)
                 if let share = found.share?.absoluteString, shares[found.path] != share { shares[found.path] = share }
             } else {
                 folders[i].found.share = shares[found.path].flatMap(URL.init(string:))
             }
         }
         if bms != bookmarks { bookmarks = bms }
+        for f in folders where f.online && f.found.url != nil { remember(f.bookmark, at: f.path) }
         checkFolders()
         if startAfterLook {
             startAfterLook = false
             launchLooked()
-        } else if wantRunning, folders.map(\.online) != servedOnline {
-            // The helper keeps an `-offline` folder offline until it restarts.
-            note(zip(folders, servedOnline).contains { $0.online && !$1 } ? "a comics folder is back" : "a comics folder is offline")
-            restart()
+        } else if wantRunning, nowServed != served {
+            note("the comics folders changed")
+            serveChanges()
+            changed()
         } else {
             changed()
         }
+    }
+
+    /// Someone renamed or moved it in Finder, or renamed its drive.
+    private func noteMove(from: String, to: String) {
+        guard from != to, from.hasPrefix("/") else { return }
+        note("comics folder \(from) is \(to) now")
+        if shares[from] != nil { shares[from] = nil }
+        silent.remove(from); badSince[from] = nil; lastAnswer[from] = nil
+        // Moved twice before the server was told.
+        moved[moved.first { $0.value == from }?.key ?? from] = to
     }
 
     /// The addresses of the network shares the folders are on, by folder.
@@ -1024,6 +1218,11 @@ final class ServerSupervisor {
                 probe(f.path)
             }
         }
+        for f in folders where f.online && !f.found.network && !keptAway(f.path) { seek(f.path) }
+        if problem == .port, proc == nil, waitingSince == nil, !startAfterLook, now >= portAgain, Ports.free(port) {
+            note("port \(port) is free")
+            launch()
+        }
         guard now >= nextReconnect else { return }
         nextReconnect = now.addingTimeInterval(patience.reconnect)
         for f in folders where !f.online && f.found.share != nil && !keptAway(f.path)
@@ -1033,6 +1232,19 @@ final class ServerSupervisor {
         }
         // Mostly macOS says that a drive is back; this is for when it didn't.
         if folders.contains(where: { !$0.online && !connecting.contains($0.path) }) { look() }
+    }
+
+    /// Looks again when a folder isn't where it was: its bookmark says where it went.
+    private func seek(_ path: String) {
+        guard seeking.insert(path).inserted else { return }
+        let there = drives.there
+        Asking { there(path) }.then { [weak self] yes in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.seeking.remove(path)
+                if !yes, self.folders.contains(where: { $0.path == path && $0.online }), !self.keptAway(path) { self.look() }
+            }
+        }
     }
 
     private func probe(_ path: String) {
@@ -1053,6 +1265,8 @@ final class ServerSupervisor {
                 if self.silent.remove(path) != nil {
                     self.note("\(path) answers again")
                     self.look()
+                } else {
+                    self.seek(path)
                 }
             }
         }
@@ -1252,38 +1466,7 @@ final class ServerSupervisor {
             + offline.flatMap { ["-offline", $0] }
     }
 
-    /// The first port above `after` that binds on 127.0.0.1.
-    static func nextFreePort(after: Int) -> Int {
-        var p = after + 1
-        while p < 65535 && !canBind(p) { p += 1 }
-        return p
-    }
-
-    /// In use = can't bind and something answers. A bind that fails only because of
-    /// TIME_WAIT sockets left by our own last helper doesn't count.
-    private static func portInUse(_ p: Int) -> Bool { !canBind(p) && accepts(p) }
-
-    private static func loopback(_ port: Int) -> sockaddr_in {
-        var a = sockaddr_in()
-        a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        a.sin_family = sa_family_t(AF_INET)
-        a.sin_port = in_port_t(UInt16(port).bigEndian)
-        a.sin_addr.s_addr = inet_addr("127.0.0.1")
-        return a
-    }
-
-    private static func withSocket(_ port: Int, _ op: (Int32, UnsafePointer<sockaddr>, socklen_t) -> Int32) -> Bool {
-        let fd = socket(AF_INET, SOCK_STREAM, 0)
-        guard fd >= 0 else { return false }
-        defer { close(fd) }
-        var a = loopback(port)
-        return withUnsafePointer(to: &a) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { op(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
-        } == 0
-    }
-
-    private static func canBind(_ p: Int) -> Bool { withSocket(p) { bind($0, $1, $2) } }
-    private static func accepts(_ p: Int) -> Bool { withSocket(p) { connect($0, $1, $2) } }
+    static func nextFreePort(after: Int) -> Int { Ports.next(after: after) }
 
     // MARK: status
 
