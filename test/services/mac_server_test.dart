@@ -60,6 +60,20 @@ void main() {
     mac.dispose();
   });
 
+  test('what it opens waits for the window to listen', () async {
+    final mac = MacServer();
+    await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec
+            .encodeMethodCall(const MethodCall('open', {'place': 'about'})),
+        (_) {});
+    final asked = <MacPlaceAsked>[];
+    mac.asked.listen(asked.add);
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, [(place: 'about', id: null)]);
+    mac.dispose();
+  });
+
   test('addFolder() returns null when the panel is cancelled', () async {
     messenger.setMockMethodCallHandler(channel, (call) async => null);
     expect(await MacServer().addFolder(), isNull);

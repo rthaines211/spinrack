@@ -555,9 +555,9 @@ private struct FoldersTab: View {
             Quiet("LCS has no comics folder yet.", palette: p)
         }
         ForEach(folders) { f in
-            InfoRow(symbol: f.onDrive ? "externaldrive" : "folder", tint: f.online ? p.t2 : p.warn,
+            InfoRow(symbol: f.onDrive ? "externaldrive" : "folder", tint: f.online && !f.denied ? p.t2 : p.warn,
                     title: f.name, line: f.line, palette: p) {
-                Pill(f.online ? "Online" : "Offline", palette: p, warn: !f.online)
+                Pill(!f.online ? "Offline" : f.denied ? "Blocked" : "Online", palette: p, warn: !f.online || f.denied)
             }
             .help(f.path)
             .accessibilityElement(children: .combine)

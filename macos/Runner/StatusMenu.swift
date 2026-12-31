@@ -30,6 +30,9 @@ final class StatusMenu: NSObject {
         rebuild()
     }
 
+    /// Where LCS is once the window is closed.
+    var button: NSStatusBarButton? { item.button }
+
     /// Only when comics can't be served; series to review never warn.
     static func warns(_ problem: String?) -> Bool { problem != nil }
 
@@ -43,6 +46,7 @@ final class StatusMenu: NSObject {
         case nil: return "LCS: Local Comic Server"
         case "offline": return "LCS: a comics folder is offline"
         case "port": return "LCS: the port is in use by another app"
+        case "password": return "LCS: the keychain won't give the server's password"
         case "crash": return "LCS: the server stopped unexpectedly"
         default: return "LCS: the server can't start"
         }

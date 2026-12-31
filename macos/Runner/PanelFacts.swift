@@ -75,6 +75,8 @@ struct PanelFolder: Equatable, Identifiable {
     let series: Int?
     /// nil while the check is still running.
     let hasComics: Bool?
+    /// LCS isn't allowed to read it.
+    var denied = false
     var id: String { path }
     var name: String { (path as NSString).lastPathComponent }
     /// A drive or a share, as macOS mounts them.
@@ -82,13 +84,14 @@ struct PanelFolder: Equatable, Identifiable {
 
     var line: String {
         let place = onDrive ? "on a drive" : "on this Mac"
+        if online, denied { return "LCS isn’t allowed to read it" }
         if online, hasComics == false { return "No comics in it yet, \(place)" }
         guard let series else { return onDrive ? "On a drive" : "On this Mac" }
         return "\(series) series, \(place)"
     }
 }
 
-enum PanelAction: Equatable { case start, stop, retry, usePort(Int), addFolder, showLogs }
+enum PanelAction: Equatable { case start, stop, retry, usePort(Int), addFolder, showLogs, openServer }
 
 /// The hanging sign.
 struct PanelSign: Equatable {
@@ -115,7 +118,7 @@ struct PanelStatus: Equatable {
     var port = 8081
     var suggestedPort: Int?
     var urls: [String] = []
-    var folders: [(path: String, online: Bool, hasComics: Bool?)] = []
+    var folders: [(path: String, online: Bool, hasComics: Bool?, denied: Bool)] = []
     var scanned = 0, total = 0
 
     enum ServerState: String { case stopped, starting, running, scanning, offline }
@@ -140,7 +143,7 @@ struct PanelStatus: Equatable {
         suggestedPort = s["suggestedPort"] as? Int
         urls = s["urls"] as? [String] ?? []
         folders = (s["folders"] as? [[String: Any]] ?? []).map {
-            ($0["path"] as? String ?? "", $0["online"] as? Bool ?? false, $0["hasComics"] as? Bool)
+            ($0["path"] as? String ?? "", $0["online"] as? Bool ?? false, $0["hasComics"] as? Bool, $0["denied"] is String)
         }
         scanned = s["scanned"] as? Int ?? 0
         total = s["total"] as? Int ?? 0
@@ -209,6 +212,11 @@ struct PanelStatus: Equatable {
                                     line: "\(path.hasPrefix("/Volumes/") ? "Connect the drive." : "Put the folder back.") \(kept)",
                                     button: .init(title: "Retry", action: .retry, filled: false)))
         }
+        for f in folders where f.online && f.denied {
+            out.append(PanelWarning(title: "LCS can’t read \((f.path as NSString).lastPathComponent)",
+                                    line: "It isn’t allowed to. The Server page says what to change.",
+                                    button: .init(title: "Show", action: .openServer, filled: false)))
+        }
         return out
     }
 }
@@ -251,7 +259,7 @@ enum PanelWords {
 
     static func folders(_ s: PanelStatus, _ facts: NowFacts?) -> [PanelFolder] {
         let series = seriesByFolder(facts)
-        return s.folders.map { PanelFolder(path: $0.path, online: $0.online, series: series[$0.path], hasComics: $0.hasComics) }
+        return s.folders.map { PanelFolder(path: $0.path, online: $0.online, series: series[$0.path], hasComics: $0.hasComics, denied: $0.denied) }
     }
 
     static func seriesByFolder(_ facts: NowFacts?) -> [String: Int] {

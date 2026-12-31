@@ -180,6 +180,15 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(f.map(\.line), ["152 series, on a drive", "No comics in it yet, on this Mac"])
     }
 
+    func testAFolderLCSMayNotReadSaysSo() throws {
+        let st = status(["state": "running", "folders": [["path": "/Users/me/Comics", "online": true, "hasComics": false,
+                                                          "denied": "privacy"]] as [[String: Any]]])
+        XCTAssertEqual(PanelWords.folders(st, nil).map(\.line), ["LCS isn’t allowed to read it"])
+        let w = st.warnings(series: [:])
+        XCTAssertEqual(w.map(\.title), ["LCS can’t read Comics"])
+        XCTAssertEqual(w.first?.button?.action, .openServer)
+    }
+
     func testScanLine() throws {
         func line(_ json: String) throws -> String? { try JSONDecoder().decode(ScanFacts.self, from: Data(json.utf8)).line }
         XCTAssertEqual(try line(#"{"new_count":4,"removed_count":1}"#), "4 new series, 1 removed")

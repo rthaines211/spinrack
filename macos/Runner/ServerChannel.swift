@@ -9,6 +9,10 @@ import FlutterMacOS
 final class ServerChannel {
     private let channel: FlutterMethodChannel
     private let supervisor: ServerSupervisor
+    /// Dart has asked once. Before that nobody listens: Flutter doesn't run until the window
+    /// has been shown, so a place asked for from the menu bar waits in `held`.
+    private var listening = false
+    private var held: [String: String]?
 
     init(messenger: FlutterBinaryMessenger, supervisor: ServerSupervisor) {
         channel = FlutterMethodChannel(name: "app.spinrack/server", binaryMessenger: messenger)
@@ -27,13 +31,20 @@ final class ServerChannel {
     func open(_ place: MenuPanelModel.Place) {
         var args = ["place": place.name]
         if case .series(let id) = place { args["id"] = id }
+        guard listening else { return held = args }
         channel.invokeMethod("open", arguments: args)
     }
 
     private func handle(_ call: FlutterMethodCall, _ result: @escaping FlutterResult) {
         let args = call.arguments as? [String: Any] ?? [:]
         switch call.method {
-        case "status": result(supervisor.status())
+        case "status":
+            listening = true
+            result(supervisor.status())
+            if let args = held {
+                held = nil
+                channel.invokeMethod("open", arguments: args)
+            }
         case "start": supervisor.boot(); result(nil)
         case "stop": supervisor.stop(); result(nil)
         case "restart", "retry": supervisor.restart(); result(nil)
@@ -45,8 +56,25 @@ final class ServerChannel {
             if let port = args["port"] as? Int { supervisor.setPort(port) }
             result(nil)
         case "setPassword":
-            if let pw = args["password"] as? String { supervisor.setPassword(pw) }
+            result(supervisor.setPassword(args["password"] as? String ?? "")
+                ? nil
+                : FlutterError(code: "keychain", message: "could not save the password", details: nil))
+        case "useNetwork":
+            if let id = args["id"] as? String { supervisor.useNetwork(id) }
             result(nil)
+        case "useFolderAbove":
+            do {
+                try supervisor.useFolderAbove(path: args["path"] as? String ?? "")
+                result(nil)
+            } catch {
+                result(FlutterError(code: "addFolder", message: error.localizedDescription, details: nil))
+            }
+        case "firewall":
+            let apps = supervisor.firewallApps
+            Task.detached {
+                let report = ServerSupervisor.firewallReport(apps)
+                await MainActor.run { result(report) }
+            }
         case "setLaunchAtLogin":
             do {
                 try supervisor.setLaunchAtLogin(args["on"] as? Bool ?? false)

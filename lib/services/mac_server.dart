@@ -12,12 +12,56 @@ class MacFolder {
   /// Whether any comic file is in it at any depth; null while the Mac is
   /// still checking (or the folder is offline).
   final bool? hasComics;
+
+  /// Comics lie in it and it has no folders: maybe one series, not a library.
+  final bool loose;
   const MacFolder({
     required this.path,
     required this.online,
     this.writable = true,
     this.hasComics,
+    this.loose = false,
   });
+
+  /// The folder this one is in, or null where that is no place for a comics
+  /// library: a disk's top, a home folder, or one of the Mac's own folders.
+  String? get above {
+    final parts = path.split('/').where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return null;
+    parts.removeLast();
+    final least = switch (parts.firstOrNull) {
+      'Users' => 3, // /Users/me/Comics
+      'Volumes' => 2, // /Volumes/NAS
+      _ => 1,
+    };
+    if (parts.length < least) return null;
+    if (parts.first == 'Users' &&
+        parts.length == 3 &&
+        const {'Desktop', 'Documents', 'Downloads', 'Library'}
+            .contains(parts[2])) {
+      return null;
+    }
+    return '/${parts.join('/')}';
+  }
+}
+
+/// One of the networks this Mac is on, with the server's address there.
+class MacNetwork {
+  final String id;
+
+  /// "Wi-Fi", "Ethernet", "VPN".
+  final String name;
+  final String url;
+  final bool vpn;
+
+  /// The one the scan code uses.
+  final bool used;
+  const MacNetwork(
+      {required this.id,
+      required this.name,
+      required this.url,
+      this.vpn = false,
+      this.used = false});
 }
 
 /// The bundled server's state, as `ServerSupervisor.status()` reports it.
@@ -30,6 +74,7 @@ class MacServerStatus {
   final int port;
   final String password;
   final List<String> urls;
+  final List<MacNetwork> networks;
   final List<MacFolder> folders;
   final int scanned, total;
   final bool launchAtLogin;
@@ -48,6 +93,7 @@ class MacServerStatus {
     required this.port,
     required this.password,
     required this.urls,
+    this.networks = const [],
     required this.folders,
     required this.scanned,
     required this.total,
@@ -63,6 +109,16 @@ class MacServerStatus {
         port: (m['activePort'] ?? m['port']) as int? ?? 8081,
         password: m['password'] as String? ?? '',
         urls: [for (final u in m['urls'] as List? ?? const []) u as String],
+        networks: [
+          for (final n in m['networks'] as List? ?? const [])
+            MacNetwork(
+              id: (n as Map)['id'] as String,
+              name: n['name'] as String,
+              url: n['url'] as String,
+              vpn: n['vpn'] as bool? ?? false,
+              used: n['used'] as bool? ?? false,
+            ),
+        ],
         folders: [
           for (final f in m['folders'] as List? ?? const [])
             MacFolder(
@@ -70,6 +126,7 @@ class MacServerStatus {
               online: f['online'] as bool? ?? false,
               writable: f['writable'] as bool? ?? true,
               hasComics: f['hasComics'] as bool?,
+              loose: f['loose'] as bool? ?? false,
             ),
         ],
         scanned: m['scanned'] as int? ?? 0,
@@ -81,6 +138,19 @@ class MacServerStatus {
       );
 
   String get localUrl => 'http://127.0.0.1:$port';
+
+  /// The address other devices use; null while the Mac is on no network.
+  MacNetwork? get address {
+    for (final n in networks) {
+      if (n.used) return n;
+    }
+    if (networks.isNotEmpty) return networks.first;
+    for (final u in urls) {
+      if (!u.contains('//127.0.0.1')) return MacNetwork(id: '', name: '', url: u);
+    }
+    return null;
+  }
+
   bool get isUp => state == 'running' || state == 'scanning';
 }
 
@@ -133,7 +203,8 @@ class MacServer {
         _changes.add(MacServerStatus.fromMap(call.arguments as Map));
       } else if (call.method == 'open') {
         final m = call.arguments as Map;
-        _asked.add((place: m['place'] as String, id: m['id'] as String?));
+        final a = (place: m['place'] as String, id: m['id'] as String?);
+        _asked.hasListener ? _asked.add(a) : _early = a;
       }
     });
   }
@@ -141,7 +212,13 @@ class MacServer {
   final MethodChannel _channel;
   final _changes = StreamController<MacServerStatus>.broadcast();
 
-  final _asked = StreamController<MacPlaceAsked>.broadcast();
+  late final _asked = StreamController<MacPlaceAsked>.broadcast(onListen: () {
+    if (_early case final a?) _asked.add(a);
+    _early = null;
+  });
+
+  /// Asked for before the window's first page was there to listen.
+  MacPlaceAsked? _early;
 
   /// What the menu bar panel opens in the window.
   Stream<MacPlaceAsked> get asked => _asked.stream;
@@ -171,8 +248,23 @@ class MacServer {
   Future<void> retry() => _channel.invokeMethod('retry');
   Future<void> removeFolder(String path) =>
       _channel.invokeMethod('removeFolder', {'path': path});
+
+  /// Serves the folder that [path] is in instead of [path]. Throws a
+  /// [PlatformException] that says why it can't.
+  Future<void> useFolderAbove(String path) =>
+      _channel.invokeMethod('useFolderAbove', {'path': path});
+
+  /// Which of the Mac's networks the scan code uses, by [MacNetwork.id].
+  Future<void> useNetwork(String id) =>
+      _channel.invokeMethod('useNetwork', {'id': id});
+
+  /// What macOS's own tool says about its firewall and LCS; see
+  /// `firewallBlocks`.
+  Future<String> firewall() async =>
+      await _channel.invokeMethod<String>('firewall') ?? '';
   Future<void> setPort(int port) =>
       _channel.invokeMethod('setPort', {'port': port});
+  /// Throws a [PlatformException] if the keychain refused; the old one stays.
   Future<void> setPassword(String password) =>
       _channel.invokeMethod('setPassword', {'password': password});
 

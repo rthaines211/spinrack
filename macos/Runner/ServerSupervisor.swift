@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import ServiceManagement
+import SystemConfiguration
 
 /// Runs the bundled gutter-server helper: comics folder bookmarks, config,
 /// restarts, logs, status. Ported from gutter-server's macapp/GutterServer/Server.swift.
@@ -37,13 +38,17 @@ final class ServerSupervisor {
 
     private var password: String?
     private var activePort: Int?
-    private var urls: [String] = []
+    private var networks: [Network] = []
+    /// Addresses for other devices, the one to use first.
+    private var urls: [String] { Self.useFirst(networks, picked: pickedNetwork).map(\.url) }
+    private static let networkKey = "network"
+    private var pickedNetwork: String? { defaults.string(forKey: Self.networkKey) }
     private var folders: [(path: String, online: Bool)] = []
     private var scanned = 0, total = 0
     private var tuckedAnnuals: Int? // nil until the server says
     private var suggestedPort: Int?
     /// Background folder checks by path; cleared when the folder list changes.
-    private var checks: [String: (writable: Bool, hasComics: Bool)] = [:]
+    private var checks: [String: FolderCheck] = [:]
     private var checking: Set<String> = []
     private var checkGeneration = 0
 
@@ -58,14 +63,17 @@ final class ServerSupervisor {
     private var observers: [() -> Void] = []
 
     private let readPassword: (String) -> (password: String?, status: OSStatus)
+    private let writePassword: (_ password: String, _ service: String) -> Bool
 
     init(support: URL, defaults: UserDefaults, helperURL: URL?, keychainService: String = Keychain.service,
-         readPassword: @escaping (String) -> (password: String?, status: OSStatus) = { Keychain.read(service: $0) }) {
+         readPassword: @escaping (String) -> (password: String?, status: OSStatus) = { Keychain.read(service: $0) },
+         writePassword: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.setPassword($0, service: $1) }) {
         self.support = support
         self.defaults = defaults
         self.helperURL = helperURL
         self.keychainService = keychainService
         self.readPassword = readPassword
+        self.writePassword = writePassword
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         password = readPassword(keychainService).password
         _ = resolveFolders()
@@ -122,12 +130,16 @@ final class ServerSupervisor {
             "activePort": activePort ?? port,
             "password": password ?? "",
             "urls": urls,
+            "networks": networks.map { n -> [String: Any] in
+                ["id": n.id, "name": n.name, "url": n.url, "vpn": n.vpn, "used": n.url == urls.first]
+            },
             "folders": folders.map { f -> [String: Any] in
                 let c = checks[f.path]
                 return ["path": f.path, "online": f.online,
                         // Unknown until the background check is done: never stat a share here.
                         "writable": c?.writable ?? true,
-                        "hasComics": c.map { $0.hasComics as Any } ?? NSNull()]
+                        "hasComics": c.map { $0.hasComics as Any } ?? NSNull(),
+                        "loose": c?.loose ?? false]
             },
             "scanned": scanned,
             "total": total,
@@ -179,6 +191,38 @@ final class ServerSupervisor {
         folderListChanged()
     }
 
+    /// Serves the folder that `path` is in instead of `path`.
+    func useFolderAbove(path: String) throws {
+        guard let i = folders.firstIndex(where: { $0.path == path }) else { return }
+        let above = URL(fileURLWithPath: path).deletingLastPathComponent()
+        let key = above.resolvingSymlinksInPath().path
+        var bms = bookmarks
+        if folders.contains(where: { URL(fileURLWithPath: $0.path).resolvingSymlinksInPath().path == key }) {
+            bms.remove(at: i)
+        } else {
+            bms[i] = try above.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
+        bookmarks = bms
+        note("comics folder \(path) changed to the one above it")
+        folderListChanged()
+    }
+
+    /// Which of the Mac's networks the scan code and Copy Address use. Kept, also while
+    /// that network is away.
+    func useNetwork(_ id: String) {
+        defaults.set(id, forKey: Self.networkKey)
+        changed()
+    }
+
+    /// Joining or leaving a network changes the address without a restart.
+    private func checkNetworks() {
+        let now = proc == nil ? networks : Self.lanNetworks(port: activePort ?? port)
+        guard now != networks else { return }
+        networks = now
+        note("addresses: \(urls.joined(separator: " "))")
+        changed()
+    }
+
     func setPort(_ p: Int) {
         guard Self.validPort(p) else { return }
         defaults.set(p, forKey: "port")
@@ -191,10 +235,18 @@ final class ServerSupervisor {
         boot()
     }
 
-    func setPassword(_ s: String) {
-        guard !s.isEmpty else { return }
-        savePassword(s)
+    /// False if the keychain refused the write; nothing changes then. A password that is
+    /// only in memory would lock every device out at the next launch.
+    @discardableResult
+    func setPassword(_ s: String) -> Bool {
+        guard !s.isEmpty else { return false }
+        guard writePassword(s, keychainService) else {
+            note("could not save the new server password to the keychain")
+            return false
+        }
+        password = s
         settingChanged()
+        return true
     }
 
     func setLaunchAtLogin(_ on: Bool) throws {
@@ -202,11 +254,11 @@ final class ServerSupervisor {
         try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
     }
 
-    /// The helper still gets the password this session; a failed save is logged so a
-    /// password that changes on the next launch can be traced.
-    private func savePassword(_ s: String) {
+    /// The first password. The helper gets it this session also when the save fails; that is
+    /// logged, so a password that changes on the next launch can be traced.
+    private func saveFirstPassword(_ s: String) {
         password = s
-        if !Keychain.setPassword(s, service: keychainService) {
+        if !writePassword(s, keychainService) {
             note("could not save the server password to the keychain")
         }
     }
@@ -340,25 +392,44 @@ final class ServerSupervisor {
         }
     }
 
-    private func checked(_ path: String, _ r: (writable: Bool, hasComics: Bool), _ gen: Int) {
+    private func checked(_ path: String, _ r: FolderCheck, _ gen: Int) {
         guard gen == checkGeneration else { return }
         checking.remove(path)
         checks[path] = r
         changed()
     }
 
-    nonisolated static func checkFolder(_ url: URL) -> (writable: Bool, hasComics: Bool) {
+    struct FolderCheck {
+        let writable, hasComics: Bool
+        /// Comics lie in it and it has no folders: maybe one series, not a library.
+        let loose: Bool
+    }
+
+    nonisolated static func checkFolder(_ url: URL) -> FolderCheck {
         let readOnly = (try? url.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly ?? false
-        return (FileManager.default.isWritableFile(atPath: url.path) && !readOnly, folderHasComics(url))
+        return FolderCheck(writable: FileManager.default.isWritableFile(atPath: url.path) && !readOnly,
+                           hasComics: folderHasComics(url), loose: folderIsLoose(url))
+    }
+
+    private nonisolated static let comicExtensions: Set<String> = ["cbz", "cbr", "cb7", "cbt", "pdf", "epub"]
+
+    nonisolated static func folderIsLoose(_ url: URL) -> Bool {
+        guard let items = try? FileManager.default.contentsOfDirectory(
+            at: url, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return false }
+        var comics = false
+        for f in items {
+            if (try? f.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true { return false }
+            comics = comics || comicExtensions.contains(f.pathExtension.lowercased())
+        }
+        return comics
     }
 
     /// True at the first comic file at any depth; hidden files and packages are skipped.
     nonisolated static func folderHasComics(_ url: URL) -> Bool {
-        let exts: Set<String> = ["cbz", "cbr", "cb7", "cbt", "pdf", "epub"]
         guard let e = FileManager.default.enumerator(
             at: url, includingPropertiesForKeys: [.isRegularFileKey],
             options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return false }
-        for case let f as URL in e where exts.contains(f.pathExtension.lowercased())
+        for case let f as URL in e where comicExtensions.contains(f.pathExtension.lowercased())
             && (try? f.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true { return true }
         return false
     }
@@ -407,7 +478,7 @@ final class ServerSupervisor {
             // read (denied, locked, ACL) would lock every paired device out.
             let r = readPassword(keychainService)
             if r.status == errSecItemNotFound {
-                savePassword(Keychain.newPassword())
+                saveFirstPassword(Keychain.newPassword())
             } else if r.status == errSecSuccess, let p = r.password {
                 password = p
             } else {
@@ -450,7 +521,7 @@ final class ServerSupervisor {
             proc = pr
             activePort = p
             startedAt = Date()
-            urls = Self.lanURLs(port: p)
+            networks = Self.lanNetworks(port: p)
             scanned = 0; total = 0; tuckedAnnuals = nil
             note("helper pid \(pr.processIdentifier) on port \(p); addresses: \(urls.joined(separator: " "))")
             if !offline.isEmpty { note("serving without offline \(offline.joined(separator: ", "))") }
@@ -674,7 +745,10 @@ final class ServerSupervisor {
     private func startPolling() {
         poller?.invalidate()
         poller = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
-            Task { @MainActor in await self?.poll() }
+            Task { @MainActor in
+                self?.checkNetworks()
+                await self?.poll()
+            }
         }
         Task { await poll() }
     }
@@ -721,12 +795,26 @@ final class ServerSupervisor {
         return (resp as? HTTPURLResponse)?.statusCode == 202
     }
 
-    /// Addresses phones and iPads on the LAN (or Tailscale) can use.
-    private static func lanURLs(port: Int) -> [String] {
-        var out: [String] = []
+    /// One of the Mac's networks, with this server's address on it.
+    struct Network: Equatable {
+        let id: String // en0
+        let name: String // Wi-Fi
+        let url: String
+        let vpn: Bool
+    }
+
+    /// The networks phones and iPads can reach this Mac on, a VPN last: a device at home
+    /// is on it only if it runs the same VPN.
+    private static func lanNetworks(port: Int) -> [Network] {
+        var out: [Network] = []
         var ifa: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&ifa) == 0 else { return [] }
         defer { freeifaddrs(ifa) }
+        var names: [String: String] = [:]
+        for i in SCNetworkInterfaceCopyAll() as? [SCNetworkInterface] ?? [] {
+            if let id = SCNetworkInterfaceGetBSDName(i) as String?,
+               let name = SCNetworkInterfaceGetLocalizedDisplayName(i) as String? { names[id] = name }
+        }
         var cur = ifa
         while let i = cur?.pointee {
             defer { cur = i.ifa_next }
@@ -735,11 +823,44 @@ final class ServerSupervisor {
                   flags & IFF_UP != 0, flags & IFF_LOOPBACK == 0 else { continue }
             var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(a, socklen_t(a.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            let ip = String(cString: host)
-            if !ip.hasPrefix("169.254."), !out.contains(ip) { out.append(ip) }
+            let ip = String(cString: host), id = String(cString: i.ifa_name)
+            guard !ip.hasPrefix("169.254."), !out.contains(where: { $0.id == id }) else { continue }
+            let vpn = flags & IFF_POINTOPOINT != 0
+            out.append(Network(id: id, name: vpn ? "VPN" : names[id] ?? "Other network",
+                               url: "http://\(ip):\(port)", vpn: vpn))
         }
-        return out.map { "http://\($0):\(port)" }
+        return usualOrder(out, known: Set(names.keys))
     }
+
+    /// Wi-Fi and Ethernet, then the networks of virtual machines and the like, then VPNs.
+    nonisolated static func usualOrder(_ all: [Network], known: Set<String>) -> [Network] {
+        all.filter { !$0.vpn && known.contains($0.id) } + all.filter { !$0.vpn && !known.contains($0.id) }
+            + all.filter(\.vpn)
+    }
+
+    /// The picked network first; the others stay in order.
+    nonisolated static func useFirst(_ all: [Network], picked: String?) -> [Network] {
+        all.filter { $0.id == picked } + all.filter { $0.id != picked }
+    }
+
+    /// What macOS says about its firewall and this app, as its tool prints it. Dart reads it.
+    /// Empty when it says nothing.
+    nonisolated static func firewallReport(_ apps: [String]) -> String {
+        ([["--getglobalstate"]] + apps.map { ["--getappblocked", $0] }).map { arguments in
+            let p = Process(), out = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/libexec/ApplicationFirewall/socketfilterfw")
+            p.arguments = arguments
+            p.standardOutput = out
+            p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { return "" }
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            p.waitUntilExit()
+            return text
+        }.joined(separator: "\n")
+    }
+
+    /// The programs a firewall rule can be about: the server and LCS itself.
+    var firewallApps: [String] { [helperURL?.path, Bundle.main.bundlePath].compactMap { $0 } }
 
     // MARK: log
 

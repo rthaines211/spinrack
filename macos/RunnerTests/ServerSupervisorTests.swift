@@ -100,6 +100,44 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(Keychain.password(service: service), "second")
     }
 
+    func testRefusedPasswordChangesNothing() {
+        XCTAssertTrue(Keychain.setPassword("old", service: service))
+        let s = ServerSupervisor(support: tmp.appendingPathComponent("support"), defaults: defaults,
+                                 helperURL: helper, keychainService: service, writePassword: { _, _ in false })
+        XCTAssertFalse(s.setPassword("new"))
+        XCTAssertEqual(s.status()["password"] as? String, "old")
+        XCTAssertEqual(Keychain.password(service: service), "old")
+    }
+
+    func testNetworkOrderAndPick() {
+        func net(_ id: String, vpn: Bool = false) -> ServerSupervisor.Network {
+            .init(id: id, name: id, url: "http://\(id)", vpn: vpn)
+        }
+        let all = ServerSupervisor.usualOrder(
+            [net("utun4", vpn: true), net("bridge100"), net("en0"), net("en7")], known: ["en0", "en7"])
+        XCTAssertEqual(all.map(\.id), ["en0", "en7", "bridge100", "utun4"])
+        XCTAssertEqual(ServerSupervisor.useFirst(all, picked: "en7").map(\.id), ["en7", "en0", "bridge100", "utun4"])
+        XCTAssertEqual(ServerSupervisor.useFirst(all, picked: "gone"), all)
+    }
+
+    func testFolderIsLoose() throws {
+        let dir = try folder("Saga")
+        XCTAssertFalse(ServerSupervisor.folderIsLoose(dir))
+        try Data().write(to: dir.appendingPathComponent("Saga 001.CBZ"))
+        XCTAssertTrue(ServerSupervisor.folderIsLoose(dir))
+        try FileManager.default.createDirectory(at: dir.appendingPathComponent("Extras"), withIntermediateDirectories: true)
+        XCTAssertFalse(ServerSupervisor.folderIsLoose(dir))
+    }
+
+    func testUseFolderAbove() throws {
+        let child = try folder("Library/Saga")
+        let s = make()
+        try s.addFolder(child)
+        let path = try XCTUnwrap(folders(s).first?["path"] as? String)
+        try s.useFolderAbove(path: path)
+        XCTAssertEqual(folders(s).compactMap { $0["path"] as? String }.map { URL(fileURLWithPath: $0).lastPathComponent }, ["Library"])
+    }
+
     func testHelperArgumentsOneBookmarkPerFolder() {
         let cfg = URL(fileURLWithPath: "/s/config.yaml")
         let f0 = URL(fileURLWithPath: "/s/folder-0.bookmark"), f1 = URL(fileURLWithPath: "/s/folder-1.bookmark")

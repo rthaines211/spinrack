@@ -242,6 +242,8 @@ void openAsked(WidgetRef ref, MacMenuActions actions, MacPlaceAsked asked) {
   }
 
   switch (asked.place) {
+    case 'server':
+      go(NavDestination.server);
     case 'settings':
       actions.settings();
     case 'about':

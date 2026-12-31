@@ -169,13 +169,14 @@ Future<ProviderContainer> pumpDetail(WidgetTester t, SeriesDetail d,
     ServerSource source = macSource,
     VoidCallback? onBack,
     String? matchingData = '/cv.db',
+    MacServerNotifier Function()? mac,
     List<Object> extra = const []}) async {
   t.view.physicalSize = const Size(1280, 800);
   t.view.devicePixelRatio = 1.0;
   addTearDown(t.view.reset);
   final overrides = await detailOverrides(d, review: review, source: source, extra: [
     connectivityProvider.overrideWith(_Online.new),
-    macServerProvider.overrideWith(() => _MacStatus(matchingData)),
+    macServerProvider.overrideWith(mac ?? () => _MacStatus(matchingData)),
     ...extra,
   ]);
   await t.pumpWidget(ProviderScope(

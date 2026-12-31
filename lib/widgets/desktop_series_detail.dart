@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
+import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../models/series.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_offline.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
@@ -20,6 +22,7 @@ import '../services/mirror/library_view.dart' show splitCreators;
 import 'annual_sheets.dart';
 import 'cover_flight_route.dart';
 import 'issues_table.dart';
+import 'mac_details_editor.dart';
 import 'match_picker.dart';
 import 'series_shelves.dart';
 import 'shelf_grid.dart';
@@ -27,10 +30,16 @@ import 'shop_parts.dart';
 
 /// Opens [issue] in the reader with the rest of [detail] as its run.
 Future<void> openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issue,
-    {int? page}) {
+    {int? page}) async {
+  final folder = offlineFolderOfIssue(
+      detail,
+      issue,
+      ProviderScope.containerOf(context, listen: false)
+          .read(macFoldersProvider));
+  if (folder != null) return tellOffline(context, folder);
   final run = detail.inReadingOrder;
   final i = run.indexWhere((r) => r.id == issue.id);
-  return Navigator.of(context).push(readerRoute<void>(
+  await Navigator.of(context).push(readerRoute<void>(
     context,
     comicId: issue.id,
     builder: (_) => ReaderScreen(
@@ -263,7 +272,27 @@ class _Page extends ConsumerWidget {
                     ?.items
                     .any((i) => i.seriesId == d.id) ??
                 false);
+    final away = offlineFolderOf(d.folderPath, ref.watch(macFoldersProvider));
+    // With the server closed, the bar over the page says it.
+    final closed = ref.watch(macServerProvider
+        .select((s) => s?.state == 'stopped' || s?.state == 'offline'));
     return Column(children: [
+      if (away != null && !closed)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
+          child: ShopCard(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: Row(children: [
+              const Icon(Icons.warning_amber_rounded,
+                  size: 16, color: AppTheme.amber),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text('${offlineLine([away])} ${connectLine(1)}',
+                    style: TextStyle(fontSize: 13, color: context.scheme.tx)),
+              ),
+            ]),
+          ),
+        ),
       if (unmatched)
         Padding(
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
@@ -352,6 +381,15 @@ class _About extends ConsumerWidget {
                     onTap: () => showSeriesBy(ref, penciller: name)),
             ]),
           ],
+          if (d.genres.isNotEmpty) ...[
+            const SizedBox(height: 2),
+            _Linked(style: quiet, links: [
+              for (final genre in d.genres)
+                ShopLink(genre,
+                    tooltip: '$genre series',
+                    onTap: () => showSeriesBy(ref, genre: genre)),
+            ]),
+          ],
           const SizedBox(height: 14),
           ExcludeSemantics(
             child: LinearProgressIndicator(
@@ -387,6 +425,12 @@ class _About extends ConsumerWidget {
             height: 30,
             onPressed: () => _openMatch(context, d),
           ),
+          const SizedBox(height: 8),
+          ShopButton(
+            'Edit Details…',
+            height: 30,
+            onPressed: () => showSeriesEditor(context, d),
+          ),
           if (d.isAnnual) ...[
             const SizedBox(height: 8),
             ShopButton(
@@ -406,9 +450,59 @@ class _About extends ConsumerWidget {
                   ref.read(macServerClientProvider).revealInFinder(d.folderPath),
             ),
           ],
+          if ((d.description ?? '').trim() case final text
+              when text.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            _Description(text, key: ValueKey(d.id)),
+          ],
         ],
       ),
     );
+  }
+}
+
+/// What the series is about: a few lines of it, and More for the rest.
+class _Description extends ConsumerStatefulWidget {
+  final String text;
+  const _Description(this.text, {super.key});
+
+  @override
+  ConsumerState<_Description> createState() => _DescriptionState();
+}
+
+class _DescriptionState extends ConsumerState<_Description> {
+  static const _lines = 7;
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+        fontSize: 13,
+        height: 1.4,
+        color: ShopColors.watch(ref, context).tx);
+    return LayoutBuilder(builder: (context, box) {
+      final painter = TextPainter(
+        text: TextSpan(
+            text: widget.text, style: DefaultTextStyle.of(context).style.merge(style)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context),
+        maxLines: _lines,
+      )..layout(maxWidth: box.maxWidth);
+      final long = painter.didExceedMaxLines;
+      painter.dispose();
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(widget.text,
+            style: style,
+            maxLines: _open ? null : _lines,
+            overflow: _open ? null : TextOverflow.ellipsis),
+        if (long) ...[
+          const SizedBox(height: 4),
+          ShopLink(_open ? 'Less' : 'More',
+              tooltip: _open ? null : 'The whole description',
+              onTap: () => setState(() => _open = !_open)),
+        ],
+      ]);
+    });
   }
 }
 
@@ -590,7 +684,10 @@ class _IssueOnShelf extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cover = ref.watch(issueCoverUrlProvider(issue.id));
-    final status = issueStatusLabel(issue);
+    final away = offlineFolderOfIssue(
+            detail, issue, ref.watch(macFoldersProvider)) !=
+        null;
+    final status = away ? 'Offline' : issueStatusLabel(issue);
     final title = issue.enrichedDisplayTitle ?? issue.displayName;
     return ShelfItem(
       title: title,
@@ -606,7 +703,7 @@ class _IssueOnShelf extends ConsumerWidget {
         comicId: issue.id,
         imageUrl: cover,
         radius: 2,
-        child: ShelfCover(url: cover),
+        child: ShelfCover(url: cover, dimmed: away),
       ),
     );
   }

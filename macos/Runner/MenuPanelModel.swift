@@ -11,12 +11,13 @@ final class MenuPanelModel: ObservableObject {
 
     /// A place in the window (`MacMenus` in lib/widgets/mac_menus.dart).
     enum Place: Equatable {
-        case settings, about, inbox, series(String)
+        case server, settings, about, inbox, series(String)
         /// Nothing opens: the window follows a scan that was started here.
         case scan
 
         var name: String {
             switch self {
+            case .server: return "server"
             case .settings: return "settings"
             case .about: return "about"
             case .inbox: return "inbox"
@@ -106,6 +107,7 @@ final class MenuPanelModel: ObservableObject {
             supervisor.usePort(p)
             tab = .devices // the code there has the new address
         case .addFolder: addFolder()
+        case .openServer: go(.server)
         case .showLogs:
             close()
             NSWorkspace.shared.open(supervisor.logURL)
