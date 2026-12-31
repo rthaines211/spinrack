@@ -10,8 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
-// ignore: depend_on_referenced_packages
-import 'package:wakelock_plus_platform_interface/wakelock_plus_platform_interface.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:comic_reader_app/config/flavor.dart';
@@ -303,9 +302,9 @@ void main() {
 
   test('the screen stays on for as long as an import runs', () async {
     final lock = FakeWakelock();
-    final was = WakelockPlusPlatformInterface.instance;
-    WakelockPlusPlatformInterface.instance = lock;
-    addTearDown(() => WakelockPlusPlatformInterface.instance = was);
+    final was = wakelockPlusPlatformInstance;
+    wakelockPlusPlatformInstance = lock;
+    addTearDown(() => wakelockPlusPlatformInstance = was);
     final bad = p.join(tmp.path, 'Bad.cbz');
     File(bad).writeAsStringSync('not a zip');
     final c = await container(
