@@ -64,9 +64,11 @@ void main() {
   tearDown(() => isMac = false);
 
   Future<(ProviderContainer, FakeMacServer)> gate(
-      {List<MacFolder> folders = const [], bool done = false}) async {
-    SharedPreferences.setMockInitialValues(
-        done ? {macFirstRunDonePref: true} : {});
+      {List<MacFolder> folders = const [], bool done = false, String? step}) async {
+    SharedPreferences.setMockInitialValues({
+      if (done) macFirstRunDonePref: true,
+      macFirstRunStepPref: ?step,
+    });
     final prefs = await SharedPreferences.getInstance();
     final fake = FakeMacServer(macStatus(folders: folders));
     final c = ProviderContainer(overrides: [
@@ -103,6 +105,31 @@ void main() {
     c.read(macFirstRunProvider.notifier).finish();
     expect(c.read(macFirstRunProvider), isFalse);
     expect(c.read(sharedPrefsProvider).getBool(macFirstRunDonePref), isTrue);
+  });
+
+  test('comes back when it was quit after a folder was added', () async {
+    final (first, _) = await gate();
+    expect(first.read(sharedPrefsProvider).getString(macFirstRunStepPref),
+        'folders');
+    for (final step in MacFirstRunStep.values) {
+      final (c, _) = await gate(folders: [_comics], step: step.name);
+      expect(c.read(macFirstRunProvider), isTrue);
+      expect(c.read(macFirstRunProvider.notifier).step, step);
+      c.read(macFirstRunProvider.notifier).finish();
+      expect(c.read(sharedPrefsProvider).containsKey(macFirstRunStepPref),
+          isFalse);
+    }
+  });
+
+  test('starts over when its folders are gone', () async {
+    final (c, _) = await gate(step: 'ipad');
+    expect(c.read(macFirstRunProvider), isTrue);
+    expect(c.read(macFirstRunProvider.notifier).step, MacFirstRunStep.folders);
+  });
+
+  test('a finished first run stays away, whatever step is saved', () async {
+    final (c, _) = await gate(folders: [_comics], done: true, step: 'scan');
+    expect(c.read(macFirstRunProvider), isFalse);
   });
 
   testWidgets('a first status after the 3 s fallback still decides', (t) async {
@@ -143,8 +170,9 @@ void main() {
     });
     tearDown(() => library.close());
 
-    Future<FakeMacServer> pump(WidgetTester t, List<MacFolder> folders) async {
-      SharedPreferences.setMockInitialValues({});
+    Future<FakeMacServer> pump(WidgetTester t, List<MacFolder> folders,
+        {String? step}) async {
+      SharedPreferences.setMockInitialValues({macFirstRunStepPref: ?step});
       final prefs = await SharedPreferences.getInstance();
       final fake = FakeMacServer(macStatus(folders: folders));
       t.view.physicalSize = const Size(1280, 800);
@@ -205,6 +233,94 @@ void main() {
       await t.pump();
       expect(continueButton(t).onPressed, isNotNull);
       expect(find.textContaining('None of these folders'), findsNothing);
+    });
+
+    testWidgets('goes on at the saved step, and saves the next', (t) async {
+      await pump(t, [_comics], step: 'scan');
+      expect(find.text('Choose your comics folders'), findsNothing);
+      await t.tap(find.text('Continue'));
+      await t.pump();
+      expect(find.text('Read on your iPad'), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(macFirstRunStepPref), 'ipad');
+    });
+
+    testWidgets('an offline folder explains itself and offers Try Again',
+        (t) async {
+      const away = MacFolder(path: '/Volumes/Comics', online: false);
+      final fake = await pump(t, [away]);
+      expect(find.text('Not connected'), findsOneWidget);
+      expect(find.textContaining('Plug in the drive'), findsOneWidget);
+      expect(find.textContaining("Connect the folder that isn't connected"),
+          findsOneWidget);
+      expect(continueButton(t).onPressed, isNull);
+      await t.tap(find.text('Try Again'));
+      await t.pump();
+      expect(fake.calls, ['retry']);
+      expect(find.textContaining("It still isn't connected."), findsOneWidget);
+
+      // Never "Continue Anyway": nothing is being checked.
+      await t.pump(const Duration(seconds: 11));
+      expect(continueButton(t).onPressed, isNull);
+
+      fake.push(macStatus(folders: [
+        const MacFolder(path: '/Volumes/Comics', online: true, hasComics: true)
+      ]));
+      await t.pump();
+      await t.pump();
+      expect(find.text('Try Again'), findsNothing);
+      expect(continueButton(t).onPressed, isNotNull);
+    });
+
+    testWidgets('a folder unplugged after its check no longer counts',
+        (t) async {
+      await pump(t, [
+        const MacFolder(path: '/Volumes/Comics', online: false, hasComics: true)
+      ]);
+      expect(continueButton(t).onPressed, isNull);
+    });
+
+    testWidgets('Continue Anyway after ten seconds of checking', (t) async {
+      const checking = MacFolder(path: '/Volumes/Big', online: true);
+      final fake = await pump(t, [checking]);
+      await t.pump(const Duration(seconds: 9));
+      // Another status mid-way doesn't start the wait again.
+      fake.push(macStatus(folders: [checking]));
+      await t.pump();
+      expect(continueButton(t).onPressed, isNull);
+      expect(find.text('Continue Anyway'), findsNothing);
+      await t.pump(const Duration(seconds: 1));
+      expect(find.textContaining('Still looking for comics'), findsOneWidget);
+      await t.tap(find.text('Continue Anyway'));
+      await t.pump();
+      expect(find.text('Choose your comics folders'), findsNothing);
+      expect(find.text("The server isn't running"), findsOneWidget);
+    });
+
+    testWidgets('a slow check that ends takes Continue Anyway away', (t) async {
+      final fake =
+          await pump(t, [const MacFolder(path: '/tmp/empty', online: true)]);
+      await t.pump(const Duration(seconds: 10));
+      expect(find.text('Continue Anyway'), findsOneWidget);
+      fake.push(macStatus(folders: [_empty]));
+      await t.pump();
+      await t.pump();
+      expect(find.text('Continue Anyway'), findsNothing);
+      expect(continueButton(t).onPressed, isNull);
+    });
+
+    testWidgets('a folder that is refused says why', (t) async {
+      final fake = await pump(t, []);
+      fake.refuseFolder = "Comics: You don't have permission.";
+      await t.tap(find.text('Add Folder…'));
+      await t.pumpAndSettle();
+      expect(find.text("Couldn't add the folder"), findsOneWidget);
+      expect(find.text("Comics: You don't have permission."), findsOneWidget);
+      // In the middle: there is no sidebar beside first run.
+      expect(t.getCenter(find.byType(AlertDialog)).dx, 640);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(find.text("Couldn't add the folder"), findsNothing);
     });
 
     testWidgets('scan step counts and grows the grid', (t) async {

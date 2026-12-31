@@ -6,14 +6,17 @@ import '../config/scheme.dart';
 import 'desktop_sidebar.dart';
 
 /// A dialog in the middle of the Mac's page. The middle of the window looks
-/// off to the left, because the sidebar takes that side of it.
+/// off to the left, because the sidebar takes that side of it (not in first
+/// run, which has none).
 Future<T?> showShopDialog<T>(BuildContext context, {required WidgetBuilder builder}) =>
     showDialog<T>(
       context: context,
       builder: (_) => Consumer(
         builder: (context, ref, _) => Padding(
           padding: EdgeInsets.only(
-              left: isMac ? macSidebarWidth(context, ref) : 0),
+              left: isMac && macInkWidth.value != null
+                  ? macSidebarWidth(context, ref)
+                  : 0),
           // Not the outer context: the dialog's own, so it can pop itself.
           child: Builder(builder: builder),
         ),
@@ -53,6 +56,22 @@ Future<bool> confirmShop(BuildContext context,
       ),
     ) ??
     false;
+
+/// Says that something didn't work, and why.
+Future<void> tellShop(BuildContext context,
+        {required String title, required String body}) =>
+    showShopDialog<void>(
+      context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: ctx.scheme.s1,
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+        ],
+      ),
+    );
 
 /// Asks for a name and [save]s it; while that fails it says [failed] and stays
 /// open with what was typed.
