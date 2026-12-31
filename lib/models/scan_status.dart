@@ -39,6 +39,38 @@ class ScanFound {
       );
 }
 
+/// How the last scan of one series went, or goes.
+class SeriesScan {
+  final String seriesId;
+  final bool running;
+  final bool failed;
+
+  /// The series left the library.
+  final bool gone;
+  final int newIssues;
+  final int removedIssues;
+  final int stillCopying;
+  const SeriesScan({
+    required this.seriesId,
+    this.running = false,
+    this.failed = false,
+    this.gone = false,
+    this.newIssues = 0,
+    this.removedIssues = 0,
+    this.stillCopying = 0,
+  });
+
+  factory SeriesScan.fromJson(Map<String, dynamic> json) => SeriesScan(
+        seriesId: json['series_id'] as String? ?? '',
+        running: json['running'] as bool? ?? false,
+        failed: json['failed'] as bool? ?? false,
+        gone: json['gone'] as bool? ?? false,
+        newIssues: json['new_issues'] as int? ?? 0,
+        removedIssues: json['removed_issues'] as int? ?? 0,
+        stillCopying: json['still_copying'] as int? ?? 0,
+      );
+}
+
 /// Whether a file or folder is in the library, and if not, why.
 class NotListed {
   final bool listed;
@@ -84,6 +116,9 @@ class ScanStatus {
   final ScanFound? found;
   final List<SkippedFolder> skippedFolders;
 
+  /// Null when no series was scanned by itself since the server started.
+  final SeriesScan? seriesScan;
+
   /// Whether this LCS can say why a comic isn't listed: older ones can't.
   final bool saysWhy;
 
@@ -103,6 +138,7 @@ class ScanStatus {
     this.tuckedAnnuals = 0,
     this.found,
     this.skippedFolders = const [],
+    this.seriesScan,
     this.saysWhy = false,
   });
 
@@ -141,6 +177,10 @@ class ScanStatus {
               path: f['path'] as String? ?? '',
               text: f['text'] as String? ?? ''),
       ],
+      seriesScan: switch (json['series_scan']) {
+        final Map<String, dynamic> s => SeriesScan.fromJson(s),
+        _ => null,
+      },
       saysWhy: json.containsKey('skipped_folders'),
     );
   }

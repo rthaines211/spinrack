@@ -7,7 +7,10 @@ import '../config/shop_colors.dart';
 import '../models/scan_status.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
+import '../services/api_client.dart';
+import '../services/api_error.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
@@ -31,6 +34,76 @@ String scanFoundLine(ScanFound f) {
       'The last scan found nothing new.',
     if (gone.isNotEmpty) '$gone left the library.',
   ].join(' ');
+}
+
+/// What a scan of one series found.
+String seriesScanLine(SeriesScan s, String name) {
+  if (s.failed) return "Couldn't scan $name. Is its drive connected?";
+  if (s.gone) return "$name isn't in the library any more.";
+  final parts = [
+    if (s.newIssues > 0) '${_issues(s.newIssues, 'new ')} in $name.',
+    if (s.removedIssues > 0) '${_issues(s.removedIssues)} left $name.',
+    if (s.stillCopying > 0)
+      s.stillCopying == 1
+          ? '1 comic is still being copied, and comes in by itself.'
+          : '${s.stillCopying} comics are still being copied, and come in by '
+              'themselves.',
+  ];
+  return parts.isEmpty ? 'Nothing new in $name.' : parts.join(' ');
+}
+
+/// Has the server scan one series, waits for it, and says what it found.
+/// [container] and the messenger outlive the cover that was right-clicked.
+Future<void> rescanSeries(
+    BuildContext context, ProviderContainer container, String id, String name,
+    {Duration every = const Duration(seconds: 1)}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  void say(String text, {bool bad = false, bool waits = false}) {
+    if (!messenger.mounted) return;
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: bad ? Colors.red.shade800 : messenger.context.scheme.s2,
+          duration: waits ? const Duration(hours: 1) : const Duration(seconds: 4),
+          content: Text(text,
+              style: TextStyle(
+                  color: bad ? Colors.white : messenger.context.scheme.tx))));
+  }
+
+  try {
+    final api = container.read(apiClientProvider);
+    await api.rescanSeries(id);
+    say('Scanning $name…', waits: true);
+    var misses = 0;
+    while (true) {
+      await Future<void>.delayed(every);
+      final SeriesScan? scan;
+      try {
+        scan = (await api.getScanStatus()).seriesScan;
+        misses = 0;
+      } catch (_) {
+        if (++misses > 5) rethrow;
+        continue;
+      }
+      // Another series' scan, or none after a restart: this one's is lost.
+      if (scan == null || scan.seriesId != id) {
+        return say("Couldn't tell what is new in $name.", bad: true);
+      }
+      if (scan.running) continue;
+      await container.read(syncEngineProvider)?.sync();
+      container.invalidate(macScanProvider);
+      return say(seriesScanLine(scan, name), bad: scan.failed);
+    }
+  } on ApiException catch (e) {
+    say(
+        e.statusCode == 409
+            ? "LCS is scanning already. Try again when it's done."
+            : apiErrorText(e),
+        bad: true);
+  } catch (e) {
+    say(apiErrorText(e), bad: true);
+  }
 }
 
 /// How many folders are named under "Needs attention" before the rest is a number.
