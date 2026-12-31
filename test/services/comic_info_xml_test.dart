@@ -15,6 +15,8 @@ void main() {
 </ComicInfo>'''),
         {
           'title': 'The Lamp',
+          'series': 'Moth Season',
+          'number': '1',
           'summary': 'A moth finds a lamp & stays.',
           'writer': 'Ines Calder, Tomas Reyk',
           'publisher': 'Lantern Press',

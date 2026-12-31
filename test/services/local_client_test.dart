@@ -97,6 +97,25 @@ void main() {
     expect(issues.map((i) => i['cover_date']), ['2024', '2025', null]);
   });
 
+  test('a comic says its number and series where its name does not', () async {
+    Future<void> tagged(String name, String xml) => importCbz(
+        cbzPath: writeZip(
+            tmp, name, {'1.jpg': [1], 'ComicInfo.xml': xml.codeUnits}),
+        docsDir: docs,
+        sourceId: 'local');
+    await tagged('Night Boat.cbz',
+        '<ComicInfo><Series>Moth</Series><Number>12</Number></ComicInfo>');
+    await tagged('Lamp 3.cbz', '<ComicInfo><Number>99</Number></ComicInfo>');
+    final all = (await client.fetchSync(since: 0)).series;
+    Map<String, dynamic> issue(String series) =>
+        (all.firstWhere((s) => s['name'] == series)['issues'] as List).single
+            as Map<String, dynamic>;
+    // Still filed under its file name, so nothing moves.
+    expect((issue('Night Boat')['number'], issue('Night Boat')['own_series']),
+        ('12', 'Moth'));
+    expect(issue('Lamp')['number'], '3');
+  });
+
   test('fetchSync groups imports by series, issues in number order', () async {
     final s10 = await add('Saga 010.cbz');
     final s2 = await add('Saga 002.cbz', pages: 3);

@@ -59,12 +59,14 @@ typedef ImportedComic = ({
 });
 
 /// A comic's pages written as pictures; [epub] is what an ePUB says about
-/// itself, null for every other kind of file.
+/// itself, null for every other kind of file. [info] is the ComicInfo.xml of a
+/// RAR, read as it unpacks; a CBZ's is read apart ([readComicInfo]).
 typedef UnpackedComic = ({
   int pageCount,
   int size,
   String firstPage,
   EpubDetails? epub,
+  Map<String, dynamic> info,
 });
 
 /// Series name and issue number from a comic's file name: bracketed groups
@@ -273,6 +275,7 @@ Future<ImportedComic> _importFile(
     tmp.writeAsStringSync(
         jsonEncode({
           if (epub != null && epub.info.isNotEmpty) 'info': epub.info,
+          if (unpacked.info.isNotEmpty) 'info': unpacked.info,
           ...?extra,
           if (epub?.rightToLeft ?? false) 'reading_direction': 'rtl',
           'comic_id': comicId,
@@ -364,7 +367,7 @@ Future<UnpackedComic> drawPdf(
       if (size > maxBytes) fail(LocalImportError.tooLarge);
       onPage?.call(i + 1, count);
     }
-    return (pageCount: count, size: size, firstPage: page(0), epub: null);
+    return (pageCount: count, size: size, firstPage: page(0), epub: null, info: const <String, dynamic>{});
   } on PlatformException catch (e) {
     final error = pdfImportError(e);
     if (error == null) rethrow;
@@ -458,7 +461,8 @@ UnpackedComic unpackCbzSync(
       pageCount: pages.length,
       size: size,
       firstPage: first!,
-      epub: book?.details
+      epub: book?.details,
+      info: const <String, dynamic>{},
     );
   } finally {
     input.closeSync();

@@ -12,6 +12,7 @@ import '../../models/reading_progress.dart';
 import '../../models/reading_queue.dart';
 import '../../models/series.dart';
 import '../../models/sync_response.dart';
+import '../library_search.dart' show IssueText;
 import '../reading_order.dart';
 
 part 'mirror_database.g.dart';
@@ -1109,6 +1110,37 @@ class MirrorDatabase extends _$MirrorDatabase {
       return SeriesDetail.fromJson(seriesMap, countAnnuals: countAnnuals);
     });
   }
+
+  /// What search looks in, for every issue. Read from the payloads, so there is
+  /// no table to fill or keep in step. Locked series are in here too: give
+  /// `LibrarySearch` only the series that may show.
+  Stream<List<IssueText>> watchIssueTexts() => customSelect(
+        "SELECT id, series_id, position, "
+        "COALESCE(json_extract(payload, '\$.annual_number'), "
+        "json_extract(payload, '\$.number')) AS number, "
+        "json_extract(payload, '\$.title') AS title, "
+        "json_extract(payload, '\$.name') AS name, "
+        "json_extract(payload, '\$.writer') AS writer, "
+        "json_extract(payload, '\$.penciller') AS penciller, "
+        "json_extract(payload, '\$.own_series') AS own_series "
+        "FROM issue_rows",
+        readsFrom: {issueRows},
+      ).watch().map((rows) => [
+            for (final r in rows)
+              IssueText(
+                id: r.read<String>('id'),
+                seriesId: r.read<String>('series_id'),
+                position: r.read<int>('position'),
+                number: r.read<String?>('number'),
+                title: r.read<String?>('title'),
+                name: r.read<String?>('name') ?? '',
+                people: [
+                  ?r.read<String?>('writer'),
+                  ?r.read<String?>('penciller'),
+                ].join(', '),
+                ownSeries: r.read<String?>('own_series'),
+              ),
+          ]);
 
   /// Issue id → its synced cover path. Komga/Kavita paths carry the file's
   /// version, so a changed cover gets a new URL (and image-cache entry).
