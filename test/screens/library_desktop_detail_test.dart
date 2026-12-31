@@ -55,10 +55,10 @@ class _Mac extends MacServerNotifier {
 
 class _Adds extends FakeMacServer {
   _Adds() : super(macStatus());
-  int asked = 0;
+  int folderAsks = 0;
   @override
   Future<MacServerStatus?> addFolder() async {
-    asked++;
+    folderAsks++;
     return null;
   }
 }
@@ -455,7 +455,7 @@ void main() {
         .setQuery('sag');
     await t.pump();
     await t.tap(find.text('Add Folder…'));
-    expect(mac.asked, 1);
+    expect(mac.folderAsks, 1);
     await t.pumpWidget(const SizedBox());
   });
 
