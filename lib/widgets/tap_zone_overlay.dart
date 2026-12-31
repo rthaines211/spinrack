@@ -29,6 +29,9 @@ class TapZoneOverlay extends StatefulWidget {
   final bool Function() offStep;
   final VoidCallback onShowChrome;
   final VoidCallback onHideChrome;
+
+  /// A tap that does nothing (the middle of the page).
+  final VoidCallback? onIdleTap;
   final void Function(Offset positionInOverlay)? onDoubleTap;
   final void Function(Offset positionInOverlay)? onLongPress;
   final VoidCallback? onTwoFingerTap;
@@ -47,6 +50,7 @@ class TapZoneOverlay extends StatefulWidget {
     required this.offStep,
     required this.onShowChrome,
     required this.onHideChrome,
+    this.onIdleTap,
     this.onDoubleTap,
     this.onLongPress,
     this.onTwoFingerTap,
@@ -86,7 +90,7 @@ class _TapZoneOverlayState extends State<TapZoneOverlay> {
       case ChromeTapResult.hideChrome:
         widget.onHideChrome();
       case ChromeTapResult.none:
-        break;
+        widget.onIdleTap?.call();
     }
   }
 

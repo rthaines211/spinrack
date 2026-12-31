@@ -180,6 +180,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   late final LockedPlaces _places;
 
   bool _showToolbar = false;
+
+  /// The controls came up in this open, so the reader knows how.
+  bool _foundControls = false;
   // Mac: the page-jump field is open (⌘G opens it, Esc closes it).
   final _jumpEditing = ValueNotifier(false);
   // Mac: chrome shows on mouse move and hides after this long idle, unless
@@ -787,7 +790,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   }
 
   /// Public for the reader test harness.
+  /// A tap in the middle turns nothing and shows nothing, which strands
+  /// someone who forgot the first comic's hint: say it again, until they have
+  /// had the controls up.
+  void _onIdleTap(ReaderSettings settings) {
+    if (!_foundControls) _clipHint(controlsHint(settings.tapZoneLayout));
+  }
+
   void showChrome() {
+    _foundControls = true;
     _noteReaderActivity();
     // Mid-hide counts as hidden: forward() cancels the reverse, whose
     // completion callback then never runs.
@@ -3476,6 +3487,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             offStep: () => _userZoomed,
             onShowChrome: showChrome,
             onHideChrome: hideChrome,
+            onIdleTap: () => _onIdleTap(settings),
             onDoubleTap: _handleDoubleTap,
             onLongPress: (pos) => _handleLongPress(settings, pos),
             onTwoFingerTap: _onTwoFingerTap,
