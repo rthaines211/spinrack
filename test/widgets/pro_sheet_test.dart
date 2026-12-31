@@ -259,9 +259,16 @@ void _tests() {
       await t.tap(find.text('go'));
       await t.pumpAndSettle();
       double top(String text) => t.getTopLeft(find.text(text)).dy;
-      expect(top('Face ID locks'), lessThan(top('Guided zoom')));
+      expect(top('Locked series'), lessThan(top('Guided zoom')));
       expect(top('Guided zoom'),
           lessThan(t.getTopLeft(find.byType(GuidedZoomPreview)).dy));
+    });
+
+    testWidgets('it says what stays free', (t) async {
+      await pumpHost(t, (c, _) => showProSheet(c));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Always free: reading'), findsOneWidget);
     });
 
     testWidgets('an iPhone shows the price terms without scrolling', (t) async {

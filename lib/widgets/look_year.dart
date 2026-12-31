@@ -11,6 +11,7 @@ class LookYearPage extends ConsumerStatefulWidget {
 class _LookYearPageState extends ConsumerState<LookYearPage> {
   /// Null until one is picked.
   int? _year;
+  int _what = 0;
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +75,7 @@ class _LookYearPageState extends ConsumerState<LookYearPage> {
               onTap: () => showLookSheet<void>(
                   context, (_) => _YearShareSheet(year)),
             ),
+            ..._whatYouRead(year),
             if (year.topSeries.isNotEmpty) ...[
               const _Heading('Most read'),
               _MostRead(year.topSeries,
@@ -82,6 +84,18 @@ class _LookYearPageState extends ConsumerState<LookYearPage> {
                           settings: const RouteSettings(name: '/series-detail'),
                           builder: (_) => SeriesDetailScreen(seriesId: id)))),
             ],
+            const _Heading('When you read'),
+            Text(yearTimeWords(year),
+                style: TextStyle(
+                    fontSize: 15.5, height: 1.35, color: context.scheme.t2)),
+            const SizedBox(height: 10),
+            // The panels already show the months when there is nothing else.
+            if (year.genres.isNotEmpty)
+              ExcludeSemantics(
+                child: InkFrame(
+                    child: SizedBox(
+                        height: 120, child: _MonthBars(year.months, top: 12))),
+              ),
             const SizedBox(height: 22),
             Text(
                 canLockSeries
@@ -93,6 +107,31 @@ class _LookYearPageState extends ConsumerState<LookYearPage> {
         ),
       ),
     ]);
+  }
+
+  List<Widget> _whatYouRead(ComicYear year) {
+    final what = [
+      for (final w in [
+        ('Writers', year.writers),
+        ('Publishers', year.publishers),
+        ('Genres', year.genres),
+        ('Artists', year.artists),
+      ])
+        if (w.$2.isNotEmpty) w,
+    ];
+    if (what.isEmpty) return const [];
+    final at = _what.clamp(0, what.length - 1);
+    return [
+      const _Heading('What you read'),
+      if (what.length > 1)
+        LookSegments(
+          options: [for (final (i, w) in what.indexed) (i, w.$1)],
+          value: at,
+          onChanged: (i) => setState(() => _what = i),
+        ),
+      const SizedBox(height: 10),
+      _Bars(what[at].$2.take(5).toList(), none: ''),
+    ];
   }
 
   Widget _around(List<Widget> children) => Scaffold(
@@ -117,16 +156,31 @@ String _yearTime(int seconds) =>
 
 String _monthOf(ComicYear y) => monthName(DateTime(y.year, y.bestMonth));
 
+/// Whether [y] can say what was read, not only how much.
+bool _hasTaste(ComicYear y) =>
+    y.writers.isNotEmpty || y.publishers.isNotEmpty || y.genres.isNotEmpty;
+
+String yearTimeWords(ComicYear y) => [
+      'Most in ${_monthOf(y)}',
+      '${_yearTime(y.seconds)} in all',
+      if (y.streak > 1) '${y.streak} days in a row at best',
+    ].join(', ');
+
 /// The panels' words in one go, for VoiceOver.
 String yearWords(ComicYear y) => [
+      if (y.writers.isNotEmpty) 'top writer ${y.writers.first.name}',
+      if (y.publishers.isNotEmpty) 'top publisher ${y.publishers.first.name}',
+      if (y.genres.isNotEmpty)
+        'top ${y.genres.length == 1 ? 'genre' : 'genres'} '
+            '${y.genres.take(3).map((g) => g.name).join(', ')}',
       if (y.finished > 0)
         '${_grouped(y.finished)} ${y.finished == 1 ? 'comic' : 'comics'} finished',
       '${_grouped(y.pages)} ${y.pages == 1 ? 'page' : 'pages'}',
-      'best month ${_monthOf(y)}',
-      '${formatReadFor(y.seconds)} reading',
-      if (y.streak > 1) '${y.streak} days in a row',
+      if (y.genres.isEmpty) 'best month ${_monthOf(y)}',
     ].join(', ');
 
+/// Who and what was read first, then how much. A library whose comics carry no
+/// details has the months and the time instead.
 class _YearPanels extends StatelessWidget {
   final ComicYear year;
   final double height;
@@ -136,23 +190,47 @@ class _YearPanels extends StatelessWidget {
   Widget build(BuildContext context) {
     final y = year;
     final month = _monthOf(y);
-    final facts = <(String label, String short, String number, Widget art)>[
-      for (final (i, (label, short, number)) in [
-        if (y.finished > 0)
-          (
-            y.finished == 1 ? 'Comic finished' : 'Comics finished',
-            'Finished',
-            _grouped(y.finished)
-          ),
-        (y.pages == 1 ? 'Page' : 'Pages', 'Pages', _grouped(y.pages)),
-        ('Time reading', 'Reading', _yearTime(y.seconds)),
-        if (y.streak > 1) ('Days in a row', 'In a row', '${y.streak}'),
-      ].indexed)
-        (label, short, number, ColoredBox(color: _yearColors[i])),
+    // A name fills its panel; a number goes in the box.
+    final small = <(String label, String short, String? name, String number)>[
+      if (y.writers.isNotEmpty)
+        ('Top writer', 'Writer', y.writers.first.name, ''),
+      if (y.publishers.isNotEmpty)
+        ('Top publisher', 'Publisher', y.publishers.first.name, ''),
+      if (y.finished > 0)
+        (
+          y.finished == 1 ? 'Comic finished' : 'Comics finished',
+          'Finished',
+          null,
+          _grouped(y.finished)
+        )
+      else if (y.artists.isNotEmpty)
+        ('Top artist', 'Artist', y.artists.first.name, ''),
+      (y.pages == 1 ? 'Page' : 'Pages', 'Pages', null, _grouped(y.pages)),
+      ('Time reading', 'Reading', null, _yearTime(y.seconds)),
+      if (y.streak > 1) ('Days in a row', 'In a row', null, '${y.streak}'),
+    ].take(4);
+    final facts = [
+      for (final (i, (label, short, name, number)) in small.indexed)
+        (
+          label,
+          short,
+          number,
+          name == null
+              ? ColoredBox(color: _yearColors[i])
+              : _NamePanel(name, color: _yearColors[i])
+        ),
     ];
-    // The months take a row of their own, see [panelRows].
-    facts.insert(switch (facts.length) { 4 => 2, 3 => 0, _ => 2 },
-        ('Best month: $month', month, '', _MonthBars(y.months)));
+    // This one takes a row of its own, see [panelRows].
+    facts.insert(facts.length == 3 ? 0 : 2, switch (y.genres) {
+      [] => ('Best month: $month', month, '', _MonthBars(y.months)),
+      [final one] => (
+          'Top genre',
+          'Genre',
+          '',
+          _NamePanel(one.name, color: _paper)
+        ),
+      final all => ('Top genres', 'Genres', '', _GenreBars(all.take(3).toList())),
+    });
     return _PanelRows(
       // Every panel the same weight: these aren't parts of one number.
       pages: [for (final _ in facts) 1],
@@ -175,6 +253,90 @@ class _YearPanels extends StatelessWidget {
   }
 }
 
+const _paper = Color(0xFFF4EFE2);
+
+/// A name as big as its panel takes, under the caption.
+class _NamePanel extends StatelessWidget {
+  final String name;
+  final Color color;
+  const _NamePanel(this.name, {required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    final light = color.computeLuminance() > .4;
+    return ColoredBox(
+      color: color,
+      child: Padding(
+        // Clear of the sides, which lean.
+        padding: const EdgeInsets.fromLTRB(22, 32, 22, 6),
+        child: Theme(
+          data: Theme.of(context).copyWith(
+              extensions: [light ? Scheme.whitePaper : Scheme.nightPage]),
+          child: MediaQuery.withNoTextScaling(
+            child: LayoutBuilder(
+              builder: (context, box) => Align(
+                alignment: Alignment.centerLeft,
+                child: FitHeading(name,
+                    width: box.maxWidth,
+                    height: box.maxHeight,
+                    sizes: const [40, 36, 32, 28, 25, 22, 19, 16, 14]),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The top genres, longest bar first.
+class _GenreBars extends StatelessWidget {
+  final List<NameCount> genres;
+  const _GenreBars(this.genres);
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+        color: _paper,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 33, 16, 7),
+          child: Column(
+            children: [
+              for (final (i, g) in genres.indexed)
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Row(children: [
+                      Expanded(
+                        flex: 2,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(g.name,
+                              textScaler: TextScaler.noScaling,
+                              style: lookDisplayStyle(g.name,
+                                  fontSize: 21, color: lookInk)),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        flex: 3,
+                        child: FractionallySizedBox(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: g.count / math.max(1, genres.first.count),
+                          heightFactor: .8,
+                          child: ColoredBox(
+                              color: i == 0 ? _yearColors[0] : lookInk),
+                        ),
+                      ),
+                    ]),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      );
+}
+
 const _yearColors = [
   Color(0xFFC8401F), Color(0xFF17443A), Color(0xFF2B5C8A), Color(0xFFE9B44C), //
 ];
@@ -182,15 +344,16 @@ const _yearColors = [
 /// Pages by month, under the panel's caption.
 class _MonthBars extends StatelessWidget {
   final List<int> months;
-  const _MonthBars(this.months);
+  final double top;
+  const _MonthBars(this.months, {this.top = 33});
 
   @override
   Widget build(BuildContext context) {
     final most = math.max(1, months.reduce(math.max));
     return ColoredBox(
-      color: const Color(0xFFF4EFE2),
+      color: _paper,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 33, 24, 6),
+        padding: EdgeInsets.fromLTRB(24, top, 24, 6),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -225,7 +388,7 @@ class _MonthBars extends StatelessWidget {
   }
 }
 
-/// The picture to share. Drawn from numbers in flat colors: never a cover,
+/// The picture to share. Drawn in flat colors: never a cover,
 /// which belongs to its publisher. It names series only with [names], which
 /// the reader turns on.
 class YearShareCard extends StatelessWidget {
@@ -289,9 +452,11 @@ class _YearShareSheetState extends ConsumerState<_YearShareSheet> {
     final card = YearShareCard(year, names: _names);
     return LookSheet(
       title: 'Share your ${year.year}',
-      subtitle: _names
-          ? 'It names the series you read most.'
-          : 'Numbers only. It never shows what you read.',
+      subtitle: switch ((_names, _hasTaste(year))) {
+        (true, _) => 'It names the series you read most.',
+        (_, true) => 'It shows what you like. It names none of your comics.',
+        _ => 'Numbers only. It never shows what you read.',
+      },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

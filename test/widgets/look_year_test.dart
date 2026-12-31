@@ -17,7 +17,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
 
-ComicYear _year(int year, {int finished = 41, int streak = 12}) => ComicYear(
+NameCount _n(String name, int count) => NameCount(name: name, count: count);
+
+/// With [taste], the comics say who made them and what they are.
+ComicYear _year(int year,
+        {int finished = 41, int streak = 12, bool taste = false}) =>
+    ComicYear(
+      genres: [if (taste) ...[_n('Horror', 900), _n('Science Fiction', 500), _n('Crime', 200), _n('War', 1)]],
+      publishers: [if (taste) _n('Lantern House Publishing', 900)],
+      writers: [if (taste) ...[_n('Wilhelmina Featherstonehaugh', 900), _n('Bo Ray', 30)]],
+      artists: [if (taste) _n('Cy Dow', 900)],
       year: year,
       pages: 4321,
       seconds: 72 * 3600 + 300,
@@ -81,9 +90,38 @@ void main() {
     expect(find.text('4,321'), findsOneWidget);
     expect(
         find.bySemanticsLabel('41 comics finished, 4,321 pages, '
-            'best month October, 72h 5m reading, 12 days in a row'),
+            'best month October'),
         findsOneWidget);
+    expect(find.text('Most in October, 72h in all, 12 days in a row at best'),
+        findsOneWidget);
+    expect(find.text('What you read'), findsNothing);
     expect(find.text('2025'), findsNothing);
+    handle.dispose();
+    await _close(t);
+  });
+
+  testWidgets('who and what come first when the comics say', (t) async {
+    final handle = t.ensureSemantics();
+    await _pump(t, [_year(2026, taste: true)], size: const Size(600, 1800));
+    expect(
+        find.bySemanticsLabel('top writer Wilhelmina Featherstonehaugh, '
+            'top publisher Lantern House Publishing, '
+            'top genres Horror, Science Fiction, Crime, '
+            '41 comics finished, 4,321 pages'),
+        findsOneWidget);
+    expect(find.text('Time reading'), findsNothing);
+    expect(find.text('Bo Ray'), findsOneWidget);
+    await t.tap(find.text('Artists'));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(find.text('Cy Dow'), findsOneWidget);
+    await t.tap(find.text('Share your 2026'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('It shows what you like. It names none of your comics.'),
+        findsOneWidget);
+    expect(_cardWords(t), contains('Lantern House Publishing'));
+    expect(_cardWords(t).join(' '), isNot(contains('Moth Season')));
+    expect(t.takeException(), isNull);
     handle.dispose();
     await _close(t);
   });
@@ -138,7 +176,12 @@ void main() {
   ]) {
     for (final text in [1.0, 2.6]) {
       testWidgets('fits a $name at text ×$text', (t) async {
-        for (final y in [_year(2026), _year(2026, finished: 0, streak: 1)]) {
+        for (final y in [
+          _year(2026),
+          _year(2026, taste: true),
+          _year(2026, finished: 0, streak: 1),
+          _year(2026, finished: 0, taste: true),
+        ]) {
           await _pump(t, [y, _year(2025)], size: size, text: text);
           expect(t.takeException(), isNull);
           await t.drag(find.byType(Scrollable).last, const Offset(0, -500));

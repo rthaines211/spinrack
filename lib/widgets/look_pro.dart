@@ -8,12 +8,12 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
 import '../services/device_lock.dart';
-import '../services/widgets/widget_store.dart' show hasWidgets;
 import 'guided_zoom_preview.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
 import 'look_wall.dart';
-import 'pro_sheet.dart' show ProFeature, proWaiting;
+import 'pro_sheet.dart'
+    show ProFeature, proFeatureName, proFeatures, proWaiting;
 
 /// A page that starts with a wall of covers: over [child] on a phone and an
 /// upright iPad, with the cut between them; beside it on an iPad on its side.
@@ -132,56 +132,58 @@ class LookProPage extends ConsumerWidget {
 
   /// The rows, with what the person was after first. [unlock] is what opens
   /// this device: "Face ID", "Touch ID" or "your passcode".
-  List<(IconData, String, String)> _rows(String unlock) {
-    final rows = {
-      ProFeature.zoom: (
-        Icons.center_focus_strong_outlined,
-        'Guided zoom',
-        onDevicePanels
-            ? 'Every comic, one panel at a time'
-            : 'Spreads in halves, and panels on LCS',
-      ),
-      if (canLockSeries) ...{
-        ProFeature.locks: (
-          Icons.lock_rounded,
-          unlock.endsWith('ID') ? '$unlock locks' : 'Passcode locks',
-          'Hide any series until you unlock it',
-        ),
-        ProFeature.private: (
-          Icons.visibility_off_rounded,
-          'Private reading',
-          'No history and no stats',
-        ),
-      },
-      if (hasWidgets)
-        ProFeature.widgets: (
-          Icons.widgets_rounded,
-          'Widgets',
-          'For your Home and Lock Screen',
-        ),
-      ProFeature.downloads: (
-        Icons.download_rounded,
-        'Unlimited downloads',
-        'Take your server comics offline',
-      ),
-      ProFeature.stats: (
-        Icons.bar_chart_rounded,
-        'Your week as a comic page',
-        'With streaks, hours and history',
-      ),
-      ProFeature.curl: (
-        Icons.menu_book_rounded,
-        'Page curl',
-        'Pages turn like paper',
-      ),
-      ProFeature.servers: (
-        Icons.dns_rounded,
-        'More than one server',
-        "Home, work, a friend's",
-      ),
-    };
-    return [?rows.remove(feature), ...rows.values];
-  }
+  List<(IconData, String, String)> _rows(String unlock) => [
+        for (final f in [
+          ?(proFeatures.contains(feature) ? feature : null),
+          ...proFeatures.where((f) => f != feature),
+        ])
+          switch (f) {
+            ProFeature.zoom => (
+              Icons.center_focus_strong_outlined,
+              proFeatureName(f),
+              onDevicePanels
+                  ? 'Every comic, one panel at a time'
+                  : 'Spreads in halves, and panels on LCS',
+            ),
+            ProFeature.downloads => (
+              Icons.download_rounded,
+              proFeatureName(f),
+              'As many as you like, from your server',
+            ),
+            ProFeature.locks => (
+              Icons.lock_rounded,
+              proFeatureName(f),
+              unlock.endsWith('ID')
+                  ? 'Hidden until you use $unlock'
+                  : 'Hidden until you enter your passcode',
+            ),
+            ProFeature.private => (
+              Icons.visibility_off_rounded,
+              proFeatureName(f),
+              'No history and no stats',
+            ),
+            ProFeature.widgets => (
+              Icons.widgets_rounded,
+              proFeatureName(f),
+              'What to read next, your week and your streak',
+            ),
+            ProFeature.curl => (
+              Icons.menu_book_rounded,
+              proFeatureName(f),
+              'Pages turn like paper',
+            ),
+            ProFeature.servers => (
+              Icons.dns_rounded,
+              proFeatureName(f),
+              "Home, work, a friend's",
+            ),
+            ProFeature.stats => (
+              Icons.bar_chart_rounded,
+              proFeatureName(f),
+              'Your week as a comic page, streaks and history',
+            ),
+          },
+      ];
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -288,6 +290,15 @@ class LookProPage extends ConsumerWidget {
             LookRow(title, icon: icon, subtitle: line, onTap: null),
           const SizedBox(height: 12),
           if (zoom != null && !zoomFirst) ...[zoom, const SizedBox(height: 12)],
+          Text(
+              'Always free: reading, importing comics, page cleanup, and '
+              'syncing your place with Komga, Kavita or LCS.',
+              style: TextStyle(
+                  fontSize: 15,
+                  height: 1.35,
+                  fontWeight: FontWeight.w500,
+                  color: s.tx)),
+          const SizedBox(height: 6),
           Text('One purchase covers every future version.',
               style: TextStyle(fontSize: 15, height: 1.35, color: s.t2)),
         ],

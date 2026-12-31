@@ -8,6 +8,7 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/mac_server_provider.dart' show macServerUsername;
 import '../providers/providers.dart';
+import '../providers/server_actions.dart' show sameServer;
 import '../providers/source_provider.dart';
 import '../models/server_source.dart';
 import '../providers/new_look_provider.dart';
@@ -74,10 +75,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   String? _httpUrl;
   // Camera access is off: offer Settings under the error.
   bool _cameraOff = false;
+  // When the last try failed with no answer at all, and whether the app left
+  // the foreground around then (see [_onLifecycle]).
+  DateTime? _failedAt;
+  bool _interrupted = false;
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onStateChange: _onLifecycle);
     final s = widget.initial;
     if (s == null) return;
     _type = s.type == SourceType.komga ||
@@ -95,6 +102,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     for (final c in [_urlCtrl, _userCtrl, _passCtrl, _keyCtrl]) {
       c.dispose();
     }
@@ -130,24 +138,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     return name.isEmpty ? macServerUsername : name;
   }
 
+  ServerSource _noLogin(String url) => ServerSource(
+        id: 'default',
+        name: 'My Server',
+        type: _type,
+        baseUrl: url,
+        authType: AuthType.none,
+        isDefault: true,
+      );
+
   ServerSource _candidate(String url) {
     if (!_komga && _authUrl == null) {
       // A code can hold anyone's address: never send it a saved login.
-      if (_scanned) {
-        return ServerSource(
-          id: 'default',
-          name: 'My Server',
-          type: _type,
-          baseUrl: url,
-          authType: AuthType.none,
-          isDefault: true,
-        );
-      }
+      if (_scanned) return _noLogin(url);
       // First try on a Gutter server: whatever auth the server being edited
       // (or the default source) already has, e.g. the personal build's
-      // built-in key, so a server that accepts it connects unprompted.
+      // built-in key, so a server that accepts it connects unprompted. Another
+      // server's login never goes to an address being added.
       final ServerSource current =
           widget.initial ?? ref.read(activeSourceProvider);
+      final its = widget.initial != null
+          ? current.type == _type
+          : current.baseUrl.isEmpty ||
+              sameServer(current, current.copyWith(baseUrl: url)) &&
+                  current.type == _type;
+      if (!its) return _noLogin(url);
       return ServerSource(
         id: 'default',
         name: 'My Server',
@@ -261,7 +276,28 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     await _connect();
   }
 
-  Future<void> _connect() async {
+  /// iOS asks about the local network at the first try at an address at home,
+  /// and that try fails before anyone can answer. The question takes the app
+  /// out of the foreground: once it's back, the same address is tried again,
+  /// once, without being asked.
+  // ponytail: any other interruption looks the same and costs one more try.
+  void _onLifecycle(AppLifecycleState state) {
+    if (isMac || isAndroid) return;
+    if (state != AppLifecycleState.resumed) {
+      final failed = _failedAt;
+      if (_probing ||
+          failed != null &&
+              DateTime.now().difference(failed) < const Duration(seconds: 2)) {
+        _interrupted = true;
+      }
+    } else if (_interrupted && !_probing) {
+      _interrupted = false;
+      if (_failedAt != null && _canConnect) _connect(again: true);
+    }
+  }
+
+  /// Tries the address as typed. [again]: the one retry of [_onLifecycle].
+  Future<void> _connect({bool again = false}) async {
     // A login is never retried over plain http unless typed: a blocked 443
     // would otherwise send the password in the clear.
     var candidates = _authUrl != null
@@ -273,6 +309,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final withAuth = _authUrl != null;
     setState(() {
       _probing = true;
+      _failedAt = null;
       _error = null;
       _httpUrl = null;
       _cameraOff = false;
@@ -299,6 +336,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       if (_opds && (status == 401 || status == 403)) loginRefused ??= c;
     }
     if (!mounted) return;
+    if (found == null && !answered && !again) {
+      // Interrupted and already back: the answer came while this was trying.
+      if (_interrupted &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        _interrupted = false;
+        return _connect(again: true);
+      }
+      _failedAt = DateTime.now();
+    } else {
+      _interrupted = false;
+    }
     if (found != null && widget.onConnected != null) {
       await widget.onConnected!(found);
       if (mounted) setState(() => _probing = false);
@@ -376,6 +424,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       );
 
   void _pickType(SourceType type) => setState(() {
+        _failedAt = null;
         _type = type;
         if (_opds) _useKey = false;
         _error = null;

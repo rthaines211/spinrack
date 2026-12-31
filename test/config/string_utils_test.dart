@@ -14,4 +14,12 @@ void main() {
     expect(comicIdToPath('YWJjZGVm'), 'YWJjZGVm');
     expect(comicIdToPath('0B6JRNE8N3GCV'), '0B6JRNE8N3GCV');
   });
+
+  test('every kind of comic LCS lists loses its ending', () {
+    for (final ext in ['cbz', 'CBR', 'cb7', 'cbt', 'pdf', 'epub']) {
+      expect(stripComicExtension('Saga 001.$ext'), 'Saga 001');
+      final id = base64Url.encode(utf8.encode('Saga/Saga 001.$ext')).replaceAll('=', '');
+      expect(comicIdToPath(id), 'Saga/Saga 001.$ext');
+    }
+  });
 }

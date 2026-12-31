@@ -7,11 +7,13 @@ import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/read_tab_provider.dart';
 import 'package:comic_reader_app/providers/stats_provider.dart';
 import 'package:comic_reader_app/services/api_client.dart';
+import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/komga_client.dart';
 import 'package:comic_reader_app/services/local_session_store.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/reading_session_tracker.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
+import 'package:comic_reader_app/services/sync_queue_drainer.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -89,6 +91,35 @@ void main() {
     long.endSessionWithPage(4);
     await Future<void>.delayed(Duration.zero);
     expect((api.posts, recorded), (1, 1));
+  });
+
+  test('a session waiting to be sent says its time zone, and is replayed on '
+      'the day it was read', () async {
+    await AppLogger.init(logDirFactory: () async => null);
+    addTearDown(AppLogger.resetForTest);
+    final dir = await Directory.systemTemp.createTemp('sessions');
+    addTearDown(() => dir.delete(recursive: true));
+    final store = LocalSessionStore('${dir.path}/sessions.json');
+    final queue = SyncQueue(queuePath: '${dir.path}/queue.json');
+    final api = _LocalApi(store)..offline = true;
+    final t = ReadingSessionTracker(
+        comicId: 'c', deriveSeriesId: () => 's', initialPage: 0)
+      ..updateCaptures(client: api, syncQueue: queue);
+    final start = DateTime.now().subtract(const Duration(seconds: 60));
+    t.startedAtForTesting = start;
+    t.pause(4);
+    while (await queue.pendingCount == 0) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    final payload = (await queue.readAll()).single['payload'] as Map;
+    expect(payload['started_at'], endsWith('Z'));
+    expect(payload['duration_s'], 60);
+
+    api.offline = false;
+    await SyncQueueDrainer(queue: queue, client: api).drain();
+    final kept = (await store.all()).single;
+    expect(kept.startedAt.isUtc, isFalse);
+    expect(kept.startedAt.isAtSameMomentAs(start), isTrue);
   });
 
   test('going private takes back what the sitting recorded', () async {

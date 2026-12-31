@@ -1,6 +1,7 @@
 import '../models/reading_session.dart';
 import '../models/series.dart';
-import '../models/stats_summary.dart' show SeriesPages;
+import '../models/stats_summary.dart' show NameCount, SeriesPages;
+import 'mirror/library_view.dart' show splitCreators;
 
 /// One calendar year of reading, where the reader is.
 class ComicYear {
@@ -19,6 +20,11 @@ class ComicYear {
   /// The series read most, at most five.
   final List<SeriesPages> topSeries;
 
+  /// Who and what was read, by pages, most first: all of them. A series'
+  /// details are for the series as a whole, so each of its genres and writers
+  /// gets all the pages read of it. Empty where a library has no such details.
+  final List<NameCount> genres, publishers, writers, artists;
+
   const ComicYear(
       {required this.year,
       required this.pages,
@@ -26,7 +32,11 @@ class ComicYear {
       required this.finished,
       required this.streak,
       required this.months,
-      required this.topSeries});
+      required this.topSeries,
+      this.genres = const [],
+      this.publishers = const [],
+      this.writers = const [],
+      this.artists = const []});
 
   /// The month with the most pages, 1 to 12.
   int get bestMonth {
@@ -88,6 +98,19 @@ ComicYear? comicYear(int year, Iterable<ReadingSession> sessions,
             coverUrl: s.coverUrl),
   ]..sort((a, b) => b.pages.compareTo(a.pages));
 
+  final genres = _Tally(), publishers = _Tally();
+  final writers = _Tally(), artists = _Tally();
+  for (final MapEntry(key: id, value: (pages, _)) in series.entries) {
+    final s = library[id];
+    if (s == null) continue;
+    genres.add(s.genres, pages);
+    publishers.add([s.publisher ?? ''], pages);
+    writers.add(_people(s, s.writer, const {'writer'}), pages);
+    artists.add(
+        _people(s, s.penciller, const {'artist', 'penciler', 'penciller'}),
+        pages);
+  }
+
   return ComicYear(
     year: year,
     pages: pages,
@@ -97,6 +120,10 @@ ComicYear? comicYear(int year, Iterable<ReadingSession> sessions,
     streak: streak,
     months: months,
     topSeries: top.take(5).toList(),
+    genres: genres.ranked,
+    publishers: publishers.ranked,
+    writers: writers.ranked,
+    artists: artists.ranked,
   );
 }
 
@@ -106,3 +133,40 @@ ComicYear yearToShow(List<ComicYear> years, DateTime now) =>
         ? years.where((y) => y.year == now.year - 1).firstOrNull
         : null) ??
     years.first;
+
+/// The people the files name; with none, those credited on the series, which
+/// for a long one is everybody who ever worked on it.
+List<String> _people(Series s, String? named, Set<String> roles) {
+  final names = splitCreators(named);
+  return names.isNotEmpty
+      ? names
+      : [
+          for (final c in s.creators)
+            if (c.role
+                .split(',')
+                .any((r) => roles.contains(r.trim().toLowerCase())))
+              ...splitCreators(c.name),
+        ];
+}
+
+/// Pages by name. "horror" and "Horror" are one, as first spelled.
+class _Tally {
+  final _pages = <String, (String name, int pages)>{};
+
+  void add(Iterable<String> names, int pages) {
+    final once = {
+      for (final n in names)
+        if (n.trim().isNotEmpty) n.trim().toLowerCase(): n.trim(),
+    };
+    for (final MapEntry(:key, value: name) in once.entries) {
+      final was = _pages[key];
+      _pages[key] = (was?.$1 ?? name, (was?.$2 ?? 0) + pages);
+    }
+  }
+
+  List<NameCount> get ranked => [
+        for (final (name, pages) in _pages.values.toList()
+          ..sort((a, b) => b.$2.compareTo(a.$2)))
+          NameCount(name: name, count: pages),
+      ];
+}

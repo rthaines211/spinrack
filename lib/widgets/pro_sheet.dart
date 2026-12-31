@@ -4,6 +4,7 @@ import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/app_theme.dart';
+import '../config/cloud_keys.dart';
 import '../config/flavor.dart';
 import '../config/platform.dart';
 import '../config/scheme.dart';
@@ -23,31 +24,57 @@ import 'look_theme.dart';
 /// (Gutter servers aside); Android has none yet.
 bool get _showsZoom => onDevicePanels;
 
-List<(IconData, String)> get _features => [
-  (Icons.download_for_offline_outlined, 'Offline downloads'),
-  // Android has no on-device panel model yet: panels need a Gutter server.
-  (Icons.center_focus_strong_outlined, onDevicePanels
-      ? 'Guided zoom: panels and spreads'
-      : 'Guided zoom: spreads, and panels on LCS'),
-  (Icons.menu_book_outlined, 'Page curl'),
-  (Icons.dns_outlined, 'More than one server'),
-  (Icons.insights_outlined, 'Reading stats'),
-  if (canLockSeries)
-    (Icons.lock_outline, 'Locked series and private reading'),
-  if (hasWidgets) (Icons.widgets_outlined, 'Home and Lock Screen widgets'),
+/// What Pro unlocks, in the order both looks and the App Store description
+/// (`fastlane/metadata/en-US/description.txt`) list it.
+enum ProFeature { zoom, downloads, locks, private, widgets, curl, servers, stats }
+
+/// One name per feature, in the app and on the App Store
+/// (`test/pro_names_test.dart` compares the two).
+String proFeatureName(ProFeature feature) => switch (feature) {
+  ProFeature.zoom => 'Guided zoom',
+  ProFeature.downloads => 'Offline downloads',
+  ProFeature.locks => 'Locked series',
+  ProFeature.private => 'Private reading',
+  ProFeature.widgets => 'Home Screen and Lock Screen widgets',
+  ProFeature.curl => 'Page curl',
+  ProFeature.servers => cloudTypes.isEmpty
+      ? 'More than one server'
+      : 'More than one server or cloud drive',
+  ProFeature.stats => 'Reading stats',
+};
+
+/// What Pro unlocks on this device.
+List<ProFeature> get proFeatures => [
+  for (final f in ProFeature.values)
+    if (switch (f) {
+      ProFeature.locks || ProFeature.private => canLockSeries,
+      ProFeature.widgets => hasWidgets,
+      _ => true,
+    })
+      f,
 ];
 
-/// What Pro unlocks, in the order its page lists them.
-enum ProFeature { zoom, locks, private, widgets, downloads, stats, curl, servers }
+IconData _icon(ProFeature feature) => switch (feature) {
+  ProFeature.zoom => Icons.center_focus_strong_outlined,
+  ProFeature.downloads => Icons.download_for_offline_outlined,
+  ProFeature.locks => Icons.lock_outline,
+  ProFeature.private => Icons.visibility_off_outlined,
+  ProFeature.widgets => Icons.widgets_outlined,
+  ProFeature.curl => Icons.menu_book_outlined,
+  ProFeature.servers => Icons.dns_outlined,
+  ProFeature.stats => Icons.insights_outlined,
+};
 
 /// "Pro" beside what a tap would sell, so that the Pro page is no surprise.
 /// Nothing once Pro is unlocked.
 class ProTag extends ConsumerWidget {
-  const ProTag({super.key});
+  /// Longer where only one of the choices is Pro ("Curl is Pro").
+  final String text;
+  const ProTag({super.key, this.text = 'Pro'});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
-      ref.watch(proProvider) ? const SizedBox.shrink() : const LookTag('Pro');
+      ref.watch(proProvider) ? const SizedBox.shrink() : LookTag(text);
 }
 
 /// True when Pro is unlocked; otherwise opens the paywall and returns false.
@@ -251,11 +278,15 @@ class _ProSheetState extends ConsumerState<ProSheet> {
               GuidedZoomPreview(accent: accent),
             ],
             const SizedBox(height: 16),
-            for (final (icon, label) in _features)
+            for (final f in proFeatures)
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                leading: Icon(icon, color: accent),
-                title: Text(label),
+                leading: Icon(_icon(f), color: accent),
+                // Android has no on-device panel model yet: panels need a
+                // Gutter server.
+                title: Text(f == ProFeature.zoom
+                    ? '${proFeatureName(f)}: ${onDevicePanels ? 'panels and spreads' : 'spreads, and panels on LCS'}'
+                    : proFeatureName(f)),
               ),
             const SizedBox(height: 8),
             Text(ref.watch(proWaitingProvider)

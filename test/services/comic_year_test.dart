@@ -1,5 +1,6 @@
 import 'package:comic_reader_app/models/reading_session.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/models/stats_summary.dart';
 import 'package:comic_reader_app/services/comic_year.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -74,6 +75,45 @@ void main() {
     expect([for (final s in y.topSeries) (s.name, s.pages)],
         [('Series t', 9), ('Series s', 5)]);
     expect(y.pages, 64);
+  });
+
+  test('who and what: by pages, a name once however it is spelled', () {
+    Series series(String id, Map<String, Object?> more) =>
+        Series.fromJson({'id': id, 'name': id, 'cover_url': '', ...more});
+    final y = comicYear(
+        2026,
+        [
+          _s(DateTime(2026, 2), series: 'a', pages: 30),
+          _s(DateTime(2026, 2), series: 'b', pages: 20),
+          _s(DateTime(2026, 2), series: 'c', pages: 25),
+          _s(DateTime(2026, 2), series: 'gone', pages: 900),
+        ],
+        finished: const {},
+        library: {
+          'a': series('a', {
+            'genres': ['Horror', 'Crime'],
+            'publisher': 'Harvey',
+            'writer': 'Ann Lee [12], Bo Ray',
+          }),
+          'b': series('b', {
+            'genres': ['horror ', 'Horror'],
+            'publisher': 'Quality',
+            'writer': 'Bo Ray',
+            // The files name the writer: not everybody the series ever had.
+            'creators': [
+              {'id': 1, 'name': 'Someone Else', 'role': 'writer'},
+              {'id': 2, 'name': 'Cy Dow', 'role': 'penciler, inker'},
+            ],
+          }),
+          'c': series('c', {'publisher': 'quality', 'penciller': 'Cy Dow'}),
+          'unread': series('unread', {'publisher': 'Never'}),
+        })!;
+    List<(String, int)> all(List<NameCount> n) =>
+        [for (final x in n) (x.name, x.count)];
+    expect(all(y.genres), [('Horror', 50), ('Crime', 30)]);
+    expect(all(y.publishers), [('Quality', 45), ('Harvey', 30)]);
+    expect(all(y.writers), [('Bo Ray', 50), ('Ann Lee', 30)]);
+    expect(all(y.artists), [('Cy Dow', 45)]);
   });
 
   test('January opens on the year that just ended', () {

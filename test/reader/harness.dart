@@ -45,6 +45,9 @@ class _PigeonCodec extends StandardMessageCodec {
 class _AlwaysOnline extends ConnectivityNotifier {
   @override
   bool build() => true;
+
+  @override // its timers have no dispose here
+  void reportOutcome(bool reachedServer) {}
 }
 
 /// One-time per-file env setup: allow real HTTP to localhost, back
@@ -215,6 +218,8 @@ Future<ReaderHarness> pumpReader(
   Map<String, Object> extraPrefs = const {},
   bool overRoute = false,
   bool private = false,
+  // The client of the active source, as in the app, not one that never changes.
+  bool sourceClient = false,
 }) async {
   // The first-run tap-zone hint is covered by its own widget test; mark it
   // already-shown here so it never overlays the reader in these tests. The
@@ -243,8 +248,9 @@ Future<ReaderHarness> pumpReader(
   await tester.pumpWidget(ProviderScope(
     overrides: [
       sharedPrefsProvider.overrideWithValue(prefs),
-      apiClientProvider.overrideWithValue(
-          ApiClient(baseUrl: server.url, deviceId: 'test-device')),
+      if (!sourceClient)
+        apiClientProvider.overrideWithValue(
+            ApiClient(baseUrl: server.url, deviceId: 'test-device')),
       mirrorDbProvider.overrideWithValue(db),
       syncQueueProvider.overrideWithValue(queue),
       connectivityProvider.overrideWith(_AlwaysOnline.new),

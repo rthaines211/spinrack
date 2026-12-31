@@ -104,6 +104,11 @@ void main() {
       expect(y.pages, 111);
       expect(y.finished, 1);
       expect(names(y), ['Bone', 'Monstress']);
+      // Nor who made it, or the genre only it has. Image has another series.
+      expect([for (final w in y.writers) w.name], ['Jeff Smith', 'Marjorie Liu']);
+      expect([for (final g in y.genres) g.name], ['Fantasy', 'Horror']);
+      expect([for (final p in y.publishers) (p.name, p.count)],
+          [('Cartoon Books', 100), ('Image', 10)]);
     }
   });
 
