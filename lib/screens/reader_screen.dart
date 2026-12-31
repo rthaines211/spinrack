@@ -2802,7 +2802,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       }
     }
     await ref.read(readerProvider(_readerKey).notifier).saveProgressNow();
-    if (!mounted) return;
+    // A second Esc while the first one saves must not close the page under it.
+    if (!mounted || ModalRoute.of(context)?.isCurrent == false) return;
     // No series around it means no end page: leaving from the last page is
     // the only sign it's finished, so it counts and asks here.
     final state = ref.read(readerProvider(_readerKey)).value;
@@ -4101,8 +4102,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       if (e is KeyDownEvent) _onEscape();
       return KeyEventResult.handled;
     }
-    // The jump field is typing, the Aa menu is open: the keys are theirs.
-    if (_jumpEditing.value || _quickSettingsOpen) return KeyEventResult.ignored;
+    // The jump field is typing, the Aa menu or the one-hand menu is open: the
+    // keys are theirs.
+    if (_jumpEditing.value || _quickSettingsOpen || _oneHandAt != null) {
+      return KeyEventResult.ignored;
+    }
     final settings = ref.read(settingsProvider).value ?? const ReaderSettings();
     if (!isMac) {
       if (_oneHandAt != null) return KeyEventResult.ignored;
