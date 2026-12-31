@@ -1,3 +1,4 @@
+import '../../config/platform.dart';
 import '../../config/sort_title.dart';
 import '../../models/comic_info.dart';
 import '../../models/creator.dart';
@@ -109,6 +110,11 @@ List<Series> applyLibraryFilter(List<MirrorSeries> all, LibraryFilter f,
     return c != 0 ? c : a.series.id.compareTo(b.series.id);
   }
 
+  // LCS lists series that tie from A to Z whichever way the sort goes, and the
+  // ones with nothing to sort by last. SpinRack turns both around.
+  final tieDir = isMac ? 1 : dir;
+  int? missingLast(bool a, bool b) => !isMac || a == b ? null : (a ? 1 : -1);
+
   filtered.sort((a, b) {
     int c;
     switch (f.sort) {
@@ -131,20 +137,25 @@ List<Series> applyLibraryFilter(List<MirrorSeries> all, LibraryFilter f,
           c = la.compareTo(lb);
         }
       case 'publisher':
+        final last = missingLast((a.series.publisher ?? '').isEmpty,
+            (b.series.publisher ?? '').isEmpty);
+        if (last != null) return last;
         c = (a.series.publisher ?? '')
             .toLowerCase()
             .compareTo((b.series.publisher ?? '').toLowerCase());
       case 'year':
+        final last = missingLast(
+            (a.series.year ?? 0) == 0, (b.series.year ?? 0) == 0);
+        if (last != null) return last;
         c = (a.series.year ?? 0).compareTo(b.series.year ?? 0);
       case 'issue_count':
         c = a.series.issueCount.compareTo(b.series.issueCount);
       case 'progress':
         c = a.series.progress.compareTo(b.series.progress);
       default:
-        c = byName(a, b);
+        return byName(a, b) * dir;
     }
-    if (c == 0) c = byName(a, b);
-    return c * dir;
+    return c == 0 ? byName(a, b) * tieDir : c * dir;
   });
 
   return filtered.map((m) => m.series).toList();

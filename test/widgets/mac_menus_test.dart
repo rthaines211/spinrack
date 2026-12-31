@@ -55,6 +55,7 @@ MacMenuActions _actions({Set<NavDestination> hidden = const {}}) =>
       report: () => _opened.add('report'),
       getSpinRack: () => _opened.add('spinrack'),
       go: _went.add,
+      view: _opened.add,
       hidden: hidden,
     );
 
@@ -169,7 +170,12 @@ void main() {
     final go = macMenus(_actions()).firstWhere((m) => m.label == 'Go');
     expect(
         _all([go]).skip(1).where((i) => i is! PlatformMenuItemGroup).map((i) => i.label),
-        ['Back', 'Forward', 'Server', 'Inbox', 'Series']);
+        [
+          'Back', 'Forward', 'Server', 'Inbox', 'Series', //
+          'In Progress', 'Unread', 'Read'
+        ]);
+    _item('Read').onSelected!();
+    expect(_opened, contains('completed'));
   });
 
   test('go items for hidden destinations are left out', () {

@@ -12,6 +12,21 @@ Future<void> markIssues(BuildContext context, List<SeriesIssue> issues,
         ScaffoldMessenger.maybeOf(context), issues,
         read: read);
 
+/// A line at the foot of the window for a few seconds, with Undo when there is
+/// one.
+void sayDone(ScaffoldMessengerState? messenger, String text,
+        {VoidCallback? undo}) =>
+    messenger
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(text),
+        persist: false,
+        duration: Duration(seconds: undo == null ? 4 : 10),
+        action: undo == null
+            ? null
+            : SnackBarAction(label: 'Undo', onPressed: undo),
+      ));
+
 /// Marks [issues] read or unread and offers Undo, which puts each one back on
 /// the page it was on, with the day it was read. [name] is a whole series'.
 ///
@@ -28,16 +43,8 @@ Future<void> markWithUndo(ProviderContainer container,
   ];
   if (changed.isEmpty) return;
 
-  void say(String text, {VoidCallback? undo}) => messenger
-    ?..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(
-      content: Text(text),
-      persist: false,
-      duration: Duration(seconds: undo == null ? 4 : 10),
-      action: undo == null
-          ? null
-          : SnackBarAction(label: 'Undo', onPressed: undo),
-    ));
+  void say(String text, {VoidCallback? undo}) =>
+      sayDone(messenger, text, undo: undo);
 
   try {
     final db = container.read(mirrorDbProvider);
@@ -74,10 +81,12 @@ Future<void> markWithUndo(ProviderContainer container,
         await writePlaces(container.read, save: places, clear: unread);
         await pushPlaces(container.read, save: places, clear: unread);
       } catch (e) {
-        say("Couldn't undo: $e");
+        debugPrint('undo mark: $e');
+        say("Couldn't undo that. Try again.");
       }
     });
   } catch (e) {
-    say("Couldn't update: $e");
+    debugPrint('mark: $e');
+    say("Couldn't mark ${name ?? 'them'} ${read ? 'read' : 'unread'}. Try again.");
   }
 }

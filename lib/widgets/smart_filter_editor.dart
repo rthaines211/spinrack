@@ -14,6 +14,9 @@ import 'look_setup.dart';
 
 class SmartFilterEditor extends ConsumerStatefulWidget {
   final SmartFilter? existing;
+
+  /// What a new one starts with.
+  final SmartFilter? draft;
   final Color accent;
 
   /// On a card of its own (the Mac), not a bottom sheet: no grabber.
@@ -22,6 +25,7 @@ class SmartFilterEditor extends ConsumerStatefulWidget {
   const SmartFilterEditor(
       {super.key,
       this.existing,
+      this.draft,
       this.accent = AppTheme.accent,
       this.panel = false});
 
@@ -118,9 +122,9 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
   void initState() {
     super.initState();
     _nameController =
-        TextEditingController(text: widget.existing?.name ?? '');
-    if (widget.existing != null) {
-      for (final c in widget.existing!.conditions) {
+        TextEditingController(text: (widget.existing ?? widget.draft)?.name ?? '');
+    if (widget.existing ?? widget.draft case final start?) {
+      for (final c in start.conditions) {
         _conditions.add(_ConditionRow(
           field: c.field,
           op: c.op,
@@ -205,11 +209,12 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
 
     final notifier = ref.read(smartFilterNotifierProvider.notifier);
     _saving = true;
+    int? made;
     try {
       if (_isEdit) {
         await notifier.update(widget.existing!.id, filter);
       } else {
-        await notifier.create(filter);
+        made = await notifier.create(filter);
       }
     } catch (_) {
       if (!_mac) rethrow;
@@ -219,7 +224,8 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
       _saving = false;
     }
 
-    if (mounted) Navigator.pop(context);
+    // The Mac opens what it just made.
+    if (mounted) Navigator.pop(context, widget.panel ? made : null);
   }
 
   /// Look D's: each condition reads as a line of words.
