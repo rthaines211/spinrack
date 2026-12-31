@@ -45,28 +45,33 @@ Future<bool> _openImported(
   }
   openSeriesIssue(navigator.context, detail, issue,
           page: issue.status == 'completed' ? 0 : null)
+      .then((_) => _atFirstPage(navigator))
       .then((_) => onClosed?.call())
       .ignore();
   return true;
 }
 
+/// Waits until nothing is open over the first page. A reader's own future isn't
+/// enough: Next issue puts another reader in its place, which ends it too.
+Future<void> _atFirstPage(NavigatorState navigator) async {
+  while (navigator.mounted && navigator.canPop()) {
+    Route<dynamic>? top;
+    navigator.popUntil((r) {
+      top = r;
+      return true; // only looks
+    });
+    await top!.popped;
+  }
+}
+
 /// Imports the comics opened with the app from Files, Mail or a share sheet.
-/// One comic opens, also when it was here before; otherwise it says what
-/// happened, as the import button does. Someone reading from a server gets a
-/// way back to it.
-Future<void> importOpened(
-    ProviderContainer container, NavigatorState navigator) async {
+/// One comic opens, also when it was here before, and [onClosed] is called once
+/// the reading is over; otherwise it says what happened, as the import button
+/// does, with [back] for someone who was on a server.
+Future<void> importOpened(ProviderContainer container, NavigatorState navigator,
+    {SnackBarAction? back, VoidCallback? onClosed}) async {
   final messenger = ScaffoldMessenger.of(navigator.context);
   final look = container.read(newLookProvider);
-  final before = container.read(activeSourceProvider);
-  final fromServer =
-      before.type != SourceType.local && before.baseUrl.isNotEmpty;
-  final back = fromServer
-      ? SnackBarAction(
-          label: 'Back to server',
-          onPressed: () =>
-              container.read(activeSourceIdProvider.notifier).select(before.id))
-      : null;
   final ImportReport? report;
   try {
     report = await container
@@ -84,14 +89,8 @@ Future<void> importOpened(
   if (only != null &&
       (only.problem == null ||
           only.problem == importProblem(LocalImportError.alreadyImported)) &&
-      await _openImported(container, navigator, only.fileName, onClosed: () {
-        if (back == null || !messenger.mounted) return;
-        messenger.showSnackBar(SnackBar(
-            duration: const Duration(seconds: 8),
-            content: const Text('That comic is on this device, apart from '
-                'your server.'),
-            action: back));
-      })) {
+      await _openImported(container, navigator, only.fileName,
+          onClosed: onClosed)) {
     return;
   }
   showImportReport(

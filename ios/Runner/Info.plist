@@ -165,6 +165,8 @@
 	<string>SpinRack uses Face ID to show the series you locked.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>SpinRack connects to comic servers on your local network.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>SpinRack adds a picture to Photos when you share one and choose Save Image.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

@@ -27,7 +27,7 @@ const _book = FreeBook(
   year: 1947,
   publisher: 'Prize',
   blurb: "Simon and Kirby's first romance comic",
-  download: 'https://getgutter.app/free/young-romance-1.cbz',
+  download: 'https://getspinrack.app/free/young-romance-1.cbz',
   credits: [
     Creator(role: 'scan', name: 'Rangerhouse'),
     Creator(role: 'edits', name: 'Yoc'),
