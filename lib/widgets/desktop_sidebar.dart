@@ -191,7 +191,7 @@ List<({IconData icon, String label, VoidCallback open})> _foot(
     [
       (
         icon: Icons.qr_code_2_rounded,
-        label: 'Connect iPad',
+        label: 'Connect iPad or iPhone',
         open: () => showScanCode(context)
       ),
       (

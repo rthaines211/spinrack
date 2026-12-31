@@ -810,6 +810,11 @@ void main() {
         await t.tap(find.text(button));
         await t.pumpAndSettle();
         expect(find.text("You're ready"), findsOneWidget);
+        expect(find.text("macOS didn't let LCS start when you log in"),
+            findsOneWidget);
+        await t.ensureVisible(find.text('Open Login Items'));
+        await t.tap(find.text('Open Login Items'));
+        expect(macOf(c).calls.last, 'settings login');
         expect(t.takeException(), isNull);
       });
     }

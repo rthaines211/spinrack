@@ -22,7 +22,7 @@ final class ServerSupervisor {
     enum State: String { case stopped, starting, running, scanning, offline }
 
     /// Why comics can't be served.
-    enum Problem: String { case offline, port, crash, password, other }
+    enum Problem: String { case offline, port, crash, password, missing, other }
 
     private(set) var state = State.stopped
     /// nil when all is well, when the user stopped the server or has no folders yet.
@@ -845,6 +845,10 @@ final class ServerSupervisor {
         return false
     }
 
+    /// Without its server's program LCS can't start one, make a backup or restore one.
+    nonisolated static let partMissing = "A part of LCS is missing. Quit LCS and open it again. If that "
+        + "doesn’t help, download LCS again: your library, settings and comics stay."
+
     private func settingChanged() {
         if wantRunning { restart() } else { changed() }
     }
@@ -889,8 +893,10 @@ final class ServerSupervisor {
         guard oldHelpersGone() else { return }
         let p = port
         guard Ports.free(p) else { return portTaken(p) }
-        guard let exe = helperURL else {
-            state = .stopped; detail = "A part of LCS is missing. Download LCS again."; problem = .other; return
+        guard let exe = helperURL, FileManager.default.fileExists(atPath: exe.path) else {
+            state = .stopped; detail = Self.partMissing; problem = .missing
+            note("not starting: \(Self.helperName) isn't in the app")
+            return
         }
         if password == nil {
             // Only a missing item gets a new password: replacing one we merely couldn't
@@ -934,6 +940,8 @@ final class ServerSupervisor {
             try? "\(pr.processIdentifier)\n".write(to: pidURL, atomically: true, encoding: .utf8)
             unanswered = 0; hasAnswered = false
             activePort = p
+            ReadingServer(defaults: defaults, keychainService: keychainService,
+                          dir: support.appendingPathComponent("claude")).follow(port: p, password: password ?? "")
             startedAt = Date()
             networks = Self.lanNetworks(port: p)
             scanned = 0; total = 0; tuckedAnnuals = nil

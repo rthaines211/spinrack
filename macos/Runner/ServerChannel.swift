@@ -168,12 +168,13 @@ final class ServerChannel {
         case "setReadingServer":
             let ok = ReadingServer.standard.save(url: args["url"] as? String ?? "",
                                                  password: args["password"] as? String ?? "",
-                                                 issuesRead: args["issuesRead"] as? Int ?? 0)
-            result(ok ? nil : FlutterError(code: "keychain", message: "could not save the reading server", details: nil))
+                                                 issuesRead: args["issuesRead"] as? Int ?? 0,
+                                                 own: args["own"] as? Bool ?? false)
+            result(ok ? nil : FlutterError(code: "keychain", message: "could not save the comic server", details: nil))
         case "removeReadingServer":
             result(ReadingServer.standard.remove()
                 ? nil
-                : FlutterError(code: "keychain", message: "could not remove the reading server", details: nil))
+                : FlutterError(code: "keychain", message: "could not remove the comic server", details: nil))
         case "setQueuesAllowed":
             result(ReadingServer.standard.setQueuesAllowed(args["on"] as? Bool ?? false)
                 ? nil
@@ -184,6 +185,11 @@ final class ServerChannel {
                 : FlutterError(code: "switch", message: "could not change the matches switch", details: nil))
         case "connectClaude": connectClaude(result)
         case "checkForUpdates": Updater.shared.check(); result(nil)
+        case "updates": result(Updater.shared.settings)
+        case "setUpdatesAutomatic": Updater.shared.setAutomatic(args["on"] as? Bool ?? true); result(nil)
+        case "share":
+            share(args["url"] as? String ?? "", from: args["rect"] as? [Double] ?? [])
+            result(nil)
         case "closeWindow": NSApp.mainWindow?.performClose(nil); result(nil)
         case "quit":
             result(nil)
@@ -219,7 +225,9 @@ final class ServerChannel {
         do {
             let file = try ClaudeExtension.write(app: app, version: version, to: ReadingServer.standard.dir)
             try ClaudeExtension.open(file) { error in
-                if let error { fail("extension", error.localizedDescription) } else { result(nil) }
+                if let error { return fail("extension", error.localizedDescription) }
+                ReadingServer.standard.connected(app: app)
+                result(nil)
             }
         } catch ClaudeExtension.Failure.noClaude {
             fail("noClaude", "Claude isn't installed.")
@@ -338,6 +346,7 @@ final class ServerChannel {
 
     /// The view that catches folders dropped on `view`; Dart's `FolderDrop` hears of them.
     func catchDrops(over view: NSView) {
+        page = view
         let drop = FolderDrop(frame: view.bounds)
         drop.takes = { [weak self] in self?.takesDrops ?? false }
         drop.dragging = { [weak self] in self?.channel.invokeMethod("dragging", arguments: $0) }
@@ -349,6 +358,24 @@ final class ServerChannel {
             }
         }
         view.addSubview(drop)
+    }
+
+    /// Flutter's view.
+    private weak var page: NSView?
+
+    /// The Mac's share menu with a web address in it, under the button that `rect` (left,
+    /// top, width, height, from the page's top left) is the place of.
+    private func share(_ address: String, from rect: [Double]) {
+        guard let page, let url = URL(string: address), url.scheme == "https" else { return }
+        NSSharingServicePicker(items: [url])
+            .show(relativeTo: Self.place(rect, in: page.bounds, flipped: page.isFlipped), of: page,
+                  preferredEdge: page.isFlipped ? .maxY : .minY)
+    }
+
+    /// Dart counts from the top, a view that isn't flipped from the bottom.
+    nonisolated static func place(_ r: [Double], in bounds: NSRect, flipped: Bool) -> NSRect {
+        guard r.count == 4 else { return NSRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1) }
+        return NSRect(x: r[0], y: flipped ? r[1] : bounds.height - r[1] - r[3], width: r[2], height: r[3])
     }
 
     /// Finder's Network window, which lists NASes and other computers. It is an app of its own

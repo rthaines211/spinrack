@@ -144,6 +144,14 @@ class _GetSpinRackState extends ConsumerState<GetSpinRack> {
               ShopButton('Copy Link',
                   onPressed: () => Clipboard.setData(
                       const ClipboardData(text: spinRackStoreUrl))),
+              // The Mac's own menu: Messages, AirDrop, Mail, Notes.
+              Builder(
+                builder: (button) => ShopButton('Share…', onPressed: () {
+                  final box = button.findRenderObject()! as RenderBox;
+                  ref.read(macServerClientProvider).share(spinRackStoreUrl,
+                      box.localToGlobal(Offset.zero) & box.size);
+                }),
+              ),
             ]),
           ]),
         ),

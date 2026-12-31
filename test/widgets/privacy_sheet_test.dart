@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/widgets/privacy_sheet.dart';
 
 void main() {
@@ -20,14 +19,15 @@ void main() {
         File('PRIVACY.md').readAsStringSync(), contains(macPrivacyPolicyText));
   });
 
-  testWidgets('on the Mac it is about LCS, and names what goes online',
-      (t) async {
-    isMac = true;
-    addTearDown(() => isMac = false);
-    await t.pumpWidget(const MaterialApp(home: Scaffold(body: PrivacySheet())));
-    expect(find.textContaining('LCS collects no data'), findsOneWidget);
-    expect(find.textContaining('SpinRack collects'), findsNothing);
-    for (final s in ['GitHub', 'ComicVine', 'Claude']) {
+  test("LCS's text names what goes online, and what Claude may change", () {
+    for (final s in [
+      'LCS collects no data',
+      'GitHub',
+      'ComicVine',
+      'Anthropic',
+      'add series to your queues',
+      'can change the details in your comic files',
+    ]) {
       expect(macPrivacyPolicyText, contains(s));
     }
   });

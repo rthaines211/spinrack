@@ -372,7 +372,7 @@ void main() {
       final p = serverProblems(
           _status(
               state: 'stopped',
-              detail: 'Helper missing from the app bundle.',
+              detail: 'Could not start: no room.',
               problem: 'other',
               folders: const [_on, _off]),
           0);

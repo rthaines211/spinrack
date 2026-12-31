@@ -590,13 +590,33 @@ final class ServerSupervisorTests: XCTestCase {
         try await until("tried again") { count() > 5 }
     }
 
-    func testProblemOtherForAnyOtherFailedStart() throws {
+    func testProblemMissingWithoutTheHelper() throws {
         let s = ServerSupervisor(support: tmp.appendingPathComponent("support"), defaults: defaults,
                                  helperURL: nil, keychainService: service)
         sup = s
         try s.addFolder(try folder("comics"))
         s.boot()
-        XCTAssertEqual(problem(s), "other")
+        XCTAssertEqual(problem(s), "missing")
+        XCTAssertEqual(s.status()["detail"] as? String, ServerSupervisor.partMissing)
+    }
+
+    /// Claude reads from this Mac's own server: a new port or password goes to it too.
+    func testClaudesCopyFollowsThePortAndThePassword() throws {
+        let s = make()
+        let claude = ReadingServer(defaults: defaults, keychainService: service,
+                                   dir: tmp.appendingPathComponent("support/claude"))
+        defer { Keychain.setPassword(nil, service: service, account: Keychain.readingAccount) }
+        XCTAssertTrue(claude.save(url: "http://127.0.0.1:1", password: "old", issuesRead: 3, own: true))
+        XCTAssertTrue(claude.setQueuesAllowed(true))
+        try s.addFolder(try folder("comics"))
+        XCTAssertTrue(s.setPassword("new words"))
+        s.boot()
+        XCTAssertNotNil(s.helperPID)
+        let port = try XCTUnwrap(s.status()["activePort"] as? Int)
+        XCTAssertEqual(claude.environment()["LCS_READING_URL"], "http://127.0.0.1:\(port)")
+        XCTAssertEqual(claude.environment()["LCS_READING_PASSWORD"], "new words")
+        XCTAssertEqual(claude.status()["queuesAllowed"] as? Bool, true)
+        XCTAssertEqual(claude.status()["issuesRead"] as? Int, 3)
     }
 
     func testProblemNilWithoutFolders() {

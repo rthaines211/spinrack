@@ -12,6 +12,7 @@ import '../providers/mac_library_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/smart_filter_provider.dart';
+import '../screens/mac_settings_screen.dart' show SettingsSection;
 import '../services/quick_open.dart';
 import 'mac_actions.dart';
 import 'shop_dialog.dart';
@@ -44,6 +45,9 @@ Future<void> openQuick(BuildContext context, WidgetRef ref) async {
       switch (to.id) {
         case 'settings':
           openMacSettings(context);
+        case final tab when tab.startsWith('settings/'):
+          openMacSettings(context,
+              section: SettingsSection.values.byName(tab.substring(9)));
         case 'server':
           ref.read(navigationProvider.notifier).go(NavDestination.server);
         case 'inbox':
@@ -98,6 +102,8 @@ class _QuickOpenState extends ConsumerState<_QuickOpen> {
         const QuickPlace(QuickKind.page, 'unread', 'Unread'),
         const QuickPlace(QuickKind.page, 'completed', 'Read'),
         const QuickPlace(QuickKind.page, 'settings', 'Settings'),
+        for (final s in SettingsSection.values)
+          QuickPlace(QuickKind.page, 'settings/${s.name}', '${s.title} Settings'),
       ];
 
   void _go(QuickPlace? to) {

@@ -107,7 +107,7 @@ import '../providers/shifted_pairs_provider.dart';
 import '../providers/mac_library_provider.dart' show iPadLineProvider;
 import '../providers/mac_server_provider.dart';
 import '../widgets/connect_device.dart' show showScanCode;
-import '../widgets/mac_help.dart' show openGetSpinRack;
+import '../widgets/mac_help.dart' show mentionSpinRack, openGetSpinRack;
 import '../widgets/shop_parts.dart' show ShopMenuItem, menuKeys, showShopMenu;
 import '../services/remote_session.dart';
 import '../widgets/page_ahead.dart' show pageCleanupOf;
@@ -2901,7 +2901,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final settings = ref.read(settingsProvider).value;
     final zoomOn = (settings?.zoomMode ?? 'off') != 'off';
     final curlOn = settings?.pageAnimation == 'curl';
+    final container = ProviderScope.containerOf(context, listen: false);
     nav.pop();
+    if (isMac) return mentionSpinRack(nav, container);
     if (_ratingAsked || _endOffer != null) return; // one ask for each issue
     final String reason;
     final trial = isStore && !pro

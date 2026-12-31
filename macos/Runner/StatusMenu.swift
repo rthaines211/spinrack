@@ -49,6 +49,7 @@ final class StatusMenu: NSObject {
         case "port": return "LCS: the port is in use by another app"
         case "password": return "LCS: the keychain won't give the server's password"
         case "crash": return "LCS: the server stopped unexpectedly"
+        case "missing": return "LCS: a part of LCS is missing"
         default: return "LCS: the server can't start"
         }
     }

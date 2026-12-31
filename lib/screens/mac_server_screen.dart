@@ -425,7 +425,7 @@ class _Connect extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const ShopHeading('Read on your iPad'),
+          const ShopHeading('Read on your iPad or iPhone'),
           const SizedBox(height: 8),
           ConnectDevice(status: status, problemsAbove: true),
         ],

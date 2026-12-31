@@ -59,8 +59,8 @@ class _MacHiddenState extends ConsumerState<MacHidden> {
             : list.isEmpty && !hidden.isLoading
                 ? 'Nothing is hidden. To hide a series, right-click its cover '
                     'and choose Hide Series.'
-                : 'They are left out here and on your iPad. Their files stay '
-                    'where they are.');
+                : 'They are left out here and on your iPad and iPhone. Their '
+                    'files stay where they are.');
     return Padding(
       padding: const EdgeInsets.all(22),
       child: Column(

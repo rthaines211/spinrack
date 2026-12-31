@@ -36,7 +36,7 @@ Not designed yet. Each needs a short design before anyone builds it.
 | # | Where | Item | Notes |
 |---|---|---|---|
 | 10 | LCS app | A more modern look | Ready to start: the Settings screen is merged |
-| 21 | LCS app | A clearer name for "Reading server" in Settings | It confused Ryan while setting it up: LCS is a server too. It means the server the iPad reads from, where the reading history is |
+| 21 | LCS app | Done: it is "Comic server" now. A clearer name for "Reading server" in Settings | It confused Ryan while setting it up: LCS is a server too. It means the server the iPad reads from, where the reading history is |
 
 ## On GitHub
 

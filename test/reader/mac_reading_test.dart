@@ -3,6 +3,7 @@ import 'dart:ui' show AppExitResponse;
 
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/providers/connected_devices_provider.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/widgets/end_card.dart';
 import 'package:comic_reader_app/widgets/page_reader.dart';
@@ -16,6 +17,11 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'fake_comic_server.dart';
 import 'harness.dart';
+
+class _NoDevices extends ConnectedDevicesNotifier {
+  @override
+  Future<void> refresh() async => state = const [];
+}
 
 /// Reading in the LCS window: the mouse wheel, a resized window, a page that
 /// didn't load, the clock while hidden, quitting, and keys on the end page.
@@ -441,6 +447,32 @@ void main() {
       await disposeReader(tester);
       expect(sessions(), hasLength(1));
     });
+  });
+
+  testWidgets('leaving the third finished comic tells of SpinRack',
+      (tester) async {
+    await pumpReader(tester,
+        server: server,
+        tempDir: env,
+        initialPage: 4,
+        seriesIssues: issues,
+        currentIssueIndex: 0,
+        overRoute: true,
+        extraPrefs: {'review_finished_count': 2},
+        extraOverrides: [
+          connectedDevicesProvider.overrideWith(_NoDevices.new),
+        ]);
+    await settlePage(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle(tester);
+    expect(find.byType(EndCard), findsOneWidget);
+    tester.widget<EndCard>(find.byType(EndCard)).onBackToSeries();
+    for (var i = 0; i < 4; i++) {
+      await settle(tester);
+    }
+    expect(find.byType(ReaderScreen), findsNothing);
+    expect(find.textContaining("You've finished three comics"), findsOneWidget);
+    await disposeReader(tester);
   });
 
   group('keys on the end page', () {
