@@ -14,12 +14,18 @@ import 'package:comic_reader_app/services/pro_store.dart';
 class FakeProStore implements ProStore {
   final controller = StreamController<List<PurchaseDetails>>.broadcast();
   final completed = <PurchaseDetails>[];
-  int restores = 0, buys = 0;
+  int restores = 0, buys = 0, syncs = 0;
+
+  /// What the Apple Account owns now, for a refund.
+  bool ownsPro = false;
+
+  /// No connection: no price.
+  bool offline = false;
 
   @override
   Stream<List<PurchaseDetails>> get purchases => controller.stream;
   @override
-  Future<ProductDetails?> product() async => ProductDetails(
+  Future<ProductDetails?> product() async => offline ? null : ProductDetails(
       id: proProductId, title: 'Gutter Pro', description: 'Pro',
       price: r'$12.99', rawPrice: 12.99, currencyCode: 'USD');
   @override
@@ -27,14 +33,19 @@ class FakeProStore implements ProStore {
   @override
   Future<void> restore() async => restores++;
   @override
+  Future<void> sync() async => syncs++;
+  @override
+  Future<bool> owned() async => ownsPro;
+  @override
   Future<void> complete(PurchaseDetails p) async => completed.add(p);
 }
 
-PurchaseDetails purchase(PurchaseStatus status, {bool pending = false}) =>
+PurchaseDetails purchase(PurchaseStatus status,
+        {bool pending = false, String json = ''}) =>
     PurchaseDetails(
       productID: proProductId,
       verificationData: PurchaseVerificationData(
-          localVerificationData: '', serverVerificationData: '', source: 'app_store'),
+          localVerificationData: json, serverVerificationData: '', source: 'app_store'),
       transactionDate: null,
       status: status,
     )..pendingCompletePurchase = pending;
@@ -76,7 +87,6 @@ void main() {
       final (c, store) = await container();
       c.read(proProvider);
       await c.read(proProvider.notifier).restore();
-      expect(store.restores, 1);
       store.controller.add([purchase(PurchaseStatus.restored)]);
       await pumpEventQueue();
       expect(c.read(proProvider), isTrue);
@@ -96,11 +106,59 @@ void main() {
       expect(c.read(proProvider), isTrue);
     });
 
-    test('iOS: no restore at launch (StoreKit re-delivers on its own)', () async {
+    test('a second device, or a reinstall: owned Pro is looked for at launch, quietly',
+        () async {
       final (c, store) = await container();
       c.read(proProvider);
       await pumpEventQueue();
+      expect(store.restores, 1);
+      expect(store.syncs, 0, reason: 'Apple would ask for a sign-in');
+    });
+
+    test('iOS: nothing to look for once Pro is unlocked', () async {
+      final (c, store) = await container({'pro_unlocked': true});
+      c.read(proProvider);
+      await pumpEventQueue();
       expect(store.restores, 0);
+    });
+
+    // What StoreKit 2 sends for a refund, and when family sharing ends.
+    const refunded = '{"productId":"$proProductId","revocationDate":1798675200000}';
+
+    test('a refund locks Pro again, and is remembered', () async {
+      final (c, store) = await container({'pro_unlocked': true});
+      expect(c.read(proProvider), isTrue);
+      store.controller.add(
+          [purchase(PurchaseStatus.purchased, pending: true, json: refunded)]);
+      await pumpEventQueue();
+      expect(c.read(proProvider), isFalse);
+      expect(c.read(sharedPrefsProvider).getBool('pro_unlocked'), isFalse);
+      expect(store.completed, hasLength(1));
+    });
+
+    test('a refund of one purchase keeps Pro when another still stands', () async {
+      final (c, store) = await container({'pro_unlocked': true});
+      c.read(proProvider);
+      store.ownsPro = true;
+      store.controller.add([purchase(PurchaseStatus.purchased, json: refunded)]);
+      await pumpEventQueue();
+      expect(c.read(proProvider), isTrue);
+    });
+
+    test('a normal purchase is not a refund', () {
+      expect(isRevoked(purchase(PurchaseStatus.purchased)), isFalse);
+      expect(
+          isRevoked(purchase(PurchaseStatus.purchased,
+              json: '{"productId":"$proProductId"}')),
+          isFalse);
+    });
+
+    test('no connection: buying says so instead of doing nothing', () async {
+      final (c, store) = await container();
+      store.offline = true;
+      await expectLater(c.read(proProvider.notifier).buy(),
+          throwsA(isA<StoreUnreachable>()));
+      expect(store.buys, 0);
     });
 
     test('Android: asks Play for owned purchases at launch, and acknowledges them', () async {

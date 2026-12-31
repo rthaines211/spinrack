@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 
 LogEvent _evt({
@@ -219,6 +220,42 @@ void main() {
       final text = await logger.exportAsText();
       expect(text, contains('"message":"one"'));
       expect(text, contains('"message":"two"'));
+    });
+  });
+
+  group('what a log may hold', () {
+    test('no key or login in an address', () {
+      expect(withoutSecrets('GET http://nas:5000/api/opds/abc-123/series/4?x=1'),
+          'GET http://nas:5000/api/opds/…/series/4?x=1');
+      expect(withoutSecrets('uri=https://a.b/c?apiKey=abc&page=2'),
+          'uri=https://a.b/c?apiKey=…&page=2');
+      expect(withoutSecrets('https://me:pw@a.b/c'), 'https://…@a.b/c');
+      const plain = 'http://a.b/comics/1/info?path=x@y';
+      expect(withoutSecrets(plain), plain);
+    });
+
+    test('neither in the message nor in what goes with it', () {
+      final log = AppLogger.forTest();
+      log.http(
+          level: LogLevel.info,
+          message: 'GET /api/opds/abc',
+          context: {'url': 'http://a/api/opds/abc', 'status': 200});
+      final e = log.snapshot().single;
+      expect(e.message, 'GET /api/opds/…');
+      expect(e.context, {'url': 'http://a/api/opds/…', 'status': 200});
+    });
+
+    test('an App Store build keeps no log file, nor an older one', () async {
+      final docs = Directory.systemTemp.createTempSync('log_home');
+      addTearDown(() => docs.deleteSync(recursive: true));
+      File('${docs.path}/logs/app.log').createSync(recursive: true);
+      expect((await logHome(docs))?.path, docs.path);
+      expect(File('${docs.path}/logs/app.log').existsSync(), isTrue);
+      isStore = true;
+      addTearDown(() => isStore = false);
+      expect(await logHome(docs), isNull);
+      expect(Directory('${docs.path}/logs').existsSync(), isFalse);
+      expect(await logHome(docs), isNull);
     });
   });
 }

@@ -215,8 +215,7 @@ final proStoreProvider = Provider<ProStore>((ref) => InAppPurchaseProStore());
 
 /// Whether Pro is unlocked. The personal build always is. The store build
 /// starts from the cached flag (so Pro works offline) and listens to
-/// StoreKit for purchases and restores.
-// ponytail: refunds aren't detected; add receipt checks if they matter.
+/// StoreKit for purchases, restores and refunds.
 class ProNotifier extends Notifier<bool> {
   @override
   bool build() {
@@ -225,21 +224,32 @@ class ProNotifier extends Notifier<bool> {
     final store = ref.read(proStoreProvider);
     final sub = store.purchases.listen(_onPurchases);
     ref.onDispose(sub.cancel);
-    // Play Billing doesn't re-deliver at launch the way StoreKit does: ask for
-    // owned purchases (no UI) so one finished while the app was closed unlocks,
-    // and an unacknowledged one is acknowledged before Play refunds it (3 days).
-    if (isAndroid) store.restore().catchError((_) {});
-    return ref.read(sharedPrefsProvider).getBool(_unlockedKey) ?? false;
+    final saved = ref.read(sharedPrefsProvider).getBool(_unlockedKey) ?? false;
+    // Ask for owned purchases (no UI). StoreKit re-delivers only unfinished
+    // ones, so Pro bought on another device, or before a reinstall, would stay
+    // locked here until Restore. Play re-delivers nothing: one finished while
+    // the app was closed unlocks, and an unacknowledged one is acknowledged
+    // before Play refunds it (3 days).
+    if (isAndroid || !saved) store.restore().catchError((_) {});
+    return saved;
   }
 
   Future<void> _onPurchases(List<PurchaseDetails> purchases) async {
     final store = ref.read(proStoreProvider);
     for (final p in purchases) {
-      if (p.productID == proProductId &&
-          (p.status == PurchaseStatus.purchased ||
-              p.status == PurchaseStatus.restored)) {
-        state = true;
-        await ref.read(sharedPrefsProvider).setBool(_unlockedKey, true);
+      if (p.productID == proProductId) {
+        final bought = p.status == PurchaseStatus.purchased ||
+            p.status == PurchaseStatus.restored;
+        if (bought && isRevoked(p)) {
+          // Another purchase can still stand: bought again after a refund, or
+          // shared by family. When StoreKit can't say, Pro stays.
+          if (!await store.owned().catchError((_) => true)) await _set(false);
+        } else if (bought) {
+          await _set(true);
+        }
+        ref
+            .read(proWaitingProvider.notifier)
+            .set(p.status == PurchaseStatus.pending);
       }
       // StoreKit re-delivers every uncompleted transaction on launch; on
       // Play, completing acknowledges. Play can't acknowledge a pending
@@ -250,17 +260,54 @@ class ProNotifier extends Notifier<bool> {
     }
   }
 
+  Future<void> _set(bool pro) async {
+    state = pro;
+    await ref.read(sharedPrefsProvider).setBool(_unlockedKey, pro);
+  }
+
   /// The Pro product (for its localized price), or null when the store
   /// can't be reached.
   Future<ProductDetails?> get product => ref.read(proStoreProvider).product();
 
+  /// Throws [StoreUnreachable] when the store can't be reached.
   Future<void> buy() async {
     final store = ref.read(proStoreProvider);
     final p = await store.product();
-    if (p != null) await store.buy(p);
+    if (p == null) throw const StoreUnreachable();
+    await store.buy(p);
   }
 
   Future<void> restore() => ref.read(proStoreProvider).restore();
+
+  /// Restore Purchases was tapped: what the device knows first, then the App
+  /// Store, which may ask for a sign-in. True when Pro is unlocked.
+  Future<bool> restoreFromStore() async {
+    final store = ref.read(proStoreProvider);
+    await store.restore();
+    // The unlock comes on the purchase stream, not from the call.
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (state) return true;
+    await store.sync();
+    await store.restore();
+    await Future<void>.delayed(const Duration(seconds: 2));
+    return state;
+  }
 }
+
+class StoreUnreachable implements Exception {
+  const StoreUnreachable();
+}
+
+/// A purchase of Pro waits for someone's approval (Ask to Buy). It unlocks by
+/// itself when that comes, also at a later launch. A "no" is never told, so
+/// buying stays possible meanwhile.
+class ProWaitingNotifier extends Notifier<bool> {
+  @override
+  bool build() => false;
+  void set(bool waiting) => state = waiting;
+}
+
+final proWaitingProvider =
+    NotifierProvider<ProWaitingNotifier, bool>(ProWaitingNotifier.new);
 
 final proProvider = NotifierProvider<ProNotifier, bool>(ProNotifier.new);
