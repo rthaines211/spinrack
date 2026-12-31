@@ -58,7 +58,7 @@ List<ui.Rect> checkedPanels(Float32List raw, Uint8List input, {required int widt
     stride: panelInput,
     w: (width * r).round(),
     h: (height * r).round(),
-    boxes: _boxes(raw, 0.05),
+    boxes: [for (final (_, b) in _boxes(raw, panelCutoff)) b],
   );
   return orderPanels(
     [

@@ -39,7 +39,7 @@ Uint8List fullBleed() {
   return px;
 }
 
-List<Rect> refine(Uint8List px, List<(double, Rect)> boxes) =>
+List<Rect> refine(Uint8List px, List<Rect> boxes) =>
     refinePanels(px, stride: 640, w: w, h: h, boxes: boxes)..sort((a, b) => a.top == b.top ? a.left.compareTo(b.left) : a.top.compareTo(b.top));
 
 void main() {
@@ -48,44 +48,44 @@ void main() {
 
   test("a panel goes out to its gutters, so its edges aren't cut off", () {
     final out = refine(picture([top, left, right]), [
-      (.9, const Rect.fromLTRB(32, 26, 410, 290)),
-      (.9, const Rect.fromLTRB(12, 320, 200, 612)),
-      (.9, const Rect.fromLTRB(230, 318, 414, 626)),
+      const Rect.fromLTRB(32, 26, 410, 290),
+      const Rect.fromLTRB(12, 320, 200, 612),
+      const Rect.fromLTRB(230, 318, 414, 626),
     ]);
     expect(out, [top, left, right]);
   });
 
   test('a big panel the model passed over is found', () {
-    expect(refine(picture([top, left, right]), [(.9, left), (.9, right)]), [top, left, right]);
+    expect(refine(picture([top, left, right]), [left, right]), [top, left, right]);
   });
 
   test('the same on black gutters', () {
-    expect(refine(picture([top, left, right], paper: 5), [(.9, left), (.9, right)]), [top, left, right]);
+    expect(refine(picture([top, left, right], paper: 5), [left, right]), [top, left, right]);
   });
 
   test('one box over two panels becomes two', () {
-    expect(refine(picture([top, left, right]), [(.9, top), (.9, left.expandToInclude(right))]), [top, left, right]);
+    expect(refine(picture([top, left, right]), [top, left.expandToInclude(right)]), [top, left, right]);
   });
 
   test('panels that touch stay the two the model saw, and none of the art is left out', () {
     const both = Rect.fromLTRB(20, 312, 420, 620);
-    final out = refine(picture([top, both]), [(.9, top), (.9, const Rect.fromLTRB(26, 318, 220, 614))]);
+    final out = refine(picture([top, both]), [top, const Rect.fromLTRB(26, 318, 220, 614)]);
     expect(out, [top, const Rect.fromLTRB(20, 312, 220, 620), const Rect.fromLTRB(220, 312, 420, 620)]);
   });
 
   test('a white balloon in a panel is not a gutter', () {
     final px = picture([top, left, right], white: [const Rect.fromLTRB(100, 60, 340, 140)]);
-    expect(refine(px, [(.9, left), (.9, right)]), [top, left, right]);
+    expect(refine(px, [left, right]), [top, left, right]);
   });
 
   test("a page number or a signature isn't a panel", () {
     final px = picture([top, left, right, const Rect.fromLTRB(210, 626, 230, 636)]);
-    expect(refine(px, [(.9, top), (.9, left), (.9, right)]), [top, left, right]);
+    expect(refine(px, [top, left, right]), [top, left, right]);
   });
 
   test('a drawing with no frame, in pieces, is one step', () {
     const cat = Rect.fromLTRB(80, 440, 140, 560), mouse = Rect.fromLTRB(300, 460, 360, 560);
-    final out = refine(picture([top, cat, mouse]), [(.9, top)]);
+    final out = refine(picture([top, cat, mouse]), [top]);
     expect(out, hasLength(2));
     expect(out.last.expandToInclude(cat.expandToInclude(mouse)), out.last);
     expect(out.last.top, greaterThan(top.bottom));
@@ -93,14 +93,28 @@ void main() {
 
   test('art to every edge and no gutters: the model, with room to spare', () {
     final px = fullBleed();
-    final out = refine(px, [(.9, const Rect.fromLTRB(20, 20, 420, 300)), (.9, const Rect.fromLTRB(20, 330, 420, 620))]);
+    final out = refine(px, [const Rect.fromLTRB(20, 20, 420, 300), const Rect.fromLTRB(20, 330, 420, 620)]);
     expect(out.first.top, lessThan(20));
     expect(out, hasLength(2));
   });
 
-  test('an unsure box counts only where no other panel is', () {
-    final px = fullBleed();
-    expect(refine(px, [(.9, top), (.2, left)]), hasLength(1), reason: 'without gutters only sure ones do');
+  test('dark art that runs into black gutters leaves no pieces', () {
+    // A night scene: the model's one panel, with lit bits in the dark around it.
+    const moon = Rect.fromLTRB(60, 340, 150, 450), lamp = Rect.fromLTRB(260, 470, 380, 600);
+    expect(refine(picture([top, moon, lamp, const Rect.fromLTRB(110, 400, 290, 520)], paper: 5), [top, left, right]), [top, left, right]);
+  });
+
+  test('a caption or two on a full-page picture is no panel', () {
+    final px = picture([const Rect.fromLTRB(20, 20, 260, 70), const Rect.fromLTRB(180, 560, 420, 610)], paper: 5);
+    expect(refine(px, const []), isEmpty);
+  });
+
+  test('a box over a row is cut at its black gutters, also where a balloon crosses one', () {
+    final px = picture([top, left, right, const Rect.fromLTRB(180, 330, 250, 350)], paper: 5);
+    final out = refine(px, [top, left.expandToInclude(right)]);
+    expect(out, hasLength(3));
+    expect(out[1].right, closeTo(left.right, 1));
+    expect(out[2].left, closeTo(right.left, 1));
   });
 
   group('order', () {
