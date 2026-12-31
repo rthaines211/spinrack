@@ -33,7 +33,7 @@ void main() {
       // Longer than what is loaded around the page on screen.
       final pages = p.join(env.path, 'downloads', 'loc', id, 'pages');
       final first = Directory(pages).listSync().whereType<File>().first;
-      for (var n = 6; n <= 20; n++) {
+      for (var n = 5; n <= 20; n++) {
         await first.copy(p.join(pages,
             '${n.toString().padLeft(3, '0')}${p.extension(first.path)}'));
       }
