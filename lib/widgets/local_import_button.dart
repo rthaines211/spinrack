@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../config/app_theme.dart';
+import '../config/layout_breakpoint.dart';
 import '../providers/local_import_provider.dart';
 import '../providers/lock_provider.dart';
 import '../providers/mirror_provider.dart';
@@ -88,8 +89,11 @@ Future<void> importOpened(
         if (back == null || !messenger.mounted) return;
         messenger.showSnackBar(SnackBar(
             duration: const Duration(seconds: 8),
-            content: const Text('That comic is on this device, apart from '
-                'your server.'),
+            // A bar with a button stays until it's tapped otherwise, over the tabs.
+            persist: false,
+            actionOverflowThreshold: 1,
+            content: Text(
+                'Showing comics on this ${LayoutBreakpoint.deviceNoun}.'),
             action: back));
       })) {
     return;

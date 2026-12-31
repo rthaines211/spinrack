@@ -168,4 +168,19 @@ void main() {
     expect(c.read(activeSourceProvider).id, 'kom');
     await close(t);
   });
+
+  testWidgets('after the comic, the way back shows for a while', (t) async {
+    files.lots.add([comic('Saga 001.cbz')]);
+    final c = await pump(t, start: komga);
+    OpenedComics(c).start().ignore();
+    await settle(t, until: shows(find.byType(ReaderScreen)));
+    navigatorKey.currentState!.pop();
+    await settle(t, until: shows(find.text('Back to server')));
+    expect(find.textContaining('Showing comics on this'), findsOneWidget);
+    await t.pump(const Duration(seconds: 1));
+    await t.pump(const Duration(seconds: 9));
+    await t.pump(const Duration(seconds: 1));
+    expect(find.text('Back to server'), findsNothing);
+    await close(t);
+  });
 }
