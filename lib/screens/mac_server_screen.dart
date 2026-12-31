@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
+import '../models/scan_status.dart';
 import '../models/series.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -451,6 +452,88 @@ String lockedEpubsLine(List<String> names) {
       : "$shown$more aren't listed: the stores they came from copy-locked them.";
 }
 
+/// The link that opens the list of comics that can't be read.
+String unreadableLine(int count) =>
+    count == 1 ? "1 comic can't be opened" : "$count comics can't be opened";
+
+/// The comics that can't be read, each with the reason and its file.
+class _Unreadable extends ConsumerWidget {
+  final List<UnreadableComic> comics;
+  final int count;
+  const _Unreadable({required this.comics, required this.count});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final more = count - comics.length;
+    return Padding(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ShopHeading(unreadableLine(count), size: 20),
+          const SizedBox(height: 6),
+          Text('Replace a file with a good copy, then scan again.',
+              style: TextStyle(fontSize: 13, color: c.t2)),
+          const SizedBox(height: 12),
+          Flexible(
+            child: ListView.separated(
+              shrinkWrap: true,
+              itemCount: comics.length + (more > 0 ? 1 : 0),
+              separatorBuilder: (_, _) => const _Rule(),
+              itemBuilder: (_, i) => i == comics.length
+                  ? Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Text('And $more more.',
+                          style: TextStyle(fontSize: 12, color: c.t2)),
+                    )
+                  : _UnreadableRow(comics[i]),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ShopButton('Close', onPressed: () => Navigator.pop(context)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _UnreadableRow extends ConsumerWidget {
+  final UnreadableComic comic;
+  const _UnreadableRow(this.comic);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(comic.name,
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: c.tx)),
+              Text(comic.text, style: TextStyle(fontSize: 12, color: c.t2)),
+            ],
+          ),
+        ),
+        const SizedBox(width: 12),
+        ShopLink('Show in Finder',
+            onTap: () =>
+                ref.read(macServerClientProvider).revealInFinder(comic.path)),
+      ]),
+    );
+  }
+}
+
 class _Folders extends ConsumerWidget {
   final List<MacFolder> folders;
   const _Folders({required this.folders});
@@ -461,7 +544,9 @@ class _Folders extends ConsumerWidget {
     final running =
         ref.watch(macServerProvider.select((s) => s?.state == 'running'));
     final scan = ref.watch(scanStatusProvider.select((s) => s.phase));
-    final locked = ref.watch(macScanProvider).value?.lockedEpubs ?? const [];
+    final last = ref.watch(macScanProvider).value;
+    final unreadable = last?.unreadable;
+    final locked = last?.lockedEpubs ?? const [];
     return ShopCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -486,7 +571,23 @@ class _Folders extends ConsumerWidget {
             _FolderRow(folder: f),
             const _Rule(),
           ],
-          if (locked.isNotEmpty)
+          if (unreadable != null) ...[
+            if (unreadable.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: ShopLink(
+                    unreadableLine(last!.unreadableCount),
+                    tooltip: 'Show which, and why',
+                    onTap: () => showShopPanel<void>(context,
+                        width: 560,
+                        child: _Unreadable(
+                            comics: unreadable, count: last.unreadableCount)),
+                  ),
+                ),
+              ),
+          ] else if (locked.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(lockedEpubsLine(locked),

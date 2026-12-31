@@ -90,6 +90,10 @@ final macScanProvider = FutureProvider.autoDispose<ScanStatus?>((ref) async {
       ref.watch(macServerProvider.select((s) => s?.state == 'running'));
   // Again once a scan started from here is done.
   ref.watch(scanStatusProvider.select((s) => s.phase));
+  // And each time the page is opened: the server goes on reading comics after
+  // a scan, and finds more that can't be read.
+  ref.watch(
+      navigationProvider.select((d) => d == NavDestination.server));
   final api = ref.watch(apiClientProvider);
   if (!running) return null;
   try {
