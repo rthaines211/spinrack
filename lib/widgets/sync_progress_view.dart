@@ -11,8 +11,11 @@ import '../providers/mirror_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/providers.dart' show isCloudSourceProvider;
 import '../providers/source_provider.dart';
+import '../screens/servers_screen.dart';
+import '../services/api_error.dart';
 import '../services/cloud/cloud_drive.dart';
 import '../services/mirror/sync_progress.dart';
+import 'look_controls.dart';
 import 'look_parts.dart';
 import 'shimmer_box.dart';
 
@@ -58,6 +61,10 @@ class SyncCard extends ConsumerWidget {
   final bool showBar;
   final VoidCallback? onRetry;
 
+  /// Look D: opens Servers, beside [onRetry]. [serverFirst]: that is the fix.
+  final VoidCallback? onServer;
+  final bool serverFirst;
+
   const SyncCard({
     super.key,
     required this.title,
@@ -66,6 +73,8 @@ class SyncCard extends ConsumerWidget {
     this.value,
     this.showBar = true,
     this.onRetry,
+    this.onServer,
+    this.serverFirst = false,
   });
 
   @override
@@ -139,6 +148,8 @@ class _SplashSyncCard extends ConsumerWidget {
   final SyncCard card;
   const _SplashSyncCard(this.card);
 
+  static const _serverLabel = 'Check server settings';
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = context.scheme;
@@ -146,6 +157,8 @@ class _SplashSyncCard extends ConsumerWidget {
         (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
     final highlight = ref.watch(highlightProvider);
     final retry = card.onRetry;
+    final server = card.onServer;
+    final first = card.serverFirst && server != null;
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.fromLTRB(20, 28, 20, 120),
@@ -186,11 +199,21 @@ class _SplashSyncCard extends ConsumerWidget {
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: LookButton(
-                  label: 'Try again',
-                  colors:
-                      StripeColors(highlight, Scheme.onAccent(highlight)),
-                  onTap: retry),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  LookButton(
+                      label: first ? _serverLabel : 'Try again',
+                      colors:
+                          StripeColors(highlight, Scheme.onAccent(highlight)),
+                      onTap: first ? server : retry),
+                  if (server != null) ...[
+                    const SizedBox(height: 12),
+                    LookPlainButton(first ? 'Try again' : _serverLabel,
+                        onTap: first ? retry : server),
+                  ],
+                ],
+              ),
             ),
           )
         else
@@ -265,6 +288,24 @@ class _FirstSyncCardState extends ConsumerState<FirstSyncCard> {
     final name = ref.watch(activeSourceProvider.select((s) => s.name));
     final total = p.seriesTotal;
 
+    // Look D says which trouble it is, and leads to the server's settings.
+    if (p.stage == SyncStage.failed &&
+        ref.watch(newLookProvider) &&
+        !ref.watch(isCloudSourceProvider)) {
+      final problem = serverProblem(p.error,
+          name: name,
+          address: ref.watch(activeSourceProvider.select((s) => s.baseUrl)));
+      return SyncCard(
+        title: problem.title,
+        line: problem.line,
+        showBar: false,
+        onRetry: _retry,
+        serverFirst: problem.login,
+        onServer: () => Navigator.of(context).push(MaterialPageRoute<void>(
+            settings: const RouteSettings(name: '/servers'),
+            builder: (_) => const ServersScreen())),
+      );
+    }
     if (p.stage == SyncStage.failed) {
       return SyncCard(
         title: "Couldn't reach $name",

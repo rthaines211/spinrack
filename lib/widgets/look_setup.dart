@@ -11,6 +11,7 @@ import 'network_drive_button.dart';
 import 'connectivity_overlay.dart';
 import 'local_import_button.dart';
 import 'look_controls.dart';
+import 'look_help.dart';
 import 'look_library.dart' show lookMargin;
 import 'look_motion.dart';
 import 'look_parts.dart';
@@ -39,22 +40,31 @@ class LookWelcomePage extends ConsumerWidget {
             Text(
                 isAndroid
                     ? 'Connect the server they live on.'
-                    : 'Connect the server they live on, or open files you '
-                        'already have.',
+                    : 'Open comic files you already have (CBZ, CBR, PDF or '
+                        'ePUB), or connect the comic server they live on.',
                 style: TextStyle(
                     fontSize: 17,
                     height: 1.4,
                     fontWeight: FontWeight.w500,
                     color: context.scheme.t2)),
             const SizedBox(height: 16),
-            LookButton(
-                label: 'Connect a server',
-                colors: highlightStripe(ref),
-                onTap: onConnect),
             // No Android file picker yet.
-            if (!isAndroid && !isMac) ...[
+            if (isAndroid || isMac)
+              LookButton(
+                  label: 'Connect a server',
+                  colors: highlightStripe(ref),
+                  onTap: onConnect)
+            else ...[
+              const LocalImportButton(intoLocal: true, main: true),
               const SizedBox(height: 10),
-              const LocalImportButton(intoLocal: true),
+              LookPlainButton('Connect a server',
+                  icon: Icons.dns_rounded, onTap: onConnect),
+              Padding(
+                padding: const EdgeInsets.only(top: 5),
+                child: Text('Komga, Kavita, OPDS, or LCS on a Mac',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 14, color: context.scheme.t2)),
+              ),
               if (cloudTypes.isNotEmpty) ...[
                 const SizedBox(height: 10),
                 const CloudButton(),
@@ -69,6 +79,8 @@ class LookWelcomePage extends ConsumerWidget {
               const SizedBox(height: 6),
               const SampleComicButton(),
             ],
+            LookWord('How to add comics',
+                onTap: () => showAddComicsGuide(context)),
           ],
         ),
       );

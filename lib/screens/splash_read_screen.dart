@@ -25,6 +25,7 @@ import '../providers/read_tab_provider.dart';
 import '../providers/reading_pace_provider.dart';
 import '../providers/scan_status_provider.dart';
 import '../providers/source_provider.dart';
+import '../services/api_error.dart';
 import '../services/arc_shelves.dart';
 import '../widgets/cover_flight_route.dart';
 import '../widgets/look_motion.dart';
@@ -59,7 +60,7 @@ class SplashReadScreen extends ConsumerWidget {
           error: (err, _) => Center(
             child: Padding(
               padding: const EdgeInsets.all(24),
-              child: Text('Failed to load: $err',
+              child: Text(loadProblem(err),
                   style: TextStyle(color: context.scheme.t2)),
             ),
           ),

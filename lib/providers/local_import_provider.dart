@@ -80,15 +80,20 @@ typedef FolderImport = ({
 typedef _Job = ({String name, Future<String> Function() fetch});
 
 String importProblem(LocalImportError e) => switch (e) {
-      LocalImportError.notAZip => 'Not a CBZ, CBR, CB7, CBT, PDF or ePUB file.',
-      LocalImportError.noImages => 'No pages found in it.',
-      LocalImportError.alreadyImported => 'Already imported.',
+      LocalImportError.notAZip =>
+        "This isn't a comic $appName can open. It may be damaged, or named "
+            'wrong: it opens CBZ, CBR, CB7, CBT, PDF and ePUB files.',
+      LocalImportError.noImages =>
+        'There are no pictures in it, so there is nothing to read.',
+      LocalImportError.alreadyImported => "It's in your Library already.",
       LocalImportError.tooLarge =>
-        'Too large (over 4 GB unpacked, or 512 MB for a solid RAR or 7z).',
+        'Too large (over 4 GB unpacked, or 512 MB for a solid RAR or 7z). Split it '
+            'into smaller files and import those.',
       LocalImportError.encrypted =>
         'Password-protected. Remove the password and try again.',
       LocalImportError.unsupported =>
-        'This kind of RAR or 7z file isn\'t supported (it may be one part of a set, or a solid RAR).',
+        'This kind of CBR or CB7 can\'t be opened (it may be one part of a set, or a '
+            'solid RAR). Save it again as a CBZ and import that.',
       LocalImportError.damagedPdf =>
         'This PDF is damaged. Download it again and try once more.',
       LocalImportError.locked =>
@@ -395,11 +400,13 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
             ended = e.problem;
             break;
           }
-          problem = 'Files couldn\'t open it.';
+          problem = 'Files couldn\'t open it. Check that it has finished '
+              'downloading, then try again.';
         } on LocalImportException catch (e) {
           problem = importProblem(e.error);
         } catch (_) {
-          problem = 'Could not be imported.';
+          problem = 'Something went wrong. Try again, or save the file to this '
+              'device first.';
         } finally {
           ref.read(pdfImportProvider.notifier).show(null);
           // The fetched copy: don't keep the comic twice.

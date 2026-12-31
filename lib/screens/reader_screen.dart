@@ -3173,6 +3173,17 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                     builder: (_) => const CircularProgressIndicator()));
           }
           if (pageCount == 0) {
+            // Nothing came from the server, which isn't a comic with no pages.
+            if (readerState.info == null &&
+                !isMac &&
+                !ref.watch(isLocalSourceProvider) &&
+                ref.watch(connectivityProvider)) {
+              return _deadEnd(
+                  context,
+                  "Your server didn't send this comic. Check that it's "
+                  'running, then try again.',
+                  retry: true);
+            }
             return _deadEnd(
                 context,
                 ref.watch(connectivityProvider)
