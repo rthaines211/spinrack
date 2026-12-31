@@ -20,6 +20,12 @@ class RunnerTests: XCTestCase {
     XCTAssertNil(MainFlutterWindow.swipe(deltaX: 0))
   }
 
+  @MainActor func testTheWindowIsNamedAfterTheOpenComic() {
+    XCTAssertEqual(MainFlutterWindow.title(comic: "Saga #1", own: "LCS"), "Saga #1")
+    XCTAssertEqual(MainFlutterWindow.title(comic: "", own: "LCS"), "LCS")
+    XCTAssertEqual(MainFlutterWindow.title(comic: nil, own: "LCS"), "LCS")
+  }
+
   @MainActor func testFullScreenItemSaysWhatItDoes() {
     let item = NSMenuItem(
       title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
