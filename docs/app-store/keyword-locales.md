@@ -25,8 +25,10 @@ Notes:
   vertical scroll mode; remove it if that mode goes.
 - Not used: `epub`,
   competitor names and publisher names.
-- English (UK/Australia/Canada) fields replace the U.S. field in those
-  stores, so they would need the full U.S. set; not added.
+- From 1.3, `en-GB`, `en-CA` and `en-AU` hold a full copy of the `en-US` text,
+  search words included, because those stores use their own fields in place of
+  the U.S. ones. Change all four together; `tools/check_store_text.py` warns
+  when they differ.
 
 ## Translated listings
 

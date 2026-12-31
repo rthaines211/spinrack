@@ -68,6 +68,17 @@ class StoreText(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual(len(warnings), 3)
 
+    def test_english_copies_match_the_us_text(self):
+        with tempfile.TemporaryDirectory() as d:
+            for name in ('en-US', 'en-GB', 'fr-FR'):
+                (Path(d) / name).mkdir()
+                (Path(d) / name / 'name.txt').write_text(name, 'utf-8')
+            us = Path(d) / 'en-US'
+            self.assertEqual(store.unlike_us(Path(d) / 'en-GB', us),
+                             ['name: differs from en-US'])
+            self.assertEqual(store.unlike_us(Path(d) / 'fr-FR', us), [])
+            self.assertEqual(store.unlike_us(us, us), [])
+
     def test_bytes_only_warn(self):
         errors, warnings = self.run_check(keywords='漫' * 40)
         self.assertEqual(errors, [])

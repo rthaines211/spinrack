@@ -1,0 +1,44 @@
+Read the comics you already own. Open your CBZ, CBR, PDF and comic ePUB files on iPhone or iPad, free, with no SpinRack account.
+Read two pages side by side on iPad, right to left for manga, or straight from your own Komga or Kavita server.
+No ads. No tracking. No subscription: SpinRack Pro is one purchase.
+
+START IN SECONDS
+• Tap Try a sample comic and you're reading
+• Import comics from your device, iCloud Drive, Dropbox, Google Drive or OneDrive through the Files app, one at a time or a whole folder where your cloud allows it
+• Or sign in to Dropbox and browse it inside SpinRack
+
+MADE FOR READING
+• Page cleanup trims empty borders and sharpens blurry scans, free for everyone. Your files aren't changed
+• Turn pages or scroll down, left to right or right to left
+• Two pages side by side on an iPad held sideways
+• Fit to screen, width or height
+• Slide, fade or instant page turns, and a choice of tap zones
+• A sleep timer for reading in bed
+
+YOUR LIBRARY, IN ORDER
+• Pick up where you left off, with your comic's cover as big as it fits
+• Search, filter and sort
+• Annuals in their own tab inside a series
+• Queues to plan what to read next
+• White, dark or sepia
+
+BRING YOUR OWN SERVER
+Connect to Komga, Kavita 0.9 or later, any OPDS catalog with page streaming or CBZ downloads (BookOrbit and Calibre-Web included), or LCS, our own free server. With Komga, Kavita or LCS, your place syncs both ways, free. Your library stays browsable when the server is out of reach.
+
+SPINRACK PRO
+SpinRack has no ads, tracking or subscription, so Pro is what pays for it. One purchase covers every future version.
+• Guided zoom: step through a page panel by panel. Free in your first 3 comics
+• Offline downloads from your server. Your first 3 are free
+• Locked series: hide them behind Face ID, Touch ID or your passcode
+• Private reading: no history and no stats
+• Home Screen and Lock Screen widgets
+• Page curl, with an optional page sound
+• More than one server or cloud drive
+• Reading stats: your week drawn as a comic page
+
+PRIVATE BY DESIGN
+SpinRack collects nothing. No accounts, analytics, ads or tracking. It talks only to the servers and cloud drives you add.
+
+SpinRack does not include or sell comics. Apart from the free sample, you need your own comic files or your own server. LCS is free and open source: github.com/rthaines211/local-comic-server
+
+SpinRack was called Gutter before version 1.0.9.
