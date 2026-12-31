@@ -395,7 +395,7 @@ void main() {
     final f = c.read(libraryFilterProvider);
     expect((f.narrows, f.sort), (false, 'recent'));
     // Sorted, not filtered: the library itself is empty.
-    expect(find.text('No comics yet'), findsOneWidget);
+    expect(find.text('No comics found'), findsOneWidget);
 
     c.read(libraryFilterProvider.notifier).setQuery('x');
     await t.pump();
