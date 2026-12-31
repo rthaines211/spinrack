@@ -702,8 +702,8 @@ class _JustIn extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final series = ref.watch(justInProvider);
-    if (series.isEmpty) return const SizedBox.shrink();
+    final justIn = ref.watch(justInProvider);
+    if (justIn.isEmpty) return const SizedBox.shrink();
     final fit = shelfFit(width - 2 * shelfInset, target: 72, gap: 14);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -723,10 +723,11 @@ class _JustIn extends ConsumerWidget {
               gap: 14,
               rowGap: 0,
               labelled: false,
-              itemCount: math.min(fit.count, series.length),
+              itemCount: math.min(fit.count, justIn.length),
               itemBuilder: (_, i) => SeriesOnShelf(
-                  key: ValueKey('just-in-${series[i].id}'),
-                  series: series[i],
+                  key: ValueKey('just-in-${justIn[i].series.id}'),
+                  series: justIn[i].series,
+                  news: justIn[i].news,
                   labelled: false),
             ),
           ],

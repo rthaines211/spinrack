@@ -17,6 +17,7 @@ import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/screens/mac_server_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/services/mirror/mirror_database.dart' show NewIssue;
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/page_check.dart';
 import 'package:comic_reader_app/widgets/scan_report.dart';
@@ -217,6 +218,7 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
     {int review = 0,
     bool hasKey = false,
     List<Series> library = const [],
+    Map<String, List<NewIssue>> newIssues = const {},
     _Api? api,
     Map<String, Object> saved = const {macFirstRunDonePref: true},
     Size size = const Size(1000, 1400)}) async {
@@ -234,6 +236,7 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
       macServerProvider.overrideWith(() => _FixedStatus(s)),
       reviewCountProvider.overrideWithValue(review),
       allSeriesProvider.overrideWithValue(library),
+      newIssuesProvider.overrideWith((ref) => Stream.value(newIssues)),
       apiClientProvider.overrideWithValue(api ?? _Api()),
       coversDirProvider.overrideWithValue(null),
     ],
@@ -1235,6 +1238,33 @@ void main() {
       await t.tap(fresh);
       expect(c.read(navigationProvider), NavDestination.library);
       expect(c.read(desktopSeriesProvider), 'New');
+    });
+
+    testWidgets('a series with new issues is first and says which', (t) async {
+      NewIssue issue(String name, String at) =>
+          (at: DateTime.parse(at), name: name);
+      await _pump(t, _status(), library: [
+        _series('Whole', added: '2026-12-20T00:00:00Z'),
+        _series('One', added: '1970-01-01T00:00:00Z'),
+        _series('More', added: '2020-01-01T00:00:00Z'),
+      ], newIssues: {
+        'Whole': [issue('#1', '2026-12-20T00:00:00Z')],
+        'One': [issue('#12', '2026-12-30T00:00:00Z')],
+        'More': [
+          issue('#1', '2026-11-01T00:00:00Z'),
+          issue('#2', '2026-12-24T00:00:00Z'),
+          issue('#3', '2026-12-25T00:00:00Z'),
+        ],
+      });
+      double x(String id) => t.getTopLeft(find.byKey(ValueKey('just-in-$id'))).dx;
+      expect(x('One'), lessThan(x('More')));
+      expect(x('More'), lessThan(x('Whole')));
+      expect(find.text('#12'), findsOneWidget);
+      expect(find.text('2 new'), findsOneWidget);
+      expect(find.text('#1'), findsNothing);
+      expect(find.bySemanticsLabel('One, new: #12'), findsOneWidget);
+      expect(find.bySemanticsLabel('Whole'), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('an empty library has no shelf', (t) async {
