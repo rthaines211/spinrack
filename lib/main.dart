@@ -72,7 +72,7 @@ void main() async {
   CachedNetworkImageProvider.defaultCacheManager = SourceImageCacheManager();
 
   await AppLogger.init(
-    logDirFactory: () async => appDataDirectory(),
+    logDirFactory: () async => logHome(await appDataDirectory()),
   );
 
   final docsDir = await appDataDirectory();

@@ -28,3 +28,9 @@ const macAppFullName = 'LCS: Local Comic Server';
 /// The name as the wordmark beside the mark, written as is (SpinRack with
 /// capital S and R, never all caps; LCS on the Mac).
 String get wordmarkText => appName;
+
+/// Whether Aa offers zoom by balloons for a comic from an LCS or Gutter server
+/// ([gutter]). The balloons are found by a job only the owner runs, so in the
+/// iPhone and iPad store app the choice would do nothing and still use up a
+/// free issue of guided zoom.
+bool offersBubbles({required bool gutter}) => gutter && (!isStore || isMac);

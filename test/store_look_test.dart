@@ -128,8 +128,16 @@ void main() {
     expect(c.read(appSchemesProvider).light, Scheme.whitePaper);
   });
 
-  for (final (size, name) in [(_phone, 'iPhone'), (_pad, 'iPad')]) {
+  // SpinRack is in English only, so it stays left to right on a device set to
+  // Arabic: a page turned halfway round would be worse.
+  for (final (size, name, locale) in [
+    (_phone, 'iPhone', const Locale('en')),
+    (_pad, 'iPad', const Locale('en')),
+    (_phone, 'iPhone in Arabic', const Locale('ar', 'EG')),
+  ]) {
     testWidgets('$name: a first launch opens on the welcome', (t) async {
+      t.platformDispatcher.localesTestValue = [locale];
+      addTearDown(t.platformDispatcher.clearAllTestValues);
       t.view.physicalSize = size;
       t.view.devicePixelRatio = 1;
       addTearDown(t.view.reset);
@@ -159,10 +167,16 @@ void main() {
       ]) {
         expect(find.text(way), findsOneWidget);
       }
+      expect(Directionality.of(t.element(find.text('Connect a server'))),
+          TextDirection.ltr);
+      // This build has no key for Dropbox, so no button that would do nothing.
+      expect(find.textContaining('Dropbox'), findsNothing);
       expect(t.takeException(), isNull);
       await _close(t);
     });
+  }
 
+  for (final (size, name) in [(_phone, 'iPhone'), (_pad, 'iPad')]) {
     testWidgets('$name: Settings has Pro, and nothing personal', (t) async {
       await _pump(t, const SettingsScreen(), size: size);
       await t.pump(const Duration(milliseconds: 100));

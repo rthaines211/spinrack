@@ -46,7 +46,12 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
       sharpenPages: prefs.getBool(_sharpenKey) ?? pageCleanupDefault,
     );
     if (!isStore) return s;
-    return s.copyWith(volumeKeys: prefs.getBool(_volumeOptInKey) ?? false);
+    return s.copyWith(
+      volumeKeys: prefs.getBool(_volumeOptInKey) ?? false,
+      // Saved by 1.2, which offered Bubbles on LCS: it zoomed nothing, and
+      // used up free issues.
+      zoomMode: s.bubbleZoom && !offersBubbles(gutter: true) ? 'panels' : null,
+    );
   }
 
   Future<ReaderSettings> _load() async {

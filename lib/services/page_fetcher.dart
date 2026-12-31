@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'package:background_downloader/background_downloader.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
@@ -37,6 +38,13 @@ abstract class PageFetcher {
 class HttpFetcher implements PageFetcher {
   HttpFetcher(this._client);
 
+  /// How often a file is tried again, as for https ([BackgroundFetcher]).
+  static const retries = 3;
+
+  /// The wait before the first retry; it doubles each time.
+  @visibleForTesting
+  static Duration retryDelay = const Duration(seconds: 2);
+
   final http.Client _client;
   final _jobs =
       <String, ({List<PageFile> files, Map<String, String> headers})>{};
@@ -65,28 +73,56 @@ class HttpFetcher implements PageFetcher {
     if (job == null) throw const DownloadCancelled();
     try {
       for (final (i, f) in job.files.indexed) {
-        if (!File(f.dest).existsSync() && p.basename(f.dest) == wholeFileName) {
-          await _streamToFile(f, job.headers, cancelled);
-        } else if (!File(f.dest).existsSync()) {
-          final res = await Future.any([
-            _client
-                .get(Uri.parse(f.url), headers: job.headers)
-                .timeout(const Duration(seconds: 60)),
-            cancelled.then<http.Response>((_) => throw const DownloadCancelled()),
-          ]);
-          if (res.statusCode != 200) {
-            throw Exception('Download failed: ${res.statusCode}');
-          }
-          // .part then rename: a file at its dest is always complete.
-          final part = File('${f.dest}.part');
-          await part.writeAsBytes(res.bodyBytes, flush: true);
-          await part.rename(f.dest);
+        if (!File(f.dest).existsSync()) {
+          await _withRetries(
+              () => p.basename(f.dest) == wholeFileName
+                  ? _streamToFile(f, job.headers, cancelled)
+                  : _pageToFile(f, job.headers, cancelled),
+              cancelled);
         }
         onProgress(i + 1, job.files.length);
       }
     } finally {
       _cancels.remove(taskId);
     }
+  }
+
+  /// Runs [get] again after a dropped connection, no answer, or an answer that
+  /// means "not now". Other answers (no such page, wrong login) are final.
+  Future<void> _withRetries(
+      Future<void> Function() get, Future<void> cancelled) async {
+    for (var tried = 0;; tried++) {
+      try {
+        return await get();
+      } catch (e) {
+        final passing = switch (e) {
+          _BadStatus(:final code) => code == 408 || code == 429 || code >= 500,
+          FileSystemException() => false, // the disk is full
+          IOException() || http.ClientException() || TimeoutException() => true,
+          _ => false,
+        };
+        if (!passing || tried == retries) rethrow;
+      }
+      await Future.any([
+        Future<void>.delayed(retryDelay * (1 << tried)),
+        cancelled.then<void>((_) => throw const DownloadCancelled()),
+      ]);
+    }
+  }
+
+  Future<void> _pageToFile(
+      PageFile f, Map<String, String> headers, Future<void> cancelled) async {
+    final res = await Future.any([
+      _client
+          .get(Uri.parse(f.url), headers: headers)
+          .timeout(const Duration(seconds: 60)),
+      cancelled.then<http.Response>((_) => throw const DownloadCancelled()),
+    ]);
+    if (res.statusCode != 200) throw _BadStatus(res.statusCode);
+    // .part then rename: a file at its dest is always complete.
+    final part = File('${f.dest}.part');
+    await part.writeAsBytes(res.bodyBytes, flush: true);
+    await part.rename(f.dest);
   }
 
   /// A whole comic file can be hundreds of MB: streamed to disk, with a
@@ -102,7 +138,7 @@ class HttpFetcher implements PageFetcher {
     ]);
     if (res.statusCode != 200) {
       res.stream.listen(null).cancel().ignore();
-      throw Exception('Download failed: ${res.statusCode}');
+      throw _BadStatus(res.statusCode);
     }
     final part = File('${f.dest}.part');
     final sink = part.openWrite();
@@ -118,6 +154,14 @@ class HttpFetcher implements PageFetcher {
     if (stop) throw const DownloadCancelled();
     await part.rename(f.dest);
   }
+}
+
+class _BadStatus implements Exception {
+  const _BadStatus(this.code);
+  final int code;
+
+  @override
+  String toString() => 'Exception: Download failed: $code';
 }
 
 /// iOS background URLSession via background_downloader: every page is

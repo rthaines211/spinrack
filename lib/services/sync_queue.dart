@@ -26,7 +26,8 @@ class SyncQueue {
         final entries = await readAll();
         entries.add({
           ...entry,
-          'queued_at': DateTime.now().toIso8601String(),
+          // UTC: it can be sent from another time zone than it was read in.
+          'queued_at': DateTime.now().toUtc().toIso8601String(),
         });
         await _write(entries);
       });
@@ -78,7 +79,9 @@ class SyncQueue {
           return !(e['type'] == 'session' &&
               p is Map &&
               p['comic_id'] == comicId &&
-              p['started_at'] == startedAt.toIso8601String());
+              (DateTime.tryParse('${p['started_at']}')
+                      ?.isAtSameMomentAs(startedAt) ??
+                  false));
         }).toList();
         if (keep.length != entries.length) await _write(keep);
       });

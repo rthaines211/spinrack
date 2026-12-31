@@ -10,6 +10,7 @@ import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/widgets/look_nav.dart';
 import 'package:comic_reader_app/widgets/spinrack_mark.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -110,5 +111,39 @@ void main() {
         online: false, size: const Size(1024, 900));
     expect(find.text('Stats'), findsNothing);
     expect(find.text('Downloads'), findsOneWidget);
+  });
+
+  // The rail's line cut between the time and the date, and over Read's cover
+  // the time was white on the white rail.
+  testWidgets('the iPad clock has a strip of its own, in the theme\'s color',
+      (t) async {
+    t.view.padding = const FakeViewPadding(top: 32);
+    const cover = Key('cover');
+    late double inset;
+    await _pump(
+        t,
+        AnnotatedRegion<SystemUiOverlayStyle>(
+          value: SystemUiOverlayStyle.dark,
+          child: BelowClock(
+            on: true,
+            child: Row(children: [
+              const LookRail(),
+              Expanded(
+                child: AnnotatedRegion<SystemUiOverlayStyle>(
+                  value: SystemUiOverlayStyle.light,
+                  child: Builder(builder: (context) {
+                    inset = MediaQuery.paddingOf(context).top;
+                    return const SizedBox.expand(key: cover);
+                  }),
+                ),
+              ),
+            ]),
+          ),
+        ),
+        size: const Size(1032, 1376));
+    expect(t.getTopLeft(find.byType(LookRail)).dy, 32);
+    expect(t.getTopLeft(find.byKey(cover)).dy, 32);
+    expect(inset, 0, reason: 'pages must not leave the room twice');
+    expect(SystemChrome.latestStyle?.statusBarBrightness, Brightness.light);
   });
 }

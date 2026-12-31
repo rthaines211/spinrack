@@ -22,6 +22,10 @@ import 'sync_queue.dart';
 ///   terminal.
 /// - **Anything else thrown** (a bad cast on a malformed payload): drop, like
 ///   a 4xx. Breaking on it would stall every later entry behind it forever.
+/// - **404**: a proxy answers it too while the server behind it sleeps, so it
+///   counts only from a server that answers for itself. Then
+///   the comic is gone and the entry is dropped, like the other 4xx; if not,
+///   break like a 5xx.
 /// - **Other 4xx HTTP response**: drop the entry (it will never succeed) and
 ///   continue with the next. A 409 on a `progress` replay means the server
 ///   already holds a progress write at least as fresh (stale `read_at`);
@@ -64,7 +68,21 @@ class SyncQueueDrainer {
       );
 
       try {
-        await _replay(type, payload, readAtMs);
+        try {
+          await _replay(type, payload, readAtMs);
+        } on ApiException catch (e) {
+          if (e.statusCode != 404) rethrow;
+          if (!await client.answersItself()) {
+            AppLogger.instance.sync(
+              level: LogLevel.warn,
+              message: 'flush paused (404, but not from the server)',
+              context: {'type': type},
+            );
+            break;
+          }
+          // The server can have woken up in between: only its own 404 counts.
+          await _replay(type, payload, readAtMs);
+        }
         await queue.removeFirst(entry);
       } on ApiException catch (e) {
         if (e.statusCode >= 400 &&
@@ -139,7 +157,8 @@ class SyncQueueDrainer {
       await client.postReadingSession(
         comicId: payload['comic_id'] as String,
         seriesId: payload['series_id'] as String,
-        startedAt: DateTime.parse(payload['started_at'] as String),
+        // Local: sessions kept on the device count by the day read here.
+        startedAt: DateTime.parse(payload['started_at'] as String).toLocal(),
         pagesRead: payload['pages_read'] as int,
         durationS: payload['duration_s'] as int,
       );

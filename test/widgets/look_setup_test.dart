@@ -289,7 +289,7 @@ void main() {
     expect(find.text(r'Unlock for $12.99'), findsOneWidget);
     await t.tap(find.text('Restore purchases'));
     await t.pump();
-    expect(_store.restores, 1);
+    expect(_store.restores, 2, reason: 'one at launch, one for the tap');
     _store.controller.add([purchase(PurchaseStatus.restored)]);
     await t.pumpAndSettle();
     expect(find.byType(LookProPage), findsNothing);
