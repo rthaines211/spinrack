@@ -217,6 +217,8 @@ Future<ReaderHarness> pumpReader(
   MirrorDatabase? mirrorDb,
   Map<String, Object> extraPrefs = const {},
   bool overRoute = false,
+  // What the reader is over, with [overRoute].
+  Widget below = const Text('below'),
   bool private = false,
   // The client of the active source, as in the app, not one that never changes.
   bool sourceClient = false,
@@ -268,7 +270,7 @@ Future<ReaderHarness> pumpReader(
       // it has somewhere to go.
       home: overRoute ? null : reader,
       routes: overRoute
-          ? {'/': (_) => const Text('below'), '/reader': (_) => reader}
+          ? {'/': (_) => below, '/reader': (_) => reader}
           : const {},
       // '/reader' opens over '/'.
       initialRoute: overRoute ? '/reader' : null,

@@ -25,6 +25,7 @@ import 'cover_flight_route.dart';
 import 'issues_table.dart';
 import 'mac_details_editor.dart';
 import 'match_picker.dart';
+import 'page_ahead.dart';
 import 'same_number.dart';
 import 'series_menu.dart';
 import 'shelf_grid.dart';
@@ -349,7 +350,16 @@ class _About extends ConsumerWidget {
     final resume = resumeIssueOf(d);
     final sources = ref.watch(detailSourcesProvider(d.id)).value;
     final quiet = TextStyle(fontSize: 13, height: 1.35, color: c.t2);
-    return SingleChildScrollView(
+    final page = resume?.currentPage ?? 0;
+    return PageAhead(
+      seriesId: d.id,
+      comicId: resume == null ||
+              page >= (resume.totalPages ?? page + 1) ||
+              offlineFolderOfIssue(d, resume, ref.watch(macFoldersProvider)) != null
+          ? null
+          : resume.id,
+      page: page,
+      child: SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 4, 22, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -470,7 +480,7 @@ class _About extends ConsumerWidget {
           ],
         ],
       ),
-    );
+    ));
   }
 }
 

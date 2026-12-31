@@ -21,7 +21,9 @@ class RecordedRequest {
   final String method;
   final String path;
   final Map<String, dynamic>? jsonBody;
-  RecordedRequest(this.method, this.path, this.jsonBody);
+  /// Sent with only what a prefetch fills in (Sec-Purpose).
+  final String? purpose;
+  RecordedRequest(this.method, this.path, this.jsonBody, [this.purpose]);
 
   @override
   String toString() => '$method $path';
@@ -118,7 +120,8 @@ class FakeComicServer {
       final raw = await utf8.decoder.bind(req).join();
       if (raw.isNotEmpty) body = jsonDecode(raw) as Map<String, dynamic>;
     }
-    requests.add(RecordedRequest(req.method, path, body));
+    requests.add(RecordedRequest(
+        req.method, path, body, req.headers.value('sec-purpose')));
 
     final bubbleMatch =
         RegExp(r'^/comics/([^/]+)/pages/(\d+)/bubbles(/order)?$').firstMatch(path);

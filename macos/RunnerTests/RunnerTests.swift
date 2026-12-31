@@ -19,6 +19,22 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(view.title, "View")
   }
 
+  @MainActor func testViewMenuTicks() {
+    let view = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    view.submenu = NSMenu(title: "View")
+    let single = NSMenuItem(title: "Single Page", action: nil, keyEquivalent: "1")
+    let two = NSMenuItem(title: "Two Pages", action: nil, keyEquivalent: "2")
+    let guided = NSMenuItem(title: "Guided View", action: nil, keyEquivalent: "4")
+    for item in [single, two, guided] { view.submenu?.addItem(item) }
+    let bar = NSMenu()
+    bar.addItem(view)
+    MainFlutterWindow.tick(["Single Page", "Guided View"], in: bar)
+    XCTAssertEqual([single, two, guided].map(\.state), [.on, .off, .on])
+    // No comic open: no ticks.
+    MainFlutterWindow.tick([], in: bar)
+    XCTAssertEqual([single, two, guided].map(\.state), [.off, .off, .off])
+  }
+
   @MainActor func testWindowOpensWhereItWas() {
     let least = NSSize(width: 960, height: 640)
     let main = NSRect(x: 0, y: 70, width: 1512, height: 875)
