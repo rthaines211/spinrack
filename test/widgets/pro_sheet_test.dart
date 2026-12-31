@@ -334,6 +334,24 @@ void _tests() {
       expect(find.byType(GuidedZoomPreview).hitTestable(), findsOneWidget);
     });
 
+    testWidgets('Redeem a code scrolls, and leaves the footer its room', (t) async {
+      t.view.physicalSize = const Size(390, 844);
+      t.view.devicePixelRatio = 1;
+      t.platformDispatcher.textScaleFactorTestValue = 2.4;
+      addTearDown(t.view.reset);
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await pumpHost(t, (c, _) => showProSheet(c));
+      await t.tap(find.text('go'));
+      await t.pumpAndSettle();
+      Finder scrolls(Finder f) =>
+          find.ancestor(of: f, matching: find.byType(SingleChildScrollView));
+      expect(scrolls(_redeem), findsOneWidget);
+      expect(scrolls(_restore), findsNothing);
+      await t.ensureVisible(_redeem);
+      await t.pumpAndSettle();
+      expect(_redeem.hitTestable(), findsOneWidget);
+    });
+
     testWidgets('the Pro tag goes once Pro is unlocked', (t) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();
