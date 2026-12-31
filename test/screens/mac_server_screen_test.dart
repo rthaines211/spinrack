@@ -7,6 +7,8 @@ import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/models/seen_device.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
+import 'package:comic_reader_app/providers/mac_first_run_provider.dart';
+import 'package:comic_reader_app/providers/mac_lookups_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
@@ -15,7 +17,9 @@ import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/screens/mac_server_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/services/mirror/mirror_database.dart' show NewIssue;
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/page_check.dart';
 import 'package:comic_reader_app/widgets/scan_report.dart';
 import 'package:comic_reader_app/widgets/server_problem.dart';
 import 'package:flutter/material.dart';
@@ -58,6 +62,9 @@ class _Mac extends MacServer {
   _Mac(this.current);
   String? refuseFolder;
   MacServerStatus current;
+  bool hasKey = false;
+  @override
+  Future<bool> hasComicVineKey() async => hasKey;
   final calls = <String>[];
   final _ctrl = StreamController<MacServerStatus>.broadcast();
 
@@ -110,6 +117,8 @@ class _Api extends ApiClient {
   List<UnreadableComic>? unreadable;
   int unreadableCount = 0;
   int tucked = 0;
+  String scanError = '';
+  List<ServerNotice> notices = [];
   ScanFound? found;
   List<SkippedFolder> skipped = const [];
   bool saysWhy = true;
@@ -120,6 +129,16 @@ class _Api extends ApiClient {
   bool busy = false;
   List<SeenDevice> devices = [];
   int asked = 0;
+  Map<String, dynamic> lookups = {};
+  int lookupsAsked = 0;
+  @override
+  Future<dynamic> requestJson(String method, String path,
+      {Object? body, Duration timeout = const Duration(seconds: 60)}) async {
+    expect('$method $path', 'GET /enrichment/status');
+    lookupsAsked++;
+    return lookups;
+  }
+
   @override
   Future<List<SeenDevice>> fetchSeenDevices() async {
     asked++;
@@ -136,10 +155,25 @@ class _Api extends ApiClient {
         lockedEpubs: locked,
         unreadable: unreadable,
         unreadableCount: unreadableCount,
+        lastScanError: scanError,
+        notices: [...notices],
         tuckedAnnuals: tucked,
         found: found,
         skippedFolders: skipped,
         saysWhy: saysWhy);
+  }
+
+  PageCheck? check;
+  @override
+  Future<PageCheck> pageCheck([String method = 'GET']) async {
+    if (method != 'GET') calls.add('check $method');
+    if (fail || check == null) throw ApiException(404, 'no');
+    if (method == 'POST') {
+      check = const PageCheck(state: 'running', checked: 0, total: 40);
+    } else if (method == 'DELETE') {
+      check = const PageCheck(state: 'stopped', checked: 12, total: 40);
+    }
+    return check!;
   }
 
   @override
@@ -147,6 +181,13 @@ class _Api extends ApiClient {
     calls.add('why $path');
     if (fail) throw ApiException(500, 'no');
     return why;
+  }
+
+  @override
+  Future<void> dismissNotice(String id) async {
+    calls.add('ok $id');
+    if (fail) throw ApiException(500, 'no');
+    notices.removeWhere((n) => n.id == id);
   }
 
   @override
@@ -175,13 +216,15 @@ class _FixedStatus extends MacServerNotifier {
 
 Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
     {int review = 0,
+    bool hasKey = false,
     List<Series> library = const [],
+    Map<String, List<NewIssue>> newIssues = const {},
     _Api? api,
-    Map<String, Object> saved = const {},
+    Map<String, Object> saved = const {macFirstRunDonePref: true},
     Size size = const Size(1000, 1400)}) async {
   SharedPreferences.setMockInitialValues(saved);
   final prefs = await SharedPreferences.getInstance();
-  final mac = _Mac(s ?? _status());
+  final mac = _Mac(s ?? _status())..hasKey = hasKey;
   t.view.physicalSize = size;
   t.view.devicePixelRatio = 1;
   addTearDown(t.view.reset);
@@ -193,6 +236,7 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
       macServerProvider.overrideWith(() => _FixedStatus(s)),
       reviewCountProvider.overrideWithValue(review),
       allSeriesProvider.overrideWithValue(library),
+      newIssuesProvider.overrideWith((ref) => Stream.value(newIssues)),
       apiClientProvider.overrideWithValue(api ?? _Api()),
       coversDirProvider.overrideWithValue(null),
     ],
@@ -354,12 +398,94 @@ void main() {
       expect(mac.calls, contains('retry'));
     });
 
-    testWidgets('port in use: use the suggested port, then start', (t) async {
+    testWidgets('port in use: explains, changes it, then shows the new code',
+        (t) async {
       final (mac, _) = await _pump(
           t, _status(state: 'stopped', detail: 'x', suggestedPort: 8082));
       await t.tap(find.text('Use port 8082'));
-      await t.pump();
+      await t.pumpAndSettle();
+      expect(find.textContaining('Every connected device needs the new address'),
+          findsOneWidget);
+      expect(find.textContaining('removes its downloaded comics'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(mac.calls, isEmpty);
+      await t.tap(find.text('Use port 8082'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Use Port 8082'));
+      await t.pumpAndSettle();
       expect(mac.calls, containsAllInOrder(['setPort 8082', 'start']));
+      expect(find.text('Connect your devices again'), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('in first run the port changes at once', (t) async {
+      final (mac, _) = await _pump(t,
+          _status(state: 'stopped', detail: 'x', suggestedPort: 8082),
+          saved: {macFirstRunStepPref: 'scan'});
+      await t.tap(find.text('Use port 8082'));
+      await t.pumpAndSettle();
+      expect(mac.calls, containsAllInOrder(['setPort 8082', 'start']));
+      expect(find.byType(Dialog), findsNothing);
+    });
+
+    testWidgets('a refused ComicVine key, with Change…', (t) async {
+      await _pump(t, _status(),
+          hasKey: true,
+          api: _Api()..lookups = {'problem': 'key', 'total': 9, 'waiting': 9});
+      await t.pumpAndSettle();
+      expect(find.text("ComicVine didn't accept your API key"), findsOneWidget);
+      expect(find.text('Looking up your series'), findsNothing);
+      await t.tap(find.text('Change…'));
+      await t.pumpAndSettle();
+      expect(find.text('ComicVine API Key'), findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+    });
+  });
+
+  group('ComicVine lookups', () {
+    final at = DateTime(2026, 12, 31, 15, 45);
+    Future<_Api> show(WidgetTester t, Map<String, dynamic> lookups) async {
+      final api = _Api()..lookups = lookups;
+      await _pump(t, _status(), hasKey: true, api: api);
+      await t.pumpAndSettle();
+      return api;
+    }
+
+    testWidgets('say how far they are, and go when done', (t) async {
+      final api = await show(t, {'total': 130, 'waiting': 90});
+      expect(find.text('40 of 130 series looked up on ComicVine.'), findsOneWidget);
+      expect(find.textContaining('goes on'), findsNothing);
+      api.lookups = {'total': 130, 'waiting': 0};
+      await t.pump(MacLookupsNotifier.often);
+      await t.pumpAndSettle();
+      expect(find.text('Looking up your series'), findsNothing);
+    });
+
+    testWidgets('say when they go on', (t) async {
+      await withClock(Clock.fixed(DateTime(2026, 12, 31, 15, 40)), () async {
+        await show(t, {
+          'total': 130, 'waiting': 90,
+          'continues_at': at.millisecondsSinceEpoch,
+        });
+        expect(find.textContaining('about 200 lookups an hour'), findsOneWidget);
+        expect(find.textContaining('LCS goes on at about 3:45 PM.'), findsOneWidget);
+      });
+    });
+
+    testWidgets("say that ComicVine isn't answering", (t) async {
+      await show(t, {'total': 130, 'waiting': 90, 'problem': 'down'});
+      expect(find.textContaining("ComicVine isn't answering right now."),
+          findsOneWidget);
+    });
+
+    testWidgets('nobody asks without a key', (t) async {
+      final api = _Api();
+      await _pump(t, _status(), api: api);
+      await t.pump(MacLookupsNotifier.seldom);
+      expect(api.lookupsAsked, 0);
     });
 
     testWidgets('crash: Show Logs', (t) async {
@@ -367,6 +493,50 @@ void main() {
           t, _status(state: 'stopped', detail: 'x', problem: 'crash'));
       await t.tap(find.text('Show Logs'));
       expect(mac.calls, contains('showLogs'));
+    });
+
+    testWidgets('a failed scan: the reason, and Scan Again', (t) async {
+      final api = _Api()
+        ..scanError = "LCS can't read /Volumes/Comics."
+        ..skipped = const [
+          SkippedFolder(
+              path: '/Volumes/Comics', text: 'Another sentence about it.')
+        ];
+      await _pump(t, _status(), api: api);
+      expect(find.text('The last scan failed'), findsOneWidget);
+      expect(find.text("LCS can't read /Volumes/Comics."), findsOneWidget);
+      expect(find.text('Another sentence about it.'), findsNothing);
+      api.scanError = '';
+      await t.tap(find.text('Scan Again'));
+      await t.pump();
+      await t.pump();
+      await t.pump();
+      expect(api.calls, contains('scan'));
+      expect(find.text('The last scan failed'), findsNothing);
+    });
+
+    testWidgets('a repaired file: what happened, until OK', (t) async {
+      final api = _Api()
+        ..notices = [
+          const ServerNotice(
+              id: 'n1',
+              title: "LCS's library file was damaged",
+              text: 'It is kept in /x.db.')
+        ];
+      await _pump(t, _status(), api: api);
+      expect(find.text('It is kept in /x.db.'), findsOneWidget);
+      api.fail = true; // the server didn't hear it
+      await t.tap(find.text('OK'));
+      await t.pump();
+      api.fail = false;
+      expect(api.notices, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+      await _pump(t, _status(), api: api);
+      await t.tap(find.text('OK'));
+      await t.pump();
+      await t.pump();
+      expect(api.calls, ['ok n1', 'ok n1']);
+      expect(find.text('Needs attention'), findsNothing);
     });
 
     testWidgets('series to review: opens the Inbox', (t) async {
@@ -438,6 +608,75 @@ void main() {
       await t.tap(find.text('Show in Finder').first);
       expect(mac.calls, contains('reveal /Users/me/Comics/1'));
       expect(t.takeException(), isNull);
+    });
+  });
+
+  group('checking every page', () {
+    testWidgets('starts after a question, counts, stops and goes on', (t) async {
+      final api = _Api()..check = const PageCheck();
+      await _pump(t, _status(), api: api);
+      await t.pump();
+      await t.tap(find.text('Check Every Page…'));
+      await t.pumpAndSettle();
+      expect(api.calls, isNot(contains('check POST')));
+      await t.tap(find.text('Check'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(api.calls, contains('check POST'));
+      expect(find.text('Checking every page: 0 of 40 comics.'), findsOneWidget);
+      expect(find.text('Check Every Page…'), findsNothing);
+
+      api.check = const PageCheck(
+          state: 'waiting', waitingFor: 'reading', checked: 12, total: 40);
+      await t.pump(PageCheckNotifier.every);
+      await t.pump();
+      expect(find.text('The page check goes on when nobody is reading: 12 of 40 comics.'),
+          findsOneWidget);
+      await t.tap(find.text('Stop Checking'));
+      await t.pump();
+      await t.pump();
+      expect(find.text('The page check stopped at 12 of 40 comics.'), findsOneWidget);
+      await t.tap(find.text('Continue the Page Check'));
+      await t.pump();
+      await t.pump();
+      expect(find.text('Checking every page: 0 of 40 comics.'), findsOneWidget);
+
+      // What it found shows as soon as it is done.
+      api
+        ..check = PageCheck(
+            state: 'done',
+            checked: 39,
+            total: 40,
+            skipped: 1,
+            finishedAt: DateTime(2026, 12, 31, 12))
+        ..unreadable = const [
+          UnreadableComic(path: '/c/Saga 2.cbz', text: 'Pages 4 and 5 of 6 are damaged.')
+        ]
+        ..unreadableCount = 1;
+      await t.pump(PageCheckNotifier.every);
+      await t.pump();
+      await t.pump();
+      expect(find.text('Every page was checked on December 31. '
+          "1 comic wasn't: it is new, or couldn't be read then."), findsOneWidget);
+      await t.tap(find.text("1 comic can't be read in full"));
+      await t.pumpAndSettle();
+      expect(find.text('Pages 4 and 5 of 6 are damaged.'), findsOneWidget);
+    });
+
+    testWidgets('an older LCS shows nothing of it', (t) async {
+      await _pump(t, _status(), api: _Api());
+      await t.pump();
+      expect(find.textContaining('Page…'), findsNothing);
+    });
+
+    testWidgets('says when it could not be started', (t) async {
+      final api = _Api()..check = const PageCheck(state: 'stopped', total: 3);
+      await _pump(t, _status(), api: api);
+      await t.pump();
+      api.fail = true;
+      await t.tap(find.text('Continue the Page Check'));
+      await t.pump();
+      await t.pump();
+      expect(find.text("LCS didn't answer. Try again in a moment."), findsOneWidget);
     });
   });
 
@@ -787,7 +1026,10 @@ void main() {
       expect(inPanel('Port 8081 is in use by another app.'), findsOneWidget);
       expect(inPanel('Start Server'), findsNothing);
       await t.tap(inPanel('Use port 8082'));
-      await t.pump();
+      await t.pumpAndSettle();
+      await t.tap(find.text('Use Port 8082'));
+      await t.pumpAndSettle();
+      expect(find.byType(Dialog), findsOneWidget); // the same panel, no second
       expect(mac.calls, containsAllInOrder(['setPort 8082', 'start']));
       await closeAll(t);
     });
@@ -996,6 +1238,33 @@ void main() {
       await t.tap(fresh);
       expect(c.read(navigationProvider), NavDestination.library);
       expect(c.read(desktopSeriesProvider), 'New');
+    });
+
+    testWidgets('a series with new issues is first and says which', (t) async {
+      NewIssue issue(String name, String at) =>
+          (at: DateTime.parse(at), name: name);
+      await _pump(t, _status(), library: [
+        _series('Whole', added: '2026-12-20T00:00:00Z'),
+        _series('One', added: '1970-01-01T00:00:00Z'),
+        _series('More', added: '2020-01-01T00:00:00Z'),
+      ], newIssues: {
+        'Whole': [issue('#1', '2026-12-20T00:00:00Z')],
+        'One': [issue('#12', '2026-12-30T00:00:00Z')],
+        'More': [
+          issue('#1', '2026-11-01T00:00:00Z'),
+          issue('#2', '2026-12-24T00:00:00Z'),
+          issue('#3', '2026-12-25T00:00:00Z'),
+        ],
+      });
+      double x(String id) => t.getTopLeft(find.byKey(ValueKey('just-in-$id'))).dx;
+      expect(x('One'), lessThan(x('More')));
+      expect(x('More'), lessThan(x('Whole')));
+      expect(find.text('#12'), findsOneWidget);
+      expect(find.text('2 new'), findsOneWidget);
+      expect(find.text('#1'), findsNothing);
+      expect(find.bySemanticsLabel('One, new: #12'), findsOneWidget);
+      expect(find.bySemanticsLabel('Whole'), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('an empty library has no shelf', (t) async {

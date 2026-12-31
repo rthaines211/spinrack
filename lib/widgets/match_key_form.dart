@@ -6,6 +6,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
 import '../services/api_client.dart';
 import '../services/api_error.dart';
+import 'comicvine_key_dialog.dart';
 import 'shop_parts.dart';
 
 /// Where anyone with a (free) ComicVine account sees their API key.
@@ -29,33 +30,16 @@ class MatchKeyForm extends ConsumerStatefulWidget {
   ConsumerState<MatchKeyForm> createState() => _MatchKeyFormState();
 }
 
-class _MatchKeyFormState extends ConsumerState<MatchKeyForm> {
-  final _key = TextEditingController();
-  bool _busy = false;
-  late String? _error =
-      widget.refused ? "ComicVine didn't accept the saved key." : null;
-
+class _MatchKeyFormState extends ConsumerState<MatchKeyForm>
+    with VineKeySaver {
   @override
-  void dispose() {
-    _key.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    if (widget.refused) vineError = "ComicVine didn't accept the saved key.";
   }
 
   Future<void> _save() async {
-    final key = _key.text.trim();
-    if (key.isEmpty || _busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
-    });
-    try {
-      await ref.read(macServerClientProvider).setComicVineKey(key);
-    } catch (e) {
-      debugPrint('match key: $e');
-      return _fail("Couldn't save the key. Try again.");
-    }
-    if (!mounted) return;
-    ref.invalidate(macHasKeyProvider);
+    if (!await saveVineKey()) return;
     // The server restarts with the key, so the first tries can find it down,
     // or still the old one, which has no matching (412).
     for (var i = 0; i < 40; i++) {
@@ -69,22 +53,14 @@ class _MatchKeyFormState extends ConsumerState<MatchKeyForm> {
         return;
       } on ApiException catch (e) {
         if (e.statusCode == 502 || e.statusCode == 429) {
-          return _fail(apiErrorText(e));
+          return vineFailed(apiErrorText(e));
         }
       } catch (_) {
         // Not up yet.
       }
     }
-    _fail("The key is saved, but the server didn't start again. "
+    vineFailed("The key is saved, but the server didn't start again. "
         'Check it on the Server page.');
-  }
-
-  void _fail(String text) {
-    if (!mounted) return;
-    setState(() {
-      _busy = false;
-      _error = text;
-    });
   }
 
   @override
@@ -138,22 +114,22 @@ class _MatchKeyFormState extends ConsumerState<MatchKeyForm> {
               child: SizedBox(
                 height: 34,
                 child: ShopField(
-                  controller: _key,
+                  controller: vineKey,
                   hint: 'ComicVine API key',
-                  enabled: !_busy,
+                  enabled: !vineBusy,
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _save(),
                 ),
               ),
             ),
             const SizedBox(width: 8),
-            ShopButton(_busy ? 'Checking…' : 'Save',
+            ShopButton(vineSaveLabel,
                 primary: true,
                 height: 34,
-                onPressed: _busy || _key.text.trim().isEmpty ? null : _save),
+                onPressed: canSaveVineKey ? _save : null),
           ]),
         ),
-        if (_error case final e?)
+        if (vineError case final e?)
           Padding(
             padding: const EdgeInsets.only(top: 12, left: 22),
             child: Semantics(

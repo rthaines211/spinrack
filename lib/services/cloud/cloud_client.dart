@@ -207,7 +207,8 @@ class CloudClient extends ApiClient with LocalReaderData {
   Future<void> batchUpdateProgress(List<Map<String, dynamic>> items) async {}
 
   @override
-  Future<void> batchDeleteProgress(List<String> comicIds) async {}
+  Future<void> batchDeleteProgress(List<String> comicIds,
+      {int? readAtMs}) async {}
 
   /// 200 while the cloud answers, 401 once its permission is gone.
   @override

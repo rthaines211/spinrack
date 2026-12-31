@@ -233,6 +233,10 @@ class ApiClient {
     return jsonDecode(response.body);
   }
 
+  /// OK to one of the server's [ScanStatus.notices].
+  Future<void> dismissNotice(String id) =>
+      _delete('/admin/notices/${Uri.encodeComponent(id)}');
+
   Future<void> _delete(String path) async {
     final response = await _request(method: 'DELETE', path: path);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -507,6 +511,12 @@ class ApiClient {
   Future<void> rescanSeries(String seriesId) => requestJson(
       'POST', '/library/${Uri.encodeComponent(seriesId)}/refresh');
 
+  /// How the check of every page goes (GET), or start or go on with it (POST),
+  /// or stop it (DELETE).
+  Future<PageCheck> pageCheck([String method = 'GET']) async =>
+      PageCheck.fromJson(
+          await requestJson(method, '/library/check') as Map<String, dynamic>);
+
   /// Why the file or folder at [path], on the server's computer, isn't in the
   /// library. A folder can take the server some seconds.
   Future<NotListed> whyNotListed(String path) async {
@@ -737,11 +747,14 @@ class ApiClient {
     onProgressSaved?.call();
   }
 
-  Future<void> batchDeleteProgress(List<String> comicIds) async {
+  /// [readAtMs]: when the comics were marked unread, for a mark sent later. A
+  /// server that knows it leaves a place saved after that alone.
+  Future<void> batchDeleteProgress(List<String> comicIds, {int? readAtMs}) async {
     final uri = Uri.parse('$baseUrl/reading/batch');
     final request = http.Request('DELETE', uri);
     request.headers.addAll(_headers);
-    request.body = jsonEncode({'comic_ids': comicIds});
+    request.body = jsonEncode(
+        {'comic_ids': comicIds, 'read_at': ?readAtMs});
     final response = await _httpClient
         .send(request)
         .then(http.Response.fromStream)

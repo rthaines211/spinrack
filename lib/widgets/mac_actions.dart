@@ -45,6 +45,12 @@ void openMacLicenses(BuildContext context) =>
 /// Where a problem with LCS is reported, as the privacy text says.
 const macProblemUrl = 'https://github.com/rthaines211/spinrack/issues/new';
 
+/// What the diagnostics hold, said before they're copied: a report on GitHub
+/// is public.
+const diagnosticsHold =
+    'It has the names of your folders and can have those of your comics, but '
+    'not your password or ComicVine key. Reports on GitHub are public.';
+
 bool _aboutOpen = false;
 
 /// The version, updates, reporting a problem, and the texts.
@@ -105,17 +111,17 @@ class _MacAboutState extends ConsumerState<_MacAbout> {
                 ref.read(macServerClientProvider).checkForUpdates()),
         const SizedBox(height: 8),
         ShopButton('Report a Problem…', height: 30, onPressed: _report),
-        if (_copied) ...[
-          const SizedBox(height: 10),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-                'Your diagnostics are on the clipboard. Paste them into the '
-                'report on GitHub.',
-                textAlign: TextAlign.center,
-                style: quiet),
-          ),
-        ],
+        const SizedBox(height: 10),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+              _copied
+                  ? 'Your diagnostics are on the clipboard. Paste them into '
+                      'the report on GitHub.'
+                  : 'Copies your diagnostics and opens GitHub. $diagnosticsHold',
+              textAlign: TextAlign.center,
+              style: quiet),
+        ),
         const SizedBox(height: 16),
         Divider(height: 1, color: c.hair),
         const SizedBox(height: 12),
