@@ -107,7 +107,11 @@ git -C "$DIR" add pubspec.yaml "docs/lcs/releases/$NEXT.md"
 git -C "$DIR" commit --quiet -m "Start LCS $NEXT, the fix for ${BAD#lcs-v}"
 echo
 echo "LCS $NEXT ($BUILD) is started in $DIR, from the code of ${BAD#lcs-v}. Next:"
-echo "1. Fix it there. A fix in the server: macos/scripts/server-version.sh <its commit>"
+if [ -e "$DIR/macos/server-version" ]; then
+	echo "1. Fix it there. A fix in the server: macos/scripts/server-version.sh <its commit>"
+else # 1.3.0 is from before the app named its server
+	echo "1. Fix it there. A fix in the server: put GUTTER_SERVER_REF=<its commit> before make lcs-release"
+fi
 echo "2. Write docs/lcs/releases/$NEXT.md. The release stops while it says TODO."
 echo "3. Bring branch lcs-$NEXT into main by a pull request, then: make lcs-release"
 echo "4. make lcs-publish. Everyone who has ${BAD#lcs-v} is offered it."
