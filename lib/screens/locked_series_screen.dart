@@ -43,8 +43,8 @@ String lockRuleNote(ServerSource source) => switch (source.type) {
       SourceType.custom =>
         'A new series is locked once LCS knows its publisher and genres.',
       SourceType.local =>
-        'Only a CBZ that names its publisher or genres can match a rule. '
-            'Lock CBR and PDF comics one at a time.',
+        'Only a CBZ, CB7 or CBT that names its publisher or genres can match '
+            'a rule. Lock CBR and PDF comics one at a time.',
       _ => 'A new series is locked as soon as it matches.',
     };
 

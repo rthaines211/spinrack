@@ -217,7 +217,7 @@ void main() {
 
     expect(outcomes, [
       (fileName: 'Saga 001.cbz', problem: null),
-      (fileName: 'Bad.cbz', problem: 'Not a CBZ, CBR, PDF or ePUB file.'),
+      (fileName: 'Bad.cbz', problem: 'Not a CBZ, CBR, CB7, CBT, PDF or ePUB file.'),
       (fileName: 'Saga 001.cbz', problem: 'Already imported.'),
     ]);
     expect(seen.first, (done: 0, total: 3));
@@ -323,7 +323,7 @@ void main() {
       testWidgets('empty local library offers Import comics at $size', (t) async {
         await pumpLibrary(t, size: size);
         expect(t.takeException(), isNull);
-        expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsOneWidget);
+        expect(find.textContaining('Import CBZ, CBR, CB7, CBT, PDF or ePUB files'), findsOneWidget);
         expect(find.widgetWithText(FilledButton, 'Import comics'), findsOneWidget);
         // And the header button.
         expect(find.byTooltip('Import comics'), findsOneWidget);
@@ -336,7 +336,7 @@ void main() {
       addTearDown(() => isAndroid = false);
       await pumpLibrary(t);
       expect(find.byType(LocalImportButton), findsNothing);
-      expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsOneWidget);
+      expect(find.textContaining('Import CBZ, CBR, CB7, CBT, PDF or ePUB files'), findsOneWidget);
     });
 
     testWidgets('import: the series appears, and each bad file is named',
@@ -354,7 +354,7 @@ void main() {
       await t.tap(find.text('OK'));
       await settle(t, until: shows(find.text('Saga')));
       expect(find.text('Saga'), findsOneWidget);
-      expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsNothing);
+      expect(find.textContaining('Import CBZ, CBR, CB7, CBT, PDF or ePUB files'), findsNothing);
       // Free: the Pro sheet never opened.
       expect(find.byType(ProSheet), findsNothing);
       expect(c.read(downloadManagerProvider)!.currentState.completed.length, 1);
@@ -535,7 +535,7 @@ void main() {
     final c = await container(picked: [good, bad]);
     await c.read(docsDirProvider.future);
     final outcomes = (await c.read(localImportProvider.notifier).pickAndImport())!.outcomes;
-    expect(outcomes.map((o) => o.problem), [null, 'Not a CBZ, CBR, PDF or ePUB file.']);
+    expect(outcomes.map((o) => o.problem), [null, 'Not a CBZ, CBR, CB7, CBT, PDF or ePUB file.']);
     expect(Directory(p.join(tmp.path, 'fetched')).listSync(), isEmpty);
     expect(File(good).existsSync(), true);
     expect(File(bad).existsSync(), true);

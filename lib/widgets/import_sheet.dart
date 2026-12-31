@@ -31,7 +31,7 @@ class ImportSheet extends StatelessWidget {
   final bool leaves;
   const ImportSheet({super.key, this.look = false, this.leaves = false});
 
-  static const _files = 'One or more CBZ, CBR, PDF or ePUB files.';
+  static const _files = 'One or more CBZ, CBR, CB7, CBT, PDF or ePUB files.';
   static const _folder = 'Copies every comic in it, and in the folders inside '
       "it, once. Comics you add to it later don't come along. Google Drive and "
       'OneDrive may only let you choose comics.';
