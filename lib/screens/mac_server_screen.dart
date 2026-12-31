@@ -452,9 +452,11 @@ String lockedEpubsLine(List<String> names) {
       : "$shown$more aren't listed: the stores they came from copy-locked them.";
 }
 
-/// The link that opens the list of comics that can't be read.
+/// The link that opens the list of comics that don't open, or not with all pages.
 String unreadableLine(int count) =>
-    count == 1 ? "1 comic can't be opened" : "$count comics can't be opened";
+    count == 1
+        ? "1 comic can't be read in full"
+        : "$count comics can't be read in full";
 
 /// The comics that can't be read, each with the reason and its file.
 class _Unreadable extends ConsumerWidget {
