@@ -208,7 +208,7 @@ Replace it only after the test account passes, and with Ryan's yes.
 - **Apple silicon only at first.** Flutter 3.41 can't build for both kinds of Mac with Xcode 27
   (`CLAUDE.md`). Set `LCS_ARCHS="arm64 x86_64"` once it can.
 - **Sparkle comes from its own repo through Swift Package Manager**, at one exact version
-  (`Runner.xcodeproj`, `Package.resolved`). CocoaPods takes no new versions since December 2, 2026, and Sparkle
+  (`Runner.xcodeproj` and `Package.resolved` in `Runner.xcworkspace`; the one Xcode also writes in the project is ignored). CocoaPods takes no new versions since December 2, 2026, and Sparkle
   2.10 isn't there. The other Mac plugins still come through CocoaPods, one of them (OrderedSet) from its frozen
   list, which keeps installing. A new Sparkle: change the version in Xcode, run the update try above, commit both files.
 

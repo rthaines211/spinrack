@@ -11,7 +11,7 @@ var bad = 0
 class XCTestCase {}
 func XCTAssertEqual<T: Equatable>(_ a: T, _ b: T) { if a != b { bad += 1; print("got  \(a)\nwant \(b)\n") } }
 let t = ReportNamesTests()
-t.testNamesNobody(); t.testKeepsWhatHelps(); t.testAPlainNameIsLeftAlone(); t.testPlaces()
+t.testNamesNobody(); t.testKeepsWhatHelps(); t.testAPlainNameIsLeftAlone(); t.testAFolderWithTwoNames(); t.testPlaces()
 print(bad == 0 ? "PASS" : "FAIL: \(bad)"); exit(bad == 0 ? 0 : 1)
 S
 "${SWIFTC:-swiftc}" -o "$T/t" macos/Runner/ReportNames.swift "$T/Tests.swift" "$T/main.swift"

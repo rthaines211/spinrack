@@ -8,3 +8,5 @@ Runner/Configs/TestCopy.xcconfig
 # Xcode-related
 **/dgph
 **/xcuserdata/
+# Xcode writes the packages' versions here too. The ones that count are in Runner.xcworkspace.
+Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/

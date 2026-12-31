@@ -55,6 +55,14 @@ final class ReportNamesTests: XCTestCase {
         XCTAssertEqual(n.hide("LCS on a Mac: comics folders in /Users/comics/Comics"), "LCS on a Mac: comics folders in ‹folder 1›")
     }
 
+    /// macOS has two names for the same place, and a report can hold both.
+    func testAFolderWithTwoNames() {
+        for folder in ["/private/var/shelf/Comics", "/var/shelf/Comics"] {
+            let n = ReportNames(home: "/Users/ella", user: "ella", fullName: "Ella", computer: [], folders: [folder])
+            XCTAssertEqual(n.hide("a /private/var/shelf/Comics b /var/shelf/Comics c"), "a ‹folder 1› b ‹folder 1› c")
+        }
+    }
+
     func testPlaces() {
         XCTAssertEqual(names.name(of: "/Users/Shared/Manga"), "‹folder 3›")
         XCTAssertEqual(names.folders.map(names.place), ["in the home folder", "on another drive", "on this Mac"])

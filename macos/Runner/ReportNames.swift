@@ -50,7 +50,9 @@ struct ReportNames {
 
         // Where the comics are. The longest first: one folder can be inside another.
         for f in folders.filter({ $0.count > 1 }).sorted(by: { $0.count > $1.count }) {
-            put(name(of: f), for: "(?:/private)?" + exactly(f) + end)
+            // macOS says /var/… and /private/var/… for the same place, one here and the other in the log.
+            let short = f.hasPrefix("/private/") ? String(f.dropFirst("/private".count)) : f
+            put(name(of: f), for: "(?:/private)?" + exactly(short) + end)
         }
         // Folders between that one and the comic's own.
         put("$1…/", for: #"(‹folder \d*›/)(?:[^/\n":‹]+/)+(?=[^/\n":‹]+/[^/\n":‹]+)"#)
