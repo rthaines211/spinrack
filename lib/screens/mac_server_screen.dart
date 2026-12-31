@@ -12,6 +12,7 @@ import '../models/series.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
+import '../providers/providers.dart';
 import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
@@ -21,7 +22,7 @@ import '../widgets/shelf_grid.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
-enum ServerProblemKind { offline, port, crash, other, review }
+enum ServerProblemKind { offline, port, crash, other, repaired, scan, review }
 
 /// One row under "Needs attention"; its [kind] decides the button.
 class ServerProblem {
@@ -29,11 +30,15 @@ class ServerProblem {
   final String title;
   final String? line;
   final int? suggestedPort;
-  const ServerProblem(this.kind, this.title, {this.line, this.suggestedPort});
+  final String? noticeId;
+  const ServerProblem(this.kind, this.title,
+      {this.line, this.suggestedPort, this.noticeId});
 }
 
-/// What needs fixing, most urgent first; empty when all is well.
-List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount) {
+/// What needs fixing, most urgent first; empty when all is well. [scan] adds
+/// what the server itself says: a file it had to repair, a scan that failed.
+List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
+    {ScanStatus? scan}) {
   final offline = [
     for (final f in s.folders)
       if (!f.online)
@@ -56,6 +61,12 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount) {
           line: s.detail)
     else if (stopped && s.detail.isNotEmpty)
       ServerProblem(ServerProblemKind.other, s.detail),
+    for (final n in scan?.notices ?? const <ServerNotice>[])
+      ServerProblem(ServerProblemKind.repaired, n.title,
+          line: n.text, noticeId: n.id),
+    if (scan != null && !scan.isBusy && scan.lastScanError.isNotEmpty)
+      ServerProblem(ServerProblemKind.scan, 'The last scan failed',
+          line: scan.lastScanError),
     if (reviewCount > 0)
       ServerProblem(
           ServerProblemKind.review,
@@ -77,7 +88,8 @@ class MacServerScreen extends ConsumerWidget {
     final c = ShopColors.watch(ref, context);
     final problems = s == null
         ? const <ServerProblem>[]
-        : serverProblems(s, ref.watch(reviewCountProvider));
+        : serverProblems(s, ref.watch(reviewCountProvider),
+            scan: ref.watch(macScanProvider).value);
     return Scaffold(
       backgroundColor: c.bg,
       body: Align(
@@ -375,6 +387,21 @@ class ServerProblemRow extends ConsumerWidget {
       ServerProblemKind.crash ||
       ServerProblemKind.other =>
         ('Show Logs', mac.showLogs),
+      ServerProblemKind.repaired => (
+          'OK',
+          () async {
+            try {
+              await ref.read(apiClientProvider).dismissNotice(p.noticeId!);
+            } catch (_) {
+              // Still there: the row stays, to press again.
+            }
+            ref.invalidate(macScanProvider);
+          }
+        ),
+      ServerProblemKind.scan => (
+          'Scan Again',
+          () => ref.read(scanStatusProvider.notifier).startScan()
+        ),
       ServerProblemKind.review => (
           'Review',
           () async =>
@@ -571,7 +598,8 @@ class _Folders extends ConsumerWidget {
                   : null,
             ),
           ]),
-          if (scan == ScanPhase.error)
+          // With the server's reason, it is under Needs attention.
+          if (scan == ScanPhase.error && (status?.lastScanError ?? '').isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text("Couldn't scan. Try again.",

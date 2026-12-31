@@ -6,6 +6,7 @@ import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/models/review_item.dart';
+import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/providers/scan_status_provider.dart';
@@ -14,6 +15,10 @@ import 'package:comic_reader_app/widgets/scan_banner.dart';
 class _FakeScan extends ScanStatusNotifier {
   @override
   ScanStatusState build() => const ScanStatusState();
+  void fail() => state = const ScanStatusState(
+      phase: ScanPhase.error,
+      errorMessage: "Scan failed. LCS can't read /Volumes/Comics.",
+      status: ScanStatus(lastScanError: "LCS can't read /Volumes/Comics."));
   void finish() => state = const ScanStatusState(phase: ScanPhase.done);
   @override
   void dismiss() => state = const ScanStatusState();
@@ -88,6 +93,18 @@ void main() {
     expect(find.text('Review'), findsNothing);
     await t.pump(const Duration(seconds: 4));
     await t.pump(const Duration(milliseconds: 300));
+  });
+
+  testWidgets('a failed scan says why and stays until it is tapped', (t) async {
+    final c = await _pump(t, 0);
+    await t.pump(const Duration(seconds: 4));
+    (c.read(scanStatusProvider.notifier) as _FakeScan).fail();
+    await t.pump();
+    await t.pump(const Duration(seconds: 5));
+    expect(find.textContaining('Scan complete'), findsNothing);
+    await t.tap(find.textContaining("LCS can't read /Volumes/Comics."));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Scan failed'), findsNothing);
   });
 
   testWidgets('second scan with zero reviews does not show stale count',

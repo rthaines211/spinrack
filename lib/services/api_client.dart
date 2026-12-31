@@ -229,6 +229,10 @@ class ApiClient {
     return jsonDecode(response.body);
   }
 
+  /// OK to one of the server's [ScanStatus.notices].
+  Future<void> dismissNotice(String id) =>
+      _delete('/admin/notices/${Uri.encodeComponent(id)}');
+
   Future<void> _delete(String path) async {
     final response = await _request(method: 'DELETE', path: path);
     if (response.statusCode < 200 || response.statusCode >= 300) {
@@ -719,11 +723,14 @@ class ApiClient {
     await _put('/reading/batch', {'items': items});
   }
 
-  Future<void> batchDeleteProgress(List<String> comicIds) async {
+  /// [readAtMs]: when the comics were marked unread, for a mark sent later. A
+  /// server that knows it leaves a place saved after that alone.
+  Future<void> batchDeleteProgress(List<String> comicIds, {int? readAtMs}) async {
     final uri = Uri.parse('$baseUrl/reading/batch');
     final request = http.Request('DELETE', uri);
     request.headers.addAll(_headers);
-    request.body = jsonEncode({'comic_ids': comicIds});
+    request.body = jsonEncode(
+        {'comic_ids': comicIds, 'read_at': ?readAtMs});
     final response = await _httpClient
         .send(request)
         .then(http.Response.fromStream)

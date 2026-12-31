@@ -102,7 +102,8 @@ Configurable base URL (no built-in default in public builds). Backend: the Go/SQ
 - `GET /facets/{facet}` — distinct values for publisher/writer/genre/year with filter-aware counts
 - `PUT /reading/{id}` — save reading progress + bookmarks; optional read_at (unix ms) — server returns 409 if not newer than stored read_at (outbox drops 409s as resolved)
 - `PUT /reading/batch` — batch update progress (mark series read)
-- `DELETE /reading/batch` — batch delete progress (mark series unread)
+- `DELETE /reading/batch` — batch delete progress (mark series unread); `read_at` is when the mark was made: one older than the saved place is ignored, so the outbox sends it
+- Too many wrong passwords: 429 with `Retry-After` (after ten different ones from a device)
 - `GET /reading` — reading list (in_progress items with currentPage)
 - Note: `GET /reading/{id}` for single comic progress does NOT exist — use the list endpoint or pass progress from the caller
 - `GET/POST /collections`, `PUT/DELETE /collections/{id}` — user-created series collections
@@ -110,6 +111,7 @@ Configurable base URL (no built-in default in public builds). Backend: the Go/SQ
 - `GET/POST /presets`, `PUT/DELETE /presets/{id}`, `POST /presets/{id}/reset` — reader presets (auto-seeds 3 defaults)
 - `GET/POST /smart-filters`, `PUT/DELETE /smart-filters/{id}`, `GET /smart-filters/{id}/series` — rule-based filters
 - `POST /reading/sessions` — record a reading session (comic_id, series_id, started_at, pages_read, duration_s; rejects <5s)
+- `GET /library/refresh/status` — a scan's progress; `last_scan_error` says why the last one stopped (then `ScanPhase.error`, and a row under Needs attention), `notices` what the server repaired (`DELETE /admin/notices/{id}` = OK)
 - `GET /review` — the Inbox: `items` (with `candidates` when matching works from a key alone), `waiting` (not looked up yet), `problem` (`key`); `GET /review/{id}` — what a series is matched to; `GET /review/search?q=&series=`
 - `POST /review/{id}/volume` (`replace: true` over a confirmed match), `/dont-match` (no match, details off), `/reset` (back to the Inbox), `/confirm`
 - `GET /stats/summary` — pre-computed dashboard (all-time/week/month totals, pages-per-day, top genres/publishers)
