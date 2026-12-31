@@ -15,6 +15,7 @@ import '../providers/zone_peek_provider.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
 import '../services/page_transform_calculator.dart' show macFit;
+import '../services/reader_intents.dart' show readerKeysHelp;
 import 'focus_tap.dart';
 import 'look_parts.dart' show LookHeading;
 import 'look_theme.dart';
@@ -33,6 +34,8 @@ class ReaderAaPanel extends ConsumerStatefulWidget {
     this.onWholePage,
     this.setBrightness,
     this.readBrightness,
+    this.seriesOnly,
+    this.onSeriesOnly,
   });
 
   final ReaderSettings settings;
@@ -49,6 +52,11 @@ class ReaderAaPanel extends ConsumerStatefulWidget {
   /// Injectable for tests; default to the `screen_brightness` plugin.
   final Future<void> Function(double)? setBrightness;
   final Future<double> Function()? readBrightness;
+
+  /// Whether this series keeps its own reading direction; null shows no
+  /// switch for it (the Mac, where it always does, and a book that says).
+  final bool? seriesOnly;
+  final ValueChanged<bool>? onSeriesOnly;
 
   @override
   ConsumerState<ReaderAaPanel> createState() => _ReaderAaPanelState();
@@ -317,11 +325,38 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               ),
             ],
           ],
+          // Only once it matters: reading left to right, the menu stays short.
+          if (widget.seriesOnly case final only?
+              when _s.readingMode == 'page' &&
+                  (only || _s.readingDirection == 'rtl')) ...[
+            const SizedBox(height: 8),
+            SettingsToggleRow(
+              label: 'Direction just for this series',
+              sub: 'Other series keep their own',
+              value: only,
+              onChanged: widget.onSeriesOnly,
+            ),
+          ],
         ]),
         between,
         card([
           _MoreRow(open: _more, onTap: () => setState(() => _more = !_more)),
           if (_more) ...[
+            if (!isMac)
+              SettingsGroup(
+                title: 'Page tint',
+                accent: accent,
+                children: [
+                  SettingsSegRow(
+                    label: 'Easier on the eyes in the dark',
+                    options: const ['Off', 'Warm', 'Night'],
+                    values: const ['off', 'warm', 'night'],
+                    selected: _s.pageTint,
+                    accent: accent,
+                    onChanged: (v) => _update(_s.copyWith(pageTint: v)),
+                  ),
+                ],
+              ),
             SettingsGroup(
               title: 'Clean up',
               accent: accent,
@@ -397,11 +432,47 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
                   ),
               ],
             ),
+            if (!isMac && LayoutBreakpoint.isTablet(context))
+              SettingsGroup(
+                title: 'Keyboard',
+                accent: accent,
+                children: [for (final (what, keys) in readerKeysHelp) _KeysRow(what, keys)],
+              ),
           ],
         ]),
       ],
     );
   }
+}
+
+/// What a keyboard does in the reader, and its keys.
+class _KeysRow extends StatelessWidget {
+  const _KeysRow(this.what, this.keys);
+
+  final String what, keys;
+
+  @override
+  Widget build(BuildContext context) => MergeSemantics(
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+              horizontal: lookOn(context) ? 0 : 16, vertical: 10),
+          child: Row(children: [
+            Expanded(
+              child: Text(what,
+                  style: TextStyle(fontSize: 15, color: context.scheme.tx)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(keys,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: context.scheme.tx)),
+            ),
+          ]),
+        ),
+      );
 }
 
 class _MoreRow extends StatelessWidget {
@@ -435,7 +506,9 @@ class _MoreRow extends StatelessWidget {
             Expanded(
               flex: 2,
               child: Text(
-                'Clean up, tap zones, page turn…',
+                isMac
+                    ? 'Clean up, tap zones, page turn…'
+                    : 'Tint, clean up, page turn…',
                 textAlign: TextAlign.end,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 13, color: context.scheme.t3),

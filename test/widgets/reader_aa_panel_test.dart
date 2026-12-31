@@ -377,6 +377,29 @@ void main() {
     expect(changed?.pageFit, 'fitWidth');
   });
 
+  testWidgets('the keyboard list and the tint: iPad yes, Mac no, phone no keys',
+      (t) async {
+    Future<void> more(Size size) async {
+      await t.pumpWidget(const SizedBox());
+      await pump(t, size: size);
+      await t.ensureVisible(find.text('More reader settings'));
+      await t.tap(find.text('More reader settings'));
+      await t.pump();
+    }
+
+    await more(const Size(834, 1194));
+    expect(find.text('⌘G'), findsOneWidget);
+    expect(find.text('Night'), findsOneWidget);
+    await more(const Size(390, 844));
+    expect(find.text('⌘G'), findsNothing);
+    expect(find.text('Night'), findsOneWidget);
+    isMac = true;
+    addTearDown(() => isMac = false);
+    await more(const Size(834, 1194));
+    expect(find.text('⌘G'), findsNothing);
+    expect(find.text('Night'), findsNothing);
+  });
+
   testWidgets('legacy paper theme selects the Paper swatch', (t) async {
     await pump(t, settings: const ReaderSettings(theme: 'paper'));
     expect(find.byIcon(Icons.check), findsOneWidget);
