@@ -52,6 +52,9 @@ class EndCard extends StatefulWidget {
   final String? currentIssueName;
   final ValueChanged<ReadingProgress>? onPick;
 
+  /// Look D: why Pro is offered here, or null for no offer.
+  final String? proOffer;
+
   const EndCard({
     super.key,
     required this.currentIssueTitle,
@@ -67,6 +70,7 @@ class EndCard extends StatefulWidget {
     this.comicId = '',
     this.currentIssueName,
     this.onPick,
+    this.proOffer,
   });
 
   @override

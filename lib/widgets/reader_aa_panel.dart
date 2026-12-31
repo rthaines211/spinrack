@@ -57,6 +57,7 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
       return true;
     }
     showProSheet(context,
+        feature: ProFeature.zoom,
         reason: id == null ? 'Guided zoom is part of Pro.' : zoomTrialOver);
     return false;
   }
@@ -76,7 +77,8 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
     } else if (id != null && curlTrialCovers(prefs, id)) {
       return true;
     }
-    showProSheet(context, reason: curlTrialOver);
+    showProSheet(context,
+        reason: curlTrialOver, feature: ProFeature.curl);
     return false;
   }
 

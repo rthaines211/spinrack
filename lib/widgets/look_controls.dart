@@ -884,11 +884,15 @@ class LookSwitchRow extends ConsumerWidget {
   final String? subtitle;
   final bool value;
 
+  /// Before the switch.
+  final Widget? tag;
+
   /// Null locks the switch.
   final ValueChanged<bool>? onChanged;
   const LookSwitchRow(this.title,
       {super.key,
       this.subtitle,
+      this.tag,
       required this.value,
       required this.onChanged});
 
@@ -907,7 +911,9 @@ class LookSwitchRow extends ConsumerWidget {
           title,
           subtitle: subtitle,
           onTap: change == null ? null : () => change(!value),
-          trailing: Container(
+          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+          if (tag != null) ...[tag!, const SizedBox(width: 10)],
+          Container(
             width: 52,
             height: 30,
             padding: const EdgeInsets.all(3),
@@ -925,6 +931,7 @@ class LookSwitchRow extends ConsumerWidget {
               ),
             ),
           ),
+          ]),
           ),
         ),
       ),

@@ -536,7 +536,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             // the fallback when that issue wasn't finished.
             if (takeZoomTrialOffer(prefs)) {
               _zoomSheetShown = true;
-              showProSheet(context, reason: zoomTrialOver);
+              showProSheet(context,
+                  reason: zoomTrialOver, feature: ProFeature.zoom);
             } else {
               _clipHint(zoomTrialOver);
             }
@@ -564,7 +565,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             // One Pro sheet per open: after the zoom one, a note (and the
             // curl offer stays due).
             if (!_zoomSheetShown && takeCurlTrialOffer(prefs)) {
-              showProSheet(context, reason: curlTrialOver);
+              showProSheet(context,
+                  reason: curlTrialOver, feature: ProFeature.curl);
             } else {
               _clipHint(curlTrialOver);
             }
@@ -1466,7 +1468,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     }
     if (!ref.read(proProvider) &&
         !zoomTrialCovers(ref.read(sharedPrefsProvider), _comicId)) {
-      showProSheet(context, reason: zoomTrialOver);
+      showProSheet(context,
+                  reason: zoomTrialOver, feature: ProFeature.zoom);
       return;
     }
     _saveSettings(
@@ -2142,6 +2145,25 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     return (issue: null, index: -1, skipped: skipped);
   }
 
+  /// The Pro offer this issue's end page showed, if it did: the free issues of
+  /// guided zoom or page curl ended with it. Nothing else is asked then, not
+  /// even for a rating, which stays due for the next finished issue.
+  String? _endOffer;
+
+  /// What the end page offers. Used up only once that page is [onScreen].
+  String? _proOffer({required bool onScreen}) {
+    if (!isStore || ref.read(proProvider) || !lookOn(context)) return null;
+    if (_endOffer != null) return _endOffer;
+    final settings = ref.read(settingsProvider).value;
+    final prefs = ref.read(sharedPrefsProvider);
+    final offer = onScreen ? trialExitOffer : trialOfferDue;
+    final text = offer(prefs, _comicId,
+        zoomOn: (settings?.zoomMode ?? 'off') != 'off',
+        curlOn: settings?.pageAnimation == 'curl');
+    if (onScreen) _endOffer = text;
+    return text;
+  }
+
   WidgetBuilder? _buildEndCardBuilder(ReaderState state) {
     if (!state.hasSeriesContext) return null;
 
@@ -2205,6 +2227,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               ? null
               : 'Issue #${info!.number}',
       onPick: _openPick,
+      proOffer: _proOffer(onScreen: onEndCard),
     );
   }
 
@@ -2227,7 +2250,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   /// Leaves a finished issue, then asks for a rating when due, or else
   /// offers Pro once (never both on one exit): first when this was the last
   /// free guided-zoom issue, then the free curl issue, else after the 3rd
-  /// finished issue.
+  /// finished issue. In look D the end page made the trials' offers itself
+  /// ([_endOffer]).
   Future<void> _leaveFinished() async {
     await _markCurrentCompletedAndFlushSession();
     if (!mounted) return;
@@ -2238,6 +2262,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final zoomOn = (settings?.zoomMode ?? 'off') != 'off';
     final curlOn = settings?.pageAnimation == 'curl';
     nav.pop();
+    if (_endOffer != null) return; // one ask for each finished issue
     if (await ReviewPrompt.maybeAsk()) return;
     final String reason;
     final trial = isStore && !pro
@@ -2246,7 +2271,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (trial != null) {
       reason = trial;
     } else if (takeFinishOffer(prefs, pro: pro)) {
-      reason = "You've finished ${ReviewPrompt.finishedCount(prefs)} issues in $appName.";
+      reason = "You've finished ${ReviewPrompt.finishedCount(prefs)} comics in $appName. Here is what Pro adds.";
     } else {
       return;
     }
@@ -2332,7 +2357,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     await _markCurrentCompletedAndFlushSession();
     // Readers who always tap Next never use Close: ask here too. The dialog
     // is Apple's overlay and shows over the next issue as it opens.
-    unawaited(ReviewPrompt.maybeAsk());
+    if (_endOffer == null) unawaited(ReviewPrompt.maybeAsk());
 
     if (!mounted) return;
 
@@ -2661,7 +2686,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   /// Private reading on or off, from here on in this comic.
   Future<void> _turnPrivate() async {
-    if (!_private && !requirePro(context, ref, reason: privateReadingIsPro)) {
+    if (!_private && !requirePro(context, ref,
+                reason: privateReadingIsPro, feature: ProFeature.private)) {
       return;
     }
     final on = !_private;

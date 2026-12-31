@@ -15,6 +15,7 @@ import '../services/review_prompt.dart';
 import '../providers/new_look_provider.dart';
 import '../services/widgets/widget_store.dart' show hasWidgets;
 import 'guided_zoom_preview.dart';
+import 'look_parts.dart' show LookTag;
 import 'look_pro.dart';
 import 'look_theme.dart';
 
@@ -36,10 +37,24 @@ List<(IconData, String)> get _features => [
   if (hasWidgets) (Icons.widgets_outlined, 'Home and Lock Screen widgets'),
 ];
 
+/// What Pro unlocks, in the order its page lists them.
+enum ProFeature { zoom, locks, private, widgets, downloads, stats, curl, servers }
+
+/// "Pro" beside what a tap would sell, so that the Pro page is no surprise.
+/// Nothing once Pro is unlocked.
+class ProTag extends ConsumerWidget {
+  const ProTag({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      ref.watch(proProvider) ? const SizedBox.shrink() : const LookTag('Pro');
+}
+
 /// True when Pro is unlocked; otherwise opens the paywall and returns false.
-bool requirePro(BuildContext context, WidgetRef ref, {required String reason}) {
+bool requirePro(BuildContext context, WidgetRef ref,
+    {required String reason, ProFeature? feature}) {
   if (ref.read(proProvider)) return true;
-  showProSheet(context, reason: reason);
+  showProSheet(context, reason: reason, feature: feature);
   return false;
 }
 
@@ -58,6 +73,7 @@ bool requireProDownloads(
   switch (useFreeDownloads(prefs, keys)) {
     case FreeDownload.over:
       showProSheet(context,
+          feature: ProFeature.downloads,
           reason: left == 0
               ? freeDownloadsUsed
               // More than [left] (1 or more), so always plural "issues".
@@ -68,6 +84,7 @@ bool requireProDownloads(
       return false;
     case FreeDownload.last:
       showProSheet(context,
+          feature: ProFeature.downloads,
           reason: 'That was your last free download. Pro downloads as many as you like.');
       return true;
     case FreeDownload.allowed:
@@ -98,31 +115,33 @@ bool takeFinishOffer(SharedPreferences prefs, {required bool pro}) {
   return true;
 }
 
+/// The Pro page. [feature], what the person was after, comes first on it.
 Future<void> showProSheet(BuildContext context,
-        {String? reason, bool useRootNavigator = false, bool buyNow = false}) =>
+        {String? reason, ProFeature? feature, bool useRootNavigator = false, bool buyNow = false}) =>
     lookOn(context)
         ? Navigator.of(context, rootNavigator: useRootNavigator)
             .push(MaterialPageRoute<void>(
             fullscreenDialog: true,
             settings: const RouteSettings(name: '/pro'),
-            builder: (_) => ProSheet(reason: reason, buyNow: buyNow),
+            builder: (_) => ProSheet(reason: reason, feature: feature, buyNow: buyNow),
           ))
         : showModalBottomSheet<void>(
       context: context,
       useRootNavigator: useRootNavigator,
       isScrollControlled: true,
       backgroundColor: context.scheme.s2,
-      builder: (_) => ProSheet(reason: reason, buyNow: buyNow),
+      builder: (_) => ProSheet(reason: reason, feature: feature, buyNow: buyNow),
     );
 
 /// The one-time Pro unlock: features, price, Buy and Restore Purchases.
 /// Closes itself once Pro unlocks.
 class ProSheet extends ConsumerStatefulWidget {
   final String? reason;
+  final ProFeature? feature;
 
   /// Starts the purchase as the sheet opens (one begun on the App Store).
   final bool buyNow;
-  const ProSheet({super.key, this.reason, this.buyNow = false});
+  const ProSheet({super.key, this.reason, this.feature, this.buyNow = false});
 
   @override
   ConsumerState<ProSheet> createState() => _ProSheetState();
@@ -179,6 +198,7 @@ class _ProSheetState extends ConsumerState<ProSheet> {
     if (ref.watch(newLookProvider)) {
       return LookProPage(
         reason: widget.reason,
+        feature: widget.feature,
         product: _product,
         onBuy: _buy,
         onRestore: _restore,

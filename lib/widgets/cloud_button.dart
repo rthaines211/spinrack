@@ -23,7 +23,9 @@ bool mayAddServer(BuildContext context, WidgetRef ref) =>
     !ref
         .read(sourceListProvider)
         .any((s) => s.type != SourceType.local && s.baseUrl.isNotEmpty) ||
-    requirePro(context, ref, reason: 'More than one server is part of Pro.');
+    requirePro(context, ref, 
+        reason: 'Keep all your servers in one app with Pro.',
+        feature: ProFeature.servers);
 
 /// "Open Dropbox", or a choice when this build can open more than one cloud.
 /// Nothing when it can open none.
