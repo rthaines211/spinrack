@@ -203,30 +203,38 @@ class AppShell extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: context.scheme.bg,
-      body: Row(
-        children: [
-          if (isMac)
-            const DesktopSide()
-          else
-            look ? const LookRail() : IconRail(accent: accent),
-          Container(width: look || isMac ? 0 : 0.5, color: context.scheme.hair),
-          Expanded(child: _screens(context, ref)),
-        ],
+      body: BelowClock(
+        on: look, // never on the Mac
+        child: Row(
+          children: [
+            if (isMac)
+              const DesktopSide()
+            else
+              look ? const LookRail() : IconRail(accent: accent),
+            Container(
+                width: look || isMac ? 0 : 0.5, color: context.scheme.hair),
+            Expanded(child: _screens(context, ref)),
+          ],
+        ),
       ),
     );
   }
 
   Widget _buildDesktop(BuildContext context, WidgetRef ref) {
-    // Same three slots as _buildTablet, so the screens' Expanded keeps its
-    // index (and every screen its state) across a resize or a sidebar toggle.
+    // Same wrapper and three slots as _buildTablet, so the screens' Expanded
+    // keeps its index (and every screen its state) across a resize or a
+    // sidebar toggle.
     return Scaffold(
       backgroundColor: context.scheme.bg,
-      body: Row(
-        children: [
-          const DesktopSide(),
-          const SizedBox.shrink(),
-          Expanded(child: _screens(context, ref)),
-        ],
+      body: BelowClock(
+        on: false,
+        child: Row(
+          children: [
+            const DesktopSide(),
+            const SizedBox.shrink(),
+            Expanded(child: _screens(context, ref)),
+          ],
+        ),
       ),
     );
   }
