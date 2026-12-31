@@ -323,6 +323,7 @@ void main() {
       final overrides = await d.detailOverrides(_saga(), extra: [
         macServerProvider.overrideWith(() => _Mac(
             {'/Volumes/NAS/Comics': false, '/Users/me/Comics': true})),
+        allSeriesProvider.overrideWithValue(const []), // no mirror opened
       ]);
       await t.pumpWidget(ProviderScope(
         overrides: overrides.cast(),

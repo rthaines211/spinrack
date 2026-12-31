@@ -15,6 +15,7 @@ import '../providers/library_provider.dart';
 import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_series_page.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
@@ -33,6 +34,7 @@ import 'mac_help.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'quick_open.dart';
+import 'swipe_back.dart';
 
 /// The Series menu: what can be done to the series that is open. Null dims an
 /// item.
@@ -390,9 +392,16 @@ SeriesActions _seriesActions(WidgetRef ref, {required bool serverUp}) {
   );
 }
 
-/// Opens Series and puts the cursor in its search.
+/// Puts the cursor in the open series' search, or else opens Series and puts it
+/// in its search.
 void _find(WidgetRef ref) {
   if (!_atRoot()) return;
+  if (ref.read(navigationProvider) == NavDestination.library &&
+      ref.read(desktopSeriesProvider) != null &&
+      LayoutBreakpoint.isDesktop(ref.context)) {
+    ref.read(seriesFindFocusProvider).requestFocus();
+    return;
+  }
   // Series itself, not the series left open in it.
   ref.read(desktopSeriesProvider.notifier).close();
   ref.read(navigationProvider.notifier).go(NavDestination.library);
@@ -572,7 +581,11 @@ class _MacMenusState extends ConsumerState<MacMenus> {
             ref.read(seriesSelectionProvider.notifier).clear();
             return KeyEventResult.handled;
           },
-          child: widget.child,
+          child: SwipeBack(
+            onBack: () => _actions.back?.call(),
+            onForward: () => _actions.forward?.call(),
+            child: widget.child,
+          ),
         ),
       ),
     );

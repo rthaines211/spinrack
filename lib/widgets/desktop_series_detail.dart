@@ -8,25 +8,33 @@ import 'package:path/path.dart' as p;
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
+import '../models/review_item.dart' show missingLineOf;
 import '../models/series.dart';
 import '../providers/library_provider.dart';
+import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_offline.dart';
+import '../providers/mac_series_page.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../screens/reader_screen.dart';
+import '../services/issue_gaps.dart';
 import '../services/mirror/library_view.dart' show splitCreators;
 import 'annual_sheets.dart';
 import 'connect_device.dart';
 import 'cover_flight_route.dart';
+import 'issue_preview.dart';
 import 'issues_table.dart';
 import 'mac_details_editor.dart';
 import 'match_picker.dart';
+import 'missing_issue_slot.dart' show DashedFramePainter;
 import 'same_number.dart';
+import 'say_found.dart';
 import 'series_menu.dart';
+import 'series_shelves.dart' show placeName;
 import 'shelf_grid.dart';
 import 'shop_parts.dart';
 
@@ -81,7 +89,8 @@ String seriesYears(SeriesDetail d) {
 
 /// The desktop Series page: it fills the content pane, with the series on the
 /// left and its issues, as covers on shelves or as files, on the right. The
-/// Series link or Esc returns to the shelves.
+/// link at the top names the place someone came from, and it or Esc goes there.
+/// [onBack] closes the series, over the shelves it was opened from.
 class DesktopSeriesDetail extends ConsumerWidget {
   final String seriesId;
   final VoidCallback onBack;
@@ -91,6 +100,21 @@ class DesktopSeriesDetail extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
     final files = ref.watch(seriesFilesProvider);
+    ref.watch(macHistoryProvider); // for backTo
+    final history = ref.read(macHistoryProvider.notifier);
+    final from = history.backTo;
+    final back = from == null ? 'Series' : placeName(ref, from);
+    // Another page or another series, not the shelves under this one.
+    final away = from != null &&
+        (from.dest != NavDestination.library ||
+            from.series != null ||
+            shelvesOf(from) != shelvesOf(ref.watch(macPlaceProvider)));
+    final leave = away ? history.back : onBack;
+    void escape() {
+      if (ref.read(seriesFindProvider).isEmpty) return leave();
+      ref.read(seriesFindProvider.notifier).set('');
+    }
+
     final body = ref.watch(seriesDetailProvider(seriesId)).when(
           loading: () => const SizedBox.shrink(),
           error: (e, _) => Center(
@@ -99,7 +123,7 @@ class DesktopSeriesDetail extends ConsumerWidget {
         );
     // Back sits outside the data state so loading and errors can leave too.
     return CallbackShortcuts(
-      bindings: {const SingleActivator(LogicalKeyboardKey.escape): onBack},
+      bindings: {const SingleActivator(LogicalKeyboardKey.escape): escape},
       child: _TakeFocus(
         child: ColoredBox(
           color: c.bg,
@@ -109,10 +133,10 @@ class DesktopSeriesDetail extends ConsumerWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 24, 12),
                 child: Row(children: [
-                  Tooltip(
-                    message: 'Back to Series',
+                  Expanded(child: Align(alignment: Alignment.centerLeft, child: Tooltip(
+                    message: 'Back to $back',
                     child: TextButton.icon(
-                      onPressed: onBack,
+                      onPressed: leave,
                       style: TextButton.styleFrom(
                         foregroundColor: c.tx,
                         minimumSize: const Size(0, 28),
@@ -127,10 +151,15 @@ class DesktopSeriesDetail extends ConsumerWidget {
                                 letterSpacing: 0),
                       ),
                       icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 13),
-                      label: const Text('Series'),
+                      label: Text(back,
+                          maxLines: 1, overflow: TextOverflow.ellipsis),
                     ),
-                  ),
-                  const Spacer(),
+                  ))),
+                  const SizedBox(width: 12),
+                  _HideRead(seriesId),
+                  const SizedBox(width: 10),
+                  SizedBox(width: 170, child: _Find(seriesId)),
+                  const SizedBox(width: 10),
                   _ViewSwitch(files: files),
                 ]),
               ),
@@ -173,6 +202,74 @@ class _TakeFocusState extends State<_TakeFocus> {
 
   @override
   Widget build(BuildContext context) => Focus(focusNode: _node, child: widget.child);
+}
+
+/// Leaves out the comics that are read, or brings them back: then it says how
+/// many there are.
+class _HideRead extends ConsumerWidget {
+  final String seriesId;
+  const _HideRead(this.seriesId);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final read = ref.watch(seriesDetailProvider(seriesId).select((d) =>
+        d.value?.issues.where((i) => i.status == 'completed').length ?? 0));
+    final hidden = ref.watch(hideReadProvider).contains(seriesId);
+    // A search looks in all of them.
+    final finding = ref.watch(seriesFindProvider).trim().isNotEmpty;
+    return ShopButton(
+      hidden && read > 0 ? 'Show $read Read' : hidden ? 'Show Read' : 'Hide Read',
+      onPressed: finding || read == 0 && !hidden
+          ? null
+          : () => ref.read(hideReadProvider.notifier).toggle(seriesId),
+    );
+  }
+}
+
+/// The search inside the series.
+class _Find extends ConsumerStatefulWidget {
+  final String seriesId;
+  const _Find(this.seriesId);
+
+  @override
+  ConsumerState<_Find> createState() => _FindState();
+}
+
+class _FindState extends ConsumerState<_Find> {
+  late final _words =
+      TextEditingController(text: ref.read(seriesFindProvider));
+
+  @override
+  void dispose() {
+    _words.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Esc and Show All Issues empty it from outside.
+    ref.listen(seriesFindProvider, (_, words) {
+      if (_words.text != words) _words.text = words;
+    });
+    final words = ref.watch(seriesFindProvider);
+    final found = ref.watch(seriesDetailProvider(widget.seriesId).select(
+        (d) => d.value == null ? null : findIssues(d.value!.issues, words).length));
+    return SizedBox(
+      height: 28,
+      child: Row(children: [
+        Expanded(
+          child: ShopField(
+            controller: _words,
+            focusNode: ref.watch(seriesFindFocusProvider),
+            hint: 'Find an issue',
+            icon: Icons.search_rounded,
+            onChanged: ref.read(seriesFindProvider.notifier).set,
+          ),
+        ),
+        SayFound(what: words, count: found, one: 'issue', many: 'issues'),
+      ]),
+    );
+  }
 }
 
 /// Covers or files.
@@ -348,6 +445,7 @@ class _About extends ConsumerWidget {
     final years = seriesYears(d);
     final resume = resumeIssueOf(d);
     final sources = ref.watch(detailSourcesProvider(d.id)).value;
+    final missing = missingFrom(d, sources);
     final quiet = TextStyle(fontSize: 13, height: 1.35, color: c.t2);
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(24, 4, 22, 24),
@@ -406,9 +504,19 @@ class _About extends ConsumerWidget {
           ),
           const SizedBox(height: 6),
           Text('${d.readCount} of ${d.issueCount} read', style: quiet),
-          if (sources?.missingLine case final line? when line.isNotEmpty) ...[
+          if (missing.isNotEmpty) ...[
             const SizedBox(height: 2),
-            Text(line, style: quiet),
+            Text(missingLineOf(missing), style: quiet),
+            if (_framed(d, missing) && !ref.watch(seriesFilesProvider))
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ShopLink(
+                    ref.watch(missingFramesProvider)
+                        ? 'Hide empty frames'
+                        : 'Show empty frames',
+                    tooltip: 'The places of missing issues between the covers',
+                    onTap: ref.read(missingFramesProvider.notifier).toggle),
+              ),
           ],
           const SizedBox(height: 14),
           Row(children: [
@@ -626,6 +734,11 @@ class _More extends ConsumerWidget {
   }
 }
 
+/// Whether [missing] issues get a frame each. Not when more are missing than are
+/// there: that is a few of a long run, not a run with holes.
+bool _framed(SeriesDetail d, List<int> missing) =>
+    missing.isNotEmpty && missing.length <= d.regular.length;
+
 /// The issues, as covers or files. Annuals have a tab of their own, so they
 /// aren't at the bottom of a long run.
 class _Issues extends ConsumerStatefulWidget {
@@ -645,13 +758,32 @@ class _IssuesState extends ConsumerState<_Issues> {
     final d = widget.detail;
     final annuals = d.annuals, regular = d.regular;
     final onAnnuals = annuals.isNotEmpty && (_annualsTab || regular.isEmpty);
-    final issues = onAnnuals ? annuals : regular;
+    final words = ref.watch(seriesFindProvider).trim();
+    final finding = words.isNotEmpty;
+    final hideRead = !finding && ref.watch(hideReadProvider).contains(d.id);
+    // A search looks in both tabs.
+    final all = finding ? d.issues : onAnnuals ? annuals : regular;
+    final issues = finding
+        ? findIssues(all, words)
+        : hideRead
+            ? [for (final i in all) if (i.status != 'completed') i]
+            : all;
+    final missing = finding || onAnnuals || !ref.watch(missingFramesProvider)
+        ? const <int>[]
+        : missingFrom(d, ref.watch(detailSourcesProvider(d.id)).value);
     // Its own scroll position and selection for each tab.
-    final key = ValueKey(onAnnuals);
-    final list = widget.files
-        ? _Files(key: key, detail: d, issues: issues)
-        : _IssueShelves(key: key, detail: d, issues: issues);
-    if (annuals.isEmpty) return list;
+    final key = ValueKey((onAnnuals, finding));
+    final list = issues.isEmpty && all.isNotEmpty
+        ? _NoIssues(
+            seriesId: d.id, words: words, hidden: all.length, key: key)
+        : widget.files
+            ? _Files(key: key, detail: d, issues: issues)
+            : _IssueShelves(
+                key: key,
+                detail: d,
+                entries: withGaps(
+                    issues, _framed(d, missing) ? missing : const []));
+    if (annuals.isEmpty || finding) return list;
     final c = ShopColors.watch(ref, context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -699,34 +831,173 @@ class _IssuesState extends ConsumerState<_Issues> {
   }
 }
 
-/// The issues standing on shelves, in the order the server lists them.
-class _IssueShelves extends StatelessWidget {
+/// No issue to list: the search found none, or all are read and hidden.
+class _NoIssues extends ConsumerWidget {
+  final String seriesId, words;
+  final int hidden;
+  const _NoIssues(
+      {super.key,
+      required this.seriesId,
+      required this.words,
+      required this.hidden});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final finding = words.isNotEmpty;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(0, 0, 24, 24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ShopHeading(finding ? 'Nothing matches' : 'All read', size: 18),
+          const SizedBox(height: 8),
+          Text(
+              finding
+                  ? 'No issue of this series has “$words” in its number, title '
+                      'or file name.'
+                  : hidden == 1
+                      ? '1 read issue is hidden.'
+                      : '$hidden read issues are hidden.',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, height: 1.4, color: c.t2)),
+          const SizedBox(height: 14),
+          ShopButton(finding ? 'Show All Issues' : 'Show Read Issues',
+              primary: true,
+              onPressed: () => finding
+                  ? ref.read(seriesFindProvider.notifier).set('')
+                  : ref.read(hideReadProvider.notifier).toggle(seriesId)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// The issues standing on shelves, in the order the server lists them, with an
+/// empty frame for each one missing.
+class _IssueShelves extends StatefulWidget {
   final SeriesDetail detail;
-  final List<SeriesIssue> issues;
-  const _IssueShelves({super.key, required this.detail, required this.issues});
+  final List<IssueGridEntry> entries;
+  const _IssueShelves(
+      {super.key, required this.detail, required this.entries});
+
+  @override
+  State<_IssueShelves> createState() => _IssueShelvesState();
+}
+
+class _IssueShelvesState extends State<_IssueShelves> {
+  final _grid = GlobalKey<ShelfGridState>();
+  final _focus = <String, FocusNode>{};
+
+  @override
+  void dispose() {
+    for (final f in _focus.values) {
+      f.dispose();
+    }
+    super.dispose();
+  }
+
+  FocusNode _focusOf(String id) =>
+      _focus.putIfAbsent(id, () => FocusNode(debugLabel: 'issue $id'));
+
+  Future<void> _preview(SeriesIssue issue) async {
+    final issues = [for (final e in widget.entries) ?e.issue];
+    final at = issues.indexWhere((i) => i.id == issue.id);
+    if (at < 0) return;
+    var last = issue;
+    await showIssuePreview(context, issues, at,
+        across: _grid.currentState?.columns ?? 1,
+        onShow: (i) {
+          last = i;
+          _grid.currentState
+              ?.reveal(widget.entries.indexWhere((e) => e.issue?.id == i.id));
+        },
+        onOpen: (i) => openSeriesIssue(context, widget.detail, i));
+    if (!mounted) return;
+    // On from the one that was looked at last.
+    final node = _focusOf(last.id);
+    if (node.context != null) node.requestFocus();
+  }
 
   @override
   Widget build(BuildContext context) => CustomScrollView(slivers: [
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(0, 4, 24, 28),
           sliver: ShelfGrid(
+            key: _grid,
             target: 98,
             gap: 20,
             rowGap: 18,
-            itemCount: issues.length,
-            itemBuilder: (_, i) => _IssueOnShelf(
-                key: ValueKey('issue-${issues[i].id}'),
-                detail: detail,
-                issue: issues[i]),
+            itemCount: widget.entries.length,
+            itemBuilder: (_, i) => switch (widget.entries[i]) {
+              IssueGridEntry(:final issue?) => _IssueOnShelf(
+                  key: ValueKey('issue-${issue.id}'),
+                  detail: widget.detail,
+                  issue: issue,
+                  focusNode: _focusOf(issue.id),
+                  onPreview: () => _preview(issue)),
+              final gap => _MissingOnShelf(gap.missingNumber!),
+            },
           ),
         ),
       ]);
 }
 
+/// The empty place of issue [number].
+class _MissingOnShelf extends ConsumerWidget {
+  final int number;
+  const _MissingOnShelf(this.number);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Semantics(
+      container: true,
+      label: 'Issue $number, missing',
+      excludeSemantics: true,
+      child: Column(children: [
+        Expanded(
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: AspectRatio(
+              aspectRatio: 1 / shelfCoverHeight(1),
+              child: CustomPaint(
+                painter: DashedFramePainter(color: c.t2),
+                child: Center(
+                  child: Text('#$number',
+                      style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: c.t2)),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: ShelfItem.labelGap),
+        SizedBox(
+          height: ShelfItem.labelHeight(context),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text('Missing',
+                style: TextStyle(fontSize: 11.5, height: 1.3, color: c.t2)),
+          ),
+        ),
+      ]),
+    );
+  }
+}
+
 class _IssueOnShelf extends ConsumerWidget {
   final SeriesDetail detail;
   final SeriesIssue issue;
-  const _IssueOnShelf({super.key, required this.detail, required this.issue});
+  final FocusNode focusNode;
+  final VoidCallback onPreview;
+  const _IssueOnShelf(
+      {super.key,
+      required this.detail,
+      required this.issue,
+      required this.focusNode,
+      required this.onPreview});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -740,12 +1011,15 @@ class _IssueOnShelf extends ConsumerWidget {
       title: title,
       line: status,
       semanticLabel: '$title, $status',
+      focusNode: focusNode,
+      onPreview: onPreview,
       onOpen: () => openSeriesIssue(context, detail, issue),
       onMenu: (at) => showIssuesMenu(context, ref, at, [issue],
           clicked: issue,
           seriesId: detail.id,
           folderPath: detail.folderPath,
-          detail: detail),
+          detail: detail,
+          onPreview: onPreview),
       cover: CoverAnchor(
         comicId: issue.id,
         imageUrl: cover,
