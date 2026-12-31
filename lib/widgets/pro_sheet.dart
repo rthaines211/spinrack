@@ -43,11 +43,13 @@ enum ProFeature { zoom, locks, private, widgets, downloads, stats, curl, servers
 /// "Pro" beside what a tap would sell, so that the Pro page is no surprise.
 /// Nothing once Pro is unlocked.
 class ProTag extends ConsumerWidget {
-  const ProTag({super.key});
+  /// Longer where only one of the choices is Pro ("Curl is Pro").
+  final String text;
+  const ProTag({super.key, this.text = 'Pro'});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
-      ref.watch(proProvider) ? const SizedBox.shrink() : const LookTag('Pro');
+      ref.watch(proProvider) ? const SizedBox.shrink() : LookTag(text);
 }
 
 /// True when Pro is unlocked; otherwise opens the paywall and returns false.
