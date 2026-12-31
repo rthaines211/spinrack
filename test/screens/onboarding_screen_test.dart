@@ -487,6 +487,21 @@ void main() {
     expect(c.read(activeSourceProvider).baseUrl, isEmpty);
   });
 
+  testWidgets('429 says to wait, and asks no other address', (t) async {
+    var asked = 0;
+    await _pump(t, (_, _) async {
+      asked++;
+      return 429;
+    });
+    await t.enterText(find.byType(TextField).first, 'homelab.local');
+    await t.pump();
+    await t.tap(find.text('Connect'));
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('Too many wrong passwords'), findsOneWidget);
+    expect(asked, 1);
+  });
+
   testWidgets('editing the URL after a 401 probes the new address', (t) async {
     final probed = <String>[];
     final c = await _pump(t, (u, h) async {

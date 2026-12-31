@@ -34,12 +34,16 @@ class MacServerScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final s = ref.watch(macServerProvider);
     final c = ShopColors.watch(ref, context);
+    final scan = ref.watch(macScanProvider).value;
     final problems = s == null
         ? const <ServerProblem>[]
         : serverProblems(s, ref.watch(reviewCountProvider),
-            keyRefused: ref.watch(macKeyRefusedProvider));
-    final skipped =
-        ref.watch(macScanProvider).value?.skippedFolders ?? const [];
+            scan: scan, keyRefused: ref.watch(macKeyRefusedProvider));
+    // The row about the failed scan names its folder already.
+    final skipped = [
+      for (final f in scan?.skippedFolders ?? const <SkippedFolder>[])
+        if (!scan!.lastScanError.contains(f.path)) f
+    ];
     return Scaffold(
       backgroundColor: c.bg,
       body: Align(
@@ -536,7 +540,8 @@ class _Folders extends ConsumerWidget {
                   : null,
             ),
           ]),
-          if (scan == ScanPhase.error)
+          // With the server's reason, it is under Needs attention.
+          if (scan == ScanPhase.error && (status?.lastScanError ?? '').isEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Text("Couldn't scan. Try again.",

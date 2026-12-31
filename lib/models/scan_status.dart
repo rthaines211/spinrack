@@ -9,6 +9,16 @@ class UnreadableComic {
   String get name => path.split('/').last;
 }
 
+/// Something the server had to repair, for as long as nobody said OK to it.
+class ServerNotice {
+  final String id;
+  final String title;
+
+  /// What happened and where the damaged file is, in the server's own words.
+  final String text;
+  const ServerNotice({required this.id, required this.title, this.text = ''});
+}
+
 /// A folder the last scan couldn't read, and why, in the server's own words.
 class SkippedFolder {
   final String path;
@@ -145,6 +155,11 @@ class ScanStatus {
   /// Folders of annuals shown inside another series, so not counted as series.
   final int tuckedAnnuals;
 
+  /// Why the last scan stopped, in the server's own words; empty when it went
+  /// well, and from an LCS from before it said so.
+  final String lastScanError;
+  final List<ServerNotice> notices;
+
   /// Null until a scan has gone well since the server started, and from an
   /// LCS from before it counted.
   final ScanFound? found;
@@ -170,6 +185,8 @@ class ScanStatus {
     this.unreadable,
     this.unreadableCount = 0,
     this.tuckedAnnuals = 0,
+    this.lastScanError = '',
+    this.notices = const [],
     this.found,
     this.skippedFolders = const [],
     this.seriesScan,
@@ -200,6 +217,16 @@ class ScanStatus {
           .toList(),
       unreadableCount: json['unreadable_comic_count'] as int? ?? 0,
       tuckedAnnuals: json['tucked_annuals'] as int? ?? 0,
+      lastScanError: json['last_scan_error'] as String? ?? '',
+      notices: [
+        for (final n in (json['notices'] as List? ?? const [])
+            .whereType<Map<String, dynamic>>())
+          if (n['id'] != null)
+            ServerNotice(
+                id: '${n['id']}',
+                title: n['title'] as String? ?? '',
+                text: n['text'] as String? ?? ''),
+      ],
       found: switch (json['found']) {
         final Map<String, dynamic> f => ScanFound.fromJson(f),
         _ => null,

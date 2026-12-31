@@ -116,6 +116,8 @@ class _Api extends ApiClient {
   List<UnreadableComic>? unreadable;
   int unreadableCount = 0;
   int tucked = 0;
+  String scanError = '';
+  List<ServerNotice> notices = [];
   ScanFound? found;
   List<SkippedFolder> skipped = const [];
   bool saysWhy = true;
@@ -152,6 +154,8 @@ class _Api extends ApiClient {
         lockedEpubs: locked,
         unreadable: unreadable,
         unreadableCount: unreadableCount,
+        lastScanError: scanError,
+        notices: [...notices],
         tuckedAnnuals: tucked,
         found: found,
         skippedFolders: skipped,
@@ -176,6 +180,13 @@ class _Api extends ApiClient {
     calls.add('why $path');
     if (fail) throw ApiException(500, 'no');
     return why;
+  }
+
+  @override
+  Future<void> dismissNotice(String id) async {
+    calls.add('ok $id');
+    if (fail) throw ApiException(500, 'no');
+    notices.removeWhere((n) => n.id == id);
   }
 
   @override
@@ -479,6 +490,50 @@ void main() {
           t, _status(state: 'stopped', detail: 'x', problem: 'crash'));
       await t.tap(find.text('Show Logs'));
       expect(mac.calls, contains('showLogs'));
+    });
+
+    testWidgets('a failed scan: the reason, and Scan Again', (t) async {
+      final api = _Api()
+        ..scanError = "LCS can't read /Volumes/Comics."
+        ..skipped = const [
+          SkippedFolder(
+              path: '/Volumes/Comics', text: 'Another sentence about it.')
+        ];
+      await _pump(t, _status(), api: api);
+      expect(find.text('The last scan failed'), findsOneWidget);
+      expect(find.text("LCS can't read /Volumes/Comics."), findsOneWidget);
+      expect(find.text('Another sentence about it.'), findsNothing);
+      api.scanError = '';
+      await t.tap(find.text('Scan Again'));
+      await t.pump();
+      await t.pump();
+      await t.pump();
+      expect(api.calls, contains('scan'));
+      expect(find.text('The last scan failed'), findsNothing);
+    });
+
+    testWidgets('a repaired file: what happened, until OK', (t) async {
+      final api = _Api()
+        ..notices = [
+          const ServerNotice(
+              id: 'n1',
+              title: "LCS's library file was damaged",
+              text: 'It is kept in /x.db.')
+        ];
+      await _pump(t, _status(), api: api);
+      expect(find.text('It is kept in /x.db.'), findsOneWidget);
+      api.fail = true; // the server didn't hear it
+      await t.tap(find.text('OK'));
+      await t.pump();
+      api.fail = false;
+      expect(api.notices, hasLength(1));
+      await t.pumpWidget(const SizedBox());
+      await _pump(t, _status(), api: api);
+      await t.tap(find.text('OK'));
+      await t.pump();
+      await t.pump();
+      expect(api.calls, ['ok n1', 'ok n1']);
+      expect(find.text('Needs attention'), findsNothing);
     });
 
     testWidgets('series to review: opens the Inbox', (t) async {

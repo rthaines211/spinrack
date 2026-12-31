@@ -115,6 +115,13 @@ void main() {
           ReadingProblem.password);
     });
 
+    test('429 on /sync is a wait, not another kind of server', () async {
+      final client = MockClient((req) async =>
+          req.url.path == '/healthz' ? healthy() : http.Response('wait', 429));
+      expect((await checkReadingServer(client, 'http://nas', 'pw')).problem,
+          ReadingProblem.tooManyTries);
+    });
+
     test('500 and above is unreachable, on either request', () async {
       for (final code in [500, 502, 503]) {
         final onHealth =

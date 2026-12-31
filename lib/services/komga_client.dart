@@ -135,7 +135,8 @@ class KomgaClient extends ApiClient with LocalReaderData {
   }
 
   @override
-  Future<void> batchDeleteProgress(List<String> comicIds) async {
+  Future<void> batchDeleteProgress(List<String> comicIds,
+      {int? readAtMs}) async {
     for (final id in comicIds) {
       await requestJson('DELETE', '/api/v1/books/${_enc(id)}/read-progress');
     }
