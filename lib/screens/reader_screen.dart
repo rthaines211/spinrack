@@ -2397,9 +2397,18 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final readable = _nextReadable(currentState);
     final next = readable.issue;
     if (next == null || !mounted) return;
+    final mirror = ref.read(mirrorDbProvider);
 
     // Mark current comic as completed + flush session via the shared helper.
     await _markCurrentCompletedAndFlushSession();
+
+    // Begun before, it opens where it was left, as from its series page; a
+    // finished one opens at the start. From the mirror: [next] is as old as
+    // this opening. Read privately, the place kept for that still wins.
+    final place = await mirror.progressForComic(next.id);
+    final startPage = place == null || place.currentPage >= place.totalPages
+        ? 0
+        : place.currentPage;
 
     if (!mounted) return;
 
@@ -2414,6 +2423,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         pageBuilder: (_, _, _) => ReaderScreen(
           comicId: next.id,
           comicPath: next.name,
+          initialPage: startPage,
           seriesIssues: currentState.seriesIssues,
           currentIssueIndex: newIndex,
           seriesId: _seriesId,
