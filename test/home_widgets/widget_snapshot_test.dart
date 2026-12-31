@@ -96,6 +96,13 @@ void main() {
       expect(d[1]['streakTitle'], 'Start a streak');
     });
 
+    test('a day read while the clock was ahead keeps no streak going', () {
+      final d = days([session(DateTime(2027, 1, 20), 10), session(now, 10)],
+          streak: 1, best: 1);
+      expect(d[0]['streakTitle'], '1 day in a row');
+      expect(d[2]['streak'], 0);
+    });
+
     test('read today, it still stands tomorrow', () {
       final d = days([session(now, 10)], streak: 7, best: 7);
       expect(d[0]['streakTitle'], '7 days in a row');

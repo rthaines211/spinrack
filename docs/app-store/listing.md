@@ -11,7 +11,7 @@ recheck the copy after any feature change.
 - **Primary category:** Books · **Secondary:** Entertainment
 - **Privacy policy URL:** `https://getgutter.app/privacy`
 - **Support URL:** `https://getgutter.app/support`
-- **Age rating:** 12+ (the app shows whatever the user's own server holds; answer "Infrequent/Mild" for mature themes only if Apple's questionnaire requires a rating for unrestricted user content)
+- **Age rating:** 13+ (Apple's new scale; 12+ on older systems). Keep the mature-theme answers of 1.2. Answer No to the newer questions: social media, shared location, dating, user-generated content, messaging, unrestricted web access, advertising, age checks and parental controls. Apple needs them all by January 12, 2027.
 - **Price:** Free, with the in-app purchase below
 
 ## In-App Purchase
@@ -19,7 +19,10 @@ recheck the copy after any feature change.
 - **Type:** Non-consumable · **Product ID:** `com.ryanhaines.gutter.pro`
 - **Reference name:** Gutter Pro (internal, can stay) · **Price:** $12.99 (tier closest)
 - **Display name:** SpinRack Pro (was Gutter Pro until 1.0.9)
-- **Description (55):** Downloads, guided zoom, more servers and stats.
+- **Description (45, Apple's limit as read December 31, 2026):** Guided
+  zoom, downloads, locks and widgets. (42; approved December 31, 2026, to save
+  in App Store Connect with 1.3. On the store until then, from when the limit
+  was 55: Downloads, guided zoom, more servers and stats.)
 - Attach it to the first version you submit; it needs its own review screenshot (the Pro sheet).
 
 ## Store copy
@@ -27,7 +30,9 @@ recheck the copy after any feature change.
 The name, subtitle, promotional text, description, keywords, release notes
 and URLs live in `fastlane/metadata/en-US/`, and the App Review notes in
 `fastlane/metadata/review_information/notes.txt`. Edit them there, not here.
-Run the `listing-accuracy` check after any feature change.
+Run the `listing-accuracy` check after any feature change. The Pro list in the
+description uses the app's own names and order (`proFeatureName`;
+`test/pro_names_test.dart` checks it), so change both together.
 
 ## App Privacy
 

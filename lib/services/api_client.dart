@@ -16,6 +16,7 @@ import '../models/smart_filter.dart';
 import '../models/reading_session.dart';
 import '../models/stats_summary.dart';
 import '../models/scan_status.dart';
+import '../models/seen_device.dart';
 import '../models/sync_response.dart';
 import '../models/review_item.dart';
 import '../models/reading_queue.dart';
@@ -40,6 +41,9 @@ class ApiException implements Exception {
 class ApiClient {
   final String baseUrl;
   final String deviceId;
+
+  /// What LCS calls this device where it lists the ones connected ("iPad").
+  final String? deviceName;
   final http.Client _httpClient;
   final RequestOutcomeCallback? onRequestOutcome;
 
@@ -49,6 +53,7 @@ class ApiClient {
   ApiClient({
     required this.baseUrl,
     required this.deviceId,
+    this.deviceName,
     http.Client? httpClient,
     this.onRequestOutcome,
     this.authHeaders = const {},
@@ -57,6 +62,7 @@ class ApiClient {
   Map<String, String> get _headers => {
         'Content-Type': 'application/json',
         'X-Device-ID': deviceId,
+        'X-Device-Name': ?deviceName,
         ...authHeaders,
       };
 
@@ -65,14 +71,17 @@ class ApiClient {
     required String path,
     Object? body,
     Duration timeout = const Duration(seconds: 30),
+    bool quiet = false,
   }) async {
     final uri = Uri.parse('$baseUrl$path');
     final stopwatch = Stopwatch()..start();
-    AppLogger.instance.http(
-      level: LogLevel.debug,
-      message: '$method start',
-      context: {'method': method, 'url': uri.toString()},
-    );
+    if (!quiet) {
+      AppLogger.instance.http(
+        level: LogLevel.debug,
+        message: '$method start',
+        context: {'method': method, 'url': uri.toString()},
+      );
+    }
     try {
       late http.Response response;
       switch (method) {
@@ -116,17 +125,19 @@ class ApiClient {
       }
       stopwatch.stop();
       final ok = response.statusCode >= 200 && response.statusCode < 300;
-      AppLogger.instance.http(
-        level: ok ? LogLevel.info : LogLevel.warn,
-        message: '$method ${response.statusCode}',
-        context: {
-          'method': method,
-          'url': uri.toString(),
-          'status': response.statusCode,
-          'durationMs': stopwatch.elapsedMilliseconds,
-          if (!ok) 'body': _truncate(response.body, 500),
-        },
-      );
+      if (!ok || !quiet) {
+        AppLogger.instance.http(
+          level: ok ? LogLevel.info : LogLevel.warn,
+          message: '$method ${response.statusCode}',
+          context: {
+            'method': method,
+            'url': uri.toString(),
+            'status': response.statusCode,
+            'durationMs': stopwatch.elapsedMilliseconds,
+            if (!ok) 'body': _truncate(response.body, 500),
+          },
+        );
+      }
       _safeFireOutcome(true);
       return response;
     } catch (e) {
@@ -242,8 +253,13 @@ class ApiClient {
 
   static void _validateRenameName(String name) {
     if (name.isEmpty) throw ArgumentError('Name must not be empty');
-    if (name.contains('/') || name.contains('\\') || name.contains('..')) {
-      throw ArgumentError('Name must not contain path separators or "..": $name');
+    if (name.contains('/') || name.contains('\\')) {
+      throw ArgumentError('Name must not contain path separators: $name');
+    }
+    // A leading dot hides the file, so LCS would lose it. Dots further on are
+    // fine: "What If... 001".
+    if (name.startsWith('.')) {
+      throw ArgumentError('Name must not start with a dot: $name');
     }
     if (name.contains('\x00')) throw ArgumentError('Name must not contain null bytes');
   }
@@ -459,6 +475,23 @@ class ApiClient {
     return true;
   }
 
+  /// Devices that have signed in to this LCS, last seen first. Asked every few
+  /// seconds while a page shows them, so a good answer isn't logged.
+  Future<List<SeenDevice>> fetchSeenDevices() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/devices/seen',
+        timeout: const Duration(seconds: 10),
+        quiet: true);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    return [
+      for (final d in (jsonDecode(response.body) as Map)['devices'] as List)
+        SeenDevice.fromJson(d as Map<String, dynamic>),
+    ];
+  }
+
   Future<ScanStatus> getScanStatus() async {
     final data = await _get('/library/refresh/status');
     return ScanStatus.fromJson(data as Map<String, dynamic>);
@@ -473,9 +506,6 @@ class ApiClient {
       headers: _headers,
       body: jsonEncode({'name': newName}),
     ).timeout(const Duration(seconds: 30));
-    if (response.statusCode == 409) {
-      throw ApiException(409, 'A file with that name already exists');
-    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, response.body);
     }
@@ -551,6 +581,18 @@ class ApiClient {
         final s? when s >= 200 && s < 300 => true,
         _ => false,
       };
+
+  /// Whether the server itself answers now, and not something in front of it:
+  /// a proxy can answer for a server that sleeps, with its own error or a
+  /// "starting" page.
+  Future<bool> answersItself() async {
+    try {
+      await requestJson('GET', '/browse', timeout: const Duration(seconds: 5));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /// HTTP status of GET /browse, or null on a network error. A 401 means the
   /// server was reached but rejected our credentials.
@@ -892,9 +934,6 @@ class ApiClient {
       path: '/series/${Uri.encodeComponent(seriesId)}/rename-folder',
       body: {'name': newName},
     );
-    if (response.statusCode == 409) {
-      throw ApiException(409, 'A folder with that name already exists');
-    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, response.body);
     }

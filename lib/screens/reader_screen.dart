@@ -2322,7 +2322,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   Future<void> _markCurrentCompletedAndFlushSession() async {
     // A private comic does this each time: going back from the end page keeps
     // its place again, and there is nothing here to count twice.
-    if (_completionFlushed && !_private) return;
+    // Nor for one marked already, unless paging back made it unfinished.
+    final reader = ref.read(readerProvider(_readerKey)).value;
+    final pages = reader?.info?.pageCount ?? 0;
+    if (_completionFlushed &&
+        !_private &&
+        (reader?.currentPage ?? 0) >= pages) {
+      return;
+    }
     _completionFlushed = !_private;
     // Reached the end: drop the chip, the hold and any queued mid-issue save,
     // so nothing written after this can undo the completion.
@@ -2390,9 +2397,18 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final readable = _nextReadable(currentState);
     final next = readable.issue;
     if (next == null || !mounted) return;
+    final mirror = ref.read(mirrorDbProvider);
 
     // Mark current comic as completed + flush session via the shared helper.
     await _markCurrentCompletedAndFlushSession();
+
+    // Begun before, it opens where it was left, as from its series page; a
+    // finished one opens at the start. From the mirror: [next] is as old as
+    // this opening. Read privately, the place kept for that still wins.
+    final place = await mirror.progressForComic(next.id);
+    final startPage = place == null || place.currentPage >= place.totalPages
+        ? 0
+        : place.currentPage;
 
     if (!mounted) return;
 
@@ -2407,6 +2423,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         pageBuilder: (_, _, _) => ReaderScreen(
           comicId: next.id,
           comicPath: next.name,
+          initialPage: startPage,
           seriesIssues: currentState.seriesIssues,
           currentIssueIndex: newIndex,
           seriesId: _seriesId,
@@ -3093,20 +3110,18 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
                     builder: (_) => const CircularProgressIndicator()));
           }
           if (pageCount == 0) {
-            // Nothing came from the server, which isn't a comic with no pages.
-            if (readerState.info == null &&
-                !isMac &&
-                !ref.watch(isLocalSourceProvider) &&
-                ref.watch(connectivityProvider)) {
+            final online = ref.watch(connectivityProvider);
+            // The server couldn't open it, most likely as its drive is out.
+            if (online && readerState.info == null) {
               return _deadEnd(
                   context,
-                  "Your server didn't send this comic. Check that it's "
-                  'running, then try again.',
+                  "Couldn't open this comic. If it's on a drive or a network "
+                  "folder, check that it's connected, then open the comic again.",
                   retry: true);
             }
             return _deadEnd(
                 context,
-                ref.watch(connectivityProvider)
+                online
                     ? 'This comic has no pages.'
                     : 'Not on this ${LayoutBreakpoint.deviceNoun}, and you\'re offline.');
           }
@@ -3312,15 +3327,16 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       headersFor: (url) => imageHeadersFor(source, url),
     );
     final cleanup = _cleanup(settings);
-    _prefetcher!.shownAs = cleanup == null
-        ? null
-        : (p, image) {
-            ImageProvider page(int p, ImageProvider image) {
-              final dir = _localPagesPath;
-              final file = dir == null ? null : localPageFile(dir, p);
-              return file == null ? image : FileImage(file);
-            }
+    // A page on the device is read from its file, cleaned or not.
+    ImageProvider page(int p, ImageProvider image) {
+      final dir = _localPagesPath;
+      final file = dir == null ? null : localPageFile(dir, p);
+      return file == null ? image : FileImage(file);
+    }
 
+    _prefetcher!.shownAs = cleanup == null
+        ? page
+        : (p, image) {
             final unit = _spreadController == null || _units.isEmpty
                 ? const <int>[]
                 : _units[unitOf(_units, p)];

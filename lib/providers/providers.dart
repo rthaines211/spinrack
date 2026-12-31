@@ -5,6 +5,7 @@ import 'cache_providers.dart';
 import '../services/source_auth_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/flavor.dart';
+import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
 import '../config/server_config.dart';
 import '../models/server_source.dart';
@@ -97,6 +98,7 @@ ApiClient clientFor(ServerSource source,
       SourceType.custom => ApiClient(
           baseUrl: source.baseUrl,
           deviceId: deviceId,
+          deviceName: LayoutBreakpoint.deviceName,
           authHeaders: source.authHeaders,
           onRequestOutcome: onRequestOutcome,
         ),

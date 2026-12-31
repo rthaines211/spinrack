@@ -8,6 +8,7 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/mac_server_provider.dart' show macServerUsername;
 import '../providers/providers.dart';
+import '../providers/server_actions.dart' show sameServer;
 import '../providers/source_provider.dart';
 import '../models/server_source.dart';
 import '../providers/new_look_provider.dart';
@@ -138,24 +139,31 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     return name.isEmpty ? macServerUsername : name;
   }
 
+  ServerSource _noLogin(String url) => ServerSource(
+        id: 'default',
+        name: 'My Server',
+        type: _type,
+        baseUrl: url,
+        authType: AuthType.none,
+        isDefault: true,
+      );
+
   ServerSource _candidate(String url) {
     if (!_komga && _authUrl == null) {
       // A code can hold anyone's address: never send it a saved login.
-      if (_scanned) {
-        return ServerSource(
-          id: 'default',
-          name: 'My Server',
-          type: _type,
-          baseUrl: url,
-          authType: AuthType.none,
-          isDefault: true,
-        );
-      }
+      if (_scanned) return _noLogin(url);
       // First try on a Gutter server: whatever auth the server being edited
       // (or the default source) already has, e.g. the personal build's
-      // built-in key, so a server that accepts it connects unprompted.
+      // built-in key, so a server that accepts it connects unprompted. Another
+      // server's login never goes to an address being added.
       final ServerSource current =
           widget.initial ?? ref.read(activeSourceProvider);
+      final its = widget.initial != null
+          ? current.type == _type
+          : current.baseUrl.isEmpty ||
+              sameServer(current, current.copyWith(baseUrl: url)) &&
+                  current.type == _type;
+      if (!its) return _noLogin(url);
       return ServerSource(
         id: 'default',
         name: 'My Server',

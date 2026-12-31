@@ -2,7 +2,7 @@ import 'dart:convert';
 
 String stripComicExtension(String name) {
   return name.replaceAll(
-      RegExp(r'\.(cbz|cbr|cb7|pdf|epub)$', caseSensitive: false), '');
+      RegExp(r'\.(cbz|cbr|cb7|cbt|pdf|epub)$', caseSensitive: false), '');
 }
 
 /// "640 MB" or "2.1 GB".
@@ -25,7 +25,7 @@ String comicIdToPath(String comicId) {
   }
 }
 
-final _comicFile = RegExp(r'\.(cbz|cbr|cb7|pdf|epub)$', caseSensitive: false);
+final _comicFile = RegExp(r'\.(cbz|cbr|cb7|cbt|pdf|epub)$', caseSensitive: false);
 
 final _notSlug = RegExp('[^a-z0-9]+');
 final _letter = RegExp(r'\p{L}', unicode: true);
