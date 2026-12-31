@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as p;
+import 'retry_page.dart';
 import 'zoom_wrapper.dart';
 import '../services/clean_page_image.dart';
 import '../services/page_cleanup.dart';
@@ -513,7 +514,7 @@ class PageReaderState extends State<PageReader>
         .firstOrNull;
 
     if (pageFile == null) {
-      return const _Broken();
+      return const BrokenPage();
     }
 
     final imageProvider = _cleaned(FileImage(pageFile));
@@ -580,6 +581,10 @@ class PageReaderState extends State<PageReader>
   /// The page image alone (network or local), no zoom wrapper.
   Widget _buildPageImage(int index) {
     if (widget.localPagesPath != null) return _buildLocalPage(index);
+    return RetryPage(builder: (context) => _buildNetworkPage(context, index));
+  }
+
+  Widget _buildNetworkPage(BuildContext context, int index) {
     final url = widget.pageUrlBuilder(index);
     final headers = imageHeadersOf(context, url);
     if (widget.cleanup != null) {
@@ -602,7 +607,7 @@ class PageReaderState extends State<PageReader>
         return _shownPage(index, imageProvider);
       },
       placeholder: (context, url) => const _Loading(),
-      errorWidget: (context, url, error) => const _Broken(),
+      errorWidget: (context, url, error) => const BrokenPage(),
     );
   }
 
@@ -830,14 +835,6 @@ class _Loading extends StatelessWidget {
       const Center(child: CircularProgressIndicator());
 }
 
-class _Broken extends StatelessWidget {
-  const _Broken();
-  @override
-  Widget build(BuildContext context) => const Center(
-        child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
-      );
-}
-
 /// A cleaned network page: a spinner until its image and transform are ready,
 /// as CachedNetworkImage shows for a page that isn't cleaned.
 class _NetworkPage extends StatelessWidget {
@@ -859,6 +856,6 @@ class _NetworkPage extends StatelessWidget {
             if (frame == null) const _Loading(),
           ],
         ),
-        errorBuilder: (_, _, _) => const _Broken(),
+        errorBuilder: (_, _, _) => const BrokenPage(),
       );
 }

@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 import '../providers/providers.dart';
 import '../services/clean_page_image.dart';
 import '../services/page_cleanup.dart';
+import 'retry_page.dart';
 import 'zoom_wrapper.dart';
 
 /// The two-page layout (the Mac, and an iPad held sideways): one PageView over
@@ -157,7 +158,10 @@ class _SpreadReaderState extends State<SpreadReader> {
           widget.onPagePart?.call(page, part);
           widget.onImageLoaded!(page, w, h);
         });
-      }, onError: (_, _) => done());
+      }, onError: (_, _) {
+        done();
+        if (_sized[page] == shown) _sized.remove(page); // ask again
+      });
       // Before addListener: a cached hit calls back inside it.
       _listeners[page] = (stream, listener);
       stream.addListener(listener);
@@ -175,8 +179,7 @@ class _SpreadReaderState extends State<SpreadReader> {
 
   Widget _broken() {
     widget.onPageFailed?.call(); // CoverReveal.ready() is safe during build
-    return const Center(
-        child: Icon(Icons.broken_image, size: 64, color: Colors.grey));
+    return const BrokenPage();
   }
 
   @override
@@ -209,15 +212,17 @@ class _SpreadReaderState extends State<SpreadReader> {
               children: [
                 for (var j = 0; j < shown.length; j++)
                   Expanded(
-                    child: _page(
-                      shown[j],
-                      // The two pages meet at the gutter.
-                      shown.length == 1
-                          ? Alignment.center
-                          : j == 0
-                              ? Alignment.centerRight
-                              : Alignment.centerLeft,
-                      mate: shown.length == 1 ? null : shown[1 - j],
+                    child: RetryPage(
+                      builder: (_) => _page(
+                        shown[j],
+                        // The two pages meet at the gutter.
+                        shown.length == 1
+                            ? Alignment.center
+                            : j == 0
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                        mate: shown.length == 1 ? null : shown[1 - j],
+                      ),
                     ),
                   ),
               ],

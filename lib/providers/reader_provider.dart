@@ -163,7 +163,17 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
 
   @override
   Future<ReaderState> build() async {
-    _client = ref.watch(apiClientProvider);
+    // Listened to, not watched: LCS restarting its server takes the login away
+    // and gives it back, and building this again opens the comic at page 0.
+    final sourceId = ref.read(activeSourceProvider).id;
+    _client = ref.read(apiClientProvider);
+    ref.listen(apiClientProvider, (_, client) {
+      // Another server has nothing to do with this comic.
+      if (ref.read(activeSourceProvider).id != sourceId) return;
+      _client = client;
+      // Nothing open yet to keep: try again.
+      if ((state.value?.info?.pageCount ?? 0) == 0) ref.invalidateSelf();
+    });
     _syncQueue = ref.read(syncQueueProvider);
     _mirrorDb = ref.read(mirrorDbProvider);
     _breadcrumbs = ref.read(appBreadcrumbsProvider.notifier);
@@ -305,7 +315,6 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       final docsDir = ref.read(docsDirProvider).value ??
           // Its file just landed: worth waiting for the path.
           (fileComic ? await ref.read(docsDirProvider.future) : null);
-      final sourceId = ref.read(activeSourceProvider).id;
       if (docsDir != null) {
         final comicDir = '$docsDir/downloads/$sourceId/$comicId';
         if (isDownloadComplete(comicDir)) {

@@ -3,6 +3,7 @@ import '../providers/providers.dart';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as p;
+import 'retry_page.dart';
 import 'zoom_wrapper.dart';
 import '../services/clean_page_image.dart';
 import '../services/page_cleanup.dart';
@@ -176,7 +177,7 @@ class ScrollReaderState extends State<ScrollReader> {
             key: _keys.putIfAbsent(index, GlobalKey.new),
             child: widget.localPagesPath != null
                 ? _buildLocalImage(index)
-                : widget.cleanup != null
+                : RetryPage(builder: (context) => widget.cleanup != null
                 ? _page(_networkPage(index))
                 : CachedNetworkImage(
                     imageUrl: widget.pageUrlBuilder(index),
@@ -187,17 +188,8 @@ class ScrollReaderState extends State<ScrollReader> {
                       aspectRatio: widget.pageAspect,
                       child: const Center(child: CircularProgressIndicator()),
                     ),
-                    errorWidget: (_, _, _) => const SizedBox(
-                      height: 200,
-                      child: Center(
-                        child: Icon(
-                          Icons.broken_image,
-                          size: 64,
-                          color: Colors.grey,
-                        ),
-                      ),
-                    ),
-                  ),
+                    errorWidget: (_, _, _) => _broken(),
+                  )),
           );
         },
       ),
@@ -223,9 +215,7 @@ class ScrollReaderState extends State<ScrollReader> {
     if (pageFile == null) {
       return const SizedBox(
         height: 200,
-        child: Center(
-          child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
-        ),
+        child: BrokenPage(),
       );
     }
     return _page(FileImage(pageFile));
@@ -253,13 +243,12 @@ class ScrollReaderState extends State<ScrollReader> {
                 aspectRatio: widget.pageAspect,
                 child: const Center(child: CircularProgressIndicator()),
               ),
-        errorBuilder: (_, _, _) => const SizedBox(
-          height: 200,
-          child: Center(
-            child: Icon(Icons.broken_image, size: 64, color: Colors.grey),
-          ),
-        ),
+        errorBuilder: (_, _, _) => _broken(),
       );
+
+  /// As tall as the page would be, so the place holds when it loads after all.
+  Widget _broken() => AspectRatio(
+      aspectRatio: widget.pageAspect, child: const BrokenPage());
 
   void _checkPrefetch(BuildContext context) {
     final controller = _effectiveController;
