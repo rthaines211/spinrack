@@ -583,12 +583,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           note: _finding
               ? 'Works with Komga, Kavita, LCS, and OPDS catalogs like '
                   'BookOrbit and Calibre-Web.'
-              : _foundNote ??
-                  (_opds
-                      ? 'Works with BookOrbit, Calibre-Web and other OPDS '
-                          'catalogs. For BookOrbit, sign in with an OPDS user '
-                          'from its settings.'
-                      : null),
+              : _opds
+              ? 'Works with BookOrbit, Calibre-Web and other OPDS catalogs. '
+                  'For BookOrbit, sign in with an OPDS user from its settings.'
+              : null,
+          found: _foundNote,
           keyLabel: _finding
               ? null
               : _komga && !_opds

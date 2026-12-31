@@ -103,6 +103,9 @@ class LookServerForm extends ConsumerWidget {
   final VoidCallback? onPickType;
   final String? note, error;
 
+  /// What the address turned out to be, said right under it.
+  final String? found;
+
   /// The other way to sign in, when there is one.
   final String? keyLabel;
   final VoidCallback onKey;
@@ -130,6 +133,7 @@ class LookServerForm extends ConsumerWidget {
       required this.onType,
       required this.fields,
       this.onPickType,
+      this.found,
       this.note,
       this.error,
       this.keyLabel,
@@ -181,7 +185,7 @@ class LookServerForm extends ConsumerWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 if (tabs) ?scanButton,
-                for (final f in fields)
+                for (final (i, f) in fields.indexed) ...[
                   LookTextBox(
                     key: ValueKey(f.label),
                     controller: f.controller,
@@ -193,6 +197,20 @@ class LookServerForm extends ConsumerWidget {
                     onChanged: f.onChanged,
                     onSubmitted: (_) => connect?.call(),
                   ),
+                  if (i == 0 && found != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(found!,
+                            style: TextStyle(
+                                fontSize: 15.5,
+                                height: 1.35,
+                                fontWeight: FontWeight.w600,
+                                color: s.tx)),
+                      ),
+                    ),
+                ],
                 if (note != null)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),
