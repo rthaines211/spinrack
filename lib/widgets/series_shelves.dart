@@ -11,6 +11,7 @@ import '../providers/collection_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_offline.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
@@ -19,6 +20,7 @@ import '../providers/smart_filter_provider.dart';
 import '../providers/source_provider.dart';
 import 'facet_picker_sheet.dart';
 import 'mac_actions.dart';
+import 'mac_details_editor.dart';
 import 'match_picker.dart';
 import 'series_action_sheet.dart' show setSeriesReadState;
 import 'scan_report.dart';
@@ -321,12 +323,16 @@ class SeriesOnShelf extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final covers = ref.watch(coversDirProvider);
     final server = ref.watch(activeSourceProvider.select((s) => s.baseUrl));
-    final line = seriesShelfLine(series);
+    final offline = offlineFolderOf(
+            series.folderPath, ref.watch(macFoldersProvider)) !=
+        null;
+    final line = offline ? 'Offline' : seriesShelfLine(series);
     return ShelfItem(
       focusNode: focusNode,
       title: labelled ? series.name : null,
       line: line,
-      semanticLabel: labelled ? '${series.name}, $line' : series.name,
+      semanticLabel:
+          labelled || offline ? '${series.name}, $line' : series.name,
       onOpen: () {
         HapticFeedback.selectionClick();
         // From the Server page too, where Series isn't showing yet.
@@ -342,6 +348,7 @@ class SeriesOnShelf extends ConsumerWidget {
           completed: series.isCompleted,
           unread: series.isUnread),
       cover: ShelfCover(
+        dimmed: offline,
         file: covers == null
             ? null
             : FileImage(File(p.join(covers, '${series.id}.jpg'))),
@@ -411,6 +418,13 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
         await showMatchPanel(context,
             seriesId: id, name: name, issueCount: issueCount);
       }, matchLabel(enrichmentStatus), divided: true),
+    if (serverUp)
+      ShopMenuItem(() async {
+        final detail = await db.watchSeriesDetail(id).first;
+        if (detail != null && context.mounted) {
+          await showSeriesEditor(context, detail);
+        }
+      }, 'Edit Details…'),
     if (serverUp && local)
       ShopMenuItem(() async {
         if (context.mounted) await rescanSeries(context, container, id, name);
