@@ -38,6 +38,10 @@ class ReviewPrompt {
   /// No ask this soon after Pro was turned down.
   static const quiet = Duration(days: 3);
   static const yearlyAsks = 3;
+
+  /// Between two asks, so that the year's three aren't used up in its first
+  /// weeks. Not for the ask after buying Pro.
+  static const gap = Duration(days: 120);
   static const _year = Duration(days: 365);
 
   /// SpinRack's id on the App Store.
@@ -179,6 +183,10 @@ class ReviewPrompt {
         if (since(int.tryParse(ms)) case final d? when d < _year) ms,
     ];
     if (asks.length >= yearlyAsks) return false;
+    final buyer = moment == AskMoment.finish && boughtAt != null;
+    if (!buyer && asks.isNotEmpty && since(int.parse(asks.last))! < gap) {
+      return false;
+    }
     if (since(p.getInt(_declinedKey)) case final d? when d < quiet) {
       return false;
     }

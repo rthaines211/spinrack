@@ -10,28 +10,26 @@ for its window. Apple decides whether it shows, and SpinRack isn't told.
 | Reader | Asks in a year | On day |
 |---|---|---|
 | Reads one comic and leaves | 0 | none |
-| Light: one comic every two weeks | 3 | 14, 56, 98 |
-| Steady: three comics a week | 3 | 2, 35, 70 |
-| Steady, away from the server on weekdays | 3 | 2, 35, 70 |
-| Steady, Not now on day 5, buys Pro on day 50 | 3 | 2, 35, 70 |
-| Steady, buys Pro on day 120 | 3, none after buying | 2, 35, 70 |
-| Heavy: two comics a day | 3 | 0, 35, 70 |
-| Heavy, buys Pro on day 3, looks at Stats | 3 | 0, 35, 70 |
+| Light: one comic every two weeks | 3 | 14, 140, 266 |
+| Steady: three comics a week | 3 | 2, 124, 245 |
+| Steady, away from the server on weekdays | 3 | 2, 124, 245 |
+| Steady, Not now on day 5, buys Pro on day 50 | 3 | 2, 54, 175 |
+| Steady, buys Pro on day 120 | 3 | 2, 124, 245 |
+| Steady, buys Pro on day 180 | 3 | 2, 124, 182 |
+| Heavy: two comics a day | 3 | 0, 120, 240 |
+| Heavy, buys Pro on day 3, looks at Stats | 3 | 0, 35, 155 |
 | Long books only, every day | 1 | 4 |
-| Long books, buys Pro on day 3, looks at Stats | 2 | 4, 35 |
+| Long books, buys Pro on day 3, looks at Stats | 2 | 4, 124 |
 
 Day 0 is the day of the install.
 
-## What it shows
+## The four months between asks
 
-- Nobody is asked more than three times a year.
-- Everyone who finishes comics has used all three asks by day 98, and most by
-  day 70. Nothing is left for the rest of the year.
-- So someone who buys Pro after four months isn't asked at all, although a
-  buyer is the likeliest to be happy.
+Without a wait, every regular reader had used all three asks by day 98, most by
+day 70, and someone who bought Pro after four months was never asked. So asks
+are four months apart (`ReviewPrompt.gap`, 120 days), and the ask after buying
+Pro skips the wait: it comes two finished comics later.
 
-## Suggested change (not built)
-
-Wait four months between asks, but let a purchase skip the wait. The three asks
-then spread over the year, and there is usually one left when someone buys Pro.
-The cost is that a reader who ignores the first ask gets the second one later.
+Buying never adds an ask: three in any 365 days is the limit for everyone, and
+one per version. Someone who buys after their third ask is asked once the first
+of the three is a year old.

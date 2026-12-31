@@ -67,15 +67,15 @@ void main() {
     ),
     'light, one comic every two weeks': (
       () => year(finishes: (d) => d % 14 == 0 ? 1 : 0),
-      [14, 56, 98]
+      [14, 140, 266]
     ),
     'steady, three comics a week': (
       () => year(finishes: steady),
-      [2, 35, 70]
+      [2, 124, 245]
     ),
     'heavy, two comics a day': (
       () => year(finishes: (_) => 2),
-      [0, 35, 70]
+      [0, 120, 240]
     ),
     'long books only, every day': (
       () => year(reads: (_) => true),
@@ -83,23 +83,27 @@ void main() {
     ),
     'steady, says Not now, buys later': (
       () => year(finishes: steady, declinesOn: 5, buysOn: 50),
-      [2, 35, 70]
+      [2, 54, 175]
     ),
     'steady, buys Pro after four months': (
       () => year(finishes: steady, buysOn: 120),
-      [2, 35, 70]
+      [2, 124, 245]
+    ),
+    'steady, buys Pro on day 180': (
+      () => year(finishes: steady, buysOn: 180),
+      [2, 124, 182]
     ),
     'heavy, buys Pro, looks at Stats': (
       () => year(finishes: (_) => 2, buysOn: 3, looksAtStats: true),
-      [0, 35, 70]
+      [0, 35, 155]
     ),
     'long books, Pro, looks at Stats': (
       () => year(reads: (_) => true, buysOn: 3, looksAtStats: true),
-      [4, 35]
+      [4, 124]
     ),
     'steady, away from the server on weekdays': (
       () => year(finishes: steady, serverLost: (d) => d % 7 < 5),
-      [2, 35, 70]
+      [2, 124, 245]
     ),
   };
   for (final MapEntry(key: name, value: (run, expected)) in readers.entries) {

@@ -12,13 +12,13 @@ void main() {
   Future<void> request() async => asked++;
   final day0 = DateTime(2027, 1, 20, 21);
   DateTime day(int n) => day0.add(Duration(days: n));
-  // Each version comes a month after the one before, unless [at] says when.
+  // Each version comes 130 days after the one before, unless [at] says when.
   Future<bool> askOn(String version, {int? at, AskMoment moment = AskMoment.finish}) =>
       ReviewPrompt.maybeAsk(
           request: request,
           version: version,
           moment: moment,
-          now: day(at ?? 30 * int.parse(version.replaceAll('.', ''))));
+          now: day(at ?? 130 * int.parse(version.replaceAll('.', ''))));
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -188,7 +188,7 @@ void main() {
       expect(await askOn('1.4.0', at: 30), isFalse);
       expect(await askOn('1.5.0', at: 30), isTrue);
       await finish();
-      expect(await askOn('1.6.0', at: 60), isFalse, reason: 'back to every 3');
+      expect(await askOn('1.6.0', at: 200), isFalse, reason: 'back to every 3');
     });
 
     test('takes the place of the first ask', () async {
@@ -223,30 +223,50 @@ void main() {
       expect(await askOn('1.4.0', at: 9), isFalse, reason: 'an end page counts finishes');
       expect(await askOn('1.4.0', at: 9, moment: AskMoment.longBook), isTrue);
       await read(9, from: 10);
-      expect(await askOn('1.5.0', at: 90, moment: AskMoment.longBook), isFalse);
+      expect(await askOn('1.5.0', at: 200, moment: AskMoment.longBook), isFalse);
     });
 
     test('never for someone the finishes asked', () async {
       await finishes(2);
       expect(await askOn('1.4.0', at: 0), isTrue);
       await read(5);
-      expect(await askOn('1.5.0', at: 90, moment: AskMoment.longBook), isFalse);
+      expect(await askOn('1.5.0', at: 200, moment: AskMoment.longBook), isFalse);
     });
   });
 
-  test('three asks a year at most, and the held one stays due', () async {
-    for (final (v, at) in [('1.4.0', 0), ('1.5.0', 30), ('1.6.0', 60)]) {
+  test('four months between asks', () async {
+    await finishes(2);
+    expect(await askOn('1.4.0', at: 0), isTrue);
+    await finishes(3);
+    expect(await askOn('1.5.0', at: 119), isFalse);
+    expect(await askOn('1.5.0', at: 119, moment: AskMoment.fullWeek), isFalse);
+    expect(await askOn('1.5.0', at: 120), isTrue);
+  });
+
+  test('three asks a year at most, for a buyer too, and it stays due', () async {
+    for (final (v, at) in [('1.4.0', 0), ('1.5.0', 120), ('1.6.0', 240)]) {
       await finishes(3);
       expect(await askOn(v, at: at), isTrue);
     }
-    await finishes(3);
-    expect(await askOn('1.7.0', at: 90), isFalse);
     await ReviewPrompt.proBought();
     await finishes(2);
-    expect(await askOn('1.7.0', at: 100), isFalse);
+    expect(await askOn('1.7.0', at: 300), isFalse);
     expect(await askOn('1.7.0', at: 364), isFalse);
     expect(await askOn('1.7.0', at: 365), isTrue);
     expect(asked, 4);
+  });
+
+  test('buying again and again never makes it four in any 365 days', () async {
+    final asks = <int>[];
+    for (var d = 0; d < 3 * 365; d++) {
+      if (d % 10 == 0) await ReviewPrompt.proBought();
+      await finish();
+      if (await askOn('1.${d ~/ 5}.0', at: d)) asks.add(d);
+    }
+    expect(asks.length, greaterThan(3));
+    for (var i = 3; i < asks.length; i++) {
+      expect(asks[i] - asks[i - 3], greaterThanOrEqualTo(365));
+    }
   });
 
   test("nothing to show it: the ask isn't used up", () async {
@@ -274,19 +294,19 @@ void main() {
     test('asks once ever, with no finish needed', () async {
       expect(await week('1.4.0', 7), isTrue);
       expect(await week('1.4.0', 8), isFalse);
-      expect(await week('1.5.0', 60), isFalse);
+      expect(await week('1.5.0', 200), isFalse);
       await finishes(3);
       expect(await askOn('1.4.0', at: 9), isFalse, reason: 'same version');
-      expect(await askOn('1.5.0', at: 60), isTrue);
+      expect(await askOn('1.5.0', at: 200), isTrue);
     });
 
     test('shares the limits, and stays due', () async {
       await finishes(2);
       expect(await askOn('1.4.0', at: 0), isTrue);
       expect(await week('1.4.0', 7), isFalse);
-      await ReviewPrompt.proDeclined(now: day(40));
-      expect(await week('1.5.0', 41), isFalse);
-      expect(await week('1.5.0', 43), isTrue);
+      await ReviewPrompt.proDeclined(now: day(130));
+      expect(await week('1.5.0', 131), isFalse);
+      expect(await week('1.5.0', 133), isTrue);
     });
   });
 
@@ -308,8 +328,8 @@ void main() {
       await ReviewPrompt.serverLost(now: day(3));
       expect(await askOn('1.4.0', at: 3), isTrue);
       await finishes(3);
-      await ReviewPrompt.serverLost(now: day(30));
-      expect(await askOn('1.5.0', at: 30), isFalse);
+      await ReviewPrompt.serverLost(now: day(130));
+      expect(await askOn('1.5.0', at: 130), isFalse);
     });
 
     test('the personal build keeps nothing', () async {
