@@ -66,6 +66,15 @@ class LibraryFilterNotifier extends Notifier<LibraryFilter> {
       ? state.copyWith(clearPenciller: true)
       : state.copyWith(penciller: penciller);
 
+  /// Picks [value] of a kind beside the others of it, or drops it again.
+  void toggleValue(String kind, String value) {
+    final now = state.valuesOf(kind);
+    state = state.withValues(kind,
+        now.contains(value) ? ([...now]..remove(value)) : [...now, value]);
+  }
+
+  void clearKind(String kind) => state = state.withValues(kind, const []);
+
   void setYearRange(int? min, int? max) {
     var updated = state;
     if (min == null) {

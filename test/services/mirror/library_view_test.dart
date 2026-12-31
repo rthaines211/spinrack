@@ -66,10 +66,13 @@ void main() {
   });
 
   test('facet filters: publisher, genre, writer (split), year range', () {
-    expect(applyLibraryFilter(all, const LibraryFilter(publisher: 'Marvel')).single.id, 'b');
-    expect(applyLibraryFilter(all, const LibraryFilter(genre: 'Sci-Fi')).map((s) => s.id), ['c', 'b']);
-    expect(applyLibraryFilter(all, const LibraryFilter(writer: 'Scott Snyder')).single.id, 'a');
+    expect(applyLibraryFilter(all, const LibraryFilter(publishers: ['Marvel'])).single.id, 'b');
+    expect(applyLibraryFilter(all, const LibraryFilter(genres: ['Sci-Fi'])).map((s) => s.id), ['c', 'b']);
+    expect(applyLibraryFilter(all, const LibraryFilter(writers: ['Scott Snyder'])).single.id, 'a');
     expect(applyLibraryFilter(all, const LibraryFilter(yearMin: 2015, yearMax: 2017)).single.id, 'a');
+    // Any of several names of a kind, and one of every kind.
+    expect(applyLibraryFilter(all, const LibraryFilter(publishers: ['Marvel', 'nobody'])).single.id, 'b');
+    expect(applyLibraryFilter(all, const LibraryFilter(writers: ['Scott Snyder'], publishers: ['Marvel'])), isEmpty);
   });
 
   test('sorts: name asc default, year desc, recently_read puts nulls last', () {
@@ -112,7 +115,7 @@ void main() {
   });
 
   test('computeFacets counts with other filters applied, ignoring query', () {
-    final pubs = computeFacets(all, 'publisher', const LibraryFilter(genre: 'Sci-Fi', query: 'ignored'));
+    final pubs = computeFacets(all, 'publisher', const LibraryFilter(genres: ['Sci-Fi'], query: 'ignored'));
     expect(pubs.map((f) => '${f.value}:${f.count}'), ['Image:1', 'Marvel:1']);
     final writers = computeFacets(all, 'writer', const LibraryFilter());
     expect(writers.firstWhere((f) => f.value == 'Tom King').count, 1);

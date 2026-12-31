@@ -71,6 +71,23 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(ShopPalette.accent(preset: "gone", hex: nil).hex, 0x0A84FF)
     }
 
+    func testAutomaticFollowsTheMac() throws {
+        let name = "app.spinrack.test.\(UUID().uuidString)"
+        let saved = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { saved.removePersistentDomain(forName: name) }
+        saved.set("automatic", forKey: "flutter.theme_scheme")
+        saved.set("Dark", forKey: "AppleInterfaceStyle")
+        XCTAssertTrue(ShopPalette(defaults: saved).dark)
+        saved.set("Light", forKey: "AppleInterfaceStyle")
+        XCTAssertFalse(ShopPalette(defaults: saved).dark)
+        // A picked theme stays, whatever the Mac does.
+        saved.set("oledBlack", forKey: "flutter.theme_scheme")
+        XCTAssertTrue(ShopPalette(defaults: saved).dark)
+        saved.set("Dark", forKey: "AppleInterfaceStyle")
+        saved.set("sepiaPaper", forKey: "flutter.theme_scheme")
+        XCTAssertFalse(ShopPalette(defaults: saved).dark)
+    }
+
     // MARK: the sign
 
     func testSignSaysWhatDevicesCanDo() {

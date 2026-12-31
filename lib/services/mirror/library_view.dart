@@ -60,13 +60,17 @@ bool _matchesStatus(Series s, String status, Set<String>? onDevice) {
 }
 
 bool _matchesMeta(Series s, LibraryFilter f) {
-  if (f.publisher != null && s.publisher != f.publisher) return false;
-  if (f.genre != null && !s.genres.contains(f.genre)) return false;
-  if (f.writer != null && !splitCreators(s.writer).contains(f.writer)) {
+  // Any of the names picked of one kind, and one of every kind.
+  if (f.publishers.isNotEmpty && !f.publishers.contains(s.publisher)) {
     return false;
   }
-  if (f.penciller != null &&
-      !splitCreators(s.penciller).contains(f.penciller)) {
+  if (f.genres.isNotEmpty && !f.genres.any(s.genres.contains)) return false;
+  if (f.writers.isNotEmpty &&
+      !splitCreators(s.writer).any(f.writers.contains)) {
+    return false;
+  }
+  if (f.pencillers.isNotEmpty &&
+      !splitCreators(s.penciller).any(f.pencillers.contains)) {
     return false;
   }
   if (f.yearMin != null && (s.year == null || s.year! < f.yearMin!)) {

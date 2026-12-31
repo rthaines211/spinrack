@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
-import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/smart_filter.dart';
 import '../providers/new_look_provider.dart';
@@ -12,22 +11,13 @@ import 'look_motion.dart';
 import 'look_parts.dart';
 import 'look_setup.dart';
 
+/// SpinRack's; the Mac's is `MacSmartListEditor`.
 class SmartFilterEditor extends ConsumerStatefulWidget {
   final SmartFilter? existing;
-
-  /// What a new one starts with.
-  final SmartFilter? draft;
   final Color accent;
 
-  /// On a card of its own (the Mac), not a bottom sheet: no grabber.
-  final bool panel;
-
   const SmartFilterEditor(
-      {super.key,
-      this.existing,
-      this.draft,
-      this.accent = AppTheme.accent,
-      this.panel = false});
+      {super.key, this.existing, this.accent = AppTheme.accent});
 
   @override
   ConsumerState<SmartFilterEditor> createState() => _SmartFilterEditorState();
@@ -45,25 +35,7 @@ class _ConditionRow {
   }) : valueController = TextEditingController(text: value);
 
   void dispose() => valueController.dispose();
-
-  /// The [_statuses] value a status rule holds, or null when it is none of
-  /// them. It could once be typed on the Mac, so it can say "In Progress".
-  String? get status {
-    final typed = valueController.text
-        .trim()
-        .toLowerCase()
-        .replaceAll(RegExp('[ -]'), '_');
-    final value = typed == 'read' ? 'completed' : typed;
-    return _statuses.any((s) => s.$1 == value) ? value : null;
-  }
 }
-
-/// What a series can be, as the server and the Mac's sidebar call it.
-const _statuses = [
-  ('unread', 'Unread'),
-  ('in_progress', 'In Progress'),
-  ('completed', 'Read'),
-];
 
 const _fields = [
   'status',
@@ -115,16 +87,13 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
 
   bool get _isEdit => widget.existing != null;
 
-  /// The Mac also shows it as a sheet, in a window too narrow for the sidebar.
-  bool get _mac => widget.panel || isMac;
-
   @override
   void initState() {
     super.initState();
     _nameController =
-        TextEditingController(text: (widget.existing ?? widget.draft)?.name ?? '');
-    if (widget.existing ?? widget.draft case final start?) {
-      for (final c in start.conditions) {
+        TextEditingController(text: widget.existing?.name ?? '');
+    if (widget.existing != null) {
+      for (final c in widget.existing!.conditions) {
         _conditions.add(_ConditionRow(
           field: c.field,
           op: c.op,
@@ -151,7 +120,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
       _conditions.add(_ConditionRow(
           field: 'status',
           op: 'eq',
-          value: _mac || ref.read(newLookProvider) ? 'unread' : ''));
+          value: ref.read(newLookProvider) ? 'unread' : ''));
     });
   }
 
@@ -162,25 +131,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
     });
   }
 
-  /// Why the Mac's editor hasn't saved; null when nothing is wrong.
-  String? _error;
-  bool _saving = false;
-
-  /// What is missing before the Mac can save; null when it's all there.
-  String? get _missing => _nameController.text.trim().isEmpty
-      ? 'Type a name.'
-      : _conditions.isEmpty
-          ? 'Add a condition.'
-          : _conditions.any((r) => r.field == 'status' && r.status == null)
-              ? 'Choose a status.'
-              : null;
-
   Future<void> _save() async {
-    if (_saving) return;
-    if (_mac) {
-      setState(() => _error = _missing);
-      if (_error != null) return;
-    }
     final name = _nameController.text.trim();
     if (name.isEmpty || _conditions.isEmpty) return;
 
@@ -190,9 +141,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
         .map((r) => FilterCondition(
               field: r.field,
               op: r.op,
-              value: r.field == 'status' && r.status != null
-                  ? r.status!
-                  : r.valueController.text.trim(),
+              value: r.valueController.text.trim(),
             ))
         .toList();
 
@@ -208,24 +157,13 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
     );
 
     final notifier = ref.read(smartFilterNotifierProvider.notifier);
-    _saving = true;
-    int? made;
-    try {
-      if (_isEdit) {
-        await notifier.update(widget.existing!.id, filter);
-      } else {
-        made = await notifier.create(filter);
-      }
-    } catch (_) {
-      if (!_mac) rethrow;
-      if (mounted) setState(() => _error = "Couldn't save it. Try again.");
-      return;
-    } finally {
-      _saving = false;
+    if (_isEdit) {
+      await notifier.update(widget.existing!.id, filter);
+    } else {
+      await notifier.create(filter);
     }
 
-    // The Mac opens what it just made.
-    if (mounted) Navigator.pop(context, widget.panel ? made : null);
+    if (mounted) Navigator.pop(context);
   }
 
   /// Look D's: each condition reads as a line of words.
@@ -362,7 +300,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.panel && ref.watch(newLookProvider)) return _look(context);
+    if (ref.watch(newLookProvider)) return _look(context);
     return Container(
       decoration: BoxDecoration(
         color: context.scheme.s1,
@@ -379,7 +317,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               // Grabber handle
-              if (widget.panel) const SizedBox(height: 8) else Center(
+              Center(
                 child: Container(
                   width: 36,
                   height: 4,
@@ -447,15 +385,6 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
                           onChanged: (v) {
                             if (v == null) return;
                             setState(() {
-                              if (_mac && v != row.field) {
-                                // A status is no name or number, nor the
-                                // other way around.
-                                if (v == 'status') {
-                                  row.valueController.text = 'unread';
-                                } else if (row.field == 'status') {
-                                  row.valueController.clear();
-                                }
-                              }
                               row.field = v;
                               final newOps = _opsFor(v);
                               if (!newOps.contains(row.op)) {
@@ -495,9 +424,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
                       // Value field
                       Expanded(
                         flex: 3,
-                        child: _mac && row.field == 'status'
-                            ? _statusPicker(context, row)
-                            : TextField(
+                        child: TextField(
                           controller: row.valueController,
                           style: TextStyle(
                               color: context.scheme.tx, fontSize: 13),
@@ -540,17 +467,6 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
                   foregroundColor: widget.accent,
                 ),
               ),
-              if (_error case final error?)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(error,
-                        style: TextStyle(
-                            fontSize: 13,
-                            color: Theme.of(context).colorScheme.error)),
-                  ),
-                ),
               const SizedBox(height: 20),
               // Save / Cancel row
               Row(
@@ -593,26 +509,9 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
     );
   }
 
-  Widget _statusPicker(BuildContext context, _ConditionRow row) {
-    final style = TextStyle(color: context.scheme.tx, fontSize: 13);
-    return _dropdown<String>(
-      context,
-      value: row.status,
-      hint: Text('Choose…', style: style),
-      items: [
-        for (final (value, label) in _statuses)
-          DropdownMenuItem(value: value, child: Text(label, style: style)),
-      ],
-      onChanged: (v) {
-        if (v != null) setState(() => row.valueController.text = v);
-      },
-    );
-  }
-
   Widget _dropdown<T>(
     BuildContext context, {
-    required T? value,
-    Widget? hint,
+    required T value,
     required List<DropdownMenuItem<T>> items,
     required ValueChanged<T?> onChanged,
   }) {
@@ -624,7 +523,6 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
       ),
       child: DropdownButton<T>(
         value: value,
-        hint: hint,
         items: items,
         onChanged: onChanged,
         isExpanded: true,

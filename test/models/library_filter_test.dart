@@ -48,4 +48,26 @@ void main() {
       expect(const LibraryFilter(sort: 'progress').sortLabel, 'Progress');
     });
   });
+
+  group('several names of a kind', () {
+    test('each is a chip, and so are the years together', () {
+      const f = LibraryFilter(
+          publishers: ['DC', 'Image'], genres: ['War'], yearMin: 1980, yearMax: 1989);
+      expect(f.chipCount, 4);
+      expect(const LibraryFilter(yearMin: 1990, yearMax: 1990).chipCount, 1);
+      expect(const LibraryFilter(yearMin: 1990).chipCount, 1);
+      expect(const LibraryFilter(status: 'unread', query: 'x').chipCount, 0);
+    });
+
+    test('withValues changes one kind and keeps the rest', () {
+      const f = LibraryFilter(sort: 'year', publishers: ['DC'], writers: ['A']);
+      final g = f.withValues('publisher', ['DC', 'Image']);
+      expect(g.publishers, ['DC', 'Image']);
+      expect((g.writers.single, g.sort), ('A', 'year'));
+      expect(g.publisher, 'DC');
+      expect(g.withValues('publisher', ['DC']), f);
+      expect(g == f, isFalse);
+      expect(g.withValues('publisher', ['DC']).hashCode, f.hashCode);
+    });
+  });
 }
