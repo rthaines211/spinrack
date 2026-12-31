@@ -26,6 +26,11 @@ Map<String, dynamic> issueJson(String id, {String number = '1'}) => {
       'cover_url': '/comics/$id/cover',
     };
 
+/// LCS sends "VIZ Media" as it always did, with "Viz" beside it.
+Future<List<String?>> _publishers(MirrorDatabase db) async => [
+      for (final s in await db.watchLibrary().first) s.series.publisher
+    ]..sort();
+
 void main() {
   late MirrorDatabase db;
 
@@ -48,6 +53,30 @@ void main() {
     expect((await db.select(db.seriesRows).get()).length, 1);
     expect((await db.select(db.issueRows).get()).length, 2);
     expect((await db.select(db.progressRows).get()).single.currentPage, 20);
+  });
+
+  test('publishers get their usual spelling, also in series that came before',
+      () async {
+    SyncResponse sync(List<(String, String)> series, Map<String, String> names) =>
+        SyncResponse.fromJson({
+          'server_time': 1,
+          'series': [
+            for (final (id, p) in series) {...seriesJson(id), 'publisher': p}
+          ],
+          'series_ids': ['a', 'b', 'c'],
+          'publisher_names': names,
+        });
+    // From an LCS that says nothing of names yet, then from a newer one.
+    await db.applySync(
+        sync([('a', 'VIZ Media'), ('b', 'Viz'), ('c', "Drawn 'and' \"Q\"")], {}));
+    expect(await _publishers(db), ["Drawn 'and' \"Q\"", 'VIZ Media', 'Viz']);
+    const names = {'VIZ Media': 'Viz', "Drawn 'and' \"Q\"": 'Drawn & Quarterly'};
+    await db.applySync(sync([], names));
+    expect(await _publishers(db), ['Drawn & Quarterly', 'Viz', 'Viz']);
+    await db.applySync(sync([('a', 'VIZ Media')], names));
+    expect(await _publishers(db), ['Drawn & Quarterly', 'Viz', 'Viz']);
+    // Nothing else of the series is touched.
+    expect((await db.watchLibrary().first).first.series.writer, 'Tom King');
   });
 
   test('second sync replaces issues and prunes deleted series/progress', () async {
