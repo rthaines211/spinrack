@@ -253,8 +253,13 @@ class ApiClient {
 
   static void _validateRenameName(String name) {
     if (name.isEmpty) throw ArgumentError('Name must not be empty');
-    if (name.contains('/') || name.contains('\\') || name.contains('..')) {
-      throw ArgumentError('Name must not contain path separators or "..": $name');
+    if (name.contains('/') || name.contains('\\')) {
+      throw ArgumentError('Name must not contain path separators: $name');
+    }
+    // A leading dot hides the file, so LCS would lose it. Dots further on are
+    // fine: "What If... 001".
+    if (name.startsWith('.')) {
+      throw ArgumentError('Name must not start with a dot: $name');
     }
     if (name.contains('\x00')) throw ArgumentError('Name must not contain null bytes');
   }
@@ -501,9 +506,6 @@ class ApiClient {
       headers: _headers,
       body: jsonEncode({'name': newName}),
     ).timeout(const Duration(seconds: 30));
-    if (response.statusCode == 409) {
-      throw ApiException(409, 'A file with that name already exists');
-    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, response.body);
     }
@@ -932,9 +934,6 @@ class ApiClient {
       path: '/series/${Uri.encodeComponent(seriesId)}/rename-folder',
       body: {'name': newName},
     );
-    if (response.statusCode == 409) {
-      throw ApiException(409, 'A folder with that name already exists');
-    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw ApiException(response.statusCode, response.body);
     }
