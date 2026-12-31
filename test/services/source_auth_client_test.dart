@@ -1,9 +1,13 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/services/source_auth_client.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   late Map<String, String> seen;
@@ -70,4 +74,128 @@ void main() {
     expect((await local.get(Uri.parse('local:/comics/c1/cover'))).statusCode, 404);
     expect(network, 0);
   });
+
+  group('a second copy on this disk', () {
+    const mine = 'http://127.0.0.1:18081/comics/c1/pages/1';
+    late _Saves saves;
+    late int asked;
+    late int status;
+    Completer<void>? hold;
+    late SourceImageCacheManager cache;
+
+    setUp(() {
+      isMac = true;
+      saves = _Saves();
+      asked = 0;
+      status = 200;
+      hold = null;
+      SourceAuthClient.use('http://127.0.0.1:18081', const {'Authorization': 'x'});
+      final client = SourceAuthClient(MockClient((req) async {
+        asked++;
+        seen = req.headers;
+        await hold?.future;
+        return http.Response.bytes([1, 2, 3], status);
+      }));
+      cache = SourceImageCacheManager(
+          http: client, config: Config('test', repo: saves));
+    });
+    tearDown(() => isMac = false);
+
+    test("isn't made of what this Mac's own server sends", () async {
+      final answer = await cache.getFileStream(mine).single as FileInfo;
+      expect(await answer.file.readAsBytes(), [1, 2, 3]);
+      expect(seen['Authorization'], 'x');
+      expect(await (await cache.getSingleFile(mine)).readAsBytes(), [1, 2, 3]);
+      await cache.downloadFile(mine);
+      expect(asked, 3);
+      expect(saves.asked, 0);
+      expect(File(answer.file.path).existsSync(), isFalse);
+    });
+
+    test('is only skipped for that server, on the Mac', () {
+      expect(SourceImageCacheManager.ownServer(mine), isTrue);
+      for (final url in [
+        'http://127.0.0.1:9999/comics/c1/pages/1', // another one on this Mac
+        'http://192.168.1.20:18081/comics/c1/pages/1',
+        'https://images.example.com/1.jpg',
+      ]) {
+        expect(SourceImageCacheManager.ownServer(url), isFalse, reason: url);
+      }
+      SourceAuthClient.use('http://192.168.1.20:8081', const {});
+      expect(
+          SourceImageCacheManager.ownServer('http://192.168.1.20:8081/comics/c1/cover'),
+          isFalse);
+      SourceAuthClient.use('http://127.0.0.1:18081', const {});
+      isMac = false;
+      expect(SourceImageCacheManager.ownServer(mine), isFalse);
+    });
+
+    test('is looked for with any other server, as before', () async {
+      await expectLater(
+          cache.getSingleFile('http://192.168.1.20:18081/comics/c1/pages/1'),
+          throwsA(isA<_Asked>()));
+      expect(saves.asked, greaterThan(0));
+    });
+
+    test('a page that fails says so, and the next try asks again', () async {
+      status = 503;
+      await expectLater(cache.getSingleFile(mine),
+          throwsA(isA<HttpExceptionWithStatus>()
+              .having((e) => e.statusCode, 'status', 503)));
+      status = 200;
+      expect(await (await cache.getSingleFile(mine)).readAsBytes(), [1, 2, 3]);
+    });
+
+    test('one address is fetched once at a time, and ten at once', () async {
+      hold = Completer();
+      final all = [
+        for (var i = 0; i < 25; i++) ...[
+          cache.getSingleFile('$mine$i'),
+          cache.getSingleFile('$mine$i'),
+        ]
+      ];
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(asked, 10);
+      hold!.complete();
+      await Future.wait(all);
+      expect(asked, 25);
+    });
+
+    test('the ones an older LCS made go once', () async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final old = _Emptied(fails: true);
+      await deleteOldPageCopies(prefs, old);
+      old.fails = false; // tried again at the next start
+      await deleteOldPageCopies(prefs, old);
+      await deleteOldPageCopies(prefs, old);
+      expect(old.times, 2);
+    });
+  });
+}
+
+class _Asked implements Exception {}
+
+/// The package's list of saved files: any use of it is a use of the disk.
+class _Saves implements CacheInfoRepository {
+  int asked = 0;
+  @override
+  dynamic noSuchMethod(Invocation i) {
+    asked++;
+    throw _Asked();
+  }
+}
+
+class _Emptied implements BaseCacheManager {
+  _Emptied({required this.fails});
+  bool fails;
+  int times = 0;
+  @override
+  Future<void> emptyCache() async {
+    times++;
+    if (fails) throw const FileSystemException('busy');
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }

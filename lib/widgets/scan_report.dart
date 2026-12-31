@@ -63,12 +63,10 @@ Future<void> rescanSeries(
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: bad ? Colors.red.shade800 : messenger.context.scheme.s2,
+          backgroundColor: bad ? ShopColors.danger : null,
           duration: waits ? const Duration(hours: 1) : const Duration(seconds: 4),
           content: Text(text,
-              style: TextStyle(
-                  color: bad ? Colors.white : messenger.context.scheme.tx))));
+              style: bad ? const TextStyle(color: Colors.white) : null)));
   }
 
   try {

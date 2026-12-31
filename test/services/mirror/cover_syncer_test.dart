@@ -4,6 +4,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:comic_reader_app/services/mirror/cover_syncer.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
@@ -70,6 +71,42 @@ void main() {
     );
     await syncer.syncCovers();
     expect(auth, 'Bearer k');
+  });
+
+  group('a series that left the library', () {
+    tearDown(() => isMac = false);
+    File cover(String id) => File('${tempDir.path}/$id.jpg');
+    CoverSyncer syncer() => CoverSyncer(
+        db: db, baseUrl: 'http://t', coversDir: tempDir.path, httpClient: mockCovers());
+
+    test('takes its cover off the Mac\'s disk, and nothing else', () async {
+      isMac = true;
+      await seed('s1');
+      await syncer().syncCovers();
+      final other = File('${tempDir.path}/notes.txt')..writeAsStringSync('x');
+      final half = File('${tempDir.path}/s1.jpg.tmp')..writeAsStringSync('x');
+      await seed('s2'); // its folder was removed: only s2 is left
+      await syncer().syncCovers();
+      expect(cover('s1').existsSync(), isFalse);
+      expect(half.existsSync(), isFalse);
+      expect(cover('s2').existsSync(), isTrue);
+      expect(other.existsSync(), isTrue);
+    });
+
+    test('is only known after a sync', () async {
+      isMac = true;
+      cover('s9').writeAsBytesSync([1]);
+      await syncer().syncCovers();
+      expect(cover('s9').existsSync(), isTrue);
+    });
+
+    test('keeps it on the iPad, as before', () async {
+      await seed('s1');
+      await syncer().syncCovers();
+      await seed('s2');
+      await syncer().syncCovers();
+      expect(cover('s1').existsSync(), isTrue);
+    });
   });
 
   test('downloads missing covers and marks them synced', () async {
