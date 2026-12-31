@@ -118,6 +118,8 @@ struct PanelStatus: Equatable {
     var gaveUp = false
     var port = 8081
     var suggestedPort: Int?
+    /// Who has the port, when that is another LCS: a person's name, or "".
+    var portHolder: String?
     var urls: [String] = []
     var folders: [Folder] = []
     var scanned = 0, total = 0
@@ -180,6 +182,7 @@ struct PanelStatus: Equatable {
         gaveUp = s["gaveUp"] as? Bool ?? false
         port = s["port"] as? Int ?? 8081
         suggestedPort = s["suggestedPort"] as? Int
+        portHolder = s["portHolder"] as? String
         urls = s["urls"] as? [String] ?? []
         folders = (s["folders"] as? [[String: Any]] ?? []).map(Folder.init)
         scanned = s["scanned"] as? Int ?? 0
@@ -215,7 +218,12 @@ struct PanelStatus: Equatable {
                             [.init(title: "Add Folder…", action: .addFolder, filled: true)])
             }
             if let next = suggestedPort {
-                return sign("Closed", "Another app is using LCS’s port, \(port).", open: false,
+                let line = switch portHolder {
+                case nil: "Another app is using LCS’s port, \(port)."
+                case "": "Another LCS is using port \(port)."
+                case let name?: "LCS already runs in \(name)’s account on this Mac."
+                }
+                return sign("Closed", line, open: false,
                             [.init(title: "Use Port \(next)", action: .usePort(next), filled: true)])
             }
             return sign("Closed", "Your devices can’t read from this Mac right now.", open: false,

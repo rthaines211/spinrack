@@ -105,6 +105,9 @@ class _Mac extends MacServer {
           });
   }
 
+  /// The next [setPort] is refused with this.
+  String? refusePort;
+
   /// The picked folders LCS has already.
   List<MacFolder> listed = [];
 
@@ -150,7 +153,12 @@ class _Mac extends MacServer {
   @override
   Future<void> showLogs() async => calls.add('showLogs');
   @override
-  Future<void> setPort(int port) async => calls.add('setPort $port');
+  Future<void> setPort(int port) async {
+    if (refusePort case final why?) {
+      throw PlatformException(code: 'port', message: why);
+    }
+    calls.add('setPort $port');
+  }
   @override
   Future<void> removeFolder(String path) async => calls.add('remove $path');
   @override
@@ -378,6 +386,19 @@ void main() {
           0);
       expect(p.single.kind, ServerProblemKind.port);
       expect(p.single.suggestedPort, 18082);
+      expect(p.single.line, contains('by itself'));
+    });
+
+    test('the port is another LCS\'s, in someone\'s account', () {
+      final s = MacServerStatus.fromMap({
+        'state': 'stopped',
+        'detail': 'LCS already runs in Sam’s account on this Mac, on port 1.',
+        'suggestedPort': 2,
+        'portHolder': 'Sam',
+      });
+      final p = serverProblems(s, 0).single;
+      expect(p.title, contains('Sam'));
+      expect(p.line, contains('Both can run'));
     });
 
     test('crash', () {
@@ -498,6 +519,21 @@ void main() {
       expect(find.text('Connect your devices again'), findsOneWidget);
       await t.tap(find.text('Close'));
       await t.pumpAndSettle();
+    });
+
+    testWidgets('a port that was taken meanwhile is refused', (t) async {
+      final (mac, _) = await _pump(
+          t, _status(state: 'stopped', detail: 'x', suggestedPort: 8082));
+      mac.refusePort = 'Another app on this Mac uses port 8082.';
+      await t.tap(find.text('Use port 8082'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Use Port 8082'));
+      await t.pumpAndSettle();
+      expect(find.text('Another app on this Mac uses port 8082.'),
+          findsOneWidget);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(find.text('Connect your devices again'), findsNothing);
     });
 
     testWidgets('in first run the port changes at once', (t) async {
