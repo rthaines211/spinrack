@@ -160,19 +160,33 @@ Future<void> shareStatsCard(BuildContext context, StatsSummary summary, Color ac
     shareCard(context, card ?? StatsShareCard(summary: summary, accent: accent));
 
 /// [shareStatsCard] for any [card] of [StatsShareCard.size].
-Future<void> shareCard(BuildContext context, Widget card) async {
+Future<void> shareCard(BuildContext context, Widget card) => shareFile(
+    context,
+    () async {
+      final png = await renderCardPng(context, card);
+      final file =
+          File(p.join((await getTemporaryDirectory()).path, 'gutter-stats.png'));
+      await file.writeAsBytes(png);
+      return file.path;
+    },
+    mimeType: 'image/png',
+    text: 'Read with SpinRack: https://apps.apple.com/app/id6831270255');
+
+/// Shares the file [make] writes; null from it means the person stopped it.
+/// Leave [text] out for a video: some apps take a video or words, not both.
+Future<void> shareFile(BuildContext context, Future<String?> Function() make,
+    {required String mimeType, String? text}) async {
   final box = context.findRenderObject()! as RenderBox;
   final origin = box.localToGlobal(Offset.zero) & box.size;
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    final png = await renderCardPng(context, card);
-    final file = File(p.join((await getTemporaryDirectory()).path, 'gutter-stats.png'));
-    await file.writeAsBytes(png);
-    await Share.shareXFiles([XFile(file.path, mimeType: 'image/png')],
-        text: 'Read with SpinRack: https://apps.apple.com/app/id6831270255',
-        sharePositionOrigin: origin);
+    final path = await make();
+    if (path == null) return;
+    await Share.shareXFiles([XFile(path, mimeType: mimeType)],
+        text: text, sharePositionOrigin: origin);
   } catch (e) {
     debugPrint('share stats: $e');
-    messenger?.showSnackBar(const SnackBar(content: Text("Couldn't share your stats.")));
+    messenger?.showSnackBar(
+        const SnackBar(content: Text("Couldn't share your stats.")));
   }
 }

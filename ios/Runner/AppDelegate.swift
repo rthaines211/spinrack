@@ -7,6 +7,7 @@ import UserNotifications
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var panelBridge: PanelBridge?
   private var pdfBridge: PdfBridge?
+  private var filmBridge: FilmBridge?
   private var purchaseIntentBridge: PurchaseIntentBridge?
   private var serverCodeScanner: ServerCodeScanner?
   private var deviceLock: DeviceLock?
@@ -57,6 +58,7 @@ import UserNotifications
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     panelBridge = PanelBridge(messenger: engineBridge.applicationRegistrar.messenger())
     pdfBridge = PdfBridge(messenger: engineBridge.applicationRegistrar.messenger())
+    filmBridge = FilmBridge(messenger: engineBridge.applicationRegistrar.messenger())
     purchaseIntentBridge = PurchaseIntentBridge(messenger: engineBridge.applicationRegistrar.messenger())
     serverCodeScanner = ServerCodeScanner(messenger: engineBridge.applicationRegistrar.messenger())
     deviceLock = DeviceLock(messenger: engineBridge.applicationRegistrar.messenger())

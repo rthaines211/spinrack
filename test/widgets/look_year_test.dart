@@ -1,4 +1,9 @@
+import 'dart:ui' show PictureRecorder;
+
 import 'package:clock/clock.dart';
+import 'package:comic_reader_app/config/platform.dart';
+import 'package:comic_reader_app/services/film_writer.dart';
+import 'package:flutter/services.dart';
 import 'package:comic_reader_app/config/app_theme.dart';
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/config/scheme.dart';
@@ -82,6 +87,37 @@ List<String> _cardWords(WidgetTester t) => [
         w.data ?? w.textSpan!.toPlainText(),
     ];
 
+Future<void> _picture(WidgetTester t) async {
+  await t.tap(find.text('Picture'));
+  await t.pump();
+}
+
+/// Takes the pictures the app would hand to Apple's encoder.
+class FakeFilmWriter extends FilmWriter {
+  FakeFilmWriter({this.failAt});
+  final int? failAt;
+  final log = <String>[];
+  int frames = 0;
+
+  @override
+  Future<void> start(String path,
+      {required int width, required int height, required int fps}) async {
+    log.add('start $width x $height at $fps');
+  }
+
+  @override
+  Future<void> add(Uint8List rgba) async {
+    if (frames == failAt) throw PlatformException(code: 'film');
+    frames++;
+  }
+
+  @override
+  Future<void> finish() async => log.add('finish');
+
+  @override
+  Future<void> cancel() async => log.add('cancel');
+}
+
 void main() {
   testWidgets('the year, read out as one', (t) async {
     final handle = t.ensureSemantics();
@@ -119,6 +155,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 600));
     expect(find.text('It shows what you like. It names none of your comics.'),
         findsOneWidget);
+    await _picture(t);
     expect(_cardWords(t), contains('Lantern House Publishing'));
     expect(_cardWords(t).join(' '), isNot(contains('Moth Season')));
     expect(t.takeException(), isNull);
@@ -144,6 +181,7 @@ void main() {
     await t.tap(find.text('Share your 2026'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 600));
+    await _picture(t);
     expect(_cardWords(t), contains('My 2026 in comics'));
     expect(_cardWords(t).join(' '), isNot(contains('Moth Season')));
     await t.tap(find.text('Name my top series'));
@@ -157,6 +195,125 @@ void main() {
           findsNothing);
     }
     expect(t.takeException(), isNull);
+    await _close(t);
+  });
+
+  test('the film says the same, and names series only when asked', () {
+    final film = YearFilm(_year(2026, taste: true));
+    expect(film.words, [
+      'My 2026 in comics',
+      'Top writer: Wilhelmina Featherstonehaugh, Bo Ray',
+      'Top publisher: Lantern House Publishing',
+      'Top genres: Horror, Science Fiction, Crime',
+      'Top artist: Cy Dow',
+      '41 comics finished, 4,321 pages',
+      'SpinRack, comic reader for iPhone and iPad',
+    ]);
+    expect(YearFilm(_year(2026)).words.join(' '),
+        allOf(contains('Best month: October'), contains('12 days in a row')));
+    expect(YearFilm(_year(2026, taste: true), names: true).words,
+        contains('Most read: Moth Season, Night Ferry'));
+    // Instagram stories cut a video at a minute.
+    expect(YearFilm(_year(2026, taste: true), names: true).length,
+        lessThan(30));
+  });
+
+  testWidgets('every scene draws, whatever the names', (t) async {
+    NameCount n(String s) => _n(s, 3);
+    final odd = ComicYear(
+        year: 2026, pages: 1, seconds: 1, finished: 1, streak: 1,
+        months: const [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+        topSeries: const [
+          SeriesPages(seriesId: 'a', name: '宝石の国', pages: 0, timeReadS: 1, coverUrl: '/a'),
+        ],
+        genres: [n('X'), n('Bandes dessinées franco-belges'), n('SF'), n('Y')],
+        publishers: [n('Pneumonoultramicroscopicsilicovolcanoconiosis Press')],
+        writers: [n('市川春子')],
+        artists: [n('A')]);
+    for (final film in [
+      YearFilm(odd, names: true),
+      YearFilm(_year(2026)),
+      YearFilm(_year(2026, finished: 0, streak: 1)),
+      YearFilm(_year(2026, taste: true), names: true),
+    ]) {
+      for (var at = 0.0; at < film.length + 1; at += .13) {
+        final r = PictureRecorder();
+        film.paint(Canvas(r), const Size(360, 640), at);
+        r.endRecording().dispose();
+      }
+      film.dispose();
+    }
+  });
+
+  testWidgets('the video: every picture in order, stopped, and failed',
+      (t) async {
+    await t.runAsync(() async {
+      final times = <double>[];
+      Future<bool> make(FilmWriter w, {bool Function()? stop}) => makeFilm(w,
+          path: 'x.mp4', length: 1, width: 9, height: 16, fps: 10, poster: .9,
+          paint: (_, _, at) => times.add(at), stop: stop);
+      final whole = FakeFilmWriter();
+      expect(await make(whole), isTrue);
+      expect(whole.log, ['start 9 x 16 at 10', 'finish']);
+      expect(whole.frames, 10);
+      // It opens on its title, not on an empty page.
+      expect(times.take(3), [.9, .1, .2]);
+
+      final stopped = FakeFilmWriter();
+      expect(await make(stopped, stop: () => stopped.frames == 4), isFalse);
+      expect(stopped.log.last, 'cancel');
+
+      final failed = FakeFilmWriter(failAt: 2);
+      await expectLater(make(failed), throwsA(isA<PlatformException>()));
+      expect(failed.log.last, 'cancel');
+    });
+  });
+
+  testWidgets('the poster plays it, a tap goes on, a hold waits', (t) async {
+    final handle = t.ensureSemantics();
+    await _pump(t, [_year(2026, taste: true)]);
+    await t.tap(find.bySemanticsLabel('Play your 2026'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byType(LookYearFilmPage), findsOneWidget);
+    expect(find.bySemanticsLabel('My 2026 in comics'), findsOneWidget);
+    await t.pump(const Duration(seconds: 2));
+    await t.pump();
+    final writer = find.bySemanticsLabel(RegExp('Top writer'));
+    expect(writer, findsOneWidget);
+    final hold = await t.startGesture(t.getCenter(writer));
+    await t.pump(const Duration(milliseconds: 600));
+    await t.pump(const Duration(seconds: 9));
+    expect(writer, findsOneWidget);
+    await hold.up();
+    await t.pump();
+    await t.tap(writer);
+    await t.pump();
+    final publisher = find.bySemanticsLabel(RegExp('Top publisher'));
+    expect(publisher, findsOneWidget);
+    await t.tapAt(t.getTopLeft(publisher) + const Offset(20, 200));
+    await t.pump();
+    expect(writer, findsOneWidget);
+    await t.pump(const Duration(seconds: 30));
+    expect(find.bySemanticsLabel(RegExp('SpinRack, comic')), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('Close'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.byType(LookYearFilmPage), findsNothing);
+    expect(t.takeException(), isNull);
+    handle.dispose();
+    await _close(t);
+  });
+
+  testWidgets('the Mac and Android have no video to share', (t) async {
+    isAndroid = true;
+    addTearDown(() => isAndroid = false);
+    await _pump(t, [_year(2026)]);
+    await t.tap(find.text('Share your 2026'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 600));
+    expect(find.text('Video'), findsNothing);
+    expect(find.byType(YearShareCard), findsOneWidget);
     await _close(t);
   });
 

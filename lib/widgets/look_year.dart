@@ -12,6 +12,24 @@ class _LookYearPageState extends ConsumerState<LookYearPage> {
   /// Null until one is picked.
   int? _year;
   int _what = 0;
+  YearFilm? _filmed;
+
+  YearFilm _film(ComicYear year) {
+    if (_filmed?.year != year) {
+      _filmed?.dispose();
+      _filmed = YearFilm(year);
+    }
+    return _filmed!;
+  }
+
+  @override
+  void dispose() {
+    _filmed?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _share(BuildContext context, ComicYear year) =>
+      showLookSheet<void>(context, (_) => _YearShareSheet(year));
 
   @override
   Widget build(BuildContext context) {
@@ -62,6 +80,16 @@ class _LookYearPageState extends ConsumerState<LookYearPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            _FilmPoster(
+              _film(year),
+              key: ValueKey(year.year),
+              onTap: () => Navigator.of(context, rootNavigator: true).push(
+                  MaterialPageRoute<void>(
+                      fullscreenDialog: true,
+                      builder: (_) => LookYearFilmPage(YearFilm(year),
+                          onShare: (context) => _share(context, year)))),
+            ),
+            const SizedBox(height: 14),
             Semantics(
               container: true,
               label: yearWords(year),
@@ -72,8 +100,7 @@ class _LookYearPageState extends ConsumerState<LookYearPage> {
             LookButton(
               label: 'Share your ${year.year}',
               colors: highlightStripe(ref),
-              onTap: () => showLookSheet<void>(
-                  context, (_) => _YearShareSheet(year)),
+              onTap: () => _share(context, year),
             ),
             ..._whatYouRead(year),
             if (year.topSeries.isNotEmpty) ...[
@@ -402,13 +429,14 @@ class YearShareCard extends StatelessWidget {
     final top = names ? year.topSeries.take(3).toList() : const <SeriesPages>[];
     return _ShareFrame(
       title: title,
+      back: const _YearBack(),
       foot: const Text('Comic reader for\niPhone and iPad',
           textAlign: TextAlign.end,
           style: TextStyle(
               fontSize: 12.5,
               height: 1.25,
               fontWeight: FontWeight.w600,
-              color: Color(0xFF55555A))),
+              color: lookInk)),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -435,6 +463,30 @@ class YearShareCard extends StatelessWidget {
   }
 }
 
+/// The film's sunbeams, behind the picture.
+class _YearBack extends StatelessWidget {
+  const _YearBack();
+
+  @override
+  Widget build(BuildContext context) =>
+      const CustomPaint(painter: _YearBackPainter());
+}
+
+class _YearBackPainter extends CustomPainter {
+  const _YearBackPainter();
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas.clipRect(Offset.zero & size);
+    YearFilm._fill(canvas, YearFilm._yellow);
+    YearFilm._rays(
+        canvas, size.center(Offset.zero), 0, const Color(0xFFF3CB76));
+  }
+
+  @override
+  bool shouldRepaint(_YearBackPainter old) => false;
+}
+
 class _YearShareSheet extends ConsumerStatefulWidget {
   final ComicYear year;
   const _YearShareSheet(this.year);
@@ -445,11 +497,50 @@ class _YearShareSheet extends ConsumerStatefulWidget {
 
 class _YearShareSheetState extends ConsumerState<_YearShareSheet> {
   bool _names = false;
+  bool _video = canMakeFilm;
+
+  /// How far along the video is; null when none is being made.
+  double? _made;
+  late YearFilm _film = YearFilm(widget.year);
+
+  @override
+  void dispose() {
+    _film.dispose();
+    super.dispose();
+  }
+
+  void _name(bool on) => setState(() {
+        _names = on;
+        _film.dispose();
+        _film = YearFilm(widget.year, names: on);
+      });
+
+  Future<void> _shareVideo(BuildContext button) async {
+    // Its own: the one on screen can be let go while this is drawn.
+    final film = YearFilm(widget.year, names: _names);
+    final writer = ref.read(filmWriterProvider);
+    setState(() => _made = 0);
+    await shareFile(button, () async {
+      final path =
+          '${(await getTemporaryDirectory()).path}/my-${film.year.year}-in-comics.mp4';
+      final whole = await makeFilm(writer,
+          path: path,
+          length: film.length,
+          paint: film.paint,
+          poster: film.lengthOf(0) - .1,
+          stop: () => !mounted,
+          onProgress: (done) => mounted ? setState(() => _made = done) : null);
+      return whole && mounted ? path : null;
+    }, mimeType: 'video/mp4');
+    film.dispose();
+    if (mounted) setState(() => _made = null);
+  }
 
   @override
   Widget build(BuildContext context) {
     final year = widget.year;
     final card = YearShareCard(year, names: _names);
+    final making = _made;
     return LookSheet(
       title: 'Share your ${year.year}',
       subtitle: switch ((_names, _hasTaste(year))) {
@@ -460,26 +551,50 @@ class _YearShareSheetState extends ConsumerState<_YearShareSheet> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          if (canMakeFilm)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 14),
+              child: LookSegments(
+                options: const [(true, 'Video'), (false, 'Picture')],
+                value: _video,
+                onChanged: (v) =>
+                    making == null ? setState(() => _video = v) : null,
+              ),
+            ),
           Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxHeight: 400),
               child: Semantics(
                 image: true,
-                label: 'A picture of your year: ${yearWords(year)}',
+                label: _video
+                    ? 'A video of your year: ${_film.words.join('. ')}'
+                    : 'A picture of your year: ${yearWords(year)}',
                 excludeSemantics: true,
-                child: FittedBox(child: InkFrame(child: card)),
+                child: FittedBox(
+                    child: InkFrame(
+                        child: _video
+                            ? SizedBox.fromSize(
+                                size: YearFilm.size, child: _FilmLoop(_film))
+                            : card)),
               ),
             ),
           ),
           if (year.topSeries.isNotEmpty)
-            LookSwitchRow('Name my top series',
-                value: _names, onChanged: (on) => setState(() => _names = on)),
+            IgnorePointer(
+              ignoring: making != null,
+              child: LookSwitchRow('Name my top series',
+                  value: _names, onChanged: _name),
+            ),
           const SizedBox(height: 16),
           Builder(
             builder: (button) => LookButton(
-              label: 'Share',
+              label: making == null
+                  ? 'Share'
+                  : 'Making it: ${(making * 100).floor()}%',
+              busy: making != null,
               colors: highlightStripe(ref),
-              onTap: () => shareCard(button, card),
+              onTap: () =>
+                  _video ? _shareVideo(button) : shareCard(button, card),
             ),
           ),
         ],

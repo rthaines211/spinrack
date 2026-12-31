@@ -1,10 +1,12 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../config/layout_breakpoint.dart';
 import '../config/scheme.dart';
@@ -25,6 +27,7 @@ import '../screens/read_screen.dart';
 import '../screens/series_detail_screen.dart';
 import '../services/comic_year.dart';
 import '../services/device_lock.dart' show canLockSeries;
+import '../services/film_writer.dart';
 import '../services/reading_panels.dart';
 import 'connectivity_overlay.dart';
 import 'focus_tap.dart';
@@ -41,6 +44,7 @@ import 'stats_share_card.dart';
 import 'this_week_card.dart';
 
 part 'look_year.dart';
+part 'look_year_film.dart';
 
 enum _Tab { week, month, all }
 
@@ -1705,8 +1709,14 @@ class LookShareCard extends StatelessWidget {
 class _ShareFrame extends StatelessWidget {
   final String title;
   final Widget child, foot;
+
+  /// Behind it all; plain white when null.
+  final Widget? back;
   const _ShareFrame(
-      {required this.title, required this.child, required this.foot});
+      {required this.title,
+      required this.child,
+      required this.foot,
+      this.back});
 
   @override
   Widget build(BuildContext context) => Theme(
@@ -1717,7 +1727,9 @@ class _ShareFrame extends StatelessWidget {
             size: StatsShareCard.size,
             child: Material(
               color: Colors.white,
-              child: Padding(
+              child: Stack(fit: StackFit.expand, children: [
+                ?back,
+                Padding(
                 padding: const EdgeInsets.all(22),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1747,7 +1759,8 @@ class _ShareFrame extends StatelessWidget {
                     ),
                   ],
                 ),
-              ),
+                ),
+              ]),
             ),
           ),
         ),
