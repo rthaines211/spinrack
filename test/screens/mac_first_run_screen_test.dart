@@ -470,6 +470,48 @@ void main() {
         await t.pump();
       }
       expect(sync.calls, 1);
+      // What was found within those seconds is pulled once they're over, also
+      // when the scan is done and nothing more is pushed.
+      await t.pump(const Duration(seconds: 5));
+      expect(sync.calls, 2);
+      await t.pump(const Duration(seconds: 20));
+      expect(sync.calls, 2);
+    });
+
+    testWidgets('leaving the scan step stops its last pull', (t) async {
+      final fake = await pump(t, [_comics]);
+      await t.tap(find.text('Continue'));
+      await t.pump();
+      for (var i = 0; i < 2; i++) {
+        fake.push(macStatus(state: 'scanning', folders: [_comics], scanned: i, total: 10));
+        await t.pump();
+      }
+      await t.pumpWidget(const SizedBox());
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('a backup from another Mac: what came of it, then a scan',
+        (t) async {
+      final fake = await pump(t, []);
+      // Cancel says nothing and leaves the first scan to the server.
+      await t.tap(find.text('Open Backup…'));
+      await t.pump();
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList(macScannedFoldersPref), isNull);
+      fake.refuseBackup = true;
+      await t.tap(find.text('Open Backup…'));
+      await t.pump();
+      expect(find.text('No library in it.'), findsOneWidget);
+      expect(prefs.getStringList(macScannedFoldersPref), isNull);
+      fake
+        ..refuseBackup = false
+        ..backupSays = 'Restored. They were in /Volumes/Old.';
+      await t.tap(find.text('Open Backup…'));
+      await t.pump();
+      expect(find.text('Restored. They were in /Volumes/Old.'), findsOneWidget);
+      expect(find.text('No library in it.'), findsNothing);
+      expect(prefs.getStringList(macScannedFoldersPref), isEmpty);
+      expect(fake.calls, List.filled(3, 'restore true'));
     });
 
     Future<void> toIpad(WidgetTester t, FakeMacServer fake) async {

@@ -85,6 +85,32 @@ void main() {
     expect((s.problem, s.matchingData), ('port', '/x/localcv.db'));
   });
 
+  test('fromMap reads the last scan, the name address and announcing', () {
+    final old = MacServerStatus.fromMap(statusMap());
+    expect((old.lastScan, old.announced), (null, false));
+    final s = MacServerStatus.fromMap({
+      ...statusMap(),
+      'announced': true,
+      'lastScan': '2026-12-31T17:00:00Z',
+      'networks': [
+        {'id': 'en0', 'name': 'Wi-Fi', 'url': 'http://192.168.1.5:1'},
+        {
+          'id': 'name', 'name': 'Name', 'url': 'http://mini.local:1',
+          'lasting': true, 'used': true,
+        },
+      ],
+    });
+    expect(s.announced, isTrue);
+    expect(s.lastScan, DateTime.utc(2026, 12, 31, 17));
+    expect(s.address!.url, 'http://mini.local:1');
+    expect(s.numericAddress!.url, 'http://192.168.1.5:1');
+    // Go's zero time.
+    expect(
+        MacServerStatus.fromMap(
+            {...statusMap(), 'lastScan': '0001-01-01T00:00:00Z'}).lastScan,
+        isNull);
+  });
+
   test('fromMap reads why a folder is offline and what hung', () {
     final s = MacServerStatus.fromMap({
       'folders': [

@@ -16,6 +16,7 @@ import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
+import '../providers/providers.dart' show sharedPrefsProvider;
 import '../providers/source_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
@@ -505,7 +506,7 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
 
   void _sync() {
     _nextSync = null;
-    _lastSync = DateTime.now();
+    _lastSync = clock.now();
     // A failed pull just waits for the next status push.
     ref.read(syncEngineProvider)?.sync().catchError((Object _) {});
   }
@@ -522,7 +523,7 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
       final last = _lastSync;
       // abs: the clock may be set back meanwhile.
       final since =
-          last == null ? _between : DateTime.now().difference(last).abs();
+          last == null ? _between : clock.now().difference(last).abs();
       if (since >= _between) {
         _sync();
       } else {
