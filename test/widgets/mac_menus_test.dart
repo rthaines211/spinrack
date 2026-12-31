@@ -258,7 +258,7 @@ void main() {
     ]);
     expect(menu('Comic', _comic).where(lit).map((i) => i.label), [
       'Next Page', 'Previous Page', 'Next Issue', 'Go to Page…', 'All Pages…', //
-      'Bookmark', 'Close Comic',
+      'Bookmark', 'Rotate Page', 'Close Comic',
     ]);
   });
 

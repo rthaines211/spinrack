@@ -16,6 +16,14 @@ class ReaderSettings {
   /// not in toJson.
   final String scrollWidth;
 
+  /// The Mac's Continuous: 'none' | 'thin' | 'wide', between two pages. Kept
+  /// on the device, not in toJson.
+  final String scrollGap;
+
+  /// [scrollGap] in points.
+  double get scrollGapSize =>
+      switch (scrollGap) { 'thin' => 8, 'wide' => 40, _ => 0 };
+
   /// [scrollWidth] as a part of the window.
   double get scrollWidthFactor =>
       switch (scrollWidth) { 'narrow' => 0.45, 'medium' => 0.7, _ => 1 };
@@ -46,6 +54,7 @@ class ReaderSettings {
     this.thumbHand = 'right',
     this.pageLayout = 'single',
     this.scrollWidth = 'full',
+    this.scrollGap = 'none',
     this.zoomMode = 'off',
     this.panelDim = false,
     this.sleepTimerMin = 15,
@@ -126,6 +135,7 @@ class ReaderSettings {
     String? thumbHand,
     String? pageLayout,
     String? scrollWidth,
+    String? scrollGap,
     String? zoomMode,
     bool? panelDim,
     int? sleepTimerMin,
@@ -147,6 +157,7 @@ class ReaderSettings {
       thumbHand: thumbHand ?? this.thumbHand,
       pageLayout: pageLayout ?? this.pageLayout,
       scrollWidth: scrollWidth ?? this.scrollWidth,
+      scrollGap: scrollGap ?? this.scrollGap,
       zoomMode: zoomMode ?? this.zoomMode,
       panelDim: panelDim ?? this.panelDim,
       sleepTimerMin: sleepTimerMin ?? this.sleepTimerMin,

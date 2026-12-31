@@ -286,16 +286,26 @@ class ApiClient {
 
   /// Page sizes in reading order from a Gutter server; a {0,0} entry
   /// (unknown) is null.
-  Future<List<Size?>> fetchPageManifest(String comicId) async {
+  Future<List<Size?>> fetchPageManifest(String comicId) async =>
+      (await fetchManifest(comicId)).sizes;
+
+  /// [fetchPageManifest], and whether the server draws a page larger when it
+  /// is asked for with `?zoom=2`: a PDF's, by a newer LCS.
+  Future<({List<Size?> sizes, bool larger})> fetchManifest(
+      String comicId) async {
     final data =
         await _get('/comics/${Uri.encodeComponent(comicId)}/manifest');
-    return [
-      for (final p in (data as Map<String, dynamic>)['pages'] as List)
-        (p['width'] as num) > 0 && (p['height'] as num) > 0
-            ? Size((p['width'] as num).toDouble(),
-                (p['height'] as num).toDouble())
-            : null
-    ];
+    data as Map<String, dynamic>;
+    return (
+      sizes: [
+        for (final p in data['pages'] as List)
+          (p['width'] as num) > 0 && (p['height'] as num) > 0
+              ? Size((p['width'] as num).toDouble(),
+                  (p['height'] as num).toDouble())
+              : null
+      ],
+      larger: data['zoom'] == 2,
+    );
   }
 
   String pageUrl(String comicId, int pageNum) =>

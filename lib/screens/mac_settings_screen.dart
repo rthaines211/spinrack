@@ -18,6 +18,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/page_transform_calculator.dart' show macFit;
 import '../services/api_client.dart';
 import '../services/mac_server.dart';
 import '../services/reading_server.dart';
@@ -679,6 +680,53 @@ class _Section extends ConsumerWidget {
               },
               onChanged: (v) =>
                   saveReader((r) => r.copyWith(readingDirection: v)),
+            ),
+            _Choice(
+              label: 'Page fit',
+              value: macFit(reader.pageFit),
+              options: const {
+                'fitHeight': 'Height',
+                'fitWidth': 'Width',
+                'original': 'Original',
+              },
+              onChanged: (v) => saveReader((r) => r.copyWith(pageFit: v)),
+            ),
+            _Choice(
+              label: 'Background',
+              value: reader.theme == 'paper' ? 'white' : reader.theme,
+              options: const {
+                'black': 'Black',
+                'sepia': 'Sepia',
+                'white': 'Paper',
+              },
+              onChanged: (v) => saveReader((r) => r.copyWith(theme: v)),
+            ),
+            _Row(label: 'Clean up', trailing: [
+              _Check(
+                label: 'Crop empty borders',
+                value: reader.cropBorders,
+                onChanged: (on) =>
+                    saveReader((r) => r.copyWith(cropBorders: on)),
+              ),
+              _Check(
+                label: 'Sharpen soft scans',
+                value: reader.sharpenPages,
+                onChanged: (on) =>
+                    saveReader((r) => r.copyWith(sharpenPages: on)),
+              ),
+            ]),
+            _Choice(
+              label: 'Page turn',
+              sub: 'With Reduce Motion on, pages change at once.',
+              value: reader.pageAnimation,
+              options: const {
+                'slide': 'Slide',
+                'curl': 'Curl',
+                'fade': 'Fade',
+                'none': 'None',
+              },
+              onChanged: (v) =>
+                  saveReader((r) => r.copyWith(pageAnimation: v)),
             ),
           ],
         ],

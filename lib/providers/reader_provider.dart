@@ -732,13 +732,24 @@ final readerProvider = AsyncNotifierProvider.family
 /// Page sizes for a comic from the Gutter server's manifest; null on other
 /// sources (they answer unknown paths with HTML), the local source, or any
 /// error. Pairing treats null/unknown as portrait.
-final pageManifestProvider =
-    FutureProvider.family<List<Size?>?, String>((ref, comicId) async {
+final pageManifestProvider = FutureProvider.family<List<Size?>?, String>(
+    (ref, comicId) async =>
+        (await ref.watch(_manifestProvider(comicId).future))?.sizes);
+
+/// Whether the server can draw [comicId]'s pages larger for zooming in (a PDF
+/// on LCS).
+final largerPagesProvider = FutureProvider.family<bool, String>(
+    (ref, comicId) async =>
+        (await ref.watch(_manifestProvider(comicId).future))?.larger ?? false);
+
+final _manifestProvider =
+    FutureProvider.family<({List<Size?> sizes, bool larger})?, String>(
+        (ref, comicId) async {
   if (!ref.watch(isCustomSourceProvider) || ref.watch(isLocalSourceProvider)) {
     return null;
   }
   try {
-    return await ref.watch(apiClientProvider).fetchPageManifest(comicId);
+    return await ref.watch(apiClientProvider).fetchManifest(comicId);
   } catch (_) {
     return null;
   }

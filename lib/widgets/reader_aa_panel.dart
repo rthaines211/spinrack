@@ -338,6 +338,14 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
               _s.scrollWidth,
               (v) => _s.copyWith(scrollWidth: v),
             ),
+            gap,
+            seg(
+              'SPACE BETWEEN PAGES',
+              const ['None', 'Thin', 'Wide'],
+              const ['none', 'thin', 'wide'],
+              _s.scrollGap,
+              (v) => _s.copyWith(scrollGap: v),
+            ),
           ],
         ]),
         between,
@@ -377,8 +385,8 @@ class _ReaderAaPanelState extends ConsumerState<ReaderAaPanel> {
                 ],
               ),
             // Device-local, not a ReaderSettings field: it's about this
-            // iPad's grip, not the comic.
-            if (LayoutBreakpoint.isTablet(context))
+            // iPad's grip, not the comic. The Mac has a bar at the top.
+            if (LayoutBreakpoint.isTablet(context) && !isMac)
               SettingsGroup(
                 title: 'Rail',
                 accent: accent,

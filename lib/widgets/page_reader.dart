@@ -8,10 +8,12 @@ import 'package:flutter/scheduler.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:path/path.dart' as p;
 import 'retry_page.dart';
+import 'sharp_page.dart';
 import 'zoom_wrapper.dart';
 import '../services/clean_page_image.dart';
 import '../services/page_cleanup.dart';
 import '../services/page_prefetcher.dart';
+import '../services/turned_page_image.dart';
 import '../services/zoom_math.dart';
 import '../services/curl_geometry.dart';
 import 'page_curl_painter.dart';
@@ -61,6 +63,13 @@ class PageReader extends StatefulWidget {
   /// ways), just before [onImageLoaded] gives the image's size.
   final PageCleanup? cleanup;
   final void Function(int page, Rect part)? onPagePart;
+
+  /// Mac: the quarter turns pages are shown with.
+  final Map<int, int> turned;
+
+  /// Mac: where to get a page that is zoomed in drawn larger; null for a page
+  /// that is fine as it is. Null altogether when there is no such thing.
+  final String? Function(int page)? sharpUrl;
   final TransformationController? transformationController;
   final bool isZoomed;
   final ValueChanged<bool>? onZoomChanged;
@@ -125,6 +134,8 @@ class PageReader extends StatefulWidget {
     this.onPageProvider,
     this.cleanup,
     this.onPagePart,
+    this.turned = const {},
+    this.sharpUrl,
     this.transformationController,
     this.isZoomed = false,
     this.onZoomChanged,
@@ -521,15 +532,34 @@ class PageReaderState extends State<PageReader>
       return const BrokenPage();
     }
 
-    final imageProvider = _cleaned(FileImage(pageFile));
+    final imageProvider = _cleaned(index, FileImage(pageFile));
     _askSize(index, imageProvider);
     return _shownPage(index, imageProvider);
   }
 
-  ImageProvider _cleaned(ImageProvider page) => switch (widget.cleanup) {
-        final c? => CleanPageImage(page, c),
-        null => page,
-      };
+  ImageProvider _cleaned(int index, ImageProvider image) {
+    final page = TurnedPageImage.of(image, widget.turned[index] ?? 0);
+    return switch (widget.cleanup) {
+      final c? => CleanPageImage(page, c),
+      null => page,
+    };
+  }
+
+  /// [child] with the larger drawing of [index] over it, while it needs one.
+  Widget _sharpened(int index, ImageProvider shown, Widget child) {
+    final url = widget.sharpUrl?.call(index);
+    return SharpPage(
+      on: widget.sharpUrl != null,
+      shown: shown,
+      sharp: url == null
+          ? null
+          : TurnedPageImage.of(
+              CachedNetworkImageProvider(url,
+                  headers: imageHeadersOf(context, url)),
+              widget.turned[index] ?? 0),
+      child: child,
+    );
+  }
 
   /// Reports [index]'s image size, once per image.
   void _askSize(int index, ImageProvider provider) {
@@ -591,14 +621,14 @@ class PageReaderState extends State<PageReader>
   Widget _buildNetworkPage(BuildContext context, int index) {
     final url = widget.pageUrlBuilder(index);
     final headers = imageHeadersOf(context, url);
-    if (widget.cleanup != null) {
+    if (widget.cleanup != null || widget.turned.containsKey(index)) {
       final provider =
-          _cleaned(CachedNetworkImageProvider(url, headers: headers));
+          _cleaned(index, CachedNetworkImageProvider(url, headers: headers));
       _askSize(index, provider);
-      return _NetworkPage(
+      return _sharpened(index, provider, _NetworkPage(
         provider: provider,
         ready: widget.readyPages.contains(index),
-      );
+      ));
     }
     return CachedNetworkImage(
       imageUrl: url,
@@ -608,7 +638,8 @@ class PageReaderState extends State<PageReader>
       height: double.infinity,
       imageBuilder: (context, imageProvider) {
         _askSize(index, imageProvider);
-        return _shownPage(index, imageProvider);
+        return _sharpened(
+            index, imageProvider, _shownPage(index, imageProvider));
       },
       placeholder: (context, url) => const _Loading(),
       errorWidget: (context, url, error) => const BrokenPage(),

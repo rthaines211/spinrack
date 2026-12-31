@@ -12,7 +12,6 @@ import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/widgets/page_reader.dart';
 import 'package:comic_reader_app/widgets/reader_aa_panel.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
-import 'package:comic_reader_app/widgets/focus_tap.dart';
 import 'package:comic_reader_app/widgets/page_jump_pill.dart';
 import 'package:comic_reader_app/widgets/scroll_reader.dart';
 import 'package:comic_reader_app/widgets/spread_reader.dart';
@@ -223,11 +222,16 @@ void main() {
     tester.state<ReaderScreenState>(find.byType(ReaderScreen)).showChrome();
     await tester.pump(const Duration(milliseconds: 350));
 
-    bool onAa() =>
-        FocusManager.instance.primaryFocus?.context
-            ?.findAncestorWidgetOfExactType<FocusTap>()
-            ?.key ==
-        const Key('reader.aa');
+    bool onAa() => find
+        .byKey(const Key('reader.aa'))
+        .evaluate()
+        .any((aa) => find
+            .descendant(
+                of: find.byElementPredicate((e) => e == aa),
+                matching: find.byElementPredicate((e) =>
+                    e == FocusManager.instance.primaryFocus?.context))
+            .evaluate()
+            .isNotEmpty);
     for (var i = 0; i < 10 && !onAa(); i++) {
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pump();
@@ -260,6 +264,7 @@ void main() {
     final h = await pumpReader(tester, server: server, tempDir: env);
     await settle(tester);
     tester.state<ReaderScreenState>(find.byType(ReaderScreen)).showChrome();
+    await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.byKey(const Key('reader.aa')),
         kind: PointerDeviceKind.mouse);

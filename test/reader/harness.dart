@@ -22,6 +22,7 @@ import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/clean_page_image.dart';
+import 'package:comic_reader_app/services/turned_page_image.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
 
@@ -287,7 +288,8 @@ Future<ReaderHarness> pumpReader(
 
 /// The reader's pages on screen, cleaned or not: [pageUrlOf] says which.
 final pageImages = find.byWidgetPredicate((w) =>
-    w is CachedNetworkImage || (w is Image && w.image is CleanPageImage));
+    w is CachedNetworkImage ||
+    (w is Image && (w.image is CleanPageImage || w.image is TurnedPageImage)));
 
 String pageUrlOf(Widget page) => page is CachedNetworkImage
     ? page.imageUrl
@@ -296,6 +298,7 @@ String pageUrlOf(Widget page) => page is CachedNetworkImage
 /// The network address behind a page's image; null for any other image.
 String? imageUrlOf(ImageProvider image) => switch (image) {
       CleanPageImage(:final page) => imageUrlOf(page),
+      TurnedPageImage(:final page) => imageUrlOf(page),
       CachedNetworkImageProvider(:final url) => url,
       _ => null,
     };

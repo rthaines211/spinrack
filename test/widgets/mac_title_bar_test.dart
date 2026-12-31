@@ -4,6 +4,7 @@ import 'package:comic_reader_app/config/scheme.dart';
 import 'package:comic_reader_app/config/shop_colors.dart';
 import 'package:comic_reader_app/providers/mac_first_run_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
+import 'package:comic_reader_app/providers/reader_menu_provider.dart';
 import 'package:comic_reader_app/widgets/desktop_sidebar.dart';
 import 'package:comic_reader_app/widgets/mac_title_bar.dart';
 import 'package:flutter/material.dart';
@@ -19,7 +20,11 @@ class _FirstRun extends MacFirstRunNotifier {
 }
 
 void main() {
-  setUp(() => isMac = true);
+  final titles = <String>[];
+  setUp(() {
+    isMac = true;
+    titles.clear();
+  });
   tearDown(() => isMac = false);
 
   Future<(List<Map>, NavigatorState, ProviderContainer)> pump(WidgetTester t,
@@ -31,7 +36,8 @@ void main() {
     final sent = <Map>[];
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         MacTitleBar.channel, (call) async {
-      sent.add(call.arguments as Map);
+      if (call.method == 'titleBar') sent.add(call.arguments as Map);
+      if (call.method == 'title') titles.add(call.arguments as String);
       return null;
     });
     addTearDown(() => t.binding.defaultBinaryMessenger
@@ -105,6 +111,36 @@ void main() {
     nav.pop();
     await t.pumpAndSettle();
     expect((sent.last['split'], sent.last['dark']), (desktopSidebarWidth, false));
+  });
+
+  testWidgets("a comic's name and the color around its pages, while it is open",
+      (t) async {
+    final (sent, nav, c) = await pump(t);
+    expect(titles, isEmpty);
+    nav.push(MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/reader'),
+        builder: (_) => const Text('reader')));
+    final window = c.read(readerWindowProvider);
+    for (final (color, dark) in const [
+      (Color(0xFF000000), true),
+      (Color(0xFFF4ECD8), false),
+      (Color(0xFFFFFFFF), false),
+    ]) {
+      window.show(1, (title: 'Saga #1', background: color));
+      await t.pumpAndSettle();
+      expect((sent.last['split'], sent.last['right'], sent.last['dark']),
+          (0.0, color.toARGB32(), dark));
+    }
+    // The next issue takes over before this one is gone.
+    window.show(2, (title: 'Saga #2', background: Colors.black));
+    window.leave(1);
+    await t.pumpAndSettle();
+    expect(titles, ['Saga #1', 'Saga #2']);
+    nav.pop();
+    window.leave(2);
+    await t.pumpAndSettle();
+    expect(titles.last, '');
+    expect((sent.last['right'], sent.last['dark']), (paper, false));
   });
 
   testWidgets("a dialog over the page doesn't change it", (t) async {
