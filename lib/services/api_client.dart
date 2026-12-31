@@ -502,6 +502,18 @@ class ApiClient {
     return ScanStatus.fromJson(data as Map<String, dynamic>);
   }
 
+  /// Has the server look through the folders of one series. [getScanStatus]'s
+  /// seriesScan says how it goes.
+  Future<void> rescanSeries(String seriesId) => requestJson(
+      'POST', '/library/${Uri.encodeComponent(seriesId)}/refresh');
+
+  /// Why the file or folder at [path], on the server's computer, isn't in the
+  /// library. A folder can take the server some seconds.
+  Future<NotListed> whyNotListed(String path) async {
+    final data = await _get('/library/why?path=${Uri.encodeQueryComponent(path)}');
+    return NotListed.fromJson(data as Map<String, dynamic>);
+  }
+
   /// Renames a comic file on disk. Returns the new comic ID and filename.
   Future<Map<String, String>> renameComic(String comicId, String newName) async {
     _validateRenameName(newName);
@@ -968,6 +980,31 @@ class ApiClient {
     return (data['results'] as List<dynamic>)
         .map((e) => TemplateRenameResult.fromJson(e as Map<String, dynamic>))
         .toList();
+  }
+
+  /// The latest renames that can be undone, or null. Null too from an LCS that
+  /// can't undo any.
+  Future<({int id, int count})?> lastRenames() async {
+    final response = await _request(method: 'GET', path: '/renames/last');
+    if (response.statusCode != 200) return null;
+    final batch = (jsonDecode(response.body) as Map<String, dynamic>)['batch'];
+    if (batch is! Map<String, dynamic>) return null;
+    return (id: batch['id'] as int, count: batch['count'] as int);
+  }
+
+  /// Puts the old names of [batch] back. Returns how many, and a line for each
+  /// that couldn't be.
+  Future<({int undone, List<String> errors})> undoRenames(int batch) async {
+    final response = await _request(
+        method: 'POST', path: '/renames/undo', body: {'id': batch});
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return (
+      undone: data['undone'] as int,
+      errors: (data['errors'] as List<dynamic>).cast<String>(),
+    );
   }
 
   Future<Map<String, String>> fetchRenameTemplates() async {

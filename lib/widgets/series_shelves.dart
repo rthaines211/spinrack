@@ -21,6 +21,7 @@ import 'facet_picker_sheet.dart';
 import 'mac_actions.dart';
 import 'match_picker.dart';
 import 'series_action_sheet.dart' show setSeriesReadState;
+import 'scan_report.dart';
 import 'shelf_grid.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -466,6 +467,10 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
         await showMatchPanel(context,
             seriesId: id, name: name, issueCount: issueCount);
       }, matchLabel(enrichmentStatus), divided: true),
+    if (serverUp && local)
+      ShopMenuItem(() async {
+        if (context.mounted) await rescanSeries(context, container, id, name);
+      }, 'Rescan'),
     if (local && folderPath.isNotEmpty)
       ShopMenuItem(
           () => container
