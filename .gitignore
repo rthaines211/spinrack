@@ -75,3 +75,6 @@ ios/Flutter/Flavor.xcconfig
 
 # QA toolkit plugin session files
 qa-artifacts/
+
+# What a page looked like when its picture test failed
+test/pictures/failures/
