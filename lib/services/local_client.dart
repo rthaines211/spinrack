@@ -190,7 +190,8 @@ class LocalClient extends ApiClient with LocalReaderData {
   Future<void> batchUpdateProgress(List<Map<String, dynamic>> items) async {}
 
   @override
-  Future<void> batchDeleteProgress(List<String> comicIds) async {}
+  Future<void> batchDeleteProgress(List<String> comicIds,
+      {int? readAtMs}) async {}
 
   /// The credits an import saved (the free shelf's scanner and source),
   /// else null, so the Credits sheet falls back to ComicInfo.

@@ -15,7 +15,8 @@ class _NoProgressClient extends ApiClient {
   @override
   Future<void> batchUpdateProgress(List<Map<String, dynamic>> items) async {}
   @override
-  Future<void> batchDeleteProgress(List<String> comicIds) async {}
+  Future<void> batchDeleteProgress(List<String> comicIds,
+      {int? readAtMs}) async {}
 }
 
 SeriesIssue _issue(String id, String status) => SeriesIssue(

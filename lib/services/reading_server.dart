@@ -26,7 +26,7 @@ String? normalizeReadingUrl(String input) {
   return uri.replace(path: uri.path.replaceAll(RegExp(r'/+$'), '')).toString();
 }
 
-enum ReadingProblem { password, unreachable, notComics }
+enum ReadingProblem { password, tooManyTries, unreachable, notComics }
 
 /// [problem] is null when the server answered as a comic server and took the
 /// password; [issuesRead] is then the number of finished issues.
@@ -82,6 +82,9 @@ Future<ReadingCheck> checkReadingServer(
     final res = await get('/sync?since=0', syncLimit, login: true);
     if (res.statusCode == 401) {
       return const ReadingCheck(problem: ReadingProblem.password);
+    }
+    if (res.statusCode == 429) {
+      return const ReadingCheck(problem: ReadingProblem.tooManyTries);
     }
     if (res.statusCode >= 500) return _unreachable;
     if (res.statusCode != 200) return _notComics;
