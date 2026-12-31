@@ -233,6 +233,24 @@ void main() {
       expect(find.textContaining('Newer, on'), findsNothing); // no data file
     });
 
+    testWidgets('says how many of yours each fits, and what it is about',
+        (t) async {
+      await open(t, _Server({
+        '/review/search': [
+          {
+            ..._hit('12', 'Saga', '2012', also: 'La Saga'), 'fits': 2, 'of': 3,
+            'description': 'Two soldiers from both sides of a war fall in love, '
+                'have a child and run from everyone who would rather they had not.',
+          },
+          _hit('13', 'Saga', '1980'),
+        ],
+      }));
+      expect(find.text('66 issues, fits 2 of your 3'), findsOneWidget);
+      expect(find.text('66 issues'), findsOneWidget); // not known yet
+      expect(find.textContaining('Two soldiers'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
     testWidgets('with a data file and a key ComicVine is asked too', (t) async {
       final s = _Server({
         '/review/search': [_hit('12', 'Saga', '2012')],
