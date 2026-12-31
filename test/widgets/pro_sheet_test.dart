@@ -36,6 +36,12 @@ Future<FakeProStore> pumpHost(WidgetTester t, void Function(BuildContext, Widget
 /// `Restore Purchases` in the old look.
 final _restore = find.textContaining(RegExp('^restore purchases\$', caseSensitive: false));
 
+/// Closes the Pro page without buying.
+Future<void> _close(WidgetTester t) async {
+  Navigator.of(t.element(find.byType(ProSheet))).pop();
+  await t.pumpAndSettle();
+}
+
 final _redeem = find.text('Redeem a code');
 
 /// In both looks: the App Store app has look D since 1.2.
@@ -174,8 +180,21 @@ void _tests() {
 
   testWidgets('requirePro: personal build passes without a sheet', (t) async {
     bool? result;
-    await pumpHost(t, (c, ref) => result = requirePro(c, ref, reason: 'x'));
+    await pumpHost(t, (c, ref) async => result = await requirePro(c, ref, reason: 'x'));
     await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(result, isTrue);
+    expect(_restore, findsNothing);
+  });
+
+  testWidgets('requirePro: bought on the sheet it opened, it says yes', (t) async {
+    isStore = true;
+    bool? result;
+    final store = await pumpHost(t, (c, ref) async => result = await requirePro(c, ref, reason: 'x'));
+    await t.tap(find.text('go'));
+    await t.pumpAndSettle();
+    expect(result, isNull);
+    store.controller.add([purchase(PurchaseStatus.purchased)]);
     await t.pumpAndSettle();
     expect(result, isTrue);
     expect(_restore, findsNothing);
@@ -184,11 +203,13 @@ void _tests() {
   testWidgets('requirePro: locked store build opens the sheet', (t) async {
     isStore = true;
     bool? result;
-    await pumpHost(t, (c, ref) => result = requirePro(c, ref, reason: 'x'));
+    await pumpHost(t, (c, ref) async => result = await requirePro(c, ref, reason: 'x'));
     await t.tap(find.text('go'));
     await t.pumpAndSettle();
-    expect(result, isFalse);
     expect(_restore, findsOneWidget);
+    expect(result, isNull, reason: 'waits for the sheet');
+    await _close(t);
+    expect(result, isFalse);
   });
 
   testWidgets('already unlocked: the sheet says so instead of selling', (t) async {
@@ -225,7 +246,7 @@ void _tests() {
 
     Future<void> download(WidgetTester t, WidgetRef ref, BuildContext c,
         List<bool> results, String key) async {
-      results.add(requireProDownloads(c, ref, [key]));
+      results.add(await requireProDownloads(c, ref, [key]));
     }
 
     testWidgets('two say how many are left, the third opens the sheet after it',
@@ -256,8 +277,9 @@ void _tests() {
       });
       await t.tap(find.text('go'));
       await t.pumpAndSettle();
-      expect(results, [false]);
       expect(find.text(freeDownloadsUsed), findsOneWidget);
+      await _close(t);
+      expect(results, [false]);
     });
 
     for (final (used, left) in [
@@ -268,20 +290,21 @@ void _tests() {
           (t) async {
         bool? result;
         late SharedPreferences prefs;
-        await pumpHost(t, (c, ref) {
+        await pumpHost(t, (c, ref) async {
           prefs = ref.read(sharedPrefsProvider);
           prefs.setStringList(freeDownloadsKey, used);
-          result = requireProDownloads(
+          result = await requireProDownloads(
               c, ref, [for (var i = 1; i <= 24; i++) 's/$i']);
         });
         await t.tap(find.text('go'));
         await t.pumpAndSettle();
-        expect(result, isFalse);
         expect(
             find.text('This download has 24 issues, and you have $left left. '
                 'Get Pro to download them all, or download issues one at a '
                 'time from the list.'),
             findsOneWidget);
+        await _close(t);
+        expect(result, isFalse);
         expect(prefs.getStringList(freeDownloadsKey), used);
       });
     }

@@ -25,6 +25,7 @@ import 'harness.dart';
 class _NoPro extends ProNotifier {
   @override
   bool build() => false;
+  void unlock() => state = true;
 }
 
 void main() {
@@ -314,6 +315,12 @@ void main() {
       expect(find.byType(ProSheet), findsOneWidget);
       expect(h.containerOf(t).read(privateReadingProvider.notifier).covers('c1'),
           isFalse);
+      // Bought there: private from here on, as tapped.
+      (h.containerOf(t).read(proProvider.notifier) as _NoPro).unlock();
+      await settleImages(t, rounds: 10);
+      expect(find.byType(ProSheet), findsNothing);
+      expect(h.containerOf(t).read(privateReadingProvider.notifier).covers('c1'),
+          isTrue);
       await close(t);
     });
   });

@@ -242,10 +242,13 @@ class IssueListRow extends ConsumerWidget {
 }
 
 /// Starts one issue's download, or the Pro sheet once the free ones are used.
-void downloadIssue(BuildContext context, WidgetRef ref, SeriesIssue issue,
-    {required String seriesId, required String seriesName}) {
+Future<void> downloadIssue(BuildContext context, WidgetRef ref, SeriesIssue issue,
+    {required String seriesId, required String seriesName}) async {
   final source = ref.read(activeSourceProvider);
-  if (!requireProDownloads(context, ref, ['${source.id}/${issue.id}'])) return;
+  if (!await requireProDownloads(
+      context, ref, ['${source.id}/${issue.id}'])) {
+    return;
+  }
   ref.read(downloadManagerProvider)?.enqueue(
         comicId: issue.id,
         sourceId: source.id,
