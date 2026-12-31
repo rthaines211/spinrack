@@ -23,8 +23,20 @@ void main() {
     return t.element(find.byType(SizedBox).first);
   }
 
+  testWidgets('with no sidebar, as in first run, it sits mid-window', (t) async {
+    final context = await pump(t, 960);
+    tellShop(context, title: 'No', body: 'Because');
+    await t.pumpAndSettle();
+    expect(t.getCenter(find.byType(AlertDialog)).dx, 480);
+    await t.tap(find.text('OK'));
+    await t.pumpAndSettle();
+    expect(find.text('Because'), findsNothing);
+  });
+
   for (final width in [960.0, 1440.0]) {
     testWidgets('at $width a panel and a question sit mid-page', (t) async {
+      macInkWidth.value = desktopSidebarWidth; // the sidebar is on screen
+      addTearDown(() => macInkWidth.value = null);
       final context = await pump(t, width);
       final page = (desktopSidebarWidth + width) / 2;
       showShopPanel<void>(context, child: const Text('panel'));

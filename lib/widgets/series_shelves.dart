@@ -169,7 +169,7 @@ class SeriesEmpty extends ConsumerWidget {
 
   /// Offers Add Folder… then.
   final bool addFolder;
-  const SeriesEmpty({super.key, required this.line, this.addFolder = false});
+  const SeriesEmpty({super.key, this.line = '', this.addFolder = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -177,7 +177,8 @@ class SeriesEmpty extends ConsumerWidget {
     final filter = ref.watch(libraryFilterProvider);
     final filters = ref.read(libraryFilterProvider.notifier);
     final collection = ref.watch(activeCollectionProvider) != null;
-    final whole = filter.status == 'all' && !collection;
+    final smart = ref.watch(librarySmartFilterProvider).startsWith('smart:');
+    final whole = filter.status == 'all' && !collection && !smart;
     final view = seriesViewTitle(ref);
 
     final String title, body;
@@ -216,12 +217,14 @@ class SeriesEmpty extends ConsumerWidget {
         filters.clearSearchAndFilters
       );
     } else if (!whole) {
-      title = collection
+      title = collection || smart
           ? '“$view” is empty'
           : filter.status == 'in_progress'
               ? 'Nothing in progress'
               : 'Nothing unread';
-      body = collection
+      body = smart
+          ? 'No series fit its rules. To change them, right-click the list.'
+          : collection
           ? 'To add a series, right-click its cover.'
           : filter.status == 'in_progress'
               ? 'Series you have started show here.'

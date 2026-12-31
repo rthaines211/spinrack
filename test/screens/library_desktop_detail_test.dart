@@ -1,6 +1,7 @@
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/models/smart_filter.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/collection_provider.dart';
@@ -56,6 +57,13 @@ class _FakeApi extends ApiClient {
   _FakeApi() : super(baseUrl: 'http://t', deviceId: 'd');
   @override
   Future<ScanStatus> getScanStatus() async => const ScanStatus();
+  @override
+  Future<List<SmartFilter>> fetchSmartFilters() async => const [];
+  @override
+  Future<List<Series>> fetchSmartFilterSeries(int id) async => [
+        for (final name in ['Akira', 'Bone', 'Saga'])
+          Series.fromJson({'id': name, 'name': name, 'cover_url': ''}),
+      ];
 }
 
 void main() {
@@ -67,6 +75,7 @@ void main() {
       bool online = true,
       int count = 1,
       Size size = const Size(1280, 800),
+      List<MirrorSeries> mirror = const [],
       List<Object> extra = const []}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
@@ -77,6 +86,7 @@ void main() {
       apiClientProvider.overrideWithValue(_FakeApi()),
       macServerProvider.overrideWith(() => _Mac(state)),
       syncEngineProvider.overrideWithValue(null),
+      mirrorLibraryProvider.overrideWith((ref) => Stream.value(mirror)),
       libraryProvider.overrideWith((ref) => Stream.value([
             Series.fromJson({'id': 's1', 'name': 'Saga', 'cover_url': ''}),
             for (var i = 2; i <= count; i++)
@@ -187,6 +197,31 @@ void main() {
     await t.pumpWidget(const SizedBox());
   });
 
+  testWidgets('search and sort work in a smart list, and the count follows',
+      (t) async {
+    await pumpLibrary(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    c.read(librarySmartFilterProvider.notifier).select(1);
+    await t.pump();
+    await t.pump();
+    Iterable<String> shown() =>
+        t.widgetList<SeriesOnShelf>(find.byType(SeriesOnShelf)).map((s) => s.series.name);
+    expect(shown(), ['Akira', 'Bone', 'Saga']);
+    expect(find.text('3'), findsOneWidget);
+    c.read(libraryFilterProvider.notifier).setOrder('desc');
+    await t.pump();
+    expect(shown(), ['Saga', 'Bone', 'Akira']);
+    await t.enterText(find.byType(TextField), 'bo');
+    await t.pump();
+    expect(shown(), ['Bone']);
+    expect(find.text('1'), findsOneWidget);
+    await t.enterText(find.byType(TextField), 'zzz');
+    await t.pump();
+    expect(find.text('Nothing matches'),
+        findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
   testWidgets('sorting: a new one takes its own order, then turns around',
       (t) async {
     await pumpLibrary(t);
@@ -281,9 +316,7 @@ void main() {
               'writer': 'Writer ${'$i'.padLeft(4, '0')}',
             })),
     ];
-    await pumpLibrary(t, extra: [
-      mirrorLibraryProvider.overrideWith((ref) => Stream.value(writers)),
-    ]);
+    await pumpLibrary(t, mirror: writers);
     final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
     await t.tap(find.text('Filter…'));
     await t.pump();
@@ -369,6 +402,23 @@ void main() {
     await t.tap(find.text('Show All Series'));
     await t.pump();
     expect(c.read(libraryFilterProvider).status, 'all');
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a search that empties a smart list can be cleared there',
+      (t) async {
+    await pumpLibrary(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    c.read(librarySmartFilterProvider.notifier).select(4);
+    c.read(libraryFilterProvider.notifier).setQuery('zzz');
+    await t.pump();
+    await t.pump();
+    await t.tap(find.text('Clear Search'));
+    await t.pump();
+    await t.pump();
+    expect(find.byType(SeriesEmpty), findsNothing);
+    expect(find.text('Akira'), findsOneWidget);
+    expect(c.read(librarySmartFilterProvider), 'smart:4');
     await t.pumpWidget(const SizedBox());
   });
 

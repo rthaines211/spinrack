@@ -42,6 +42,9 @@ class FakeMacServer extends MacServer {
   /// Makes [setLaunchAtLogin] throw, as when macOS refuses the login item.
   bool refuseLogin = false;
 
+  /// Why Add Folder… fails, when it does.
+  String? refuseFolder;
+
   /// The next Add Folder… result.
   MacFolder? nextFolder;
 
@@ -61,6 +64,9 @@ class FakeMacServer extends MacServer {
 
   @override
   Future<MacServerStatus?> addFolder() async {
+    if (refuseFolder case final why?) {
+      throw PlatformException(code: 'addFolder', message: why);
+    }
     final f = nextFolder;
     if (f == null) return null;
     push(macStatus(folders: [...current.folders, f]));

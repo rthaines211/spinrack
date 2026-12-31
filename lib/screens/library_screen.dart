@@ -793,7 +793,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       final id = int.tryParse(_viewMode.replaceFirst('smart:', ''));
       return id == null
           ? null
-          : ref.watch(smartFilterSeriesProvider(id)).value?.length;
+          : ref.watch(shownSmartFilterProvider(id)).value?.length;
     }
     final list = library.value;
     if (collection == null || list == null) return list?.length;
@@ -1225,7 +1225,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       return const SliverToBoxAdapter(child: SizedBox.shrink());
     }
 
-    final async = ref.watch(smartFilterSeriesProvider(filterId));
+    final async = ref.watch(shownSmartFilterProvider(filterId));
     return async.when(
       loading: () => _buildShimmerGrid(tablet, columns),
       error: (err, _) => _buildErrorSliver(err),
@@ -1237,6 +1237,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   child: LookMessage(
                       title: 'Nothing matches',
                       line: 'No series fits this filter yet.'));
+            }
+            if (seriesList.isEmpty && isMac) {
+              return const SliverFillRemaining(
+                  hasScrollBody: false, child: SeriesEmpty());
             }
             if (seriesList.isEmpty) {
               return SliverFillRemaining(

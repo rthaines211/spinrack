@@ -19,13 +19,13 @@ import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
+import '../widgets/mac_actions.dart';
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
-import 'mac_server_screen.dart';
-
-enum MacFirstRunStep { folders, scan, ipad, metadata }
+import '../widgets/server_problem.dart';
+import '../widgets/shop_parts.dart';
 
 /// The Mac's first launch: comics folders, the first scan, pairing an iPad
-/// and an optional ComicVine key.
+/// and an optional ComicVine key. One that was quit goes on where it was.
 class MacFirstRunScreen extends ConsumerStatefulWidget {
   const MacFirstRunScreen({super.key});
 
@@ -34,10 +34,12 @@ class MacFirstRunScreen extends ConsumerStatefulWidget {
 }
 
 class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
-  var _step = MacFirstRunStep.folders;
+  late var _step = ref.read(macFirstRunProvider.notifier).step;
 
-  void _next() => setState(
-      () => _step = MacFirstRunStep.values[_step.index + 1]);
+  void _next() {
+    setState(() => _step = MacFirstRunStep.values[_step.index + 1]);
+    ref.read(macFirstRunProvider.notifier).saveStep(_step);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -98,17 +100,69 @@ class FirstRunHeading extends StatelessWidget {
       );
 }
 
-class _FoldersStep extends ConsumerWidget {
+class _FoldersStep extends ConsumerStatefulWidget {
+  /// How long the folders are looked through before anyone may go on without
+  /// the answer: a big network share can take minutes.
+  static const checkFor = Duration(seconds: 10);
+
   final Color accent;
   final VoidCallback onContinue;
   const _FoldersStep({required this.accent, required this.onContinue});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_FoldersStep> createState() => _FoldersStepState();
+}
+
+class _FoldersStepState extends ConsumerState<_FoldersStep> {
+  /// Running while a folder is being looked through.
+  Timer? _checking;
+  bool _slow = false;
+
+  static bool _isChecking(MacFolder f) => f.online && f.hasComics == null;
+
+  void _watchChecks(MacServerStatus? s) {
+    if (s?.folders.any(_isChecking) ?? false) {
+      _checking ??= Timer(_FoldersStep.checkFor, () {
+        if (mounted) setState(() => _slow = true);
+      });
+    } else {
+      _checking?.cancel();
+      _checking = null;
+      _slow = false;
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _watchChecks(ref.read(macServerProvider));
+    ref.listenManual(
+        macServerProvider, (_, s) => setState(() => _watchChecks(s)));
+  }
+
+  @override
+  void dispose() {
+    _checking?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final folders = ref.watch(macServerProvider)?.folders ?? const <MacFolder>[];
     final server = ref.read(macServerClientProvider);
-    final ready = folders.any((f) => f.hasComics == true);
-    final allChecked = folders.every((f) => f.hasComics != null);
+    final ready = folders.any((f) => f.online && f.hasComics == true);
+    // Why Continue is dimmed, or what Continue Anyway skips.
+    final hint = ready || folders.isEmpty
+        ? null
+        : _slow
+            ? 'Still looking for comics. A large folder on a network can take '
+                'a while. You can go on, and $appName keeps looking.'
+            : folders.any(_isChecking)
+                ? null
+                : folders.any((f) => !f.online)
+                    ? "Connect the folder that isn't connected, or add another "
+                        'one, to continue.'
+                    : 'None of these folders has comics yet. Add another folder to continue.';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -118,7 +172,7 @@ class _FoldersStep extends ConsumerWidget {
               'comics in folders at any depth.',
         ),
         OutlinedButton.icon(
-          onPressed: () => server.addFolder(),
+          onPressed: () => addComicsFolder(context),
           icon: const Icon(Icons.create_new_folder_outlined, size: 16),
           label: const Text('Add Folder…'),
         ),
@@ -126,37 +180,52 @@ class _FoldersStep extends ConsumerWidget {
         Expanded(
           child: ListView(children: [
             for (final f in folders)
-              _FolderRow(folder: f, onRemove: () => server.removeFolder(f.path)),
+              _FolderRow(
+                  key: ValueKey(f.path),
+                  folder: f,
+                  onRetry: server.retry,
+                  onRemove: () => server.removeFolder(f.path)),
           ]),
         ),
-        if (folders.isNotEmpty && !ready && allChecked)
+        if (hint != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              'None of these folders has comics yet. Add another folder to continue.',
-              style: TextStyle(fontSize: 13, color: context.scheme.t2),
-            ),
+            child: Text(hint,
+                style: TextStyle(fontSize: 13, color: context.scheme.t2)),
           ),
-        Align(
-          alignment: Alignment.centerRight,
-          child: FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: accent),
-            onPressed: ready ? onContinue : null,
-            child: const Text('Continue'),
-          ),
-        ),
+        _continue(widget.accent, ready || _slow ? widget.onContinue : null,
+            _slow && !ready ? 'Continue Anyway' : 'Continue'),
       ],
     );
   }
 }
 
-class _FolderRow extends StatelessWidget {
+class _FolderRow extends StatefulWidget {
   final MacFolder folder;
+  final Future<void> Function() onRetry;
   final VoidCallback onRemove;
-  const _FolderRow({required this.folder, required this.onRemove});
+  const _FolderRow(
+      {super.key,
+      required this.folder,
+      required this.onRetry,
+      required this.onRemove});
+
+  @override
+  State<_FolderRow> createState() => _FolderRowState();
+}
+
+class _FolderRowState extends State<_FolderRow> {
+  /// Whether Try Again found it still away.
+  bool _tried = false;
+
+  Future<void> _retry() async {
+    await widget.onRetry();
+    if (mounted) setState(() => _tried = true);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final folder = widget.folder;
     final s = context.scheme;
     final name = folder.path.split('/').where((p) => p.isNotEmpty).lastOrNull ?? folder.path;
     Widget pill(String text) => Container(
@@ -202,7 +271,15 @@ class _FolderRow extends StatelessWidget {
               Text(folder.path,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: s.t3)),
-              if (folder.hasComics == false)
+              if (!folder.online)
+                Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: Text(
+                      '${_tried ? "It still isn't connected. " : ''}Plug in the '
+                      'drive, or open the share in Finder, then try again.',
+                      style: TextStyle(fontSize: 12, color: s.t2)),
+                )
+              else if (folder.hasComics == false)
                 Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: Row(children: [
@@ -217,10 +294,14 @@ class _FolderRow extends StatelessWidget {
             ],
           ),
         ),
+        if (!folder.online) ...[
+          const SizedBox(width: 12),
+          ShopButton('Try Again', onPressed: _retry),
+        ],
         IconButton(
           tooltip: 'Remove',
           icon: Icon(Icons.close, size: 16, color: s.t3),
-          onPressed: onRemove,
+          onPressed: widget.onRemove,
         ),
       ]),
     );
