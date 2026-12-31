@@ -18,17 +18,14 @@ import '../services/table_selection.dart';
 import 'annual_sheets.dart';
 import 'issue_list_view.dart' show WritebackBadge;
 import 'mac_details_editor.dart';
-import 'series_action_sheet.dart';
+import 'mark_with_undo.dart';
 import 'shop_parts.dart';
 
 enum IssueSort { number, title, file, date, pages, status }
 
-typedef IssueMarker = Future<void> Function({
-  required WidgetRef ref,
-  required SeriesIssue issue,
-  required String seriesId,
-  required bool read,
-});
+typedef IssueMarker = Future<void> Function(
+    BuildContext context, List<SeriesIssue> issues,
+    {required bool read});
 
 /// Natural issue-number order: 1 < 1.5 < 2 < 10; non-numeric numbers after
 /// numeric ones (by text); missing numbers are handled by the caller.
@@ -77,24 +74,6 @@ String issueStatusLabel(SeriesIssue i) => switch (i.status) {
       _ => 'Unread',
     };
 
-/// Marks [issues] read or unread, saying so if it fails.
-Future<void> markIssues(
-    BuildContext context, WidgetRef ref, List<SeriesIssue> issues,
-    {required String seriesId,
-    required bool read,
-    IssueMarker mark = markIssue}) async {
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  try {
-    // Local-first: each writes the mirror, then the server (outbox on failure).
-    await Future.wait([
-      for (final i in issues)
-        mark(ref: ref, issue: i, seriesId: seriesId, read: read),
-    ]);
-  } catch (e) {
-    messenger?.showSnackBar(SnackBar(content: Text("Couldn't update: $e")));
-  }
-}
-
 /// Where [issue]'s file is. A series can keep comics in folders inside its own
 /// ("Naruto/Volume 1"), which only the id knows: on a Gutter server it is the
 /// file's path from the library folder ("Naruto/Volume 1/Ch 1.cbz").
@@ -122,7 +101,7 @@ Future<void> showIssuesMenu(
     required String seriesId,
     required String folderPath,
     SeriesDetail? detail,
-    IssueMarker mark = markIssue}) async {
+    IssueMarker mark = markIssues}) async {
   final queues = ref.read(queuesProvider).value ?? const [];
   final local =
       ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:') &&
@@ -149,8 +128,7 @@ Future<void> showIssuesMenu(
   if (!context.mounted) return;
   switch (choice) {
     case 'read' || 'unread':
-      await markIssues(context, ref, issues,
-          seriesId: seriesId, read: choice == 'read', mark: mark);
+      await mark(context, issues, read: choice == 'read');
     case 'queue':
       final q = await showShopMenu<int>(context, at,
           [for (final (k, q) in queues.indexed) ShopMenuItem(k, q.name)]);
@@ -194,7 +172,7 @@ class IssuesTable extends ConsumerStatefulWidget {
     this.folderPath = '',
     this.detail,
     this.onOpen,
-    this.markIssueOverride = markIssue,
+    this.markIssueOverride = markIssues,
   });
 
   @override

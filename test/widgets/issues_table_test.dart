@@ -42,13 +42,9 @@ class _Reveals extends FakeMacServer {
 }
 
 final _marked = <(String, bool)>[];
-Future<void> _marker({
-  required WidgetRef ref,
-  required SeriesIssue issue,
-  required String seriesId,
-  required bool read,
-}) async =>
-    _marked.add((issue.id, read));
+Future<void> _marker(BuildContext context, List<SeriesIssue> issues,
+        {required bool read}) async =>
+    _marked.addAll([for (final i in issues) (i.id, read)]);
 
 ServerSource _source(String url) => ServerSource(
     id: 'x', name: 'x', type: SourceType.custom, baseUrl: url, authType: AuthType.basic);
