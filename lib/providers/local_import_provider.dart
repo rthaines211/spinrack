@@ -145,6 +145,9 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
   /// Whether [stop] has something to end: an import from Files.
   bool get canStop => _picking && state != null;
 
+  /// Whether an import runs, or its picker is open.
+  bool get busy => _picking || state != null;
+
   /// Ends the import from Files: the comic on its way is dropped, one being
   /// unpacked is finished, and the rest aren't fetched.
   Future<void> stop() async {
@@ -162,13 +165,15 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
   /// [intoLocal] is the one-step path from onboarding and Servers: the local
   /// source becomes active (made if there is none) and the Library opens,
   /// but only once there is something to import, so a cancel changes nothing.
+  /// [opened]: no picker, the comics are the ones opened with the app.
   /// Free: no Pro gate, never [DownloadManager.enqueue].
   Future<ImportReport?> pickAndImport({
     bool intoLocal = false,
     bool folder = false,
+    bool opened = false,
     Future<bool> Function(FolderImport)? confirm,
   }) async {
-    if (state != null || _picking) return null;
+    if (busy) return null;
     final files = ref.read(comicFilesProvider);
     _picking = true;
     _stopped = false;
@@ -176,7 +181,9 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
       if (folder) state = (done: 0, total: 0);
       final ComicPick? pick;
       try {
-        pick = await files.pick(folder: folder);
+        pick = opened
+            ? await files.opened()
+            : await files.pick(folder: folder);
       } on ComicFetchException catch (e) {
         if (e.problem == FetchProblem.stopped) return null;
         rethrow;

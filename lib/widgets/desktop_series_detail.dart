@@ -26,11 +26,11 @@ import 'shelf_grid.dart';
 import 'shop_parts.dart';
 
 /// Opens [issue] in the reader with the rest of [detail] as its run.
-void openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issue,
+Future<void> openSeriesIssue(BuildContext context, SeriesDetail detail, SeriesIssue issue,
     {int? page}) {
   final run = detail.inReadingOrder;
   final i = run.indexWhere((r) => r.id == issue.id);
-  Navigator.of(context).push(readerRoute<void>(
+  return Navigator.of(context).push(readerRoute<void>(
     context,
     comicId: issue.id,
     builder: (_) => ReaderScreen(

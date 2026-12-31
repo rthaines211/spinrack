@@ -18,6 +18,11 @@ const whatsNew = (
   version: '1.4',
   items: [
     (
+      icon: Icons.file_open_rounded,
+      title: 'Open a comic from anywhere',
+      line: 'Tap a comic in Files, or share one from Mail, and pick SpinRack.',
+    ),
+    (
       icon: Icons.help_outline_rounded,
       title: 'How to add comics',
       line: 'Every way in, step by step, in Settings under Help.',
@@ -48,7 +53,7 @@ class WhatsNew {
 
   static const seenKey = 'whats_new_seen';
 
-  /// Call after the first frame.
+  /// Call after the first frame, before a comic can be opened from outside.
   Future<void> start() async {
     final prefs = container.read(sharedPrefsProvider);
     // Asked now: a first launch has no library yet, but may by the time the
