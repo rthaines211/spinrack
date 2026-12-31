@@ -19,6 +19,10 @@ enum SourceType {
   bool get isCloud =>
       this == dropbox || this == oneDrive || this == googleDrive;
 
+  /// A cloud that lets the app open only the files a person picks on its own
+  /// page: there are no folders to choose from.
+  bool get picksComics => this == googleDrive;
+
   /// The server software's name, as the Servers list shows it.
   final String label;
 }

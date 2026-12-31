@@ -129,41 +129,46 @@ void main() {
     late _Google d;
     setUp(() async {
       box = FakeGoogle()
+        ..ticks = {'g1', 'g2', 'g4'}
         ..add('/Comics/Saga/Saga 001.cbz', bytes, id: 'g1')
-        ..add('/Comics/Saga/Deep/Saga 002.cbr', [1, 2])
+        ..add('/Comics/Saga/Deep/Saga 002.cbr', [1, 2], id: 'g2')
         ..add('/Shared/Moth 1.cbz', [1], id: 'g3')
-        ..add('/Taxes/a.pdf', [1]);
+        ..add('/Notes/list.txt', [1], id: 'g4');
       d = await _signIn(box, _Google(box, MemoryTokens()));
     });
 
     for (final size in [1000, 1]) {
-      test('every comic below a folder, $size at a time', () async {
+      test('the comics that were picked, $size at a time', () async {
         box.pageSize = size;
-        final top = await d.list(d.root);
-        final found = await d.comics(top.folders.first);
+        final found = await d.comics(d.root);
         expect({for (final f in found) '${f.folder}|${f.name}'}, {
-          'Saga|Saga 001.cbz',
-          'Saga/Deep|Saga 002.cbr',
+          '|Saga 001.cbz',
+          '|Saga 002.cbr',
         });
         expect(found.first.size, 1000);
-        expect(await d.comics(d.root), hasLength(4));
       });
     }
 
-    test('shortcuts lead to what they are to, once, and not for ever',
+    test('a file that was not picked can not be read', () async {
+      await expectLater(d.read('g3', length: 5), _problem(CloudProblem.gone));
+    });
+
+    test('a picked folder or shortcut is no comic, whatever its name',
         () async {
-      box.shortcuts
-        ..['/Comics/From a friend'] = '/Shared'
-        ..['/Comics/Moth 1.cbz'] = '/Shared/Moth 1.cbz'
-        // Back up: a loop.
-        ..['/Comics/Saga/All'] = '/Comics';
-      final top = await d.list(d.root);
-      final found = await d.comics(top.folders.first);
-      expect(found.map((f) => f.id), hasLength(3));
-      expect(found.map((f) => f.id), contains('g3'));
-      // Its size isn't said, and its end is found all the same.
-      d.sizes.clear();
-      expect((await d.read('g3', length: 50)).bytes, [1]);
+      box.others
+        ..add((name: 'Saga.cbz', kind: 'folder'))
+        ..add((name: 'Moth 1.cbz', kind: 'shortcut'));
+      expect(await d.comics(d.root), hasLength(2));
+    });
+
+    test('signing in again asks for that account, and picks nothing', () {
+      final q = CloudSignIn(GoogleDrive.oauthFor(box.key,
+              pick: false, account: 'reader@example.com'))
+          .page
+          .queryParameters;
+      expect(q['login_hint'], 'reader@example.com');
+      expect(q, isNot(contains('trigger_onepick')));
+      expect(q['scope'], box.scope);
     });
 
     test('asked too often is a wait, though it says 403', () async {
@@ -176,7 +181,7 @@ void main() {
       await expectLater(d.list(d.root), _problem(CloudProblem.busy));
     });
 
-    test('the box for reading files left unticked asks for a new sign-in',
+    test('a permission that was not given asks for a new sign-in',
         () async {
       box.unticked = true;
       await expectLater(d.account(), _problem(CloudProblem.signIn));

@@ -160,7 +160,6 @@ void main() {
   for (final (cloud, make) in <(String, FakeCloud Function())>[
     ('Dropbox', FakeDropbox.new),
     ('OneDrive', FakeOneDrive.new),
-    ('Google Drive', FakeGoogle.new),
   ]) {
     group(cloud, () {
       setUp(() {
@@ -321,19 +320,6 @@ void main() {
         await _tap(t, 'Use this folder');
         expect(e.source.type, box.type);
         expect(e.tokens.kept, {e.source.id: box.refresh});
-      });
-
-      testWidgets('allowed in, but not to see the files', (t) async {
-        final google = box;
-        if (google is! FakeGoogle) return; // only Google has the box to tick
-        google.unticked = true;
-        final e = await _env(t, folder: null);
-        await _pump(t, e, const OnboardingScreen());
-        await _tap(t, 'Open $cloud');
-        expect(find.textContaining("didn't let SpinRack see your files"),
-            findsOneWidget);
-        expect(e.source.baseUrl, '');
-        expect(e.tokens.kept, isEmpty);
       });
 
       testWidgets('beside a server it is Pro; the first is free', (t) async {
@@ -673,4 +659,167 @@ void main() {
       });
     });
   }
+  group('Google Drive, where comics are picked', () {
+    late FakeGoogle google;
+    setUp(() {
+      newLook = true;
+      box = google = FakeGoogle()
+        ..add('/Comics/Saga 001.cbz', comic(3), id: 's1')
+        ..add('/Comics/Saga 002.cbz', comic(2, shade: 60), id: 's2')
+        ..add('/Comics/Moth 1.cbr', cbr({'1.png': pagePng(20)}), id: 'm1')
+        ..add('/Comics/Blankets.pdf', utf8.encode('%PDF-1.4'), id: 'b1')
+        ..add('/Taxes/notes.txt', [1], id: 'tax');
+      _person = _Person(box);
+      resetImageCaches();
+      CachedNetworkImageProvider.defaultCacheManager = CacheManager(
+        Config(
+          'cloud${_caches++}',
+          fileService: HttpFileService(httpClient: SourceAuthClient(box)),
+        ),
+      );
+    });
+    tearDown(() => newLook = false);
+
+    Future<List<String>> library(WidgetTester t, CloudEnv e) async => [
+      for (final s in (await t.runAsync(() => e.db.watchLibrary().first))!)
+        s.series.name,
+    ]..sort();
+
+    for (final look in [true, false]) {
+      testWidgets(
+        'first launch: pick comics, and they are the library, PDFs too '
+        '(${look ? 'new' : 'old'} look)',
+        (t) async {
+          newLook = look;
+          final e = await _env(t, folder: null);
+          await _pump(
+            t,
+            e,
+            Consumer(
+              builder: (context, ref, _) =>
+                  ref.watch(activeSourceProvider).baseUrl.isEmpty
+                  ? const OnboardingScreen()
+                  : const Text('the app'),
+            ),
+          );
+          google.ticks = {'s1', 'b1'};
+          await _tap(t, 'Open Google Drive');
+          // Said first: Google's page doesn't.
+          expect(find.text('Pick your comics'), findsOneWidget);
+          expect(_person.asked, 0);
+          await _tap(t, 'Go to Google Drive');
+          expect(find.text('the app'), findsOneWidget);
+          expect(find.byType(CloudFolderPage), findsNothing);
+          expect(e.tokens.kept, {e.source.id: box.refresh});
+          expect(e.container.read(navigationProvider), NavDestination.library);
+          await _sync(t, e);
+          expect(await library(t, e), ['Blankets', 'Saga']);
+        },
+      );
+    }
+
+    testWidgets('nothing is added without a comic', (t) async {
+      final e = await _env(t, folder: null);
+      await _pump(t, e, const OnboardingScreen());
+      Future<void> go() async {
+        await _tap(t, 'Open Google Drive');
+        await _tap(t, 'Go to Google Drive');
+      }
+
+      _person.denies = true;
+      await go();
+      expect(find.byType(SnackBar), findsNothing);
+      _person.denies = false;
+      google.ticks = {'tax'};
+      await go();
+      expect(find.textContaining('No comics were picked.'), findsOneWidget);
+      await _settle(t, 60);
+      google.unticked = true;
+      await go();
+      expect(
+        find.textContaining("didn't let SpinRack see your files"),
+        findsOneWidget,
+      );
+      expect(e.source.baseUrl, '');
+      expect(e.tokens.kept, isEmpty);
+    });
+
+    testWidgets('picking more adds to what is there', (t) async {
+      final e = await _env(t);
+      google
+        ..pickedFolder = null
+        ..picked.add('s1');
+      await _sync(t, e);
+      await _pump(t, e, const CloudBrowsePage());
+      expect(find.byType(LookIssueTile), findsOneWidget);
+      google.ticks = {'s2', 'm1'};
+      await _tap(t, 'Pick more comics');
+      expect(find.text('Added 2 comics.'), findsOneWidget);
+      await _settle(t, 20);
+      expect(find.byType(LookIssueTile), findsNWidgets(3));
+      expect(await library(t, e), ['Moth', 'Saga']);
+      expect(e.tokens.kept, {'cloud1': box.refresh});
+      await _settle(t, 60);
+      google.ticks = {};
+      await _tap(t, 'Pick more comics');
+      expect(find.textContaining('No new comics.'), findsOneWidget);
+      await _finish(t);
+    });
+
+    testWidgets('Servers offers more comics, not another folder', (t) async {
+      final e = await _env(t);
+      await _sync(t, e);
+      await _pump(t, e, const ServersScreen());
+      expect(
+        find.text('Comics you picked, 3 series. In use now.'),
+        findsOneWidget,
+      );
+      Future<void> menu() async {
+        await t.tap(find.bySemanticsLabel('More about Google Drive'));
+        await _settle(t);
+      }
+
+      await menu();
+      expect(find.text('Choose another folder'), findsNothing);
+      expect(find.text('Browse comics'), findsOneWidget);
+      box.email = 'someone.else@example.com';
+      final kept = {...e.tokens.kept};
+      await _tap(t, 'Pick more comics');
+      expect(
+        find.textContaining('That is another Google Drive account.'),
+        findsOneWidget,
+      );
+      expect(e.tokens.kept, kept);
+      await _settle(t, 60);
+      box.email = 'reader@example.com';
+      await menu();
+      await _tap(t, 'Sign in again');
+      expect(find.text('Signed in to Google Drive.'), findsOneWidget);
+      expect(e.tokens.kept['cloud1'], box.refresh);
+    });
+
+    for (final (kind, only) in [('CBZ', 's1'), ('CBR', 'm1')]) {
+      testWidgets('a picked $kind opens', (t) async {
+        final e = await _env(t);
+        google
+          ..pickedFolder = null
+          ..picked.add(only);
+        await _sync(t, e);
+        await _pump(
+          t,
+          e,
+          const CloudBrowsePage(),
+          size: const Size(500, 900),
+        );
+        await t.tap(find.text('#1').first);
+        await t.pump();
+        await settleUntil(
+          t,
+          () => find.byType(PageReader).evaluate().isNotEmpty && pageReady(t),
+        );
+        expect(find.byType(PageReader), findsOneWidget);
+        await disposeReader(t);
+      });
+    }
+  });
 }

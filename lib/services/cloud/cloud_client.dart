@@ -50,6 +50,7 @@ class CloudClient extends ApiClient with LocalReaderData {
     super.onRequestOutcome,
     this.sessions,
     this.indexPath,
+    this.picked = false,
   }) : super(httpClient: NoServer()) {
     if (onRequestOutcome != null) pages.drive.onOutcome = onRequestOutcome;
   }
@@ -59,6 +60,9 @@ class CloudClient extends ApiClient with LocalReaderData {
 
   /// Where the last listing is kept, so folders open at once and offline.
   final String? indexPath;
+
+  /// The person picked each comic, so none is left out.
+  final bool picked;
 
   @override
   final LocalSessionStore? sessions;
@@ -116,7 +120,7 @@ class CloudClient extends ApiClient with LocalReaderData {
     final found = await pages.drive.comics(folder);
     // Somebody's whole cloud is mostly other people's PDFs: bills, manuals.
     // And novels, which only opening an ePUB tells from comics.
-    if (folder.isWhole) {
+    if (folder.isWhole && !picked) {
       found.removeWhere((f) => const {'.pdf', '.epub'}
           .contains(p.extension(f.name).toLowerCase()));
     }

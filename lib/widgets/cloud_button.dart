@@ -74,10 +74,11 @@ class CloudButton extends ConsumerWidget {
 /// Runs a sign-in, and says what went wrong. Null for that, and when the
 /// person changed their mind.
 Future<SignedInCloud?> _signIn(BuildContext context, SourceType type, String id,
-    CloudWebSession session) async {
+    CloudWebSession session, {bool pick = true, String? account}) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
-    return await signInToCloud(session, type, id);
+    return await signInToCloud(session, type, id,
+        pick: pick, account: account);
   } catch (e) {
     AppLogger.instanceOrNull?.http(
         level: LogLevel.warn,
@@ -98,38 +99,91 @@ Future<SignedInCloud?> _signIn(BuildContext context, SourceType type, String id,
   }
 }
 
-/// Sign in, pick the folder, and the Library opens on it.
+/// Says what to do on the cloud's own page for picking, which only says "Select".
+Future<bool> _explainPicking(BuildContext context, SourceType type) async =>
+    await showLookSheet<bool>(
+      context,
+      (sheet) => LookSheet(
+        title: 'Pick your comics',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+                'SpinRack sees only the comics you pick in ${type.label}. Open '
+                'a folder there and choose the comics in it, not the folder. '
+                'You can pick more later.',
+                style: TextStyle(
+                    fontSize: 16.5, height: 1.35, color: sheet.scheme.t2)),
+            const SizedBox(height: 16),
+            LookPlainButton('Go to ${type.label}',
+                onTap: () => Navigator.pop(sheet, true)),
+          ],
+        ),
+      ),
+    ) ??
+    false;
+
+/// Sign in, pick the folder (or the comics), and the Library opens on it.
 Future<void> addCloud(
     BuildContext context, WidgetRef ref, SourceType type) async {
   final navigator = Navigator.of(context);
   final actions = ref.read(serverActionsProvider);
   final go = ref.read(navigationProvider.notifier);
+  final messenger = ScaffoldMessenger.of(context);
+  if (type.picksComics &&
+      (!await _explainPicking(context, type) || !context.mounted)) {
+    return;
+  }
   final id = actions.nextCloudId();
   final cloud =
       await _signIn(context, type, id, ref.read(cloudWebSessionProvider));
   if (cloud == null || !navigator.mounted) return;
+  Future<void> use(CloudFolder folder) async {
+    await actions.addCloud(
+        id: id,
+        type: type,
+        account: cloud.account,
+        folder: folder,
+        tokens: cloud.tokens);
+    go.go(NavDestination.library);
+    if (navigator.mounted) navigator.popUntil((r) => r.isFirst);
+  }
+
+  if (type.picksComics) {
+    String? trouble;
+    try {
+      if ((await cloud.drive.comics(cloud.drive.root)).isEmpty) {
+        trouble = _nothingPicked;
+      }
+    } on CloudException catch (e) {
+      trouble = cloudProblemText(e.problem, type.label);
+    }
+    if (trouble == null) return use(cloud.drive.root);
+    if (messenger.mounted) {
+      messenger.showSnackBar(noteBar(messenger.context, trouble, bad: true));
+    }
+    return;
+  }
   await navigator.push(MaterialPageRoute<void>(
     settings: const RouteSettings(name: '/cloud/folder'),
     builder: (_) => CloudFolderPage(
       drive: cloud.drive,
       cloud: type.label,
-      onPick: (folder) async {
-        await actions.addCloud(
-            id: id,
-            type: type,
-            account: cloud.account,
-            folder: folder,
-            tokens: cloud.tokens);
-        go.go(NavDestination.library);
-        if (navigator.mounted) navigator.popUntil((r) => r.isFirst);
-      },
+      onPick: use,
     ),
   ));
 }
 
-/// Another folder of [source] as its library.
+const _nothingPicked =
+    'No comics were picked. Choose CBZ, CBR, PDF or ePUB files, not a folder.';
+
+/// Another folder of [source] as its library, or more comics where they are
+/// picked one by one.
 Future<void> changeCloudFolder(
     BuildContext context, WidgetRef ref, ServerSource source) async {
+  if (source.type.picksComics) {
+    return signInToCloudAgain(context, ref, source, pick: true);
+  }
   final navigator = Navigator.of(context);
   final actions = ref.read(serverActionsProvider);
   final go = ref.read(navigationProvider.notifier);
@@ -148,15 +202,36 @@ Future<void> changeCloudFolder(
 }
 
 /// Signs in to [source] again. Another account's files are other comics, so
-/// that is refused.
+/// that is refused. With [pick] it goes on to picking more comics.
 Future<void> signInToCloudAgain(
-    BuildContext context, WidgetRef ref, ServerSource source) async {
+    BuildContext context, WidgetRef ref, ServerSource source,
+    {bool pick = false}) async {
   final messenger = ScaffoldMessenger.of(context);
   final actions = ref.read(serverActionsProvider);
   final cloud = await _signIn(
-      context, source.type, source.id, ref.read(cloudWebSessionProvider));
+      context, source.type, source.id, ref.read(cloudWebSessionProvider),
+      pick: pick, account: source.username);
   if (cloud == null) return;
   final same = cloud.account.label == source.username;
+  if (same && pick) {
+    String said;
+    var bad = false;
+    try {
+      final n = await actions.pickedMore(source, cloud.tokens);
+      said = switch (n) {
+        0 => 'No new comics. Choose CBZ, CBR, PDF or ePUB files, not a folder.',
+        1 => 'Added 1 comic.',
+        _ => 'Added $n comics.',
+      };
+    } on CloudException catch (e) {
+      said = cloudProblemText(e.problem, source.type.label);
+      bad = true;
+    }
+    if (messenger.mounted) {
+      messenger.showSnackBar(noteBar(messenger.context, said, bad: bad));
+    }
+    return;
+  }
   if (same) {
     await actions.signedInAgain(source, cloud.tokens);
   } else {

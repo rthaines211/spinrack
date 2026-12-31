@@ -83,10 +83,16 @@ class ServersScreen extends ConsumerWidget {
                     const PopupMenuItem(value: 'edit', child: Text('Edit')),
                   if (s.type.isCloud) ...[
                     if (s.id == active.id)
-                      const PopupMenuItem(
-                          value: 'browse', child: Text('Browse folders')),
-                    const PopupMenuItem(
-                        value: 'folder', child: Text('Choose another folder')),
+                      PopupMenuItem(
+                          value: 'browse',
+                          child: Text(s.type.picksComics
+                              ? 'Browse comics'
+                              : 'Browse folders')),
+                    PopupMenuItem(
+                        value: 'folder',
+                        child: Text(s.type.picksComics
+                            ? 'Pick more comics'
+                            : 'Choose another folder')),
                     const PopupMenuItem(
                         value: 'signin', child: Text('Sign in again')),
                   ],

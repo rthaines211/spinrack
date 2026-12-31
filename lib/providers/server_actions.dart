@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../config/server_url.dart';
 import '../models/server_source.dart';
 import '../services/app_logger.dart';
+import '../services/cloud/cloud_client.dart';
 import '../services/cloud/cloud_drive.dart';
 import '../services/cloud/clouds.dart';
 import '../services/local_session_store.dart';
@@ -188,6 +189,19 @@ class ServerActions {
   Future<void> signedInAgain(ServerSource s, CloudTokens tokens) async {
     await Clouds.of(s).drive.use(tokens);
     if (_ref.read(activeSourceProvider).id == s.id) unawaited(syncNow());
+  }
+
+  /// More comics were picked in [s]'s cloud, which gave [tokens]. How many are
+  /// new; it becomes the active source, with them in it.
+  Future<int> pickedMore(ServerSource s, CloudTokens tokens) async {
+    final drive = Clouds.of(s).drive;
+    await drive.use(tokens);
+    _ref.read(activeSourceIdProvider.notifier).select(s.id);
+    final client = _ref.read(apiClientProvider) as CloudClient;
+    final had = {for (final f in await client.files()) f.id};
+    final now = await drive.comics(drive.root);
+    unawaited(syncNow());
+    return now.where((f) => !had.contains(f.id)).length;
   }
 
   /// Lists the active source again. What goes wrong shows where every sync's

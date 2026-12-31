@@ -72,8 +72,8 @@ class OneDriveDrive extends CloudDrive {
       final page = await _get(next);
       for (final e in (page['value'] as List).cast<Map<String, dynamic>>()) {
         final id = e['id'] as String, name = e['name'] as String? ?? '';
-        // ponytail: a folder someone shared (a `remoteItem`) has neither, and
-        // is left out; it lives in another drive.
+        // A folder someone shared (a `remoteItem`) has neither, and is left
+        // out: it lives in another drive, which `Files.Read` doesn't open.
         if (e['folder'] != null) {
           folders.add(CloudFolder(id: id, path: '${folder.path}/$name'));
         } else if (e['file'] != null && isCloudComic(name)) {
