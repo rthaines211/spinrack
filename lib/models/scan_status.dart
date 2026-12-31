@@ -28,6 +28,9 @@ class ScanStatus {
   final List<UnreadableComic>? unreadable;
   final int unreadableCount;
 
+  /// Folders of annuals shown inside another series, so not counted as series.
+  final int tuckedAnnuals;
+
   const ScanStatus({
     this.isScanning = false,
     this.scanned = 0,
@@ -41,6 +44,7 @@ class ScanStatus {
     this.lockedEpubs = const [],
     this.unreadable,
     this.unreadableCount = 0,
+    this.tuckedAnnuals = 0,
   });
 
   factory ScanStatus.fromJson(Map<String, dynamic> json) {
@@ -66,6 +70,7 @@ class ScanStatus {
               text: c['text'] as String? ?? ''))
           .toList(),
       unreadableCount: json['unreadable_comic_count'] as int? ?? 0,
+      tuckedAnnuals: json['tucked_annuals'] as int? ?? 0,
     );
   }
 

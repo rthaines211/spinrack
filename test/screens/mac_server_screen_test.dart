@@ -100,6 +100,7 @@ class _Api extends ApiClient {
   List<String> locked = const [];
   List<UnreadableComic>? unreadable;
   int unreadableCount = 0;
+  int tucked = 0;
   bool fail = false;
 
   /// Holds a started scan open.
@@ -117,8 +118,12 @@ class _Api extends ApiClient {
   Future<ScanStatus> getScanStatus() async {
     if (fail) throw ApiException(500, 'no');
     return ScanStatus(
-        lastScanAt: lastScan, isScanning: busy, lockedEpubs: locked,
-        unreadable: unreadable, unreadableCount: unreadableCount);
+        lastScanAt: lastScan,
+        isScanning: busy,
+        lockedEpubs: locked,
+        unreadable: unreadable,
+        unreadableCount: unreadableCount,
+        tuckedAnnuals: tucked);
   }
 
   @override
@@ -675,6 +680,20 @@ void main() {
       expect(s.unreadableCount, 1);
       expect(ScanStatus.fromJson({}).unreadable, isNull);
     });
+  });
+
+  testWidgets('annual folders inside other series are counted', (t) async {
+    await _pump(t, _status(), api: _Api()..tucked = 3);
+    expect(
+        find.text('3 folders of annuals are shown inside other series, so '
+            "they aren't counted as series."),
+        findsOneWidget);
+    expect(tuckedAnnualsLine(1), startsWith('1 folder of annuals is shown'));
+    expect(ScanStatus.fromJson({'tucked_annuals': 3}).tuckedAnnuals, 3);
+    expect(ScanStatus.fromJson({}).tuckedAnnuals, 0);
+
+    await _pump(t, _status());
+    expect(find.textContaining('of annuals'), findsNothing);
   });
 
   group('the sign', () {

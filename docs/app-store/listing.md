@@ -11,7 +11,7 @@ recheck the copy after any feature change.
 - **Primary category:** Books · **Secondary:** Entertainment
 - **Privacy policy URL:** `https://getgutter.app/privacy`
 - **Support URL:** `https://getgutter.app/support`
-- **Age rating:** 12+ (the app shows whatever the user's own server holds; answer "Infrequent/Mild" for mature themes only if Apple's questionnaire requires a rating for unrestricted user content)
+- **Age rating:** 13+ (Apple's new scale; 12+ on older systems). Keep the mature-theme answers of 1.2. Answer No to the newer questions: social media, shared location, dating, user-generated content, messaging, unrestricted web access, advertising, age checks and parental controls. Apple needs them all by January 12, 2027.
 - **Price:** Free, with the in-app purchase below
 
 ## In-App Purchase

@@ -534,6 +534,13 @@ class _UnreadableRow extends ConsumerWidget {
   }
 }
 
+/// Why there are fewer series than folders.
+String tuckedAnnualsLine(int n) => n == 1
+    ? "1 folder of annuals is shown inside another series, so it isn't "
+        'counted as a series.'
+    : "$n folders of annuals are shown inside other series, so they aren't "
+        'counted as series.';
+
 class _Folders extends ConsumerWidget {
   final List<MacFolder> folders;
   const _Folders({required this.folders});
@@ -544,9 +551,11 @@ class _Folders extends ConsumerWidget {
     final running =
         ref.watch(macServerProvider.select((s) => s?.state == 'running'));
     final scan = ref.watch(scanStatusProvider.select((s) => s.phase));
-    final last = ref.watch(macScanProvider).value;
-    final unreadable = last?.unreadable;
-    final locked = last?.lockedEpubs ?? const [];
+    final status = ref.watch(macScanProvider).value;
+    final unreadable = status?.unreadable;
+    final unreadableCount = status?.unreadableCount ?? 0;
+    final locked = status?.lockedEpubs ?? const [];
+    final tucked = status?.tuckedAnnuals ?? 0;
     return ShopCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -571,6 +580,12 @@ class _Folders extends ConsumerWidget {
             _FolderRow(folder: f),
             const _Rule(),
           ],
+          if (tucked > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(tuckedAnnualsLine(tucked),
+                  style: TextStyle(fontSize: 12, color: c.t2)),
+            ),
           if (unreadable != null) ...[
             if (unreadable.isNotEmpty)
               Padding(
@@ -578,12 +593,12 @@ class _Folders extends ConsumerWidget {
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: ShopLink(
-                    unreadableLine(last!.unreadableCount),
+                    unreadableLine(unreadableCount),
                     tooltip: 'Show which, and why',
                     onTap: () => showShopPanel<void>(context,
                         width: 560,
                         child: _Unreadable(
-                            comics: unreadable, count: last.unreadableCount)),
+                            comics: unreadable, count: unreadableCount)),
                   ),
                 ),
               ),

@@ -556,6 +556,8 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertTrue(d.contains("State: stopped"))
         XCTAssertTrue(d.contains("Port: \(s.status()["port"] as? Int ?? 0)"))
         XCTAssertTrue(d.contains("comics (online"))
+        XCTAssertTrue(d.contains("Annual folders shown inside other series (not counted as series): unknown"))
+        XCTAssertTrue(ServerSupervisor.tuckedAnnualsLine(3).hasSuffix("(not counted as series): 3"))
         XCTAssertTrue(d.contains("line 300."))
         XCTAssertFalse(d.contains("line 100."), "only the last 200 lines")
     }

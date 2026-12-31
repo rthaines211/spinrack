@@ -94,6 +94,8 @@ final macScanProvider = FutureProvider.autoDispose<ScanStatus?>((ref) async {
   // a scan, and finds more that can't be read.
   ref.watch(
       navigationProvider.select((d) => d == NavDestination.server));
+  // And when series come or go: annuals are put in theirs right after a scan.
+  ref.watch(allSeriesProvider.select((all) => all.length));
   final api = ref.watch(apiClientProvider);
   if (!running) return null;
   try {
