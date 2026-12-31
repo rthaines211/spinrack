@@ -13,7 +13,9 @@ void main() {
 
   setUpAll(() async => env = await initReaderTestEnv());
   useComicServer(
-    () => FakeComicServer()..comics['c1'] = List.filled(10, portraitPage),
+    () => FakeComicServer()
+      ..comics['c1'] = List.filled(10, portraitPage)
+      ..comics['empty'] = [],
     (s) => server = s,
     () => server,
   );
@@ -44,10 +46,24 @@ void main() {
   });
 
   testWidgets('a comic with no pages says why and Back leaves', (tester) async {
-    await pumpReader(tester, server: server, tempDir: env, comicId: 'missing');
+    await pumpReader(tester, server: server, tempDir: env, comicId: 'empty');
     await settleImages(tester);
 
     expect(find.text('This comic has no pages.'), findsOneWidget);
+    await tester.tap(find.text('Back'));
+    await settleImages(tester);
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(ReaderScreen), findsNothing);
+    await disposeReader(tester);
+  });
+
+  testWidgets("a comic the server can't open, as when its drive is out, "
+      "isn't said to have no pages", (tester) async {
+    await pumpReader(tester, server: server, tempDir: env, comicId: 'away');
+    await settleImages(tester);
+
+    expect(find.textContaining("check that it's connected"), findsOneWidget);
+    expect(find.text('This comic has no pages.'), findsNothing);
     await tester.tap(find.text('Back'));
     await settleImages(tester);
     await tester.pump(const Duration(milliseconds: 400));

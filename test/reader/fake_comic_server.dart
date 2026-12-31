@@ -142,8 +142,8 @@ class FakeComicServer {
         ]
       });
     } else if (infoMatch != null) {
-      final pages =
-          comics[Uri.decodeComponent(infoMatch.group(1)!)] ?? const [];
+      final pages = comics[Uri.decodeComponent(infoMatch.group(1)!)];
+      if (pages == null) return _notFound(req);
       _json(req, {
         'title': 'Test Comic',
         'page_count': pages.length,
