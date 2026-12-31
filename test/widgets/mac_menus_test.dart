@@ -24,10 +24,13 @@ import '../screens/mac_first_run_fakes.dart';
 class _Mac extends FakeMacServer {
   _Mac() : super(macStatus());
   final did = <String>[];
+  int cancelled = 0;
   @override
-  Future<void> copyDiagnostics() async => did.add('diagnostics');
+  Future<void> copyDiagnostics({int? series, int? issues}) async => did.add('diagnostics');
   @override
   Future<void> openUrl(String url) async => did.add(url);
+  @override
+  Future<void> cancelFilePanel() async => cancelled++;
 }
 
 class _NoStatus extends MacServerNotifier {
@@ -305,6 +308,32 @@ void main() {
       await t.pump();
       await t.pump(const Duration(seconds: 1));
       expect(find.byType(LicensePage), findsOneWidget);
+    });
+
+    testWidgets('Settings closes a file panel that is still open', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final mac = _Mac();
+      late MacMenuActions actions;
+      await t.pumpWidget(ProviderScope(
+        overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          macServerClientProvider.overrideWithValue(mac),
+          macServerProvider.overrideWith(_NoStatus.new),
+        ],
+        child: MaterialApp(
+          navigatorKey: navigatorKey,
+          builder: (context, child) => Consumer(builder: (_, ref, _) {
+            actions = macMenuActions(ref);
+            return child!;
+          }),
+          home: const Scaffold(),
+        ),
+      ));
+      actions.settings();
+      await t.pumpAndSettle();
+      expect(mac.cancelled, 1);
+      expect(find.byType(MacSettingsScreen), findsOneWidget);
     });
 
     testWidgets('the menu bar panel opens places in the window', (t) async {

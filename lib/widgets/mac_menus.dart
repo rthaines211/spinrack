@@ -248,15 +248,21 @@ void _newSmartList() {
 MacMenuActions macMenuActions(WidgetRef ref) {
   final organizes =
       ref.watch(libraryFeaturesProvider) && ref.watch(connectivityProvider);
+  // A file panel left open over the window would sit on top of what opens.
+  void inFront(void Function(BuildContext) open) {
+    ref.read(macServerClientProvider).cancelFilePanel().ignore();
+    _inFront(open);
+  }
+
   return MacMenuActions(
       checkForUpdates: () => ref.read(macServerClientProvider).checkForUpdates(),
-      about: () => _inFront(openMacAbout),
-      settings: () => _inFront(openMacSettings),
-      privacy: () => _inFront(openMacPrivacy),
-      licenses: () => _inFront(openMacLicenses),
-      scanCode: () => _inFront(showScanCode),
+      about: () => inFront(openMacAbout),
+      settings: () => inFront(openMacSettings),
+      privacy: () => inFront(openMacPrivacy),
+      licenses: () => inFront(openMacLicenses),
+      scanCode: () => inFront(showScanCode),
       addFolder: () => _inFront(addComicsFolder),
-      newCollection: organizes ? () => _atRoot() ? _inFront(newCollection) : null : null,
+      newCollection: organizes ? () => _atRoot() ? inFront(newCollection) : null : null,
       newSmartList: organizes ? _newSmartList : null,
       back: ref.watch(macHistoryProvider.select((h) => h.back.isNotEmpty))
           ? () => _atRoot() ? ref.read(macHistoryProvider.notifier).back() : null
@@ -269,10 +275,10 @@ MacMenuActions macMenuActions(WidgetRef ref) {
       closeWindow: () => inMacSettings(navigatorKey.currentState)
           ? navigatorKey.currentState?.pop()
           : ref.read(macServerClientProvider).closeWindow(),
-      help: () => _inFront(openMacHelp),
-      shortcuts: () => _inFront(openMacShortcuts),
-      report: () => _inFront(openMacReport),
-      getSpinRack: () => _inFront(openGetSpinRack),
+      help: () => inFront(openMacHelp),
+      shortcuts: () => inFront(openMacShortcuts),
+      report: () => inFront(openMacReport),
+      getSpinRack: () => inFront(openGetSpinRack),
       toggleSidebar: () => ref.read(sidebarVisibleProvider.notifier).toggle(),
       go: (d) {
         if (_atRoot()) {

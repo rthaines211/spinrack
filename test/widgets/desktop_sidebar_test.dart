@@ -136,7 +136,7 @@ class _Quits extends MacServer {
   @override
   Future<void> checkForUpdates() async => calls.add('updates');
   @override
-  Future<void> copyDiagnostics() async => calls.add('diagnostics');
+  Future<void> copyDiagnostics({int? series, int? issues}) async => calls.add('diagnostics');
   @override
   Future<void> openUrl(String url) async => calls.add(url);
   @override

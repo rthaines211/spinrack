@@ -71,7 +71,11 @@ class _Mac extends MacServer {
   @override
   Future<void> showLogs() => _call('logs');
   @override
-  Future<void> copyDiagnostics() => _call('diagnostics');
+  Future<void> copyDiagnostics({int? series, int? issues}) => _call('diagnostics');
+  @override
+  Future<void> startOver() => _call('startOver');
+  @override
+  Future<void> showStartOverCopies() => _call('copies');
   @override
   Future<bool> hasComicVineKey() async => hasKey;
   @override
@@ -250,6 +254,8 @@ void main() {
       String? matchingData,
       bool hasKey = false,
       bool loginNeedsApproval = false,
+      bool keyBlocked = false,
+      bool startedOver = false,
       MacReadingServer reading = const MacReadingServer(),
       _Homelab? homelab,
       double width = 1000,
@@ -281,6 +287,8 @@ void main() {
               'password': 'old-pw',
               'matchingData': matchingData,
               'loginNeedsApproval': loginNeedsApproval,
+              'keyBlocked': keyBlocked,
+              'startedOver': startedOver,
             }))),
       ],
       child: const MaterialApp(home: MacSettingsScreen()),
@@ -568,6 +576,48 @@ void main() {
     expect(inRow('ComicVine API key', find.text('Set')), findsNothing);
     expect(find.textContaining("ComicVine didn't accept this key"), findsOneWidget);
     expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
+  });
+
+  testWidgets('a key the keychain keeps from LCS says so', (t) async {
+    final (mac, _, _) =
+        await pump(t, section: SettingsSection.metadata, keyBlocked: true);
+    expect(inRow('ComicVine API key', find.text('Blocked')), findsOneWidget);
+    expect(find.textContaining("won't give it to LCS"), findsOneWidget);
+    expect(find.text('Get a Key'), findsNothing);
+    await t.tap(find.text('Save Again…'));
+    await t.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    await t.tap(inRow('ComicVine API key', find.text('Remove')));
+    await t.pump();
+    expect(mac.calls, ['key ']);
+  });
+
+  testWidgets('Start Over asks first, and names what goes and what stays',
+      (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.advanced);
+    expect(find.text('Show Copies'), findsNothing);
+    await t.tap(find.text('Start Over…'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('on your iPad and iPhone too'), findsOneWidget);
+    expect(find.textContaining('Your comics stay as they are, and'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(mac.calls, isEmpty);
+    await t.tap(find.text('Start Over…'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Start Over'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['startOver']);
+  });
+
+  testWidgets('after starting over, the copies are one click away', (t) async {
+    final (mac, _, _) =
+        await pump(t, section: SettingsSection.advanced, startedOver: true);
+    await t.tap(find.text('Show Copies'));
+    await t.pump();
+    expect(mac.calls, ['copies']);
   });
 
   testWidgets('diagnostics say what they hold before the copy', (t) async {

@@ -23,5 +23,11 @@ if CommandLine.arguments.contains("--claude") {
     exit(1)
 }
 
+// Before anything opens a file or a setting.
+if !AppDelegate.underTest {
+    StartOver(support: ServerSupervisor.appSupport, defaults: .standard,
+              domain: Bundle.main.bundleIdentifier ?? "").runIfAsked()
+}
+
 // The app delegate comes from MainMenu.xib.
 exit(NSApplicationMain(CommandLine.argc, CommandLine.unsafeArgv))

@@ -96,8 +96,8 @@ DateTime? _scanTime(String? text) {
 }
 
 /// The pages of System Settings that LCS sends people to: Login Items, Files &
-/// Folders, and the firewall.
-enum MacSettingsPane { login, folders, firewall }
+/// Folders, the firewall, and Storage.
+enum MacSettingsPane { login, folders, firewall, storage }
 
 /// The bundled server's state, as `ServerSupervisor.status()` reports it.
 class MacServerStatus {
@@ -148,6 +148,19 @@ class MacServerStatus {
   /// that has been read.
   final DateTime? frozeAt;
 
+  /// The keychain has a ComicVine key and won't give it, so nothing is looked up.
+  final bool keyBlocked;
+
+  /// How much is free on the disk the library is on, in words, while that is
+  /// too little; null when there is room.
+  final String? lowSpace;
+
+  /// The version of LCS that is waiting to be installed.
+  final String? update;
+
+  /// Start Over has left a copy of what was here before.
+  final bool startedOver;
+
   /// After [MacServer.addFolder]: the picked folders LCS had already.
   final List<({String path, bool online})> listed;
 
@@ -172,6 +185,10 @@ class MacServerStatus {
     this.gaveUp = false,
     this.matchingData,
     this.frozeAt,
+    this.keyBlocked = false,
+    this.lowSpace,
+    this.update,
+    this.startedOver = false,
     this.listed = const [],
   });
 
@@ -224,6 +241,10 @@ class MacServerStatus {
         frozeAt: m['frozeAt'] == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch((m['frozeAt'] as num).toInt()),
+        keyBlocked: m['keyBlocked'] as bool? ?? false,
+        lowSpace: m['lowSpace'] as String?,
+        update: m['update'] as String?,
+        startedOver: m['startedOver'] as bool? ?? false,
         listed: [
           for (final f in m['listed'] as List? ?? const [])
             (
@@ -432,7 +453,21 @@ class MacServer {
       _channel.invokeMethod('clearMatchingData');
 
   /// Puts a report on the clipboard, without the password or ComicVine key.
-  Future<void> copyDiagnostics() => _channel.invokeMethod('copyDiagnostics');
+  /// [series] and [issues]: how many the library has, which the Mac's side
+  /// can't tell while the server is down. Use `copyReport`, which fills them in.
+  Future<void> copyDiagnostics({int? series, int? issues}) => _channel
+      .invokeMethod('copyDiagnostics', {'series': series, 'issues': issues});
+
+  /// Clears LCS's library and settings, keeps a copy of them, and opens LCS
+  /// again.
+  Future<void> startOver() => _channel.invokeMethod('startOver');
+
+  /// Opens the folder with those copies in Finder.
+  Future<void> showStartOverCopies() =>
+      _channel.invokeMethod('showStartOverCopies');
+
+  /// Closes a file panel that is open over the window.
+  Future<void> cancelFilePanel() => _channel.invokeMethod('cancelFilePanel');
 
   /// A PNG QR code of [text].
   Future<Uint8List> qrCode(String text) async =>

@@ -1,6 +1,7 @@
 import AppKit
 import CoreServices
 import Darwin
+import Security
 import XCTest
 @testable import SpinRack
 
@@ -1266,6 +1267,92 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertTrue(ServerSupervisor.tuckedAnnualsLine(3).hasSuffix("(not counted as series): 3"))
         XCTAssertTrue(d.contains("line 300."))
         XCTAssertFalse(d.contains("line 100."), "only the last 200 lines")
+    }
+
+    func testTheReportSaysWhatThisMacIs() throws {
+        let s = make()
+        try Data(count: 5_000_000).write(to: tmp.appendingPathComponent("support/gutter.db"))
+        defaults.set(1_798_747_501_000, forKey: "flutter.mac_last_scan")
+        let lines = s.diagnostics(series: 12, issues: 340).components(separatedBy: "\n")
+        XCTAssertTrue(lines.contains("Series: 12"))
+        XCTAssertTrue(lines.contains("Library size: 340 issues, library file 5 MB"))
+        XCTAssertTrue(lines.contains("Last scan: \(ProblemReport.stamp(Date(timeIntervalSince1970: 1_798_747_501)))"))
+        XCTAssertTrue(lines.contains("Memory: \(ProcessInfo.processInfo.physicalMemory >> 30) GB"))
+        XCTAssertFalse(lines.contains("Chip: unknown"))
+        XCTAssertFalse(lines.contains("Free space: unknown"))
+    }
+
+    func testTheReportGoesOnInTheOlderLog() throws {
+        let s = make()
+        let old = tmp.appendingPathComponent("support/helper.log.1")
+        try (1...300).map { "old \($0)." }.joined(separator: "\n").write(to: old, atomically: true, encoding: .utf8)
+        try "new 1.\n".write(to: s.logURL, atomically: true, encoding: .utf8)
+        let log = try XCTUnwrap(s.diagnostics().components(separatedBy: "Log:\n").last).split(separator: "\n")
+        XCTAssertEqual(log.count, 200)
+        XCTAssertEqual(log.last, "new 1.")
+        XCTAssertEqual(log.first, "old 102.")
+    }
+
+    // MARK: a key the keychain won't give, a full disk
+
+    private func until(_ what: String, _ ok: () -> Bool) async throws {
+        for _ in 0..<100 where !ok() { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertTrue(ok(), what)
+    }
+
+    func testABlockedKeyIsSaidAndCanBeSavedAgain() async throws {
+        var status = errSecAuthFailed
+        let s = ServerSupervisor(support: tmp.appendingPathComponent("support"), defaults: defaults, helperURL: helper,
+                                 keychainService: service, readKey: { _ in (nil, status) })
+        sup = s
+        defer { Keychain.setPassword(nil, service: service, account: Keychain.comicVineAccount) }
+        XCTAssertEqual(s.status()["keyBlocked"] as? Bool, false, "nobody has asked yet")
+        var told = 0
+        s.observe { told += 1 }
+        XCTAssertFalse(s.hasComicVineKey())
+        XCTAssertEqual(s.status()["keyBlocked"] as? Bool, true)
+        try await until("told") { told > 0 }
+        XCTAssertTrue(s.setComicVineKey("new-key"))
+        XCTAssertEqual(s.status()["keyBlocked"] as? Bool, false)
+        XCTAssertEqual(Keychain.password(service: service, account: Keychain.comicVineAccount), "new-key")
+        // No key at all isn't a blocked one.
+        status = errSecItemNotFound
+        XCTAssertFalse(s.hasComicVineKey())
+        XCTAssertEqual(s.status()["keyBlocked"] as? Bool, false)
+    }
+
+    func testAnAlmostFullDiskIsSaid() async throws {
+        let s = ServerSupervisor(support: tmp.appendingPathComponent("support"), defaults: defaults, helperURL: helper,
+                                 keychainService: service, freeSpace: { _ in 640_000_000 })
+        sup = s
+        try await until("said") { s.status()["lowSpace"] as? String == "640 MB" }
+        XCTAssertNil(s.status()["problem"] as? String, "comics can still be served")
+    }
+
+    func testKeychainItemsNameLCS() {
+        let account = Keychain.comicVineAccount
+        defer { Keychain.setPassword(nil, service: service, account: account) }
+        XCTAssertNil(Keychain.savedLabel(service: service, account: account))
+        XCTAssertTrue(Keychain.setPassword("k", service: service, account: account))
+        XCTAssertEqual(Keychain.savedLabel(service: service, account: account), "LCS ComicVine key")
+        // One an earlier LCS saved, named after its service.
+        let old: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                                  kSecAttrAccount as String: Keychain.passwordAccount, kSecValueData as String: Data("pw".utf8)]
+        XCTAssertEqual(SecItemAdd(old as CFDictionary, nil), errSecSuccess)
+        Keychain.nameItems(service: service)
+        XCTAssertEqual(Keychain.savedLabel(service: service, account: Keychain.passwordAccount), "LCS server password")
+        XCTAssertEqual(Keychain.password(service: service), "pw")
+    }
+
+    func testStartOverWaitsForTheNextStart() throws {
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        s.startOverNext()
+        XCTAssertNil(s.helperPID)
+        XCTAssertEqual(s.state, .stopped, "or LCS would ask before it quits")
+        XCTAssertTrue(defaults.bool(forKey: StartOver.askedKey))
+        XCTAssertEqual(folders(s).count, 1, "nothing is gone yet")
     }
 
     // MARK: menu bar

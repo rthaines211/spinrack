@@ -38,6 +38,7 @@ L="$APP/Contents/Resources/bundled-licenses.txt"
 [ -s "$L" ] || fail "no bundled-licenses.txt"
 perl -0777 -ne 'exit(utf8::decode($_) ? 0 : 1)' "$L" || fail "bundled-licenses.txt isn't UTF-8: LCS > Licenses would lose letters"
 grep -qs "/tree/$COMMIT\$" "$L" || fail "the server wasn't built from $COMMIT"
+[ -s "$APP/Contents/Resources/whats-new.md" ] || fail "no whats-new.md: LCS wouldn't say what's new"
 
 [ "$bad" = 0 ] || exit 1
 echo "PASS: $n programs, team $team, server $COMMIT"

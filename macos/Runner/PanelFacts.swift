@@ -121,6 +121,9 @@ struct PanelStatus: Equatable {
     var urls: [String] = []
     var folders: [Folder] = []
     var scanned = 0, total = 0
+    /// What is free on the disk, in words, while it is too little.
+    var lowSpace: String?
+    var keyBlocked = false
 
     /// A folder in `status()`. `why` it is offline: silent, login, unreachable, failed, ejected.
     struct Folder: Equatable {
@@ -184,6 +187,8 @@ struct PanelStatus: Equatable {
         folders = (s["folders"] as? [[String: Any]] ?? []).map(Folder.init)
         scanned = s["scanned"] as? Int ?? 0
         total = s["total"] as? Int ?? 0
+        lowSpace = s["lowSpace"] as? String
+        keyBlocked = s["keyBlocked"] as? Bool ?? false
     }
 
     var sign: PanelSign {
@@ -247,6 +252,11 @@ struct PanelStatus: Equatable {
                                     button: .init(title: keychain ? "Show" : "Show Logs",
                                                   action: keychain ? .openServer : .showLogs, filled: false)))
         }
+        let show = PanelSign.Button(title: "Show", action: .openServer, filled: false)
+        if let free = lowSpace {
+            out.append(PanelWarning(title: "This Mac’s disk is almost full",
+                                    line: "\(free) free. Once it’s full, LCS can’t save reading places or matches.", button: show))
+        }
         for f in folders where !f.online {
             let name = (f.path as NSString).lastPathComponent
             let kept = switch series[f.path] {
@@ -260,6 +270,10 @@ struct PanelStatus: Equatable {
             out.append(PanelWarning(title: "LCS can’t read \((f.path as NSString).lastPathComponent)",
                                     line: "It isn’t allowed to. The Server page says what to change.",
                                     button: .init(title: "Show", action: .openServer, filled: false)))
+        }
+        if keyBlocked {
+            out.append(PanelWarning(title: "LCS can’t use your ComicVine key",
+                                    line: "Your Mac’s keychain won’t give it, so new series aren’t looked up.", button: show))
         }
         return out
     }

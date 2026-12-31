@@ -99,8 +99,8 @@ class MainFlutterWindow: NSWindow {
       panel.allowedContentTypes = [type]
     }
     panel.canCreateDirectories = true
-    panel.beginSheetModal(for: self) { response in
-      guard response == .OK, let url = panel.url else { return result(false) }
+    FilePanel.show(panel) { chosen in
+      guard chosen, let url = panel.url else { return result(false) }
       do {
         try page.write(to: url, options: .atomic)
         result(true)

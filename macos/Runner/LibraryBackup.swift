@@ -79,7 +79,7 @@ extension ServerSupervisor {
         panel.nameFieldStringValue = Self.backupName(Date())
         panel.prompt = "Back Up"
         panel.message = "Another disk is best: a backup beside the library breaks with it."
-        guard await panel.begin() == .OK, let url = panel.url else { return nil }
+        guard await FilePanel.show(panel), let url = panel.url else { return nil }
         return try await backUp(to: url)
     }
 
@@ -90,7 +90,7 @@ extension ServerSupervisor {
         panel.prompt = "Restore"
         panel.message = "Choose a backup, or one of the copies LCS makes every night."
         if FileManager.default.fileExists(atPath: copiesURL.path) { panel.directoryURL = copiesURL }
-        guard await panel.begin() == .OK, let url = panel.url else { return nil }
+        guard await FilePanel.show(panel), let url = panel.url else { return nil }
         return try await restore(from: url, keepPlaces: keepPlaces)
     }
 }

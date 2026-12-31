@@ -79,7 +79,9 @@ The public half goes in `macos/Runner/Info.plist` as `SUPublicEDKey` and is comm
 ## Each release
 
 Before: raise the version in `pubspec.yaml` (LCS and SpinRack share it; the number after `+` must
-go up) and write `docs/lcs/releases/<version>.md`. People see it in the update window.
+go up) and write `docs/lcs/releases/<version>.md`. People see it in the update window,
+and once after the update LCS shows a short list from it: the lines under a heading that starts with "New" or
+"What's new", else the first list (eight at most). So put what an update brings under such a heading.
 
 ```sh
 make lcs-release-check   # says what's missing

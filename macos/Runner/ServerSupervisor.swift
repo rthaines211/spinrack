@@ -91,6 +91,12 @@ final class ServerSupervisor {
     private var frozeAt: Date?
 
     private let readPassword: (String) -> (password: String?, status: OSStatus)
+    private let readKey: (String) -> (password: String?, status: OSStatus)
+    private let freeSpace: (URL) -> Int64?
+    /// The keychain has a ComicVine key and won't give it, so nothing is looked up.
+    private var keyBlocked = false
+    /// The free space, while it is too little.
+    private var lowSpace: Int64?
     private let writePassword: (_ password: String, _ service: String) -> Bool
     private let replaceStored: (_ password: String, _ service: String) -> Bool
     private let drives: Drives
@@ -145,6 +151,8 @@ final class ServerSupervisor {
     init(support: URL, defaults: UserDefaults, helperURL: URL?, keychainService: String = Keychain.service,
          drives: Drives = Drives(), isOldHelper: ((pid_t) -> Bool)? = nil,
          readPassword: @escaping (String) -> (password: String?, status: OSStatus) = { Keychain.read(service: $0) },
+         readKey: @escaping (String) -> (password: String?, status: OSStatus) = { Keychain.read(service: $0, account: Keychain.comicVineAccount) },
+         freeSpace: @escaping (URL) -> Int64? = { ServerSupervisor.freeSpace(at: $0) },
          writePassword: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.setPassword($0, service: $1) },
          replaceStored: @escaping (_ password: String, _ service: String) -> Bool = { Keychain.replacePassword($0, service: $1) }) {
         self.drives = drives
@@ -154,11 +162,18 @@ final class ServerSupervisor {
         self.helperURL = helperURL
         self.keychainService = keychainService
         self.readPassword = readPassword
+        self.readKey = readKey
+        self.freeSpace = freeSpace
         self.writePassword = writePassword
         self.replaceStored = replaceStored
         try? FileManager.default.createDirectory(at: support, withIntermediateDirectories: true)
         password = readPassword(keychainService).password
         look()
+        checkSpace()
+        Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] timer in
+            guard let self else { return timer.invalidate() }
+            MainActor.assumeIsolated { self.checkSpace() }
+        }
         let center = NSWorkspace.shared.notificationCenter
         func on(_ name: Notification.Name, _ f: @escaping @MainActor (ServerSupervisor, String?) -> Void) {
             center.addObserver(forName: name, object: nil, queue: .main) { [weak self] n in
@@ -234,6 +249,9 @@ final class ServerSupervisor {
             "problem": problem.map { $0.rawValue as Any } ?? NSNull(),
             "gaveUp": problem == .crash && gaveUp,
             "matchingData": matchingData.map { $0 as Any } ?? NSNull(),
+            "keyBlocked": keyBlocked,
+            "lowSpace": lowSpace.map { DiskSpace.words($0) as Any } ?? NSNull(),
+            "startedOver": startedOver,
             "frozeAt": frozeAt.map { Int($0.timeIntervalSince1970 * 1000) as Any } ?? NSNull(),
         ]
     }
@@ -429,10 +447,14 @@ final class ServerSupervisor {
     @discardableResult
     func setComicVineKey(_ key: String) -> Bool {
         let k = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard Keychain.setPassword(k, service: keychainService, account: Keychain.comicVineAccount) else {
+        // One the keychain won't give can't be changed either, only taken away.
+        let save: (String, String, String) -> Bool = keyBlocked
+            ? { Keychain.replacePassword($0, service: $1, account: $2) } : { Keychain.setPassword($0, service: $1, account: $2) }
+        guard save(k, keychainService, Keychain.comicVineAccount) else {
             note("could not save the ComicVine key to the keychain")
             return false
         }
+        keyBlocked = false
         settingChanged()
         return true
     }
@@ -457,7 +479,55 @@ final class ServerSupervisor {
     func hasComicVineKey() -> Bool { comicVineKey() != nil }
 
     private func comicVineKey() -> String? {
-        Keychain.password(service: keychainService, account: Keychain.comicVineAccount).flatMap { $0.isEmpty ? nil : $0 }
+        let r = readKey(keychainService)
+        let blocked = r.status != errSecSuccess && r.status != errSecItemNotFound
+        if blocked != keyBlocked {
+            keyBlocked = blocked
+            note(blocked ? "the keychain won't give the ComicVine key (\(r.status))" : "the keychain gives the ComicVine key again")
+            DispatchQueue.main.async { [weak self] in self?.changed() } // not in the middle of a start
+        }
+        return r.password.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    // MARK: room on the disk
+
+    /// What can be written to the disk `url` is on. macOS makes room by itself for what
+    /// matters, which counts too; not every disk says how much that is.
+    nonisolated static func freeSpace(at url: URL) -> Int64? {
+        let v = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey, .volumeAvailableCapacityForImportantUsageKey])
+        guard let now = v?.volumeAvailableCapacity.map(Int64.init) else { return v?.volumeAvailableCapacityForImportantUsage }
+        return max(now, v?.volumeAvailableCapacityForImportantUsage ?? 0)
+    }
+
+    private var libraryURL: URL { support.appendingPathComponent("gutter.db") }
+
+    /// Not on the main thread: macOS adds up what it could clear, which can take a moment.
+    private func checkSpace() {
+        let ask = freeSpace, dir = support, library = libraryURL
+        Asking { (ask(dir), ProblemReport.size(of: library) ?? 0) }.then { [weak self] free, size in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let low = DiskSpace.warning(free: free, library: size, warned: self.lowSpace != nil)
+                let before = self.lowSpace
+                self.lowSpace = low
+                guard before.map(DiskSpace.words) != low.map(DiskSpace.words) else { return }
+                if (before == nil) != (low == nil) {
+                    self.note(low.map { "the disk is almost full: \(DiskSpace.words($0)) free" } ?? "the disk has room again")
+                }
+                self.changed()
+            }
+        }
+    }
+
+    // MARK: starting over
+
+    private lazy var startedOver = StartOver.hasCopies(support)
+
+    /// Ends the server and leaves the rest to the next start of LCS (StartOver).
+    func startOverNext() {
+        note("starting over")
+        stop(quitting: true)
+        defaults.set(true, forKey: StartOver.askedKey)
     }
 
     // MARK: matching data
@@ -516,14 +586,20 @@ final class ServerSupervisor {
     /// A report to paste into a bug report, on a page anyone can read. Secrets the app or
     /// config.yaml holds, and anything that looks like one in a URL, are blanked out; so are
     /// the person's name and where their folders are (ReportNames).
-    func diagnostics() -> String {
+    ///
+    /// `series` and `issues` come from the window, which knows them with the server down too.
+    func diagnostics(series: Int? = nil, issues: Int? = nil) -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
         let build = info["CFBundleVersion"] as? String ?? "?"
-        let log = (try? Data(contentsOf: logURL)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        let facts = ProblemReport.Facts(
+            chip: Self.chip, memory: ProcessInfo.processInfo.physicalMemory, free: freeSpace(support),
+            series: series, issues: issues, libraryFile: ProblemReport.size(of: libraryURL), lastScan: lastScanDate)
         var lines = [
             "LCS \(version) (\(build))",
             "macOS \(ProcessInfo.processInfo.operatingSystemVersionString)",
+        ] + facts.lines + [
+            "Copied: \(ProblemReport.stamp(Date()))",
             "State: \(state.rawValue)",
             "Problem: \(problem?.rawValue ?? "none")",
             "Detail: \(detail)",
@@ -543,11 +619,26 @@ final class ServerSupervisor {
         }
         lines.append(Self.tuckedAnnualsLine(tuckedAnnuals))
         lines.append("Log:")
-        lines += log.split(separator: "\n").suffix(200).map(String.init)
+        lines += ProblemReport.lastLines(200, of: logURL, older: oldLogURL)
         let config = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         let reading = Keychain.readSilently(service: keychainService, account: Keychain.readingAccount).password
         let secrets = [password, guestPassword, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
         return names.hide(Self.redact(lines.joined(separator: "\n"), secrets: secrets))
+    }
+
+    /// "Apple M4".
+    private static var chip: String? {
+        var size = 0
+        guard sysctlbyname("machdep.cpu.brand_string", nil, &size, nil, 0) == 0, size > 1 else { return nil }
+        var name = [CChar](repeating: 0, count: size)
+        return sysctlbyname("machdep.cpu.brand_string", &name, &size, nil, 0) == 0 ? String(cString: name) : nil
+    }
+
+    /// The server forgets its last scan when it restarts; the window keeps it.
+    private var lastScanDate: Date? {
+        if let at = PanelWords.date(lastScan) { return at }
+        guard let ms = defaults.object(forKey: "flutter.mac_last_scan") as? Int, ms > 0 else { return nil }
+        return Date(timeIntervalSince1970: Double(ms) / 1000)
     }
 
     /// Asks no drive and no network, so a drive that hangs can't hold the report up.
@@ -1484,10 +1575,11 @@ final class ServerSupervisor {
     private func rotateLog() {
         let fm = FileManager.default
         guard let size = try? fm.attributesOfItem(atPath: logURL.path)[.size] as? Int, size > 5_000_000 else { return }
-        let old = support.appendingPathComponent("helper.log.1")
-        try? fm.removeItem(at: old)
-        try? fm.moveItem(at: logURL, to: old)
+        try? fm.removeItem(at: oldLogURL)
+        try? fm.moveItem(at: logURL, to: oldLogURL)
     }
+    /// The server's own trimming keeps it under this name too.
+    private var oldLogURL: URL { support.appendingPathComponent("helper.log.1") }
 
     /// helper.log gets the helper's stdout/stderr plus "[app]" lifecycle lines.
     func openLog() throws -> FileHandle {
@@ -1499,7 +1591,7 @@ final class ServerSupervisor {
 
     func note(_ s: String) {
         guard let h = try? openLog() else { return }
-        h.write(Data("\(Date().ISO8601Format()) [app] \(s)\n".utf8))
+        h.write(Data("\(ProblemReport.stamp(Date())) [app] \(s)\n".utf8))
         try? h.close()
     }
 }

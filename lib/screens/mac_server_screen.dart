@@ -64,6 +64,10 @@ class MacServerScreen extends ConsumerWidget {
                   )
                 else ...[
                   _Sign(status: s, width: width),
+                  if (s.update case final version?) ...[
+                    const SizedBox(height: 20),
+                    _UpdateWaits(version),
+                  ],
                   if (problems.isNotEmpty || skipped.isNotEmpty) ...[
                     const SizedBox(height: 20),
                     _NeedsAttention(problems, skipped: skipped),
@@ -93,6 +97,30 @@ class MacServerScreen extends ConsumerWidget {
             Expanded(flex: 322, child: right),
           ]),
         );
+}
+
+/// A new version of LCS that is waiting.
+class _UpdateWaits extends ConsumerWidget {
+  final String version;
+  const _UpdateWaits(this.version);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return ShopCard(
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+      child: Row(children: [
+        Expanded(
+          child: Text('LCS $version is ready to install.',
+              style: TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w600, color: c.tx)),
+        ),
+        const SizedBox(width: 12),
+        ShopButton('Update…',
+            onPressed: ref.read(macServerClientProvider).checkForUpdates),
+      ]),
+    );
+  }
 }
 
 /// The sign's word and line for a server state.

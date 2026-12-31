@@ -39,6 +39,10 @@
 		5A1E000000000000000000A1 /* TestCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000A0 /* TestCopy.swift */; };
 		5A1E000000000000000000A3 /* ReportNames.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000A2 /* ReportNames.swift */; };
 		5A1E000000000000000000A5 /* ReportNamesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000A4 /* ReportNamesTests.swift */; };
+		5A1E000000000000000000B7 /* ProblemToolsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000B6 /* ProblemToolsTests.swift */; };
+		5A1E000000000000000000B5 /* FilePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000B4 /* FilePanel.swift */; };
+		5A1E000000000000000000B3 /* StartOver.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000B2 /* StartOver.swift */; };
+		5A1E000000000000000000B1 /* ProblemReport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E000000000000000000B0 /* ProblemReport.swift */; };
 		5A1E000000000000000000A6 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; productRef = 5A1E000000000000000000A7 /* Sparkle */; };
 		5A1E00000000000000000071 /* StopReason.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000070 /* StopReason.swift */; };
 		5A1E0000000000000000001E /* ClaudeExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001D /* ClaudeExtensionTests.swift */; };
@@ -116,6 +120,10 @@
 		5A1E000000000000000000A0 /* TestCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestCopy.swift; sourceTree = "<group>"; };
 		5A1E000000000000000000A2 /* ReportNames.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportNames.swift; sourceTree = "<group>"; };
 		5A1E000000000000000000A4 /* ReportNamesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportNamesTests.swift; sourceTree = "<group>"; };
+		5A1E000000000000000000B6 /* ProblemToolsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProblemToolsTests.swift; sourceTree = "<group>"; };
+		5A1E000000000000000000B4 /* FilePanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FilePanel.swift; sourceTree = "<group>"; };
+		5A1E000000000000000000B2 /* StartOver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartOver.swift; sourceTree = "<group>"; };
+		5A1E000000000000000000B0 /* ProblemReport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProblemReport.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000070 /* StopReason.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopReason.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001F /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000021 /* UpdaterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdaterTests.swift; sourceTree = "<group>"; };
@@ -192,6 +200,7 @@
 				5A1E0000000000000000001D /* ClaudeExtensionTests.swift */,
 				5A1E00000000000000000076 /* StartupTests.swift */,
 				5A1E000000000000000000A4 /* ReportNamesTests.swift */,
+				5A1E000000000000000000B6 /* ProblemToolsTests.swift */,
 				5A1E00000000000000000021 /* UpdaterTests.swift */,
 				5A1E0000000000000000002D /* MenuPanelTests.swift */,
 				5A1E0000000000000000000F /* PanelBridgeTests.swift */,
@@ -278,6 +287,9 @@
 				5A1E00000000000000000072 /* ApplicationMover.swift */,
 				5A1E00000000000000000070 /* StopReason.swift */,
 				5A1E000000000000000000A2 /* ReportNames.swift */,
+				5A1E000000000000000000B4 /* FilePanel.swift */,
+				5A1E000000000000000000B2 /* StartOver.swift */,
+				5A1E000000000000000000B0 /* ProblemReport.swift */,
 				5A1E000000000000000000A0 /* TestCopy.swift */,
 				5A1E0000000000000000001F /* Updater.swift */,
 				5A1E00000000000000000017 /* main.swift */,
@@ -567,6 +579,7 @@
 				5A1E0000000000000000001E /* ClaudeExtensionTests.swift in Sources */,
 				5A1E00000000000000000077 /* StartupTests.swift in Sources */,
 				5A1E000000000000000000A5 /* ReportNamesTests.swift in Sources */,
+				5A1E000000000000000000B7 /* ProblemToolsTests.swift in Sources */,
 				5A1E00000000000000000022 /* UpdaterTests.swift in Sources */,
 				5A1E0000000000000000002E /* MenuPanelTests.swift in Sources */,
 				5A1E00000000000000000010 /* PanelBridgeTests.swift in Sources */,
@@ -600,6 +613,9 @@
 				5A1E00000000000000000073 /* ApplicationMover.swift in Sources */,
 				5A1E00000000000000000071 /* StopReason.swift in Sources */,
 				5A1E000000000000000000A3 /* ReportNames.swift in Sources */,
+				5A1E000000000000000000B5 /* FilePanel.swift in Sources */,
+				5A1E000000000000000000B3 /* StartOver.swift in Sources */,
+				5A1E000000000000000000B1 /* ProblemReport.swift in Sources */,
 				5A1E000000000000000000A1 /* TestCopy.swift in Sources */,
 				5A1E00000000000000000020 /* Updater.swift in Sources */,
 				5A1E00000000000000000018 /* main.swift in Sources */,

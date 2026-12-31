@@ -42,7 +42,18 @@ class AppDelegate: FlutterAppDelegate {
     addFolders(pending)
     // Started here, not from Dart, so the server runs before Flutter asks.
     ServerSupervisor.shared.boot()
+    Keychain.nameItems(service: Keychain.appService)
     Updater.shared.start()
+    startOverFailed()
+  }
+
+  @MainActor private func startOverFailed() {
+    guard let why = UserDefaults.standard.string(forKey: StartOver.failedKey) else { return }
+    UserDefaults.standard.removeObject(forKey: StartOver.failedKey)
+    let alert = NSAlert()
+    alert.messageText = "LCS couldn't start over"
+    alert.informativeText = "Your library and settings are as they were. \(why)"
+    alert.runModal()
   }
 
   /// macOS says so in the event that starts the app.
