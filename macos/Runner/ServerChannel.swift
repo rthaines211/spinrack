@@ -51,6 +51,9 @@ final class ServerChannel {
         case "useNetwork":
             if let id = args["id"] as? String { supervisor.useNetwork(id) }
             result(nil)
+        case "setAnnounced":
+            supervisor.setAnnounced(args["on"] as? Bool ?? false)
+            result(nil)
         case "useFolderAbove":
             do {
                 try supervisor.useFolderAbove(path: args["path"] as? String ?? "")

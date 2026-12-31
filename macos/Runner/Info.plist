@@ -50,7 +50,12 @@
 		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>LCS checks the comic server that Claude reads from.</string>
+	<string>LCS shows this Mac to your iPad and iPhone by name, if you turn that on, and checks the comic server that Claude reads from.</string>
+	<!-- AnnouncedName.type -->
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_lcs-comics._tcp</string>
+	</array>
 	<!-- Sparkle (Updater.swift). The feed is an asset of the newest LCS release; installed
 	     copies keep this address, so it can't change. -->
 	<key>SUFeedURL</key>

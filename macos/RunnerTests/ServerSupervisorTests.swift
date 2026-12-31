@@ -118,6 +118,74 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(all.map(\.id), ["en0", "en7", "bridge100", "utun4"])
         XCTAssertEqual(ServerSupervisor.useFirst(all, picked: "en7").map(\.id), ["en7", "en0", "bridge100", "utun4"])
         XCTAssertEqual(ServerSupervisor.useFirst(all, picked: "gone"), all)
+        // The one this Mac goes online with is the home network; a VPN never is.
+        let mixed = [net("utun4", vpn: true), net("en7"), net("bridge100"), net("en0")]
+        XCTAssertEqual(ServerSupervisor.usualOrder(mixed, known: ["en0", "en7"], main: "en0").map(\.id), ["en0", "en7", "bridge100", "utun4"])
+        XCTAssertEqual(ServerSupervisor.usualOrder(mixed, known: ["en0", "en7"], main: "utun4").map(\.id), ["en7", "en0", "bridge100", "utun4"])
+    }
+
+    func testCarrierRange() {
+        XCTAssertTrue(ServerSupervisor.carrierRange("100.101.2.3"))
+        for ip in ["192.168.1.5", "10.0.0.4", "172.16.0.2", "100.20.1.1", "100.128.0.1"] {
+            XCTAssertFalse(ServerSupervisor.carrierRange(ip), ip)
+        }
+    }
+
+    /// Offered, but only used once it's picked.
+    func testLastingNameComesLast() {
+        let wifi = ServerSupervisor.Network(id: "en0", name: "Wi-Fi", url: "http://192.168.1.5:8081", vpn: false)
+        let vpn = ServerSupervisor.Network(id: "utun4", name: "VPN", url: "http://100.101.2.3:8081", vpn: true)
+        let all = ServerSupervisor.withLastingName([wifi, vpn], name: "Mac-mini", port: 8081)
+        XCTAssertEqual(all.map(\.url), [wifi.url, vpn.url, "http://Mac-mini.local:8081"])
+        XCTAssertEqual(ServerSupervisor.useFirst(all, picked: nil).first, wifi)
+        XCTAssertEqual(ServerSupervisor.useFirst(all, picked: "name").first?.url, "http://Mac-mini.local:8081")
+        XCTAssertEqual(ServerSupervisor.withLastingName([vpn], name: "Mac-mini", port: 8081), [vpn])
+        XCTAssertEqual(ServerSupervisor.withLastingName([wifi], name: nil, port: 8081), [wifi])
+    }
+
+    func testFirstPasswordIsFourWords() {
+        XCTAssertGreaterThan(PasswordWords.all.count, 600)
+        XCTAssertEqual(Set(PasswordWords.all).count, PasswordWords.all.count)
+        for w in PasswordWords.all {
+            XCTAssertNotNil(w.range(of: "^[a-z]{3,6}$", options: .regularExpression), w)
+        }
+        let p = Keychain.newPassword()
+        XCTAssertEqual(p.split(separator: "-").filter { PasswordWords.all.contains(String($0)) }.count, 4, p)
+        XCTAssertNotEqual(p, Keychain.newPassword())
+    }
+
+    func testFolderWatchMatters() {
+        let new = kFSEventStreamEventFlagItemCreated | kFSEventStreamEventFlagItemIsFile
+        func matters(_ path: String, _ flags: Int) -> Bool {
+            FolderWatch.matters(path, flags, in: ["/Users/me/Comics", "/Volumes/.nas/DC"])
+        }
+        XCTAssertTrue(matters("/Users/me/Comics/Saga/Saga 001.cbz", new))
+        XCTAssertTrue(matters("/Users/me/Comics/Saga", kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemIsDir))
+        XCTAssertTrue(matters("/Volumes/.nas/DC/Batman.cbr", kFSEventStreamEventFlagItemRemoved))
+        XCTAssertTrue(matters("/Users/me/Comics/Extras/.lcsignore", new))
+        XCTAssertTrue(matters("/Users/me/Comics", kFSEventStreamEventFlagMustScanSubDirs))
+        XCTAssertFalse(matters("/Users/me/Comics/Saga/.DS_Store", new))
+        XCTAssertFalse(matters("/Users/me/Comics/.Trashes/501/Saga 001.cbz", new))
+        // Opened in Finder, or given a tag.
+        XCTAssertFalse(matters("/Users/me/Comics/Saga/Saga 001.cbz", kFSEventStreamEventFlagItemXattrMod))
+    }
+
+    func testFolderWatchTells() throws {
+        let dir = try folder("Watched")
+        let told = expectation(description: "told")
+        told.assertForOverFulfill = false
+        let watch = FolderWatch([dir.path]) { told.fulfill() }
+        defer { watch.stop() }
+        Thread.sleep(forTimeInterval: 1) // the stream opens on its own queue
+        try Data("x".utf8).write(to: dir.appendingPathComponent("New 001.cbz"))
+        wait(for: [told], timeout: 15)
+    }
+
+    func testChangedRequest() {
+        let r = BesideServer.changedRequest(port: 8081, password: "maple-comet")
+        XCTAssertEqual(r.url?.absoluteString, "http://127.0.0.1:8081/library/changed")
+        XCTAssertEqual(r.httpMethod, "POST")
+        XCTAssertEqual(r.value(forHTTPHeaderField: "Authorization"), "Basic " + Data("spinrack:maple-comet".utf8).base64EncodedString())
     }
 
     func testFolderIsLoose() throws {

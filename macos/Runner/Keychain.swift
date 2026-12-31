@@ -60,7 +60,5 @@ enum Keychain {
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 
-    static func newPassword() -> String {
-        String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(16))
-    }
+    static func newPassword() -> String { PasswordWords.make() }
 }
