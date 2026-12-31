@@ -142,6 +142,7 @@ void main() {
         () async {
           final e = await cloudEnv(box);
           await e.container.read(syncEngineProvider)!.sync(force: true);
+          final saga = box.type.picksComics ? '' : 'Saga'; // no folders there
           final all = await e.db.watchLibrary().first;
           expect({for (final s in all) s.series.name}, {'Saga', 'Moth'});
           final files = await e.container.read(cloudFilesProvider.future);
@@ -150,7 +151,7 @@ void main() {
               for (final f in files)
                 '${f.file.folder}|${f.name}|${f.seriesName}',
             },
-            {'Saga|Saga 001|Saga', 'Saga|Saga 002|Saga', '|Moth 1|Moth'},
+            {'$saga|Saga 001|Saga', '$saga|Saga 002|Saga', '|Moth 1|Moth'},
           );
           // Listing reads no comic.
           expect(box.ranges, isEmpty);
@@ -161,6 +162,11 @@ void main() {
         box.add('/Books/Dune.epub', utf8.encode('PK'), id: 'id:novel');
         final e = await cloudEnv(box, folder: '');
         final sync = await client(e).fetchSync(since: 0);
+        if (box.type.picksComics) {
+          // Each was picked, so each is there.
+          expect(sync.progressIds, hasLength(6));
+          return;
+        }
         expect(sync.progressIds, hasLength(4));
         expect(sync.progressIds.map(cloudFileId), isNot(contains('id:tax')));
         expect(sync.progressIds.map(cloudFileId), isNot(contains('id:novel')));

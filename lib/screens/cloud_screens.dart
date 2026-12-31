@@ -11,6 +11,7 @@ import '../providers/source_provider.dart';
 import '../services/reading_order.dart';
 import '../services/cloud/cloud_drive.dart';
 import '../services/local_import.dart' show compareNatural;
+import '../widgets/cloud_button.dart' show changeCloudFolder;
 import '../widgets/series_lock.dart' show privateReadingIsPro;
 import '../widgets/pro_sheet.dart';
 import '../widgets/cover_flight_route.dart';
@@ -215,7 +216,8 @@ class CloudBrowsePage extends ConsumerWidget {
     final s = context.scheme;
     final margin = lookMargin(context);
     final top = ref.watch(cloudFolderProvider);
-    final cloud = ref.watch(activeSourceProvider.select((s) => s.type.label));
+    final type = ref.watch(activeSourceProvider.select((s) => s.type));
+    final cloud = type.label;
     final all = ref.watch(cloudFilesProvider).value;
     final below = path.isEmpty ? '' : '$path/';
     final here = <CloudShelfFile>[];
@@ -255,6 +257,16 @@ class CloudBrowsePage extends ConsumerWidget {
                     : (top?.isWhole ?? true)
                         ? cloud
                         : top!.name)),
+            if (type.picksComics)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(margin, 2, margin, 10),
+                  child: LookPlainButton('Pick more comics',
+                      icon: Icons.library_add_outlined,
+                      onTap: () => changeCloudFolder(
+                          context, ref, ref.read(activeSourceProvider))),
+                ),
+              ),
             if (all != null && names.isEmpty && here.isEmpty)
               const SliverToBoxAdapter(
                 child: LookMessage(

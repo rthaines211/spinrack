@@ -57,10 +57,12 @@ typedef SignedInCloud = ({
 });
 
 /// Signs in to a cloud for source [id]. Null when the person closed the page
-/// or said no.
+/// or said no. [pick] and [account]: see [Clouds.oauth].
 Future<SignedInCloud?> signInToCloud(
-    CloudWebSession session, SourceType type, String id) async {
-  final signIn = CloudSignIn(Clouds.oauth(type));
+    CloudWebSession session, SourceType type, String id,
+    {bool pick = true, String? account}) async {
+  final signIn =
+      CloudSignIn(Clouds.oauth(type, pick: pick, account: account));
   final back = await session(signIn.page, signIn.oauth.redirectScheme);
   if (back == null) return null;
   final tokens = await signIn.finish(back, Clouds.client);

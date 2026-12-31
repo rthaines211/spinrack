@@ -17,18 +17,50 @@ class FakeGoogle extends FakeCloud {
   @override
   String get tokenUrl => 'https://oauth2.googleapis.com/token';
   @override
-  String get scope => 'https://www.googleapis.com/auth/drive.readonly';
+  String get scope => 'https://www.googleapis.com/auth/drive.file';
   @override
-  Map<String, String> get asked => const {};
+  Map<String, String> get asked => const {
+    'prompt': 'consent',
+    'access_type': 'offline',
+  };
 
-  /// The person left the box for reading files unticked.
+  /// The files the person let SpinRack open, by id. Google keeps them, and
+  /// tells the app about no others.
+  final picked = <String>{};
+
+  /// Every file in this folder counts as picked, those added later too.
+  String? pickedFolder;
+
+  /// What the person ticks on the next page for picking.
+  Set<String> ticks = {};
+
+  bool _open(String path, FakeFile f) =>
+      picked.contains(f.id) ||
+      (pickedFolder != null && path.startsWith('$pickedFolder/'));
+
+  @override
+  Uri approve(Uri page, {bool deny = false}) {
+    final q = page.queryParameters;
+    final back = super.approve(page, deny: deny);
+    if (deny || q['trigger_onepick'] == null) return back;
+    need(q['trigger_onepick'] == 'true', 'trigger_onepick');
+    need(q['allow_multiple'] == 'true', 'one comic at a time');
+    picked.addAll(ticks);
+    return back.replace(
+      queryParameters: {
+        ...back.queryParameters,
+        'scope': scope,
+        if (ticks.isNotEmpty) 'picked_file_ids': ticks.join(','),
+      },
+    );
+  }
+
+  /// The permission wasn't given.
   bool unticked = false;
 
-  /// Shortcuts, by their path: what they lead to.
-  final shortcuts = <String, String>{};
-
-  @override
-  String folderId(String path) => path.isEmpty ? 'root' : super.folderId(path);
+  /// Folders and shortcuts that were picked. They come without what is in
+  /// them, or what they lead to.
+  final others = <({String name, String kind})>[];
 
   @override
   http.Response refused() => _error(401, 'authError');
@@ -75,13 +107,13 @@ class FakeGoogle extends FakeCloud {
     need(path[2] == 'files', '${r.url}');
     if (path.length == 4) {
       need(q['alt'] == 'media', 'alt');
-      final f = files.values.where((f) => f.id == path[3]).firstOrNull;
+      final f = files.entries
+          .where((e) => e.value.id == path[3] && _open(e.key, e.value))
+          .firstOrNull
+          ?.value;
       return f == null ? _error(404, 'notFound') : bytesOf(f, r);
     }
-    final m = RegExp(
-      r"^'(.+)' in parents and trashed = false$",
-    ).firstMatch(q['q'] ?? '');
-    need(m != null, 'q ${q['q']}');
+    need(q['q'] == 'trashed = false', 'q ${q['q']}');
     need(int.parse(q['pageSize']!) <= 1000, 'pageSize');
     // A shared drive's files are left out without both.
     need(q['supportsAllDrives'] == 'true', 'supportsAllDrives');
@@ -91,49 +123,27 @@ class FakeGoogle extends FakeCloud {
       'nextPageToken',
       'size',
       'md5Checksum',
-      'shortcutDetails',
+      'mimeType',
     ]) {
       need(q['fields']!.contains(f), 'fields without $f');
     }
-    final id = m![1]!;
-    final here = inside(id);
-    if (here == null) return _error(404, 'notFound');
-    final base = id == 'root'
-        ? ''
-        : folders.values.firstWhere((d) => folderId(d) == id);
     final all = [
-      for (final p in here.folders)
+      for (final o in others)
         {
-          'id': folderId(p),
-          'name': p.split('/').last,
-          'mimeType': 'application/vnd.google-apps.folder',
+          'id': 'other-${o.name}',
+          'name': o.name,
+          'mimeType': 'application/vnd.google-apps.${o.kind}',
           'modifiedTime': '2026-11-01T10:00:00Z',
         },
-      for (final MapEntry(:key, :value) in here.files)
-        {
-          'id': value.id,
-          'name': key.split('/').last,
-          'mimeType': 'application/octet-stream',
-          'size': '${value.bytes.length}', // a number in a string
-          'md5Checksum': value.rev,
-          'modifiedTime': when(key),
-        },
-      for (final MapEntry(:key, :value) in shortcuts.entries)
-        if (key.substring(0, key.lastIndexOf('/')) == base)
+      for (final MapEntry(:key, :value) in files.entries)
+        if (_open(key, value))
           {
-            'id': 'short-${key.hashCode}',
+            'id': value.id,
             'name': key.split('/').last,
-            'mimeType': 'application/vnd.google-apps.shortcut',
-            'modifiedTime': '2026-11-01T10:00:00Z',
-            'shortcutDetails': files.containsKey(value)
-                ? {
-                    'targetId': files[value]!.id,
-                    'targetMimeType': 'application/octet-stream',
-                  }
-                : {
-                    'targetId': folderId(value),
-                    'targetMimeType': 'application/vnd.google-apps.folder',
-                  },
+            'mimeType': 'application/octet-stream',
+            'size': '${value.bytes.length}', // a number in a string
+            'md5Checksum': value.rev,
+            'modifiedTime': when(key),
           },
     ];
     final from = int.parse(q['pageToken'] ?? '0'), to = from + pageSize;
