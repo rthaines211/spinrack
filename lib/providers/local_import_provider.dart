@@ -80,9 +80,11 @@ typedef FolderImport = ({
 typedef _Job = ({String name, Future<String> Function() fetch});
 
 String importProblem(LocalImportError e) => switch (e) {
-      LocalImportError.notAZip => "This isn't a comic $appName can open. It may be damaged, or named "
+      LocalImportError.notAZip =>
+        "This isn't a comic $appName can open. It may be damaged, or named "
             'wrong: it opens CBZ, CBR, PDF and ePUB files.',
-      LocalImportError.noImages => 'There are no pictures in it, so there is nothing to read.',
+      LocalImportError.noImages =>
+        'There are no pictures in it, so there is nothing to read.',
       LocalImportError.alreadyImported => "It's in your Library already.",
       LocalImportError.tooLarge =>
         'Too large (over 4 GB unpacked, or 512 MB for a solid RAR). Split it '

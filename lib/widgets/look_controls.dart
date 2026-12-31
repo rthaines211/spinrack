@@ -344,9 +344,14 @@ class LookChoice extends ConsumerWidget {
   final String title, line;
   final bool main;
   final VoidCallback? onTap;
+  final IconData icon;
 
   const LookChoice(this.title,
-      {super.key, required this.line, this.main = false, required this.onTap});
+      {super.key,
+      required this.line,
+      this.main = false,
+      this.icon = Icons.arrow_downward_rounded,
+      required this.onTap});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -392,7 +397,7 @@ class LookChoice extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Icon(Icons.arrow_downward_rounded, size: 23, color: color),
+                Icon(icon, size: 23, color: color),
               ],
             ),
           ),

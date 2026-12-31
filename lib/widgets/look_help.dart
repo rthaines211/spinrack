@@ -58,7 +58,7 @@ class AddComicsGuide extends StatelessWidget {
           // No file picker on Android yet.
           if (!isAndroid) ...[
             _Way(Icons.folder_open_rounded, 'From Files or a cloud drive', [
-              'Open the Library and tap Import.',
+              'Open the Library and tap Import, the folder at the top.',
               'Choose comics, or a whole folder.',
               'Pick them on this $here, or in iCloud Drive, Dropbox, Google '
                   'Drive or OneDrive.',
@@ -184,6 +184,7 @@ class FeedbackSheet extends ConsumerWidget {
             LookChoice('Write an email',
                 line: 'Opens your mail app.',
                 main: true,
+                icon: Icons.mail_outline_rounded,
                 onTap: () => open(feedbackMail(details),
                     'No mail app opened. Write to $feedbackEmail; the facts '
                     'are copied.')),
@@ -192,6 +193,7 @@ class FeedbackSheet extends ConsumerWidget {
           LookChoice('Write it on GitHub',
               line: 'Needs a free GitHub account. Anyone can read it there.',
               main: feedbackEmail.isEmpty,
+              icon: Icons.open_in_new_rounded,
               onTap: () => open(feedbackPage(details),
                   "GitHub didn't open. The facts are copied.")),
           const SizedBox(height: 10),

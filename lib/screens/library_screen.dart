@@ -1505,7 +1505,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             'here, so you can read it without a connection.',
         actions: [
           if (!isMac) ...[
-            const LocalImportButton(),
+            const LocalImportButton(main: true),
             const SampleComicButton(),
             if (freeShelfAvailable)
               LookPlainButton('Browse free classics',
