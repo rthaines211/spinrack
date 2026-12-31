@@ -16,6 +16,7 @@ import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/mac_actions.dart';
+import '../widgets/page_check.dart';
 import '../widgets/scan_report.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/server_problem.dart';
@@ -585,6 +586,7 @@ class _Folders extends ConsumerWidget {
               child: Text(lockedEpubsLine(locked),
                   style: TextStyle(fontSize: 12, color: c.t2)),
             ),
+          const PageCheckLine(),
           const SizedBox(height: 12),
           Wrap(
             spacing: 14,
@@ -597,6 +599,7 @@ class _Folders extends ConsumerWidget {
                 ShopLink("Why isn't a comic here?",
                     tooltip: 'Choose a comic or a folder to find out',
                     onTap: () => askWhyNotListed(context, ref)),
+              const StartPageCheck(),
             ],
           ),
         ],
