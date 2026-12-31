@@ -13,7 +13,7 @@ import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/services/mirror/sync_engine.dart';
-import 'package:comic_reader_app/widgets/series_grid_tile.dart';
+import 'package:comic_reader_app/widgets/shop_parts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -388,11 +388,11 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.text('Found 8 series'), findsOneWidget);
-      expect(find.byType(SeriesGridTile), findsNothing);
+      expect(find.byType(ShelfItem), findsNothing);
       library.add([_series('1'), _series('2'), _series('3')]);
       await t.pump();
       await t.pump();
-      expect(find.byType(SeriesGridTile), findsNWidgets(3));
+      expect(find.byType(ShelfItem), findsNWidgets(3));
     });
 
     for (final (name, status, reason, button, calls) in [

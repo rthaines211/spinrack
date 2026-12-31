@@ -121,7 +121,11 @@ void main() async {
     },
   ).init();
 
-  if (isMac) await followMacReduceMotion();
+  if (isMac) {
+    // The pictures on screen stay, so the window comes back without blanks.
+    onMacWindowClosed = PaintingBinding.instance.imageCache.clear;
+    await followMacDisplay();
+  }
 
   runApp(
     UncontrolledProviderScope(
@@ -129,6 +133,11 @@ void main() async {
       child: const ComicReaderApp(),
     ),
   );
+
+  if (isMac) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => deleteOldPageCopies(
+        prefs, CachedNetworkImageProvider.defaultCacheManager));
+  }
 
   // Instantiate connectivity so launch sync + queue draining run even before
   // any screen watches it.

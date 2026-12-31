@@ -93,6 +93,9 @@ class MainFlutterWindow: NSWindow {
       if call.method == "reduceMotion" {
         return result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
       }
+      if call.method == "increaseContrast" {
+        return result(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+      }
       if call.method == "menuTicks" {
         self?.menuTicks = call.arguments as? [String] ?? []
         return result(nil)
@@ -104,7 +107,7 @@ class MainFlutterWindow: NSWindow {
       result(nil)
     }
     self.windowChannel = windowChannel
-    // Flutter doesn't tell of this one on the Mac.
+    // Flutter doesn't tell of these on the Mac.
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(displayOptionsChanged),
       name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -124,6 +127,9 @@ class MainFlutterWindow: NSWindow {
   @objc private func displayOptionsChanged() {
     windowChannel?.invokeMethod(
       "reduceMotion", arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    windowChannel?.invokeMethod(
+      "increaseContrast",
+      arguments: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
   }
 
   // MARK: where the window was
@@ -301,6 +307,8 @@ class MainFlutterWindow: NSWindow {
   override func close() {
     super.close()
     readerChannel?.invokeMethod("visible", arguments: false)
+    // Dart lets go of the pictures it keeps for quick scrolling.
+    windowChannel?.invokeMethod("windowClosed", arguments: nil)
     if AppDelegate.underTest { return }
     NSApp.setActivationPolicy(.accessory)
     (NSApp.delegate as? AppDelegate)?.windowClosed()

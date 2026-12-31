@@ -359,7 +359,8 @@ void main() {
       actions.licenses();
       await t.pump();
       await t.pump(const Duration(seconds: 1));
-      expect(find.byType(LicensePage), findsOneWidget);
+      expect(find.text('Licenses'), findsOneWidget);
+      expect(find.byType(LicensePage), findsNothing);
     });
 
     testWidgets('the menu bar panel opens places in the window', (t) async {
