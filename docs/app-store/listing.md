@@ -19,10 +19,10 @@ recheck the copy after any feature change.
 - **Type:** Non-consumable · **Product ID:** `com.ryanhaines.gutter.pro`
 - **Reference name:** Gutter Pro (internal, can stay) · **Price:** $12.99 (tier closest)
 - **Display name:** SpinRack Pro (was Gutter Pro until 1.0.9)
-- **Description (45, Apple's limit as read December 31, 2026):** suggested
-  for 1.3, not approved yet: Guided zoom, downloads, locks and widgets.
-  (On the store until then, from when the limit was 55: Downloads, guided
-  zoom, more servers and stats.)
+- **Description (45, Apple's limit as read December 31, 2026):** Guided
+  zoom, downloads, locks and widgets. (42; approved December 31, 2026, to save
+  in App Store Connect with 1.3. On the store until then, from when the limit
+  was 55: Downloads, guided zoom, more servers and stats.)
 - Attach it to the first version you submit; it needs its own review screenshot (the Pro sheet).
 
 ## Store copy
