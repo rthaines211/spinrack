@@ -85,6 +85,31 @@ void main() {
     expect((s.problem, s.matchingData), ('port', '/x/localcv.db'));
   });
 
+  test('fromMap reads why a folder is offline and what hung', () {
+    final s = MacServerStatus.fromMap({
+      'folders': [
+        {'path': '/a', 'online': false},
+        {
+          'path': '/b',
+          'online': false,
+          'share': true,
+          'connecting': true,
+          'why': 'silent'
+        },
+      ],
+      'frozeAt': 1000,
+      'listed': [
+        {'path': '/b', 'online': false}
+      ],
+    });
+    final (a, b) = (s.folders[0], s.folders[1]);
+    expect((a.share, a.connecting, a.why), (false, false, null));
+    expect((b.share, b.connecting, b.why), (true, true, 'silent'));
+    expect(s.frozeAt, DateTime.fromMillisecondsSinceEpoch(1000));
+    expect(s.listed.single, (path: '/b', online: false));
+    expect(MacServerStatus.fromMap(statusMap()).frozeAt, isNull);
+  });
+
   test('qrCode returns bytes', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'qrCode');

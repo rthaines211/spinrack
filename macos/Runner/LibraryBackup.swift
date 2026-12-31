@@ -34,6 +34,14 @@ extension ServerSupervisor {
             restoring = false
             if served || wantRunning { restart() } // or Start was pressed meanwhile
         }
+        // Stopping doesn't wait for a helper that a silent drive holds, and it has the library open.
+        let limit = Date().addingTimeInterval(patience.restore)
+        while oldHelperLeft() {
+            guard Date() < limit else {
+                throw Failed(said: "The server hasn't stopped yet: a drive that isn't answering holds it up. Nothing was changed. Try again in a minute.")
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
         return try await runOnce(["-restore", file.path] + (keepPlaces ? [] : ["-backup-places"]))
     }
 

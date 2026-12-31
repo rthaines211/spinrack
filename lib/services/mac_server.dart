@@ -13,6 +13,17 @@ class MacFolder {
   /// still checking (or the folder is offline).
   final bool? hasComics;
 
+  /// Whether it is on a network share, which LCS can connect again.
+  final bool share;
+
+  /// Whether LCS is connecting it right now.
+  final bool connecting;
+
+  /// Why it is offline, when LCS knows: 'silent' (connected, but it doesn't
+  /// answer), 'login' (macOS has no login for it), 'unreachable', 'failed' or
+  /// 'ejected'.
+  final String? why;
+
   /// Comics lie in it and it has no folders: maybe one series, not a library.
   final bool loose;
   const MacFolder({
@@ -20,6 +31,9 @@ class MacFolder {
     required this.online,
     this.writable = true,
     this.hasComics,
+    this.share = false,
+    this.connecting = false,
+    this.why,
     this.loose = false,
   });
 
@@ -94,6 +108,13 @@ class MacServerStatus {
   /// The matching data file's path; null when matching is off.
   final String? matchingData;
 
+  /// When LCS last restarted a server that had stopped answering; null once
+  /// that has been read.
+  final DateTime? frozeAt;
+
+  /// After [MacServer.addFolder]: the picked folders LCS had already.
+  final List<({String path, bool online})> listed;
+
   const MacServerStatus({
     required this.state,
     required this.detail,
@@ -110,6 +131,8 @@ class MacServerStatus {
     this.problem,
     this.gaveUp = false,
     this.matchingData,
+    this.frozeAt,
+    this.listed = const [],
   });
 
   factory MacServerStatus.fromMap(Map<Object?, Object?> m) => MacServerStatus(
@@ -139,6 +162,9 @@ class MacServerStatus {
               online: f['online'] as bool? ?? false,
               writable: f['writable'] as bool? ?? true,
               hasComics: f['hasComics'] as bool?,
+              share: f['share'] as bool? ?? false,
+              connecting: f['connecting'] as bool? ?? false,
+              why: f['why'] as String?,
               loose: f['loose'] as bool? ?? false,
             ),
         ],
@@ -149,6 +175,16 @@ class MacServerStatus {
         problem: m['problem'] as String?,
         gaveUp: m['gaveUp'] as bool? ?? false,
         matchingData: m['matchingData'] as String?,
+        frozeAt: m['frozeAt'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch((m['frozeAt'] as num).toInt()),
+        listed: [
+          for (final f in m['listed'] as List? ?? const [])
+            (
+              path: (f as Map)['path'] as String,
+              online: f['online'] as bool? ?? false
+            ),
+        ],
       );
 
   String get localUrl => 'http://127.0.0.1:$port';
@@ -239,7 +275,20 @@ class MacServer {
   Future<void> start() => _channel.invokeMethod('start');
   Future<void> stop() => _channel.invokeMethod('stop');
   Future<void> restart() => _channel.invokeMethod('restart');
+
+  /// Looks for every offline folder again, and connects their shares.
   Future<void> retry() => _channel.invokeMethod('retry');
+
+  /// Connects the share [path] is on, with the login macOS has saved for it.
+  Future<void> reconnect(String path) =>
+      _channel.invokeMethod('reconnect', {'path': path});
+
+  /// Has Finder connect that share: it can ask for the login.
+  Future<void> connectInFinder(String path) =>
+      _channel.invokeMethod('connectInFinder', {'path': path});
+
+  /// [MacServerStatus.frozeAt] has been read.
+  Future<void> dismissFroze() => _channel.invokeMethod('dismissFroze');
   Future<void> removeFolder(String path) =>
       _channel.invokeMethod('removeFolder', {'path': path});
 
