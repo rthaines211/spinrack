@@ -1,6 +1,7 @@
 // Every list that can name a series, an issue or a reading, with Saga locked.
 import 'dart:io';
 
+import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/arc.dart';
 import 'package:comic_reader_app/models/creator_profile.dart';
 import 'package:comic_reader_app/models/download_item.dart';
@@ -15,6 +16,7 @@ import 'package:comic_reader_app/providers/facet_provider.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/lock_provider.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
+import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/queue_provider.dart';
 import 'package:comic_reader_app/providers/read_tab_provider.dart';
 import 'package:comic_reader_app/providers/review_provider.dart';
@@ -114,6 +116,56 @@ void main() {
     final (found, foundOpen) = await both(c, libraryProvider);
     expect(found, isEmpty);
     expect(foundOpen.single.id, 'saga');
+  });
+
+  test('the comics a search finds, by title, number, people or a near miss',
+      () async {
+    await db.updateIssuePayloadLocal(
+        'saga-2', {'title': 'Ghost Town', 'writer': 'Fiona Staples'});
+    await db.updateIssuePayloadLocal('bone-2', {'title': 'Ghost Circles'});
+    final c = await locked();
+    final sub = c.listen(librarySearchProvider, (_, _) {});
+    addTearDown(sub.close);
+    final library = c.listen(libraryProvider, (_, _) {});
+    addTearDown(library.close);
+    Future<List<String>> find(String q) async {
+      c.read(libraryFilterProvider.notifier).setQuery(q);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      final got = sub.read()!;
+      return [...got.seriesIds, for (final i in got.issues) i.id];
+    }
+
+    expect(await find('ghost'), ['bone-2']);
+    for (final q in ['town', 'staples', 'saga', 'saga 2', 'sagaa', 'gohst town']) {
+      expect(await find(q), isEmpty, reason: q);
+    }
+    await c.read(locksOpenProvider.notifier).open('x');
+    expect(await find('ghost'), ['bone-2', 'saga-2']);
+    expect(await find('saga 2'), ['saga-2']);
+    // Closed with the search still up: gone at once, not after a reload.
+    c.read(locksOpenProvider.notifier).close();
+    expect(sub.read()!.isEmpty, true);
+  });
+
+  test('LCS on the Mac still looks in series names only', () async {
+    isMac = true;
+    addTearDown(() => isMac = false);
+    await db.updateIssuePayloadLocal('bone-2', {'title': 'Ghost Circles'});
+    final c = await lockContainer(
+        db: db,
+        server: server,
+        overrides: [macNoFoldersProvider.overrideWithValue(false)]);
+    addTearDown(c.dispose);
+    final sub = c.listen(libraryProvider, (_, _) {});
+    addTearDown(sub.close);
+    for (final (q, ids) in [
+      ('on', ['bone', 'monstress']), ('ghost', []), ('image', []), ('boen', [])
+    ]) {
+      c.read(libraryFilterProvider.notifier).setQuery(q);
+      await Future<void>.delayed(const Duration(milliseconds: 80));
+      expect(sub.read().requireValue.map((s) => s.id), ids, reason: q);
+      expect(c.read(librarySearchProvider), isNull);
+    }
   });
 
   test('the filters: a publisher, genre or writer only it has', () async {

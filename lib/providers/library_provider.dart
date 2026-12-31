@@ -1,9 +1,13 @@
 import 'package:flutter/widgets.dart' show FocusNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/platform.dart';
 import '../models/library_filter.dart';
 import '../models/series.dart';
+import '../services/library_search.dart';
 import '../services/mirror/library_view.dart';
+import '../services/mirror/mirror_database.dart' show MirrorSeries;
 import 'annuals_provider.dart';
+import 'connectivity_provider.dart';
 import 'mac_server_provider.dart';
 import 'download_provider.dart';
 import 'lock_provider.dart';
@@ -79,9 +83,11 @@ final libraryFilterProvider =
 /// Library straight from the on-device mirror — instant, online or offline.
 /// Filtering/sorting is local (services/mirror/library_view.dart); the
 /// SyncEngine keeps the mirror current in the background.
-final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
-  if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
-  final db = ref.watch(mirrorDbProvider);
+final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) async* {
+  if (ref.watch(macNoFoldersProvider)) {
+    yield const [];
+    return;
+  }
   final hidden = ref.watch(hiddenSeriesProvider);
   final filter = ref.watch(libraryFilterProvider);
   // Watched only for the "On iPad" view, so download progress doesn't
@@ -89,21 +95,72 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
   final onDevice = filter.status == 'on_device'
       ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
       : null;
+  final found = ref.watch(librarySearchProvider)?.seriesIds;
+  final all = await ref.watch(_libraryRowsProvider.future);
+  yield applyLibraryFilter(hidden.leaveOut(all), filter,
+      onDevice: onDevice, found: found);
+});
+
+/// Every series with its reading state, locked ones too: only for the two
+/// providers here, which leave those out themselves. Apart from
+/// [libraryProvider] so that a key typed in search or a filter doesn't read
+/// the whole library from the database again.
+final _libraryRowsProvider =
+    StreamProvider.autoDispose<List<MirrorSeries>>((ref) {
+  final db = ref.watch(mirrorDbProvider);
   return db
       .watchLibrary(countAnnuals: ref.watch(countAnnualsProvider))
-      .asyncMap((all) async {
-        // Very first launch: the mirror is empty because the initial sync
-        // hasn't completed. Suppress the emission so the screen stays in its
-        // loading state instead of flashing "empty library".
-        if (all.isEmpty &&
-            await db.getSyncState('last_server_time') == null) {
-          return null;
-        }
-        return applyLibraryFilter(hidden.leaveOut(all), filter,
-            onDevice: onDevice);
-      })
-      .where((result) => result != null)
-      .cast<List<Series>>();
+      // Very first launch: the mirror is empty because the initial sync
+      // hasn't completed. Suppress the emission so the screen stays in its
+      // loading state instead of flashing "empty library".
+      .asyncMap((all) async =>
+          all.isEmpty && await db.getSyncState('last_server_time') == null
+              ? null
+              : all)
+      .where((all) => all != null)
+      .cast<List<MirrorSeries>>();
+});
+
+final _searchingProvider = Provider.autoDispose<bool>((ref) =>
+    !isMac &&
+    ref.watch(
+        libraryFilterProvider.select((f) => f.query.trim().isNotEmpty)));
+
+/// The words of every issue, read once a search starts. Locked ones too: see
+/// [_searchIndexProvider].
+final _issueIndexProvider = StreamProvider.autoDispose<IssueIndex>((ref) =>
+    ref.watch(mirrorDbProvider).watchIssueTexts().asyncMap(IssueIndex.of));
+
+/// The series that may show, ready to search. Issues are found only through
+/// these, so a locked series' comics stay out with it.
+final _searchSeriesProvider = Provider.autoDispose<LibrarySearch?>((ref) {
+  final rows = ref.watch(_libraryRowsProvider).value;
+  if (rows == null) return null;
+  final hidden = ref.watch(hiddenSeriesProvider);
+  return LibrarySearch(
+      [for (final m in hidden.leaveOut(rows)) m.series], null);
+});
+
+final _searchIndexProvider = Provider.autoDispose<LibrarySearch?>((ref) => ref
+    .watch(_searchSeriesProvider)
+    ?.withIssues(ref.watch(_issueIndexProvider).value));
+
+/// What the Library's search finds, series and issues; null when nothing is
+/// typed. Not on the Mac: LCS looks in the series names only.
+final librarySearchProvider = Provider.autoDispose<LibraryMatches?>((ref) {
+  if (!ref.watch(_searchingProvider)) return null;
+  final search = ref.watch(_searchIndexProvider);
+  if (search == null) return const LibraryMatches();
+  final filter = ref.watch(libraryFilterProvider);
+  final here = filter.status == 'on_device';
+  // Without a connection a comic that isn't on the device can't be opened.
+  final onDevice = here || !ref.watch(connectivityProvider)
+      ? ref.watch(onDeviceProvider)
+      : null;
+  final series = here ? onDevice!.perSeries.keys.toSet() : null;
+  return search.find(filter.query,
+      where: (s) => fitsLibraryFilter(s, filter, onDevice: series),
+      issueWhere: onDevice?.comicIds.contains);
 });
 
 final seriesDetailProvider =

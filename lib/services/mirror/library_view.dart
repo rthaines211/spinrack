@@ -77,24 +77,35 @@ bool _matchesMeta(Series s, LibraryFilter f) {
   return true;
 }
 
+/// Whether [s] passes everything in [f] but its query.
+bool fitsLibraryFilter(Series s, LibraryFilter f, {Set<String>? onDevice}) =>
+    _matchesStatus(s, f.status, onDevice) && _matchesMeta(s, f);
+
 /// Note: for `recent`, `recently_read`, and `unread` sorts this implementation
 /// uses natural direction semantics (desc = newest/most first). This
 /// intentionally diverges from the legacy server comparators which were
 /// pre-inverted; the UI defaults these sorts to desc and expects newest-first.
 /// [onDevice] = series ids with a download, for the 'on_device' status.
+/// [found] = the series the search found (library_search.dart); without it the
+/// query is looked for in the names, as LCS on the Mac does.
 List<Series> applyLibraryFilter(List<MirrorSeries> all, LibraryFilter f,
-    {Set<String>? onDevice}) {
+    {Set<String>? onDevice, Set<String>? found}) {
   final q = f.query.toLowerCase();
   final filtered = all.where((m) {
     final s = m.series;
-    if (q.isNotEmpty && !s.name.toLowerCase().contains(q)) return false;
-    if (!_matchesStatus(s, f.status, onDevice)) return false;
-    return _matchesMeta(s, f);
+    if (found != null) {
+      if (!found.contains(s.id)) return false;
+    } else if (q.isNotEmpty && !s.name.toLowerCase().contains(q)) {
+      return false;
+    }
+    return fitsLibraryFilter(s, f, onDevice: onDevice);
   }).toList();
 
   final dir = f.order == 'desc' ? -1 : 1;
-  int byName(MirrorSeries a, MirrorSeries b) =>
-      sortTitle(a.series.name).compareTo(sortTitle(b.series.name));
+  final titles = <String, String>{};
+  String title(MirrorSeries m) =>
+      titles[m.series.id] ??= sortTitle(m.series.name);
+  int byName(MirrorSeries a, MirrorSeries b) => title(a).compareTo(title(b));
 
   filtered.sort((a, b) {
     int c;

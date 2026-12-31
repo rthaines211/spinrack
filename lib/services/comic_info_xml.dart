@@ -5,7 +5,12 @@ import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
 /// The most a ComicInfo.xml may be. Real ones are a few kilobytes.
-const _maxBytes = 1024 * 1024;
+const maxComicInfoBytes = 1024 * 1024;
+
+/// Whether an archive's entry [name] is its ComicInfo.xml.
+bool isComicInfo(String name) =>
+    p.posix.basename(name.replaceAll('\\', '/')).toLowerCase() ==
+    'comicinfo.xml';
 
 const _roles = {
   'Writer': 'writer',
@@ -19,7 +24,7 @@ const _roles = {
 };
 
 /// What the ComicInfo.xml inside the CBZ at [path] says, in the `/sync` issue
-/// shape plus `publisher`, `genres`, `creators` and `start_year`. Empty when
+/// shape plus `series`, `publisher`, `genres`, `creators` and `start_year`. Empty when
 /// there is none or it can't be read: an import never fails over it.
 /// Synchronous: run it in an isolate.
 Map<String, dynamic> readComicInfo(String path) {
@@ -31,8 +36,8 @@ Map<String, dynamic> readComicInfo(String path) {
         .files
         .where((f) =>
             f.isFile &&
-            f.size <= _maxBytes &&
-            p.posix.basename(f.name).toLowerCase() == 'comicinfo.xml')
+            f.size <= maxComicInfoBytes &&
+            isComicInfo(f.name))
         .firstOrNull;
     final bytes = entry?.readBytes();
     return bytes == null
@@ -77,6 +82,8 @@ Map<String, dynamic> parseComicInfo(String xml) {
   ];
   return {
     'title': ?text('Title'),
+    'series': ?text('Series'),
+    'number': ?text('Number'),
     'summary': ?text('Summary'),
     'format': ?text('Format'),
     'writer': ?text('Writer'),

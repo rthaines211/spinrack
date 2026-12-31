@@ -513,7 +513,7 @@ class _LookLibraryHeaderState extends ConsumerState<LookLibraryHeader> {
             child: LookField(
               controller: widget.controller,
               focusNode: ref.watch(librarySearchFocusProvider),
-              hint: 'Search series',
+              hint: 'Series, issue or creator',
               onChanged: (v) =>
                   ref.read(libraryFilterProvider.notifier).setQuery(v),
             ),

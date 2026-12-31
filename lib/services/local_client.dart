@@ -57,7 +57,11 @@ class LocalClient extends ApiClient with LocalReaderData {
     for (final c in comics) {
       bySeries.putIfAbsent(c['series_id'] as String, () => []).add(c);
     }
-    num? n(Map<String, dynamic> c) => num.tryParse(c['number'] as String? ?? '');
+    // The file name says which series and issue it is; the comic's own number
+    // is for a name without one.
+    String? number(Map<String, dynamic> c) =>
+        c['number'] as String? ?? _info(c)['number'] as String?;
+    num? n(Map<String, dynamic> c) => num.tryParse(number(c) ?? '');
     String name(Map<String, dynamic> c) => c['comic_name'] as String? ?? '';
     return [
       for (final e in bySeries.entries)
@@ -91,7 +95,9 @@ class LocalClient extends ApiClient with LocalReaderData {
                     key: ?_info(i)[key],
                   'id': i['comic_id'],
                   'name': name(i),
-                  'number': i['number'],
+                  'number': number(i),
+                  // Only search reads this.
+                  'own_series': ?_info(i)['series'],
                   'cover_url': '/comics/${i['comic_id']}/cover',
                   'total_pages': i['page_count'],
                 },
