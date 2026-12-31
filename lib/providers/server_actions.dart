@@ -9,6 +9,7 @@ import '../models/server_source.dart';
 import '../services/app_logger.dart';
 import '../services/cloud/cloud_drive.dart';
 import '../services/cloud/clouds.dart';
+import '../services/lcs_identity.dart';
 import '../services/local_session_store.dart';
 import '../services/source_files.dart';
 import '../services/sync_queue.dart';
@@ -81,13 +82,68 @@ class ServerActions {
     return queue.pendingCount;
   }
 
+  /// Asks the LCS at an address which one it is.
+  @visibleForTesting
+  LcsIdLookup lookUpId = fetchLcsId;
+
+  Future<String?> _idAt(ServerSource s) async => s.type == SourceType.custom
+      ? lookUpId(s.baseUrl, headers: s.authHeaders)
+      : null;
+
+  String? _savedId(ServerSource s) => s.type == SourceType.custom
+      ? _ref.read(sharedPrefsProvider).getString(lcsIdKey(s.id))
+      : null;
+
+  /// Whether [found] is the server [old] was: the same address, or the same
+  /// LCS at a new one, as when a router gave the Mac another number.
+  Future<bool> isSameServer(ServerSource old, ServerSource found) async {
+    if (sameServer(old, found)) return true;
+    final id = _savedId(old);
+    return id != null &&
+        found.type == SourceType.custom &&
+        await _idAt(found) == id;
+  }
+
+  /// The saved server that [found] is, when it was added instead of edited: the
+  /// same LCS, gone from its old address. One that still answers there was
+  /// given a second address on purpose.
+  Future<ServerSource?> _movedTo(ServerSource found) async {
+    final known = [
+      for (final s in _ref.read(sourceListProvider))
+        if (_savedId(s) != null) s,
+    ];
+    if (known.isEmpty) return null;
+    final id = await _idAt(found);
+    if (id == null) return null;
+    for (final s in known) {
+      if (_savedId(s) != id) continue;
+      // No login: anything can have the old address by now.
+      if (sameServer(s, found) || await lookUpId(s.baseUrl) != id) return s;
+    }
+    return null;
+  }
+
   /// Saves a server that just answered a probe. [old] is the server being
-  /// edited (null when adding).
-  Future<void> save({ServerSource? old, required ServerSource found}) async {
+  /// edited (null when adding). [same] is what [isSameServer] said about them.
+  Future<void> save(
+      {ServerSource? old, required ServerSource found, bool? same}) async {
     final list = _ref.read(sourceListProvider.notifier);
-    if (old != null && sameServer(old, found)) {
+    if (old == null) {
+      old = await _movedTo(found);
+      same = old != null;
+      if (old != null) {
+        _ref.read(activeSourceIdProvider.notifier).select(old.id);
+      }
+    }
+    if (old != null && (same ?? await isSameServer(old, found))) {
       list.edit(old.id,
           _identity(found, id: old.id, name: old.name, isDefault: old.isDefault));
+      if (old.baseUrl != found.baseUrl) {
+        _ref
+            .read(downloadManagerProvider)
+            ?.moveSource(old.id, old.baseUrl, found.baseUrl);
+        if (_ref.read(activeSourceProvider).id == old.id) unawaited(syncNow());
+      }
       return;
     }
     final fresh = _identity(found,
@@ -249,6 +305,7 @@ class ServerActions {
     _ref.read(sourceListProvider.notifier).remove(id);
     final prefs = _ref.read(sharedPrefsProvider);
     await prefs.remove(seriesLocksKey(id));
+    await prefs.remove(lcsIdKey(id));
     await prefs.remove(privatePlacesKey(id));
     try {
       await _ref.read(downloadManagerProvider)?.deleteSource(id);

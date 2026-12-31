@@ -18,6 +18,7 @@ import '../widgets/connect_device.dart';
 import '../widgets/series_grid_tile.dart';
 import '../widgets/lcs_mark.dart';
 import '../widgets/match_key_form.dart' show comicVineKeyUrl;
+import 'mac_server_screen.dart';
 
 enum MacFirstRunStep { folders, scan, ipad, metadata }
 
@@ -275,6 +276,18 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
     }
   }
 
+  /// What keeps the server from starting; empty while it's up or on its way.
+  List<ServerProblem> _whyNot(MacServerStatus? s) {
+    if (s == null || s.isUp) return const [];
+    final problems = serverProblems(s, 0);
+    if (problems.isNotEmpty || s.state != 'stopped') return problems;
+    // Stopped from the menu bar.
+    return [
+      ServerProblem(ServerProblemKind.other,
+          s.detail.isEmpty ? 'The server is stopped' : s.detail)
+    ];
+  }
+
   @override
   void dispose() {
     _emptyTimer?.cancel();
@@ -302,7 +315,10 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
   @override
   Widget build(BuildContext context) {
     final s = ref.watch(macServerProvider);
-    final line = s == null || !s.isUp
+    final problems = _whyNot(s);
+    final line = problems.isNotEmpty
+        ? '$appName can look for your comics once its server is running.'
+        : s == null || !s.isUp
         ? 'Starting the server…'
         : s.state == 'scanning' && s.total > 0
             // The server counts series folders, not issues.
@@ -314,7 +330,16 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        FirstRunHeading('Scanning your library', line),
+        FirstRunHeading(
+            problems.isNotEmpty
+                ? "The server isn't running"
+                : 'Scanning your library',
+            line),
+        for (final p in problems)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: ServerProblemRow(problem: p, tryAgain: true),
+          ),
         if (_empty && series.isEmpty)
           Text(noComicsLine,
               style: TextStyle(
@@ -342,7 +367,10 @@ class _ScanStepState extends ConsumerState<_ScanStep> {
         const SizedBox(height: 12),
         Row(children: [
           Expanded(
-            child: Text('The scan keeps going in the background.',
+            child: Text(
+                problems.isNotEmpty
+                    ? ''
+                    : 'The scan keeps going in the background.',
                 style: TextStyle(fontSize: 13, color: context.scheme.t3)),
           ),
           _continue(widget.accent, widget.onContinue),
