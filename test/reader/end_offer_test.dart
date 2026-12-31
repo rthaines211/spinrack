@@ -80,6 +80,9 @@ void main() {
     expect(find.text(zoomTrialLast), findsOneWidget);
     expect(await used(), isTrue);
 
+    // Past the wait after which the end page asks for a rating.
+    await t.pump(const Duration(seconds: 1));
+    await settleImages(t);
     await t.tap(find.byKey(const Key('endcard.close')));
     await settleImages(t);
     await t.pump(const Duration(seconds: 1));
