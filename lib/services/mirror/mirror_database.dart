@@ -401,31 +401,35 @@ class MirrorDatabase extends _$MirrorDatabase {
       }
 
       if (!resp.complete) return;
-      await (delete(seriesRows)..where((t) => t.id.isNotIn(resp.seriesIds)))
-          .go();
-      await (delete(issueRows)
-            ..where((t) => t.seriesId.isNotIn(resp.seriesIds)))
-          .go();
-      await (delete(progressRows)
-            ..where((t) =>
-                t.comicId.isNotIn(resp.progressIds) &
-                t.comicId.isNotIn(protectedComicIds.toList())))
-          .go();
+      await _keepOnly(seriesRows, seriesRows.id, resp.seriesIds);
+      await _keepOnly(issueRows, issueRows.seriesId, resp.seriesIds);
+      await _keepOnly(progressRows, progressRows.comicId,
+          [...resp.progressIds, ...protectedComicIds]);
 
       // Komga has no queues or arcs: its empty id lists mean "none of
       // mine", not "delete yours".
       if (!resp.serverHasQueues) return;
       final keepQueueIds = [...resp.queueIds, ...protectedQueueIds];
-      await (delete(queueRows)..where((t) => t.id.isNotIn(keepQueueIds))).go();
-      await (delete(queueItemRows)
-            ..where((t) => t.queueId.isNotIn(keepQueueIds)))
-          .go();
+      await _keepOnly(queueRows, queueRows.id, keepQueueIds);
+      await _keepOnly(queueItemRows, queueItemRows.queueId, keepQueueIds);
 
-      await (delete(arcRows)..where((t) => t.id.isNotIn(resp.arcIds))).go();
-      await (delete(arcItemRows)..where((t) => t.arcId.isNotIn(resp.arcIds)))
-          .go();
+      await _keepOnly(arcRows, arcRows.id, resp.arcIds);
+      await _keepOnly(arcItemRows, arcItemRows.arcId, resp.arcIds);
     });
   }
+
+  /// Deletes the rows of [table] whose [column] isn't one of [ids]. The ids go
+  /// as one JSON value: `isNotIn` binds each on its own, and SQLite takes at
+  /// most 32,766, so a bigger library failed every sync and stayed empty.
+  Future<void> _keepOnly(TableInfo<Table, Object?> table,
+          GeneratedColumn<String> column, List<String> ids) =>
+      customUpdate(
+        'DELETE FROM ${table.actualTableName} WHERE ${column.name} '
+        'NOT IN (SELECT value FROM json_each(?))',
+        variables: [Variable.withString(jsonEncode(ids))],
+        updates: {table},
+        updateKind: UpdateKind.delete,
+      );
 
   /// The mirrored issues of [seriesIds].
   Future<Set<String>> comicIdsIn(Set<String> seriesIds) async {
