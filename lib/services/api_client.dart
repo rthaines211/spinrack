@@ -930,6 +930,34 @@ class ApiClient {
           },
           const Duration(seconds: 90));
 
+  /// Takes the match's own name for a series ('yes'), or doesn't ('no'), or
+  /// brings the old one back ('undo').
+  Future<void> answerMatchName(String seriesId, String answer) => requestJson(
+      'POST', '/series/${Uri.encodeComponent(seriesId)}/match-name',
+      body: {'answer': answer});
+
+  /// The issues a comic can be: of the series [volume], of the one at the
+  /// ComicVine [address], else of its series' match.
+  Future<IssueChoices> fetchIssueChoices(String comicId,
+          {String? volume, String? address}) async =>
+      IssueChoices.fromJson(await requestJson(
+          'GET',
+          '/comics/${Uri.encodeComponent(comicId)}/match'
+              '${address != null ? '?address=${Uri.encodeQueryComponent(address)}' : volume != null ? '?volume=$volume' : ''}',
+          timeout: const Duration(seconds: 90)) as Map<String, dynamic>);
+
+  /// Says which issue a comic is; 0 for none.
+  Future<void> pickIssue(String comicId,
+          {required int volumeId, required int issueId}) =>
+      requestJson('PUT', '/comics/${Uri.encodeComponent(comicId)}/match',
+          body: {'volume_id': volumeId, 'issue_id': issueId},
+          timeout: const Duration(seconds: 90));
+
+  /// Back to the issue that LCS finds for it.
+  Future<void> unpickIssue(String comicId) => requestJson(
+      'DELETE', '/comics/${Uri.encodeComponent(comicId)}/match',
+      timeout: const Duration(seconds: 90));
+
   Future<void> confirmReview(String seriesId) =>
       _postNoContent('/review/${Uri.encodeComponent(seriesId)}/confirm');
 

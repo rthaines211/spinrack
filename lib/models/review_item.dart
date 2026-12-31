@@ -116,6 +116,13 @@ class VolumeHit {
   /// [name] is.
   final String alsoNamed;
 
+  /// The first lines of what it's about; empty when no one wrote any.
+  final String description;
+
+  /// It has [fits] of the [of] numbered issues the library has. [of] is 0 when
+  /// its issues aren't known yet.
+  final int fits, of;
+
   const VolumeHit({
     required this.source,
     required this.volumeId,
@@ -127,6 +134,9 @@ class VolumeHit {
     this.likely = false,
     this.url = '',
     this.alsoNamed = '',
+    this.description = '',
+    this.fits = 0,
+    this.of = 0,
   });
 
   factory VolumeHit.fromJson(Map<String, dynamic> j) => VolumeHit(
@@ -140,7 +150,19 @@ class VolumeHit {
         likely: j['likely'] == true,
         url: j['url'] as String? ?? '',
         alsoNamed: j['also_named'] as String? ?? '',
+        description: j['description'] as String? ?? '',
+        fits: (j['fits'] as num?)?.toInt() ?? 0,
+        of: (j['of'] as num?)?.toInt() ?? 0,
       );
+
+  /// "fits 18 of your 20"; empty when it isn't known.
+  String get fitLine => of == 0
+      ? ''
+      : of == 1
+          ? (fits == 1 ? 'has the one you have' : "doesn't have yours")
+          : fits == of
+              ? 'fits all $of of yours'
+              : 'fits ${fits == 0 ? 'none' : fits} of your $of';
 
   /// The same published series; ids alone overlap between databases.
   bool isSame(VolumeHit? other) =>
@@ -192,8 +214,23 @@ class DetailSources {
   /// A match has other details to go back to; else the comic files do.
   bool get isMatched => url.isNotEmpty;
 
+  /// The other series with this same match, by id: two folders of one series.
+  final List<({String id, String name})> sameAs;
+
+  /// The match's own name, to offer once; empty when there's nothing to offer.
+  final String offeredName;
+
+  /// A comic's exact issue can be picked by hand.
+  final bool canPick;
+
   DetailSources.fromJson(Map<String, dynamic> j)
       : url = j['url'] as String? ?? '',
+        sameAs = [
+          for (final s in j['same_as'] as List? ?? const [])
+            (id: s['id'] as String, name: s['name'] as String),
+        ],
+        offeredName = j['name'] as String? ?? '',
+        canPick = j['can_pick'] == true,
         missing = [
           for (final n in j['missing'] as List? ?? const []) (n as num).toInt(),
         ],
@@ -275,4 +312,57 @@ class SeriesMatch {
             ? null
             : VolumeHit.fromJson(j['match'] as Map<String, dynamic>),
       );
+}
+
+/// One of the issues of a published series.
+class VolumeIssue {
+  final int id;
+  final String number, title, coverDate;
+
+  VolumeIssue.fromJson(Map<String, dynamic> j)
+      : id = (j['id'] as num).toInt(),
+        number = j['number'] as String? ?? '',
+        title = j['title'] as String? ?? '',
+        coverDate = j['cover_date'] as String? ?? '';
+
+  /// "#4, Part 4".
+  String get label => [if (number.isNotEmpty) '#$number', title]
+      .where((s) => s.isNotEmpty)
+      .join(', ');
+
+  /// "2012-07", for the end of a row.
+  String get month =>
+      coverDate.length >= 7 ? coverDate.substring(0, 7) : coverDate;
+}
+
+/// What one comic can be: the issues of its series' match, or of another.
+class IssueChoices {
+  /// The issue it is now; 0 for none.
+  final int issueId;
+
+  /// What someone picked, with 0 for "none of them"; null when no one did.
+  final ({int volume, int issue})? picked;
+  final VolumeHit? volume;
+  final List<VolumeIssue> issues;
+
+  /// The issue whose address was asked for; else 0.
+  final int suggest;
+
+  IssueChoices.fromJson(Map<String, dynamic> j)
+      : issueId = (j['issue_id'] as num?)?.toInt() ?? 0,
+        picked = switch (j['picked']) {
+          final Map<String, dynamic> p => (
+              volume: (p['volume_id'] as num?)?.toInt() ?? 0,
+              issue: (p['issue_id'] as num?)?.toInt() ?? 0
+            ),
+          _ => null,
+        },
+        volume = j['volume'] == null
+            ? null
+            : VolumeHit.fromJson(j['volume'] as Map<String, dynamic>),
+        issues = [
+          for (final i in j['issues'] as List? ?? const [])
+            VolumeIssue.fromJson(i as Map<String, dynamic>),
+        ],
+        suggest = (j['suggest'] as num?)?.toInt() ?? 0;
 }
