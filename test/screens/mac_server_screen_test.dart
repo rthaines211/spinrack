@@ -18,11 +18,13 @@ import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/screens/mac_server_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/services/mirror/mirror_database.dart' show NewIssue;
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/get_spinrack.dart';
 import 'package:comic_reader_app/services/connection_check.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:comic_reader_app/widgets/page_check.dart';
 import 'package:comic_reader_app/widgets/scan_report.dart';
 import 'package:comic_reader_app/widgets/server_problem.dart';
 import 'package:flutter/material.dart';
@@ -173,6 +175,19 @@ class _Api extends ApiClient {
         saysWhy: saysWhy);
   }
 
+  PageCheck? check;
+  @override
+  Future<PageCheck> pageCheck([String method = 'GET']) async {
+    if (method != 'GET') calls.add('check $method');
+    if (fail || check == null) throw ApiException(404, 'no');
+    if (method == 'POST') {
+      check = const PageCheck(state: 'running', checked: 0, total: 40);
+    } else if (method == 'DELETE') {
+      check = const PageCheck(state: 'stopped', checked: 12, total: 40);
+    }
+    return check!;
+  }
+
   @override
   Future<NotListed> whyNotListed(String path) async {
     calls.add('why $path');
@@ -215,6 +230,7 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
     {int review = 0,
     bool hasKey = false,
     List<Series> library = const [],
+    Map<String, List<NewIssue>> newIssues = const {},
     _Api? api,
     http.Client? connection,
     Map<String, Object> saved = const {macFirstRunDonePref: true},
@@ -233,6 +249,7 @@ Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
       macServerProvider.overrideWith(() => _FixedStatus(s)),
       reviewCountProvider.overrideWithValue(review),
       allSeriesProvider.overrideWithValue(library),
+      newIssuesProvider.overrideWith((ref) => Stream.value(newIssues)),
       apiClientProvider.overrideWithValue(api ?? _Api()),
       coversDirProvider.overrideWithValue(null),
       connectionHttpProvider.overrideWithValue(
@@ -606,6 +623,75 @@ void main() {
       await t.tap(find.text('Show in Finder').first);
       expect(mac.calls, contains('reveal /Users/me/Comics/1'));
       expect(t.takeException(), isNull);
+    });
+  });
+
+  group('checking every page', () {
+    testWidgets('starts after a question, counts, stops and goes on', (t) async {
+      final api = _Api()..check = const PageCheck();
+      await _pump(t, _status(), api: api);
+      await t.pump();
+      await t.tap(find.text('Check Every Page…'));
+      await t.pumpAndSettle();
+      expect(api.calls, isNot(contains('check POST')));
+      await t.tap(find.text('Check'));
+      await t.pump(const Duration(milliseconds: 500));
+      expect(api.calls, contains('check POST'));
+      expect(find.text('Checking every page: 0 of 40 comics.'), findsOneWidget);
+      expect(find.text('Check Every Page…'), findsNothing);
+
+      api.check = const PageCheck(
+          state: 'waiting', waitingFor: 'reading', checked: 12, total: 40);
+      await t.pump(PageCheckNotifier.every);
+      await t.pump();
+      expect(find.text('The page check goes on when nobody is reading: 12 of 40 comics.'),
+          findsOneWidget);
+      await t.tap(find.text('Stop Checking'));
+      await t.pump();
+      await t.pump();
+      expect(find.text('The page check stopped at 12 of 40 comics.'), findsOneWidget);
+      await t.tap(find.text('Continue the Page Check'));
+      await t.pump();
+      await t.pump();
+      expect(find.text('Checking every page: 0 of 40 comics.'), findsOneWidget);
+
+      // What it found shows as soon as it is done.
+      api
+        ..check = PageCheck(
+            state: 'done',
+            checked: 39,
+            total: 40,
+            skipped: 1,
+            finishedAt: DateTime(2026, 12, 31, 12))
+        ..unreadable = const [
+          UnreadableComic(path: '/c/Saga 2.cbz', text: 'Pages 4 and 5 of 6 are damaged.')
+        ]
+        ..unreadableCount = 1;
+      await t.pump(PageCheckNotifier.every);
+      await t.pump();
+      await t.pump();
+      expect(find.text('Every page was checked on December 31. '
+          "1 comic wasn't: it is new, or couldn't be read then."), findsOneWidget);
+      await t.tap(find.text("1 comic can't be read in full"));
+      await t.pumpAndSettle();
+      expect(find.text('Pages 4 and 5 of 6 are damaged.'), findsOneWidget);
+    });
+
+    testWidgets('an older LCS shows nothing of it', (t) async {
+      await _pump(t, _status(), api: _Api());
+      await t.pump();
+      expect(find.textContaining('Page…'), findsNothing);
+    });
+
+    testWidgets('says when it could not be started', (t) async {
+      final api = _Api()..check = const PageCheck(state: 'stopped', total: 3);
+      await _pump(t, _status(), api: api);
+      await t.pump();
+      api.fail = true;
+      await t.tap(find.text('Continue the Page Check'));
+      await t.pump();
+      await t.pump();
+      expect(find.text("LCS didn't answer. Try again in a moment."), findsOneWidget);
     });
   });
 
@@ -1231,6 +1317,33 @@ void main() {
       await t.tap(fresh);
       expect(c.read(navigationProvider), NavDestination.library);
       expect(c.read(desktopSeriesProvider), 'New');
+    });
+
+    testWidgets('a series with new issues is first and says which', (t) async {
+      NewIssue issue(String name, String at) =>
+          (at: DateTime.parse(at), name: name);
+      await _pump(t, _status(), library: [
+        _series('Whole', added: '2026-12-20T00:00:00Z'),
+        _series('One', added: '1970-01-01T00:00:00Z'),
+        _series('More', added: '2020-01-01T00:00:00Z'),
+      ], newIssues: {
+        'Whole': [issue('#1', '2026-12-20T00:00:00Z')],
+        'One': [issue('#12', '2026-12-30T00:00:00Z')],
+        'More': [
+          issue('#1', '2026-11-01T00:00:00Z'),
+          issue('#2', '2026-12-24T00:00:00Z'),
+          issue('#3', '2026-12-25T00:00:00Z'),
+        ],
+      });
+      double x(String id) => t.getTopLeft(find.byKey(ValueKey('just-in-$id'))).dx;
+      expect(x('One'), lessThan(x('More')));
+      expect(x('More'), lessThan(x('Whole')));
+      expect(find.text('#12'), findsOneWidget);
+      expect(find.text('2 new'), findsOneWidget);
+      expect(find.text('#1'), findsNothing);
+      expect(find.bySemanticsLabel('One, new: #12'), findsOneWidget);
+      expect(find.bySemanticsLabel('Whole'), findsOneWidget);
+      expect(t.takeException(), isNull);
     });
 
     testWidgets('an empty library has no shelf', (t) async {
