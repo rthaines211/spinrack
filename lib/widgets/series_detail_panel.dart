@@ -781,7 +781,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
       !canReadPrivately
           ? null
           : () {
-              if (requirePro(context, ref, reason: privateReadingIsPro)) {
+              if (requirePro(context, ref,
+                reason: privateReadingIsPro, feature: ProFeature.private)) {
                 _openIssue(detail, issue, private: true);
               }
             };
@@ -820,7 +821,8 @@ class _SeriesDetailPanelState extends ConsumerState<SeriesDetailPanel> {
     // Without Pro and no free downloads left, ask before the picker.
     if (!ref.read(proProvider) &&
         freeDownloadsLeft(ref.read(sharedPrefsProvider)) == 0) {
-      showProSheet(context, reason: freeDownloadsUsed);
+      showProSheet(context,
+          reason: freeDownloadsUsed, feature: ProFeature.downloads);
       return;
     }
     HapticFeedback.mediumImpact();

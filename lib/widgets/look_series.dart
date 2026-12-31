@@ -44,6 +44,7 @@ import 'look_parts.dart';
 import 'look_shelf.dart';
 import 'metadata_edit_sheet.dart';
 import 'missing_issue_slot.dart';
+import 'pro_sheet.dart' show ProTag;
 import 'rename_preview_sheet.dart';
 import 'riffle_entry.dart';
 import 'series_action_sheet.dart';
@@ -1630,6 +1631,7 @@ class LookIssueMenu extends ConsumerWidget {
             LookRow('Read privately',
                 icon: Icons.visibility_off_outlined,
                 subtitle: 'No history, no stats, not on Read',
+                trailing: const ProTag(),
                 onTap: () => then(open)),
           if (!read)
             LookRow('Mark as read',

@@ -141,6 +141,11 @@ bool isPageEntry(String entryName) {
 String importedComicId(String fileName) =>
     localId('c', p.basenameWithoutExtension(fileName));
 
+/// The bundled sample comic's file name, which its series, number and id come
+/// from: Pepper&Carrot, #1.
+const sampleComicFile = 'Pepper&Carrot 001.cbz';
+final sampleComicId = importedComicId(sampleComicFile);
+
 /// Whether a comic called [fileName] is in the local source already, so it
 /// needn't be fetched to find that out.
 bool isImported(String docsDir, String sourceId, String fileName) =>
