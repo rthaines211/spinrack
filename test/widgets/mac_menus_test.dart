@@ -55,6 +55,7 @@ MacMenuActions _actions({Set<NavDestination> hidden = const {}}) =>
       report: () => _opened.add('report'),
       getSpinRack: () => _opened.add('spinrack'),
       go: _went.add,
+      view: _opened.add,
       hidden: hidden,
     );
 

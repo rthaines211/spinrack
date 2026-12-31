@@ -169,6 +169,7 @@ const macShortcutGroups = [
       ('⌘F', 'Search your series'),
       ('⌘[  ⌘]', 'Back and forward'),
       ('⌥⌘1  ⌥⌘3', 'Server and Series'),
+      ('⌥⌘4  ⌥⌘5  ⌥⌘6', 'In Progress, Unread and Read'),
       ('⌃⌘S', 'Show or hide the sidebar'),
       ('⇧⌘O', 'Add a folder'),
       ('⌘,', 'Settings'),
@@ -180,9 +181,12 @@ const macShortcutGroups = [
     [
       ('Tab', 'Go to the next cover, row or button'),
       ('← → ↑ ↓', 'Move between covers'),
+      ('A–Z', 'Type a name to go to that series'),
+      ('⌘-click', 'Select several series'),
+      ('⇧-click', 'Select all up to that one'),
       ('Return', 'Open'),
       ('⌃Return', 'Open the menu, as a right-click does'),
-      ('Esc', 'Leave a series'),
+      ('Esc', 'Leave a series, or deselect'),
     ]
   ),
   (

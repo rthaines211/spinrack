@@ -19,6 +19,7 @@ import 'annual_sheets.dart';
 import 'issue_list_view.dart' show WritebackBadge;
 import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
+import 'series_menu.dart';
 import 'shop_parts.dart';
 
 enum IssueSort { number, title, file, date, pages, status }
@@ -27,14 +28,43 @@ typedef IssueMarker = Future<void> Function(
     BuildContext context, List<SeriesIssue> issues,
     {required bool read});
 
-/// Natural issue-number order: 1 < 1.5 < 2 < 10; non-numeric numbers after
-/// numeric ones (by text); missing numbers are handled by the caller.
+/// The order of issue numbers: ½ < 1 < 1.5 < 2 < 2A < 10 < 10A; ones that don't
+/// start with a number after those (by text); missing numbers are handled by the
+/// caller.
 int compareIssueNumbers(String a, String b) {
-  final x = double.tryParse(a), y = double.tryParse(b);
-  if (x != null && y != null) return x.compareTo(y);
-  if (x != null) return -1;
-  if (y != null) return 1;
-  return a.toLowerCase().compareTo(b.toLowerCase());
+  final x = _issueNumber(a), y = _issueNumber(b);
+  if (x == null || y == null) {
+    if (x != null) return -1;
+    if (y != null) return 1;
+    return a.toLowerCase().compareTo(b.toLowerCase());
+  }
+  final c = x.$1.compareTo(y.$1);
+  return c != 0 ? c : x.$2.compareTo(y.$2);
+}
+
+const _fractions = {'½': 0.5, '¼': 0.25, '¾': 0.75, '⅓': 1 / 3, '⅔': 2 / 3};
+
+/// 1/2 is one half; 5/6 is a comic with both numbers.
+final _half = RegExp(r'^1/([234])(?!\d)');
+final _digits = RegExp(r'^-?(\d+(\.\d+)?|\.\d+)');
+
+/// The number [text] starts with, and what follows it; null when it starts with
+/// none.
+(double, String)? _issueNumber(String text) {
+  var rest = text.trim().toLowerCase();
+  double? value;
+  if (_half.firstMatch(rest) case final m?) {
+    value = 1 / int.parse(m[1]!);
+    rest = rest.substring(m.end);
+  } else if (_digits.firstMatch(rest) case final m?) {
+    value = double.parse(m[0]!);
+    rest = rest.substring(m.end);
+  }
+  if (rest.isNotEmpty && _fractions[rest[0]] != null) {
+    value = (value ?? 0) + _fractions[rest[0]]!;
+    rest = rest.substring(1);
+  }
+  return value == null ? null : (value, rest.trim());
 }
 
 /// [issues] sorted by [sort]; issues missing the sorted value go last either way.
@@ -118,7 +148,9 @@ Future<void> showIssuesMenu(
     SeriesDetail? detail,
     VoidCallback? onOpen,
     IssueMarker mark = markIssues}) async {
-  final queues = ref.read(queuesProvider).value ?? const [];
+  final queues = await queuesNow(
+      ProviderScope.containerOf(context, listen: false));
+  if (!context.mounted) return;
   final local =
       ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:') &&
           // Its file is in the annuals' own folder, not this series'.
@@ -132,7 +164,7 @@ Future<void> showIssuesMenu(
     const ShopMenuItem('read', 'Mark as Read'),
     const ShopMenuItem('unread', 'Mark as Unread'),
     // Queues hold series, not issues.
-    if (queues.isNotEmpty) const ShopMenuItem('queue', 'Add Series to Queue ▸'),
+    if (queues.isNotEmpty) const ShopMenuItem('queue', 'Queues of This Series', submenu: true),
     if (local && folderPath.isNotEmpty)
       const ShopMenuItem('finder', 'Show in Finder'),
     // One at a time: comics don't share a title or a number.
@@ -149,11 +181,7 @@ Future<void> showIssuesMenu(
     case 'read' || 'unread':
       await mark(context, issues, read: choice == 'read');
     case 'queue':
-      final q = await showShopMenu<int>(context, at,
-          [for (final (k, q) in queues.indexed) ShopMenuItem(k, q.name)]);
-      if (q != null && context.mounted) {
-        await ref.read(queueActionsProvider).addSeries(queues[q], seriesId);
-      }
+      await showQueuesMenu(context, at, seriesId, detail?.name ?? 'the series');
     case 'finder':
       await ref
           .read(macServerClientProvider)

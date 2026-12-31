@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/layout_breakpoint.dart';
+import '../models/series.dart';
+import '../providers/series_selection.dart';
+
 import '../app.dart' show navigatorKey;
 import '../config/flavor.dart';
 import '../providers/connectivity_provider.dart';
@@ -23,6 +27,9 @@ class MacMenuActions {
   final VoidCallback addFolder, closeWindow, toggleSidebar;
   final VoidCallback help, shortcuts, report, getSpinRack;
   final void Function(NavDestination) go;
+
+  /// Opens a view of Series: what it lists is the reading status.
+  final void Function(String status) view;
 
   /// Null dims them: collections and smart lists live on the server.
   final VoidCallback? newCollection, newSmartList;
@@ -48,6 +55,7 @@ class MacMenuActions {
     required this.report,
     required this.getSpinRack,
     required this.go,
+    required this.view,
     this.newCollection,
     this.newSmartList,
     this.back,
@@ -61,6 +69,13 @@ const _goItems = [
   (dest: NavDestination.server, label: 'Server', key: LogicalKeyboardKey.digit1),
   (dest: NavDestination.review, label: 'Inbox', key: LogicalKeyboardKey.digit2),
   (dest: NavDestination.library, label: 'Series', key: LogicalKeyboardKey.digit3),
+];
+
+/// The views of Series.
+const _goViews = [
+  (status: 'in_progress', label: 'In Progress', key: LogicalKeyboardKey.digit4),
+  (status: 'unread', label: 'Unread', key: LogicalKeyboardKey.digit5),
+  (status: 'completed', label: 'Read', key: LogicalKeyboardKey.digit6),
 ];
 
 /// The Mac menu bar: LCS (the app menu), File, Edit, View, Go, Window,
@@ -170,6 +185,14 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
             shortcut: SingleActivator(g.key, meta: true, alt: true),
             onSelected: () => a.go(g.dest),
           ),
+      PlatformMenuItemGroup(members: [
+        for (final v in _goViews)
+          PlatformMenuItem(
+            label: v.label,
+            shortcut: SingleActivator(v.key, meta: true, alt: true),
+            onSelected: () => a.view(v.status),
+          ),
+      ]),
     ]),
     PlatformMenu(label: 'Window', menus: [
       ...provided([
@@ -197,6 +220,13 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
 // Only from the root screens: switching the stack under a pushed route
 // (the reader, Settings) would steal that route's keyboard focus.
 bool _atRoot() => navigatorKey.currentState?.canPop() != true;
+
+/// Whether the shelves of Series are in front.
+bool _onShelves(BuildContext context, WidgetRef ref) =>
+    _atRoot() &&
+    LayoutBreakpoint.isDesktop(context) &&
+    ref.read(navigationProvider) == NavDestination.library &&
+    ref.read(desktopSeriesProvider) == null;
 
 /// Runs [open] on whatever is in front.
 void _inFront(void Function(BuildContext) open) {
@@ -249,6 +279,9 @@ MacMenuActions macMenuActions(WidgetRef ref) {
           ref.read(navigationProvider.notifier).go(d);
         }
       },
+      view: (status) {
+        if (_atRoot()) showSeries(ref, status: status);
+      },
       hidden: ref.watch(hiddenDestinationsProvider),
     );
 }
@@ -280,7 +313,37 @@ class MacMenus extends ConsumerWidget {
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyF, meta: true): find,
       },
-      child: Focus(autofocus: true, child: child),
+      child: Actions(
+        // Here, not on the shelves: right after a click in the sidebar nothing
+        // on the page has focus. A text field and a list of files have their
+        // own.
+        actions: {
+          SelectAllTextIntent: CallbackAction<SelectAllTextIntent>(
+              onInvoke: (_) {
+            if (_onShelves(context, ref)) {
+              ref.read(seriesSelectionProvider.notifier).all([
+                for (final s in ref.read(shelfSeriesProvider) ?? const <Series>[])
+                  s.id,
+              ]);
+            }
+            return null;
+          }),
+        },
+        child: Focus(
+          autofocus: true,
+          onKeyEvent: (_, event) {
+            if (event is! KeyDownEvent ||
+                event.logicalKey != LogicalKeyboardKey.escape ||
+                !_onShelves(context, ref) ||
+                ref.read(seriesSelectionProvider).isEmpty) {
+              return KeyEventResult.ignored;
+            }
+            ref.read(seriesSelectionProvider.notifier).clear();
+            return KeyEventResult.handled;
+          },
+          child: child,
+        ),
+      ),
     );
     return useMenuBar
         ? PlatformMenuBar(menus: macMenus(actions), child: shortcuts)

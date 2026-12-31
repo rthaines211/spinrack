@@ -16,15 +16,13 @@ import '../providers/mac_offline.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
-import '../providers/queue_provider.dart';
+import '../providers/series_selection.dart';
 import '../providers/smart_filter_provider.dart';
+import '../models/smart_filter.dart';
 import '../providers/source_provider.dart';
 import 'facet_picker_sheet.dart';
-import 'mac_actions.dart';
-import 'mac_details_editor.dart';
-import 'mark_with_undo.dart';
-import 'match_picker.dart';
-import 'scan_report.dart';
+import 'desktop_sidebar.dart';
+import 'series_menu.dart';
 import 'shelf_grid.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -46,20 +44,47 @@ class SeriesToolbar extends ConsumerWidget {
     final filter = ref.watch(libraryFilterProvider);
     final filters = ref.read(libraryFilterProvider.notifier);
     final active = filter.activeFilterCount;
+    final picked = ref.watch(pickedSeriesProvider);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 14),
       child: Row(children: [
         // One Expanded: a Flexible beside it would push the buttons mid-row.
         Expanded(
           child: Row(children: [
-            Flexible(child: ShopHeading(seriesViewTitle(ref), size: 22)),
+            Flexible(
+              child: Semantics(
+                liveRegion: picked.isNotEmpty,
+                child: ShopHeading(
+                    picked.isEmpty
+                        ? seriesViewTitle(ref)
+                        : '${picked.length} selected',
+                    size: 22),
+              ),
+            ),
             const SizedBox(width: 10),
-            if (count case final n?)
+            if (count case final n? when picked.isEmpty)
               Text('$n', style: TextStyle(fontSize: 13, color: c.t2)),
             const SizedBox(width: 10),
             const SyncIndicator(),
           ]),
         ),
+        if (picked.isNotEmpty) ...[
+          Builder(
+            builder: (context) => ShopButton('Actions…', primary: true,
+                onPressed: () {
+              final box = context.findRenderObject()! as RenderBox;
+              showSelectionMenu(
+                  context,
+                  box.localToGlobal(
+                      box.size.bottomLeft(const Offset(0, 4))),
+                  picked,
+                  onDeselect: ref.read(seriesSelectionProvider.notifier).clear);
+            }),
+          ),
+          const SizedBox(width: 10),
+          ShopButton('Deselect',
+              onPressed: ref.read(seriesSelectionProvider.notifier).clear),
+        ] else ...[
         ShopButton(
           active == 0 ? 'Filter…' : 'Filter ($active)…',
           onPressed: () => showShopPanel<void>(context,
@@ -85,6 +110,7 @@ class SeriesToolbar extends ConsumerWidget {
             filters.setOrder(SortPickerSheet.defaultOrderFor(v));
           },
         ),
+        ],
         const SizedBox(width: 10),
         SizedBox(width: 190, child: _Search(controller: search)),
       ]),
@@ -117,21 +143,27 @@ String seriesViewTitle(WidgetRef ref) {
   return switch (ref.watch(libraryFilterProvider.select((f) => f.status))) {
     'in_progress' => 'In Progress',
     'unread' => 'Unread',
+    'completed' => 'Read',
     _ => 'Series',
   };
 }
 
-/// "Publisher: DC" and the like for each filter in [f], and what drops it.
-List<(String, VoidCallback)> _filterLabels(
-    LibraryFilter f, LibraryFilterNotifier filters) {
+/// "1990–1999", "from 1990"; null without years.
+String? _yearsLabel(LibraryFilter f) {
   final (from, to) = (f.yearMin, f.yearMax);
-  final years = from == to
+  return from == to
       ? from?.toString()
       : from == null
           ? 'to $to'
           : to == null
               ? 'from $from'
               : '$from–$to';
+}
+
+/// "Publisher: DC" and the like for each filter in [f], and what drops it.
+List<(String, VoidCallback)> _filterLabels(
+    LibraryFilter f, LibraryFilterNotifier filters) {
+  final years = _yearsLabel(f);
   return [
     for (final (what, value, drop) in [
       ('Publisher', f.publisher, () => filters.setPublisher(null)),
@@ -142,6 +174,62 @@ List<(String, VoidCallback)> _filterLabels(
     ])
       if (value != null) ('$what: $value', drop),
   ];
+}
+
+/// The smart list that would show what [f] does, together with the view it is
+/// in; null when there is none: a collection isn't a rule, and the server keeps
+/// the lists.
+SmartFilter? _smartListOf(WidgetRef ref, LibraryFilter f) {
+  if (!ref.watch(libraryFeaturesProvider) ||
+      !ref.watch(connectivityProvider) ||
+      ref.watch(activeCollectionProvider) != null) {
+    return null;
+  }
+  final smart = ref.watch(librarySmartFilterProvider);
+  final base = !smart.startsWith('smart:')
+      ? null
+      : ref
+          .watch(smartFilterListProvider)
+          .value
+          ?.where((l) => smart == 'smart:${l.id}')
+          .firstOrNull;
+  if (base == null && smart.startsWith('smart:')) return null;
+  final (from, to) = (f.yearMin, f.yearMax);
+  FilterCondition rule(String field, String op, Object value) =>
+      FilterCondition(field: field, op: op, value: '$value');
+  final status = base == null && f.status != 'all';
+  final now = DateTime.now();
+  return SmartFilter(
+    id: 0,
+    name: [
+      if (base != null) base.name,
+      if (status) seriesViewTitle(ref),
+      ?f.publisher,
+      ?f.writer,
+      ?f.penciller,
+      ?f.genre,
+      ?_yearsLabel(f),
+    ].join(', '),
+    icon: 'filter_list',
+    color: '#64B5F6',
+    conditions: [
+      ...?base?.conditions,
+      if (status) rule('status', 'eq', f.status),
+      if (f.publisher case final v?) rule('publisher', 'eq', v),
+      if (f.writer case final v?) rule('writer', 'eq', v),
+      if (f.penciller case final v?) rule('penciller', 'eq', v),
+      if (f.genre case final v?) rule('genre', 'eq', v),
+      if (from != null && from == to)
+        rule('year', 'eq', from)
+      else ...[
+        if (from != null) rule('year', 'gte', from),
+        if (to != null) rule('year', 'lte', to),
+      ],
+    ],
+    position: 0,
+    createdAt: now,
+    updatedAt: now,
+  );
 }
 
 /// What Series is filtered by, each with a way to drop it; nothing without
@@ -160,6 +248,16 @@ class SeriesFilterChips extends ConsumerWidget {
       child: Wrap(spacing: 8, runSpacing: 8, children: [
         for (final (label, drop) in _filterLabels(f, filters))
           _FilterChip(label: label, onRemove: drop),
+        if (_smartListOf(ref, f) case final draft?)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
+            child: ShopLink('Save as Smart List…', onTap: () async {
+              final made = await editSmartList(context, null, draft);
+              if (made != null && context.mounted) {
+                showSeries(ref, smartList: made);
+              }
+            }),
+          ),
       ]),
     );
   }
@@ -222,16 +320,20 @@ class SeriesEmpty extends ConsumerWidget {
     } else if (!whole) {
       title = collection || smart
           ? '“$view” is empty'
-          : filter.status == 'in_progress'
-              ? 'Nothing in progress'
-              : 'Nothing unread';
+          : switch (filter.status) {
+              'in_progress' => 'Nothing in progress',
+              'completed' => 'Nothing read yet',
+              _ => 'Nothing unread',
+            };
       body = smart
           ? 'No series fit its rules. To change them, right-click the list.'
           : collection
           ? 'To add a series, right-click its cover.'
-          : filter.status == 'in_progress'
-              ? 'Series you have started show here.'
-              : 'You have started or read every series.';
+          : switch (filter.status) {
+              'in_progress' => 'Series you have started show here.',
+              'completed' => 'Series you have finished show here.',
+              _ => 'You have started or read every series.',
+            };
       action = ('Show All Series', () => showSeries(ref));
     } else {
       title = 'No comics yet';
@@ -392,16 +494,20 @@ class SeriesShelves extends StatelessWidget {
 
   /// The focus node for a series' cover.
   final FocusNode Function(String seriesId)? focusNodeFor;
-  const SeriesShelves({super.key, required this.series, this.focusNodeFor});
+  final GlobalKey<ShelfGridState>? gridKey;
+  const SeriesShelves(
+      {super.key, required this.series, this.focusNodeFor, this.gridKey});
 
   @override
   Widget build(BuildContext context) => SliverPadding(
         padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
         sliver: ShelfGrid(
+          key: gridKey,
           itemCount: series.length,
           itemBuilder: (_, i) => SeriesOnShelf(
               key: ValueKey('series-${series[i].id}'),
               series: series[i],
+              selectable: true,
               focusNode: focusNodeFor?.call(series[i].id)),
         ),
       );
@@ -412,6 +518,9 @@ class SeriesOnShelf extends ConsumerWidget {
   final Series series;
   final bool labelled;
 
+  /// ⌘-click and ⇧-click pick it out, and so does its menu.
+  final bool selectable;
+
   /// What came into the series, on a sticker on its cover: "#12", "3 new".
   final String? news;
   final FocusNode? focusNode;
@@ -420,6 +529,7 @@ class SeriesOnShelf extends ConsumerWidget {
     required this.series,
     this.focusNode,
     this.labelled = true,
+    this.selectable = false,
     this.news,
   });
 
@@ -443,8 +553,24 @@ class SeriesOnShelf extends ConsumerWidget {
         : comic == null || comic.isEmpty
             ? seriesShelfLine(series)
             : comic;
+    final selected = selectable &&
+        ref.watch(seriesSelectionProvider.select((s) => s.contains(series.id)));
+    final selection = ref.read(seriesSelectionProvider.notifier);
+    void select({required bool range}) {
+      if (range) {
+        selection.extend(series.id, [
+          for (final s in ref.read(shelfSeriesProvider) ?? const <Series>[]) s.id,
+        ]);
+      } else {
+        selection.toggle(series.id);
+      }
+      focusNode?.requestFocus();
+    }
+
     return ShelfItem(
       focusNode: focusNode,
+      selected: selected,
+      onSelect: selectable ? select : null,
       title: labelled ? series.name : null,
       line: line,
       semanticLabel: labelled || offline
@@ -458,7 +584,11 @@ class SeriesOnShelf extends ConsumerWidget {
         if (!labelled) showSeries(ref);
         ref.read(desktopSeriesProvider.notifier).open(series.id);
       },
-      onMenu: (at) => showSeriesMenu(context, ref, at,
+      onMenu: (at) => selected
+          ? showSelectionMenu(context, at, ref.read(pickedSeriesProvider),
+              onDeselect: selection.clear)
+          : showSeriesMenu(context, ref, at,
+          onSelect: selectable ? () => select(range: false) : null,
           id: series.id,
           name: series.name,
           issueCount: series.issueCount,
@@ -516,86 +646,56 @@ class _Sticker extends ConsumerWidget {
   }
 }
 
-/// The menu for one series, at [at] (global): a right-click on its cover, or the
-/// … on its page.
-Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
-    {required String id,
-    required String name,
-    required int issueCount,
-    required String? enrichmentStatus,
-    required String folderPath,
-    required bool completed,
-    required bool unread}) async {
-  final collections = ref.read(collectionsProvider).value ?? const [];
-  final queues = ref.read(queuesProvider).value ?? const [];
-  final local =
-      ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
-  // Not `ref`: the shelf can scroll this item away under the open menu.
-  final container = ProviderScope.containerOf(context, listen: false);
-  final messenger = ScaffoldMessenger.maybeOf(context);
-  final db = ref.read(mirrorDbProvider);
-  final serverUp = container.read(libraryFeaturesProvider) &&
-      container.read(connectivityProvider);
+/// Series when what it should list can't be shown: why, and the way out.
+/// [list] is a smart list, which only the server can answer.
+class SeriesUnavailable extends ConsumerWidget {
+  final bool list;
+  final VoidCallback onRetry;
+  const SeriesUnavailable({super.key, required this.list, required this.onRetry});
 
-  Future<void> mark(bool read) async {
-    final detail = await db.watchSeriesDetail(id).first;
-    if (detail != null) {
-      await markWithUndo(container, messenger, detail.issues,
-          read: read, name: name);
-    }
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final state = ref.watch(macServerProvider.select((s) => s?.state));
+    final (String title, String body, (String, VoidCallback)? action) =
+        switch (state) {
+      _ when !list => (
+          "Couldn't open your library",
+          'Your comics are safe. Try again.',
+          ('Try Again', onRetry)
+        ),
+      'stopped' => (
+          'The server is off',
+          'Smart lists need it.',
+          ('Start Server', () => ref.read(macServerClientProvider).start())
+        ),
+      'offline' => (
+          'The server is waiting for your folder',
+          'This list opens when the drive is back.',
+          null
+        ),
+      'starting' => ('The server is starting…', 'This list opens then.', null),
+      _ => (
+          "Couldn't open this list",
+          "The server didn't answer.",
+          ('Try Again', onRetry)
+        ),
+    };
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ShopHeading(title, size: 20),
+          const SizedBox(height: 10),
+          Text(body,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13.5, height: 1.4, color: c.t2)),
+          if (action case (final label, final go)?) ...[
+            const SizedBox(height: 16),
+            ShopButton(label, primary: true, onPressed: go),
+          ],
+        ]),
+      ),
+    );
   }
-
-  /// "Add to X", or "Remove from X" when the series is [inIt].
-  ShopMenuItem<Future<void> Function()> membership(String name, bool inIt,
-          {required Future<void> Function() add,
-          required Future<void> Function() remove,
-          required bool divided}) =>
-      ShopMenuItem(inIt ? remove : add, inIt ? 'Remove from $name' : 'Add to $name',
-          divided: divided);
-
-  final inCollections = container.read(collectionsProvider.notifier);
-  final inQueues = container.read(queueActionsProvider);
-  final choice = await showShopMenu<Future<void> Function()>(context, at, [
-    if (!completed) ShopMenuItem(() => mark(true), 'Mark as Read'),
-    if (!unread) ShopMenuItem(() => mark(false), 'Mark as Unread'),
-    for (final (i, c) in collections.indexed)
-      membership(c.name, c.seriesIds.contains(id),
-          add: () => inCollections.addSeries(c.id, id),
-          remove: () => inCollections.removeSeries(c.id, id),
-          divided: i == 0),
-    if (serverUp)
-      ShopMenuItem(() async {
-        if (context.mounted) await newCollection(context, seriesId: id);
-      }, 'New Collection…', divided: collections.isEmpty),
-    for (final (i, q) in queues.indexed)
-      membership(q.name, q.seriesIds.contains(id),
-          add: () => inQueues.addSeries(q, id),
-          remove: () => inQueues.removeSeries(q, id),
-          divided: i == 0),
-    if (serverUp)
-      ShopMenuItem(() async {
-        if (!context.mounted) return;
-        await showMatchPanel(context,
-            seriesId: id, name: name, issueCount: issueCount);
-      }, matchLabel(enrichmentStatus), divided: true),
-    if (serverUp)
-      ShopMenuItem(() async {
-        final detail = await db.watchSeriesDetail(id).first;
-        if (detail != null && context.mounted) {
-          await showSeriesEditor(context, detail);
-        }
-      }, 'Edit Details…'),
-    if (serverUp && local)
-      ShopMenuItem(() async {
-        if (context.mounted) await rescanSeries(context, container, id, name);
-      }, 'Rescan'),
-    if (local && folderPath.isNotEmpty)
-      ShopMenuItem(
-          () => container
-              .read(macServerClientProvider)
-              .revealInFinder(folderPath),
-          'Show in Finder',
-          divided: !serverUp),
-  ]);
-  await choice?.call();
 }

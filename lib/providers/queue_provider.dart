@@ -27,6 +27,22 @@ final queuesProvider = StreamProvider<List<ReadingQueue>>((ref) {
         ]);
 });
 
+/// The queues now, for a menu: with nothing on screen listing them,
+/// [queuesProvider] has none yet when it's only read. Empty when they can't be
+/// read.
+Future<List<ReadingQueue>> queuesNow(ProviderContainer container) async {
+  final listing = container.listen(queuesProvider, (_, _) {});
+  try {
+    return await container
+        .read(queuesProvider.future)
+        .timeout(const Duration(milliseconds: 500));
+  } catch (_) {
+    return const [];
+  } finally {
+    listing.close();
+  }
+}
+
 final queueActionsProvider = Provider<QueueActions>((ref) {
   return QueueActions(
     db: ref.watch(mirrorDbProvider),
@@ -110,19 +126,29 @@ class QueueActions {
     unawaited(syncEngine?.sync().catchError((_) {}));
   }
 
-  Future<void> addSeries(ReadingQueue q, String seriesId) {
-    if (q.seriesIds.contains(seriesId)) return Future.value();
+  Future<void> addSeries(ReadingQueue q, String seriesId) =>
+      addAll(q, [seriesId]);
+
+  Future<void> addAll(ReadingQueue q, List<String> seriesIds) {
+    final more = [
+      for (final id in seriesIds)
+        if (!q.seriesIds.contains(id)) id,
+    ];
+    if (more.isEmpty) return Future.value();
     return _commit(
       q.copyWith(
-        seriesIds: [...q.seriesIds, seriesId],
+        seriesIds: [...q.seriesIds, ...more],
         updatedAt: DateTime.now(),
       ),
     );
   }
 
-  Future<void> removeSeries(ReadingQueue q, String seriesId) => _commit(
+  Future<void> removeSeries(ReadingQueue q, String seriesId) =>
+      removeAll(q, [seriesId]);
+
+  Future<void> removeAll(ReadingQueue q, List<String> seriesIds) => _commit(
     q.copyWith(
-      seriesIds: q.seriesIds.where((s) => s != seriesId).toList(),
+      seriesIds: q.seriesIds.where((s) => !seriesIds.contains(s)).toList(),
       updatedAt: DateTime.now(),
     ),
   );

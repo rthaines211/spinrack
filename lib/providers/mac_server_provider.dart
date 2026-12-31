@@ -37,6 +37,10 @@ ServerSource? followLocalServer(ServerSource own, MacServerStatus status) {
   return same ? null : next;
 }
 
+/// Whether this Mac's own server is there to be asked.
+final macServerUpProvider = Provider<bool>((ref) => ref.watch(macServerProvider
+    .select((s) => s?.state == 'running' || s?.state == 'scanning')));
+
 /// The one [MacServer] the app uses: a channel has a single handler, so a
 /// second instance would steal the Swift updates from this one. Everything
 /// (settings UI included) reads this, never `MacServer()`.

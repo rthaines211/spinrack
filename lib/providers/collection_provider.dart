@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/collection.dart';
+import '../services/api_client.dart';
 import 'providers.dart';
+import 'saved_lists.dart';
 
 final collectionsProvider =
     AsyncNotifierProvider<CollectionsNotifier, List<Collection>>(
@@ -13,21 +15,31 @@ class CollectionsNotifier extends AsyncNotifier<List<Collection>> {
     // Collections are a Gutter-server feature.
     if (!ref.watch(isCustomSourceProvider)) return const [];
     final client = ref.watch(apiClientProvider);
-    return client.fetchCollections();
+    return fetchOrSaved(ref,
+        key: savedCollectionsKey,
+        fetch: client.fetchCollections,
+        fromJson: Collection.fromJson,
+        toJson: (c) => c.toJson());
   }
 
-  /// With [seriesId] in it, if given.
-  Future<void> create({
+  /// With [seriesIds] in it. Returns its id.
+  Future<int> create({
     required String name,
     String icon = 'bookmark',
     String color = '#FFB74D',
-    String? seriesId,
+    List<String> seriesIds = const [],
   }) async {
     final client = ref.read(apiClientProvider);
     final id =
         await client.createCollection(name: name, icon: icon, color: color);
-    if (seriesId != null) await client.addSeriesToCollection(id, seriesId);
-    ref.invalidateSelf();
+    try {
+      for (final s in seriesIds) {
+        await client.addSeriesToCollection(id, s);
+      }
+    } finally {
+      ref.invalidateSelf();
+    }
+    return id;
   }
 
   Future<void> edit({
@@ -47,16 +59,31 @@ class CollectionsNotifier extends AsyncNotifier<List<Collection>> {
     ref.invalidateSelf();
   }
 
-  Future<void> addSeries(int collectionId, String seriesId) async {
-    final client = ref.read(apiClientProvider);
-    await client.addSeriesToCollection(collectionId, seriesId);
-    ref.invalidateSelf();
-  }
+  Future<void> addSeries(int collectionId, String seriesId) =>
+      addAll(collectionId, [seriesId]);
 
-  Future<void> removeSeries(int collectionId, String seriesId) async {
+  Future<void> removeSeries(int collectionId, String seriesId) =>
+      removeAll(collectionId, [seriesId]);
+
+  Future<void> addAll(int collectionId, List<String> seriesIds) => _each(
+      seriesIds,
+      (client, id) => client.addSeriesToCollection(collectionId, id));
+
+  Future<void> removeAll(int collectionId, List<String> seriesIds) => _each(
+      seriesIds,
+      (client, id) => client.removeSeriesFromCollection(collectionId, id));
+
+  Future<void> _each(List<String> seriesIds,
+      Future<void> Function(ApiClient client, String id) change) async {
     final client = ref.read(apiClientProvider);
-    await client.removeSeriesFromCollection(collectionId, seriesId);
-    ref.invalidateSelf();
+    try {
+      for (final id in seriesIds) {
+        await change(client, id);
+      }
+    } finally {
+      // Also when only some of them went.
+      ref.invalidateSelf();
+    }
   }
 }
 

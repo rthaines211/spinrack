@@ -170,10 +170,13 @@ class _DesktopSideState extends ConsumerState<DesktopSide>
   }
 }
 
-/// Opens the smart list editor, on [existing] or a new one.
-Future<void> editSmartList(BuildContext context, [SmartFilter? existing]) =>
-    showShopPanel<void>(context,
-        child: SmartFilterEditor(existing: existing, panel: true));
+/// Opens the smart list editor, on [existing] or a new one, which can start
+/// from a [draft]. Gives a new one's id.
+Future<int?> editSmartList(BuildContext context,
+        [SmartFilter? existing, SmartFilter? draft]) =>
+    showShopPanel<int>(context,
+        child: SmartFilterEditor(
+            existing: existing, draft: draft, panel: true));
 
 /// What the sidebar's foot and the rail's both hold. These are in the menu bar
 /// too, where a Mac expects them, but nothing in the window says so.
@@ -256,6 +259,8 @@ class DesktopSidebar extends ConsumerWidget {
     final c = ShopColors.watch(ref, context);
     final current = ref.watch(navigationProvider);
     final online = ref.watch(connectivityProvider);
+    // The lists are the ones last known while the server is off.
+    final listsLive = online && ref.watch(macServerUpProvider);
     final hidden = {
       ...ref.watch(hiddenDestinationsProvider),
       if (!online) ...onlineOnlyDestinations,
@@ -359,6 +364,8 @@ class DesktopSidebar extends ConsumerWidget {
               all.where((s) => s.isInProgress).length),
           view(Icons.circle_outlined, 'Unread', 'unread',
               all.where((s) => s.isUnread).length),
+          view(Icons.check_circle_outline_rounded, 'Read', 'completed',
+              all.where((s) => s.isCompleted).length),
           if (features) ...[
             _GroupHeader('Collections',
                 add: 'New Collection…',
@@ -369,7 +376,10 @@ class DesktopSidebar extends ConsumerWidget {
                 label: k.name,
                 selected: inSeries && smart == 'all' && collection == k.id,
                 onTap: () => tap(() => showSeries(ref, collection: k.id)),
-                onMenu: (at) => _collectionMenu(context, ref, k, at),
+                dimmed: !listsLive,
+                onMenu: listsLive
+                    ? (at) => _collectionMenu(context, ref, k, at)
+                    : null,
               ),
           ],
           if (features) ...[
@@ -382,7 +392,10 @@ class DesktopSidebar extends ConsumerWidget {
                 label: f.name,
                 selected: inSeries && smart == 'smart:${f.id}',
                 onTap: () => tap(() => showSeries(ref, smartList: f.id)),
-                onMenu: (at) => _smartListMenu(context, ref, f, at),
+                dimmed: !listsLive,
+                onMenu: listsLive
+                    ? (at) => _smartListMenu(context, ref, f, at)
+                    : null,
               ),
           ],
         ],
@@ -486,6 +499,9 @@ class _Row extends ConsumerWidget {
   final String label;
   final bool selected;
 
+  /// Faint: from before the server was off.
+  final bool dimmed;
+
   /// Shown at the end unless it's 0.
   final int count;
 
@@ -498,6 +514,7 @@ class _Row extends ConsumerWidget {
     this.dot,
     required this.label,
     required this.selected,
+    this.dimmed = false,
     this.count = 0,
     this.status,
     required this.onTap,
@@ -529,7 +546,9 @@ class _Row extends ConsumerWidget {
                 color: selected ? c.sideSelected : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Row(children: [
+              child: Opacity(
+                opacity: dimmed ? 0.5 : 1,
+                child: Row(children: [
                 SizedBox(
                   width: 17,
                   child: icon != null
@@ -555,7 +574,7 @@ class _Row extends ConsumerWidget {
                   Text('$count',
                       style: const TextStyle(
                           fontSize: 12, color: ShopColors.onSideDim)),
-              ]),
+              ])),
             ),
           ),
         ),

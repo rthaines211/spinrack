@@ -67,6 +67,37 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
     );
   }
 
+  /// [child] to press. In the Mac's panel Tab reaches it, Return and Space
+  /// press it, and VoiceOver hears [says] and that it is a button.
+  Widget _press(
+      {required String says,
+      required VoidCallback onTap,
+      required Widget child,
+      double radius = 0,
+      bool? selected}) {
+    if (!widget.panel) {
+      return GestureDetector(
+          onTap: onTap, behavior: HitTestBehavior.opaque, child: child);
+    }
+    return Semantics(
+      container: true,
+      button: true,
+      selected: selected,
+      label: says,
+      excludeSemantics: true,
+      onTap: onTap,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(radius),
+          focusColor: widget.accent.withValues(alpha: 0.25),
+          onTap: onTap,
+          child: child,
+        ),
+      ),
+    );
+  }
+
   Widget _body(BuildContext context, ScrollController? scrollController) {
     final filter = ref.watch(libraryFilterProvider);
     return Container(
@@ -98,7 +129,9 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
                           fontWeight: FontWeight.w600)),
                   const Spacer(),
                   if (filter.activeFilterCount > 0)
-                    GestureDetector(
+                    _press(
+                      says: 'Clear All',
+                      radius: 8,
                       onTap: () {
                         HapticFeedback.selectionClick();
                         ref.read(libraryFilterProvider.notifier).clearMetadataFilters();
@@ -193,7 +226,12 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
   }) {
     final isExpanded = _expanded[facetKey] ?? false;
 
-    final header = GestureDetector(
+    final header = _press(
+          says: [
+            label,
+            if (currentValue != null) '$currentValue selected',
+            isExpanded ? 'open' : 'closed',
+          ].join(', '),
           onTap: () {
             HapticFeedback.selectionClick();
             setState(() {
@@ -202,7 +240,6 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
               _expanded[facetKey] = !isExpanded;
             });
           },
-          behavior: HitTestBehavior.opaque,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
             child: Row(
@@ -298,9 +335,11 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
                 ),
                 if (query.isNotEmpty)
                   Semantics(
-                    button: true,
-                    label: 'Clear search',
-                    child: GestureDetector(
+                    button: !widget.panel,
+                    label: widget.panel ? null : 'Clear search',
+                    child: _press(
+                    says: 'Clear search',
+                    radius: 14,
                     onTap: () {
                       _searchControllers[facetKey]?.clear();
                       setState(() => _queries[facetKey] = '');
@@ -416,9 +455,15 @@ class _FacetPickerSheetState extends ConsumerState<FacetPickerSheet> {
     required VoidCallback onTap,
     bool isAny = false,
   }) {
-    return GestureDetector(
+    return _press(
+      // The words say what is selected too, whatever its role makes of it.
+      says: [
+        label,
+        if (count != null) count == 1 ? '1 series' : '$count series',
+        if (selected) 'selected',
+      ].join(', '),
+      selected: selected,
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
         child: Row(
