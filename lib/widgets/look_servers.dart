@@ -25,6 +25,7 @@ import 'look_library.dart' show lookMargin;
 import 'look_motion.dart';
 import 'look_shelf.dart';
 import 'look_stats.dart' show LookPageHead;
+import 'pro_sheet.dart' show ProTag;
 
 /// Whether a saved server that isn't in use answers, asked once when the page
 /// opens. The one in use has [connectivityProvider].
@@ -104,6 +105,7 @@ class LookServersPage extends ConsumerWidget {
             EdgeInsets.only(bottom: MediaQuery.paddingOf(context).bottom + 28),
         children: [
           LookPageHead('Servers', actions: [
+            if (hasServer(sources)) const ProTag(),
             LookIconButton(Icons.add_rounded,
                 label: 'Add server', size: 28, onTap: onAdd),
           ]),
