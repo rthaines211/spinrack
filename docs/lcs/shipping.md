@@ -100,6 +100,15 @@ If a release is bad, publish a fixed one with a higher build number. Sparkle nev
 older version. Deleting the GitHub release only stops new downloads and takes the feed back to the
 release before it.
 
+Someone who has to go back does it by hand, with the copy LCS made of their library before the
+update: [docs/GOING-BACK.md](https://github.com/rthaines211/local-comic-server/blob/roadmap-next/docs/GOING-BACK.md)
+in the server's repo. From the first version after 1.3.0 on, an older LCS that finds a newer
+library stops and changes nothing.
+
+After each release, add its library to the server's update tests, so that every later change is
+tried on it: build the released server and run, in the server's repo,
+`OLD_SERVER=<program> OLD_VERSION=<version> go test ./internal/wholeserver -run MakeOldLibrary`.
+
 ## Try it
 
 Use a new macOS user account on the Mac mini, so nothing touches the real LCS, its keychain or
