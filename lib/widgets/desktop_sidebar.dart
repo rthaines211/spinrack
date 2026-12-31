@@ -11,6 +11,7 @@ import '../models/smart_filter.dart';
 import '../providers/accent_provider.dart';
 import '../providers/collection_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/hidden_series_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
@@ -24,6 +25,7 @@ import 'connect_device.dart';
 import 'cut_text.dart';
 import 'lcs_mark.dart';
 import 'mac_actions.dart';
+import 'mac_hidden.dart';
 import 'mac_smart_list_editor.dart';
 import 'mark_with_undo.dart';
 import 'series_drag.dart';
@@ -378,6 +380,15 @@ class DesktopSidebar extends ConsumerWidget {
               all.where((s) => s.isUnread).length),
           view(Icons.check_circle_outline_rounded, 'Read', 'completed',
               all.where((s) => s.isCompleted).length),
+          if (ref.watch(putAwaySeriesProvider).value case final gone?
+              when gone.isNotEmpty)
+            _Row(
+              icon: Icons.visibility_off_outlined,
+              label: 'Hidden',
+              selected: false,
+              count: gone.length,
+              onTap: () => tap(() => openMacHidden(context)),
+            ),
           if (features) ...[
             _GroupHeader('Collections',
                 add: 'New Collection…',
@@ -421,6 +432,8 @@ class DesktopSidebar extends ConsumerWidget {
                     ? (at) => _smartListMenu(context, ref, f, at)
                     : null,
               ),
+            if (listsLive && ref.watch(smartFilterListProvider).hasValue)
+              _Ideas(smartLists),
           ],
         ],
       ),
@@ -529,6 +542,109 @@ class DesktopSidebar extends ConsumerWidget {
                 }
               });
     return true;
+  }
+}
+
+const _ideasPref = 'mac_list_ideas';
+
+/// Smart lists to start with: one click makes one.
+final smartListIdeas = [
+  for (final (name, color, conditions) in const [
+    (
+      'Short and Unread',
+      '#81C784',
+      [
+        FilterCondition(field: 'status', op: 'eq', value: 'unread'),
+        FilterCondition(field: 'issue_count', op: 'lte', value: '6'),
+      ]
+    ),
+    (
+      'New This Month',
+      '#64B5F6',
+      [FilterCondition(field: 'date_added', op: 'within_days', value: '30')]
+    ),
+    (
+      'Long Series',
+      '#FFB74D',
+      [FilterCondition(field: 'issue_count', op: 'gte', value: '20')]
+    ),
+  ])
+    SmartFilter(
+      id: 0,
+      name: name,
+      icon: 'filter_list',
+      color: color,
+      conditions: conditions,
+      position: 0,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+    ),
+];
+
+/// The [smartListIdeas] that aren't lists yet, while there is no list of
+/// someone's own. A right-click puts them away for good.
+class _Ideas extends ConsumerStatefulWidget {
+  final List<SmartFilter> lists;
+  const _Ideas(this.lists);
+
+  @override
+  ConsumerState<_Ideas> createState() => _IdeasState();
+}
+
+class _IdeasState extends ConsumerState<_Ideas> {
+  bool _busy = false;
+
+  Future<void> _make(SmartFilter idea) async {
+    if (_busy) return;
+    _busy = true;
+    HapticFeedback.selectionClick();
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final id = await ref.read(smartFilterNotifierProvider.notifier).create(idea);
+      if (mounted) showSeries(ref, smartList: id);
+    } catch (e) {
+      debugPrint('idea: $e');
+      sayDone(messenger, "Couldn't make “${idea.name}”. Try again.");
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _menu(Offset at) async {
+    final choice = await showShopMenu(
+        context, at, const [ShopMenuItem('hide', 'Hide These Ideas')]);
+    if (choice == null || !mounted) return;
+    await ref.read(sharedPrefsProvider).setBool(_ideasPref, false);
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final there = {for (final l in widget.lists) l.name};
+    final names = {for (final i in smartListIdeas) i.name};
+    if (!names.containsAll(there) ||
+        there.length == names.length ||
+        ref.watch(sharedPrefsProvider).getBool(_ideasPref) == false) {
+      return const SizedBox.shrink();
+    }
+    return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(10, 2, 10, 4),
+            child: Text('Click one to add it:',
+                style: TextStyle(fontSize: 12, color: ShopColors.onSideDim)),
+          ),
+          for (final idea in smartListIdeas)
+            if (!there.contains(idea.name))
+              _Row(
+                icon: Icons.add_circle_outline_rounded,
+                label: idea.name,
+                selected: false,
+                onTap: () => _make(idea),
+                onMenu: _menu,
+              ),
+        ]);
   }
 }
 

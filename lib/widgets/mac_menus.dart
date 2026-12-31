@@ -28,6 +28,7 @@ import 'connectivity_overlay.dart' show atRootRoute;
 import 'desktop_series_detail.dart' show openSeriesIssue, resumeIssueOf;
 import 'desktop_sidebar.dart';
 import 'mac_actions.dart';
+import 'mac_hidden.dart';
 import 'mac_details_editor.dart';
 import 'mac_smart_list_editor.dart';
 import 'mac_help.dart';
@@ -73,6 +74,9 @@ class MacMenuActions {
   /// Null dims them: collections and smart lists live on the server.
   final VoidCallback? newCollection, newSmartList;
 
+  /// Null dims it: the server is off.
+  final VoidCallback? hiddenSeries;
+
   /// Null dims it: nowhere to go.
   final VoidCallback? back, forward;
 
@@ -106,6 +110,7 @@ class MacMenuActions {
     required this.view,
     this.newCollection,
     this.newSmartList,
+    this.hiddenSeries,
     this.back,
     this.forward,
     this.scan,
@@ -235,6 +240,7 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
         shortcut: const SingleActivator(LogicalKeyboardKey.keyS, meta: true, control: true),
         onSelected: a.toggleSidebar,
       ),
+      PlatformMenuItem(label: 'Hidden Series…', onSelected: a.hiddenSeries),
       // Sent to whatever has focus: only the reader handles them.
       PlatformMenuItemGroup(members: [
         for (final r in readerMenuItems)
@@ -430,6 +436,7 @@ MacMenuActions macMenuActions(WidgetRef ref) {
       addFolder: () => _inFront(addComicsFolder),
       newCollection: organizes ? () => _atRoot() ? _inFront(newCollection) : null : null,
       newSmartList: organizes ? _newSmartList : null,
+      hiddenSeries: organizes ? () => _inFront(openMacHidden) : null,
       back: ref.watch(macHistoryProvider.select((h) => h.back.isNotEmpty))
           ? () => _atRoot() ? ref.read(macHistoryProvider.notifier).back() : null
           : null,

@@ -6,10 +6,12 @@ import '../models/reading_queue.dart';
 import '../models/series.dart';
 import '../providers/collection_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/hidden_series_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
+import '../providers/series_selection.dart';
 import '../providers/source_provider.dart';
 import 'mac_actions.dart';
 import 'mac_details_editor.dart';
@@ -45,6 +47,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
     if (!unread) ShopMenuItem(() => shelf.mark(false), 'Mark as Unread'),
     if (onSelect != null) ShopMenuItem(() async => onSelect(), 'Select'),
     ...lists,
+    if (onSelect != null) ...shelf.order(),
     if (serverUp)
       ShopMenuItem(() async {
         if (!context.mounted) return;
@@ -69,6 +72,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
               .revealInFinder(folderPath),
           'Show in Finder',
           divided: !serverUp),
+    if (serverUp) ShopMenuItem(shelf.hide, 'Hide Series', divided: true),
   ]);
   await choice?.call();
 }
@@ -89,6 +93,10 @@ Future<void> showSelectionMenu(
     if (!series.every((s) => s.isUnread))
       ShopMenuItem(() => shelf.mark(false), 'Mark as Unread'),
     ...lists,
+    ...shelf.order(),
+    if (shelf.serverUp)
+      ShopMenuItem(shelf.hide, one ? 'Hide Series' : 'Hide ${series.length} Series',
+          divided: true),
     ShopMenuItem(() async => onDeselect(), 'Deselect', divided: true),
   ]);
   await choice?.call();
@@ -110,6 +118,15 @@ Future<void> addToCollection(
                 ? series.single.name
                 : '${series.length} series')
         ._collect(list);
+
+/// Puts [series] before or [after] the series [at] in the collection on the
+/// shelves.
+Future<void> moveInCollection(
+        BuildContext context, List<Series> series, String at,
+        {required bool after}) =>
+    _Shelving(context, Offset.zero, [for (final s in series) s.id],
+            series.length == 1 ? series.single.name : '${series.length} series')
+        ._move(at, after: after);
 
 /// Marks series, and puts them in collections and queues, each with a line that
 /// says how it went and an Undo. Keeps what outlives the cover it was asked
@@ -157,6 +174,61 @@ class _Shelving {
           : ShopMenuItem(_queuesMenu, 'Queues',
               divided: !serverUp, submenu: true),
     ];
+  }
+
+  /// Takes them off the shelves here and on every device; the files stay.
+  Future<void> hide() => _tell(() => setSeriesHidden(container, ids, true),
+      done: ids.length == 1
+          ? 'Hid $what. It is under Hidden in the sidebar.'
+          : 'Hid $what. They are under Hidden in the sidebar.',
+      failed: "Couldn't hide $what.",
+      undo: () => setSeriesHidden(container, ids, false));
+
+  /// The lines that move them in a collection shown in its own order, for who
+  /// doesn't drag. They go past what is on the shelves: a search or a filter
+  /// can leave some out.
+  List<ShopMenuItem<_Act>> order() {
+    if (!serverUp || !container.read(inOwnOrderProvider)) return const [];
+    final shown = [
+      for (final s in container.read(shelfSeriesProvider) ?? const <Series>[])
+        s.id,
+    ];
+    final first = shown.indexWhere(ids.contains),
+        last = shown.lastIndexWhere(ids.contains);
+    if (first < 0) return const [];
+    final more = first > 0, less = last < shown.length - 1;
+    ShopMenuItem<_Act> line(String label, String at, bool after,
+            {bool divided = false}) =>
+        ShopMenuItem(() => _move(at, after: after, say: true), label,
+            divided: divided);
+    return [
+      if (more) line('Move Earlier', shown[first - 1], false, divided: true),
+      if (less) line('Move Later', shown[last + 1], true, divided: !more),
+      if (more) line('Move to Front', shown.first, false),
+      if (less) line('Move to End', shown.last, true),
+    ];
+  }
+
+  Future<void> _move(String at, {required bool after, bool say = false}) async {
+    final id = container.read(activeCollectionProvider);
+    final list = _collections.where((c) => c.id == id).firstOrNull;
+    if (list == null) return;
+    final next = movedTo(list.seriesIds, ids.toSet(), at, after: after);
+    try {
+      await container
+          .read(collectionsProvider.notifier)
+          .reorder(list.id, next);
+    } catch (e) {
+      debugPrint('reorder: $e');
+      return sayDone(messenger, "Couldn't move $what. Try again.");
+    }
+    if (!say) return;
+    final shown = [
+      for (final s in container.read(shelfSeriesProvider) ?? const <Series>[])
+        s.id,
+    ];
+    final place = shown.indexWhere(ids.contains) + 1;
+    if (place > 0) sayDone(messenger, 'Moved $what to $place of ${shown.length}.');
   }
 
   Future<void> _collectionsMenu() async {
