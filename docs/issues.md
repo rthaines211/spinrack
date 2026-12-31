@@ -36,7 +36,6 @@ Not designed yet. Each needs a short design before anyone builds it.
 | # | Where | Item | Notes |
 |---|---|---|---|
 | 10 | LCS app | A more modern look | Ready to start: the Settings screen is merged |
-| 11 | Server | Decide what happens to the browser admin site (`/_admin`) | It overlaps the LCS app. Settle this before 10 |
 | 21 | LCS app | A clearer name for "Reading server" in Settings | It confused Ryan while setting it up: LCS is a server too. It means the server the iPad reads from, where the reading history is |
 
 ## On GitHub
@@ -56,6 +55,7 @@ These SpinRack issues are tracked there. The link has the details.
 
 | Item | Finished |
 |---|---|
+| The browser admin site is off inside the LCS app: its address says where things are in the app. Docker keeps it (11) | Dec 31, 2026, [local-comic-server#87](https://github.com/rthaines211/local-comic-server/pull/87) |
 | Folders named in Japanese, Chinese, Korean, Cyrillic and other scripts are series of their own (26) | Dec 30, 2026, [local-comic-server#27](https://github.com/rthaines211/local-comic-server/pull/27) |
 | LCS joins Kavita's volume and Specials folders into one series (25). [The rules](lcs/shipping.md#libraries-laid-out-for-komga-or-kavita) | Dec 29, 2026, on the `roadmap` branch |
 | Removing the only comics folder takes its series off the shelves | Dec 29, 2026, on the `roadmap` branch |
