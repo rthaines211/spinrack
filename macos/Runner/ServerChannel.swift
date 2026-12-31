@@ -129,7 +129,7 @@ final class ServerChannel {
             }
             result(FlutterStandardTypedData(bytes: png))
         case "revealInFinder":
-            if let path = args["path"] as? String { Self.reveal(path) }
+            Self.reveal(args["paths"] as? [String] ?? [])
             result(nil)
         case "setComicVineKey":
             // A FlutterError makes first run show "Couldn't save the key".
@@ -225,11 +225,21 @@ final class ServerChannel {
         return NSBitmapImageRep(ciImage: img).representation(using: .png, properties: [:])
     }
 
-    /// Selects the file in Finder, or opens its folder when the file is gone.
-    static func reveal(_ path: String) {
-        let u = URL(fileURLWithPath: path)
-        let target = FileManager.default.fileExists(atPath: path) ? u : u.deletingLastPathComponent()
-        NSWorkspace.shared.activateFileViewerSelecting([target])
+    /// Selects the files in Finder, all of them at once. Asks for them off the main thread:
+    /// on a drive that is gone that waits.
+    static func reveal(_ paths: [String]) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let targets = finderTargets(paths) { FileManager.default.fileExists(atPath: $0) }
+            guard !targets.isEmpty else { return }
+            DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting(targets) }
+        }
+    }
+
+    /// The ones that are there; when none is, the folder the first was in.
+    nonisolated static func finderTargets(_ paths: [String], exists: (String) -> Bool) -> [URL] {
+        let there = paths.filter(exists).map { URL(fileURLWithPath: $0) }
+        if !there.isEmpty { return there }
+        return paths.prefix(1).map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
     }
 
     /// Finder connects the share and asks for the login; it can keep it for the next time.

@@ -37,6 +37,14 @@ class ShopColors {
   /// The accent as text, a bar or a button on [card], and what goes on it.
   final Color accent, onAccent;
 
+  /// What takes something away: white reads on it, and it stands out on paper
+  /// and on ink.
+  static const danger = Color(0xFFC62828);
+  static final dangerButton = ButtonStyle(
+    backgroundColor: const WidgetStatePropertyAll(danger),
+    foregroundColor: const WidgetStatePropertyAll(Colors.white),
+  );
+
   const ShopColors._({
     required this.side,
     required this.sideSelected,

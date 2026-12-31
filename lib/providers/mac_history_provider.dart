@@ -88,6 +88,10 @@ class MacHistoryNotifier extends Notifier<MacHistory> {
       a.collection == b.collection &&
       a.smart == b.smart;
 
+  /// Where [back] leads; null when nowhere.
+  MacPlace? get backTo =>
+      state.back.reversed.where((p) => p != _now && _exists(p)).firstOrNull;
+
   void back() => _go(-1);
   void forward() => _go(1);
 

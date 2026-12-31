@@ -114,7 +114,7 @@ void main() {
         'GET $at?volume=13': {'issue_id': 0, 'picked': {'volume_id': 0, 'issue_id': 0}, 'volume': _extra, 'issues': [_issue(131, '1', 'Extra')]},
       });
       expect(find.text('Let LCS Choose'), findsOneWidget);
-      await t.enterText(find.byType(TextField), 'extra');
+      await t.enterText(find.byType(TextField).last, 'extra');
       await t.tap(find.text('Search'));
       await t.pumpAndSettle();
       expect(find.textContaining('Not these'), findsNothing); // only ComicVine has issues here
@@ -136,7 +136,7 @@ void main() {
         'GET $at?address=4000-9': ApiException(404, '{"error":"ComicVine has nothing at that address."}'),
       });
       Future<void> ask(String words) async {
-        await t.enterText(find.byType(TextField), words);
+        await t.enterText(find.byType(TextField).last, words);
         await t.testTextInput.receiveAction(TextInputAction.done);
         await t.pumpAndSettle();
       }

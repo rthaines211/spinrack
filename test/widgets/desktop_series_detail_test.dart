@@ -108,7 +108,7 @@ class _NoCollections extends CollectionsNotifier {
 class _Reveals extends MacServer {
   final revealed = <String>[];
   @override
-  Future<void> revealInFinder(String path) async => revealed.add(path);
+  Future<void> revealAllInFinder(List<String> paths) async => revealed.addAll(paths);
 }
 
 class _MacStatus extends MacServerNotifier {

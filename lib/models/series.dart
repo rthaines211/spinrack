@@ -282,6 +282,10 @@ class SeriesIssue {
   /// The folder its file is in, when that isn't in its series' folder.
   final String? libraryFolder;
 
+  /// When LCS first saw it; null for what its first scan found, which could
+  /// have been there for years.
+  final DateTime? addedAt;
+
   static const atEnd = 'end';
 
   const SeriesIssue({
@@ -310,6 +314,7 @@ class SeriesIssue {
     this.readAfter,
     this.filePages,
     this.libraryFolder,
+    this.addedAt,
   });
 
   SeriesIssue copyWith({String? coverUrl, bool? annual, String? annualName}) =>
@@ -339,6 +344,7 @@ class SeriesIssue {
         readAfter: readAfter,
         filePages: filePages,
         libraryFolder: libraryFolder,
+        addedAt: addedAt,
       );
 
   factory SeriesIssue.fromJson(Map<String, dynamic> json) {
@@ -372,6 +378,7 @@ class SeriesIssue {
       readAfter: json['read_after'] as String?,
       filePages: json['file_pages'] as int?,
       libraryFolder: json['library_folder'] as String?,
+      addedAt: DateTime.tryParse(json['added_at'] as String? ?? '')?.toLocal(),
     );
   }
 

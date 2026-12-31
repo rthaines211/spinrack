@@ -29,13 +29,17 @@ class DesktopSeriesNotifier extends Notifier<String?> {
 final desktopSeriesProvider =
     NotifierProvider<DesktopSeriesNotifier, String?>(DesktopSeriesNotifier.new);
 
-/// Whether a series page lists its issues as covers or as files; kept while
-/// LCS runs.
+const _filesKey = 'mac_series_files';
+
+/// Whether a series page lists its issues as covers or as files.
 class SeriesFilesNotifier extends Notifier<bool> {
   @override
-  bool build() => false;
+  bool build() => ref.watch(sharedPrefsProvider).getBool(_filesKey) ?? false;
 
-  void show(bool files) => state = files;
+  void show(bool files) {
+    state = files;
+    ref.read(sharedPrefsProvider).setBool(_filesKey, files);
+  }
 }
 
 final seriesFilesProvider =

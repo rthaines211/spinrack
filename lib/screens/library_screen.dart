@@ -1037,8 +1037,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             final collections = collectionsAsync.value ?? [];
             final col = collections.where((c) => c.id == activeCollection).firstOrNull;
             if (col != null) {
-              final idSet = col.seriesIds.toSet();
-              filteredList = seriesList.where((s) => idSet.contains(s.id)).toList();
+              filteredList = inCollection(seriesList, col.seriesIds,
+                  own: LayoutBreakpoint.isDesktop(context) &&
+                      ref.watch(inOwnOrderProvider));
             }
           }
 
@@ -1853,6 +1854,9 @@ class _ServerStoppedBanner extends ConsumerWidget {
     if (!down) return const SizedBox.shrink();
     // Not stopped by anyone: it waits for a comics folder.
     final waiting = ref.watch(macServerProvider.select((s) => s?.state == 'offline'));
+    // One that couldn't start would only stop again: the Server page says why.
+    final canStart = ref.watch(macServerProvider
+        .select((s) => s?.state == 'stopped' && s?.problem == null));
     final away = [
       if (waiting)
         for (final f in ref.watch(macFoldersProvider))
@@ -1872,10 +1876,15 @@ class _ServerStoppedBanner extends ConsumerWidget {
                     : '${offlineLine(away)} ${connectLine(away.length)}',
                 style: TextStyle(fontSize: 13, color: context.scheme.tx)),
           ),
-          ShopButton('Server',
-              onPressed: () => ref
-                  .read(navigationProvider.notifier)
-                  .go(NavDestination.server)),
+          if (canStart)
+            ShopButton('Start Server',
+                primary: true,
+                onPressed: () => ref.read(macServerClientProvider).start())
+          else
+            ShopButton('Server',
+                onPressed: () => ref
+                    .read(navigationProvider.notifier)
+                    .go(NavDestination.server)),
         ]),
       ),
     );

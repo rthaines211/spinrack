@@ -11,6 +11,8 @@ import '../models/smart_filter.dart';
 import '../providers/facet_provider.dart';
 import '../providers/providers.dart';
 import '../providers/smart_filter_provider.dart';
+import '../services/api_client.dart' show ApiException;
+import '../services/api_error.dart';
 import 'mac_filter_panel.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -26,10 +28,23 @@ Future<int?> editSmartList(BuildContext context,
 /// What a rule can be about.
 const _fields = {
   'status': 'Status',
+  'name': 'Name',
   ...macKindLabels,
   'year': 'Year',
   'issue_count': 'Issues',
   'date_added': 'Added',
+  'last_read': 'Last read',
+  'file_type': 'File type',
+  'folder': 'Folder',
+};
+
+const _fileTypes = {
+  'cbz': 'CBZ',
+  'cbr': 'CBR',
+  'cb7': 'CB7',
+  'cbt': 'CBT',
+  'pdf': 'PDF',
+  'epub': 'ePUB',
 };
 
 const _nameOps = {
@@ -41,6 +56,7 @@ const _nameOps = {
 
 const _numberOps = {
   'eq': 'is',
+  'neq': 'is not',
   'gt': 'over',
   'gte': 'at least',
   'lt': 'under',
@@ -48,10 +64,20 @@ const _numberOps = {
 };
 
 Map<String, String> _opsOf(String field) => switch (field) {
-      'status' => const {'eq': 'is', 'neq': 'is not'},
-      'date_added' => const {'within_days': 'in the last'},
+      'status' || 'file_type' => const {'eq': 'is', 'neq': 'is not'},
+      'date_added' || 'last_read' => const {
+          'within_days': 'in the last',
+          'not_within_days': 'not in the last',
+        },
+      'folder' => const {
+          'eq': 'is',
+          'neq': 'is not',
+          'any_of': 'is any of',
+          'contains': 'path contains',
+        },
       'year' => const {
           'eq': 'is',
+          'neq': 'is not',
           'gt': 'after',
           'gte': 'from',
           'lt': 'before',
@@ -94,7 +120,8 @@ class _Rule {
     }
   }
 
-  bool get ofNames => macKindLabels.containsKey(field);
+  bool get ofNames =>
+      field == 'name' || field == 'folder' || macKindLabels.containsKey(field);
 
   String get value => [...names, text.text.trim()]
       .where((n) => n.isNotEmpty)
@@ -104,11 +131,18 @@ class _Rule {
   /// What it still needs; null when it's whole.
   String? get missing => switch (field) {
         'status' => value.isEmpty ? 'Choose a status.' : null,
-        'year' => int.tryParse(value) == null ? 'Type a year.' : null,
+        // Not the list's own name.
+        'name' => value.isEmpty ? "Type a series' name." : null,
+        'file_type' => value.isEmpty ? 'Choose a file type.' : null,
+        'year' => value.isEmpty
+            ? 'Type a year.'
+            : value.length != 4
+                ? 'Type the year with four digits.'
+                : null,
         'issue_count' =>
           int.tryParse(value) == null ? 'Type how many issues.' : null,
-        'date_added' =>
-          int.tryParse(value) == null ? 'Type how many days.' : null,
+        'date_added' || 'last_read' =>
+          (int.tryParse(value) ?? 0) < 1 ? 'Type how many days.' : null,
         _ => value.isEmpty
             ? switch (_fields[field]!.toLowerCase()) {
                 final what && 'artist' => 'Type an $what.',
@@ -121,8 +155,13 @@ class _Rule {
     if (next == field) return;
     // A name, a number and a status don't turn into each other.
     names.clear();
-    text.text = next == 'status' ? 'unread' : '';
+    text.text = switch (next) {
+      'status' => 'unread',
+      'file_type' => 'pdf',
+      _ => '',
+    };
     field = next;
+    if (next == 'name') op = 'contains';
     if (!_opsOf(next).containsKey(op)) op = _opsOf(next).keys.first;
   }
 
@@ -166,11 +205,16 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
   late final TextEditingController _name;
   late final List<_Rule> _rules;
 
+  /// One fitting rule is enough. Says nothing while there is only one.
+  late bool _any;
+  bool get _anyFits => _any && _rules.length > 1;
+
   @override
   void initState() {
     super.initState();
     final start = widget.existing ?? widget.draft;
     _name = TextEditingController(text: start?.name);
+    _any = start?.any ?? false;
     _rules = [
       // A new one shows what a rule looks like.
       if (start == null) _Rule('status', 'eq', 'unread'),
@@ -198,12 +242,17 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
   String? _asked;
   int? _fits;
 
+  /// Why the server won't take the rules last asked about.
+  String? _refused;
+
   void _count() {
     final whole = _rules.isNotEmpty && _rules.every((r) => r.missing == null);
     final rules = [for (final r in _rules) r.condition];
-    final ask = whole ? jsonEncode(rules) : null;
+    final any = _anyFits;
+    final ask = whole ? jsonEncode([any, rules]) : null;
     if (ask == _asked) return;
     _asked = ask;
+    _refused = null;
     _wait?.cancel();
     if (ask == null) {
       _fits = null;
@@ -212,12 +261,19 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
     // Not for every letter.
     _wait = Timer(const Duration(milliseconds: 250), () async {
       int? n;
+      String? refused;
       try {
-        n = await ref.read(apiClientProvider).countSmartFilter(rules);
+        n = await ref.read(apiClientProvider).countSmartFilter(rules, any: any);
       } catch (e) {
+        refused = _reason(e);
         debugPrint('smart list count: $e'); // the server is off, or older
       }
-      if (mounted && _asked == ask) setState(() => _fits = n);
+      if (mounted && _asked == ask) {
+        setState(() {
+          _fits = n;
+          _refused = refused;
+        });
+      }
     });
   }
 
@@ -226,6 +282,11 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
         _error = null;
         _count();
       });
+
+  /// The server's own words when it says a rule can't work; null when [e] is
+  /// another kind of trouble.
+  static String? _reason(Object e) =>
+      e is ApiException && e.statusCode == 400 ? apiErrorText(e) : null;
 
   // ---- Saving
 
@@ -236,7 +297,7 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
       ? 'Type a name.'
       : _rules.isEmpty
           ? 'Add a rule.'
-          : _rules.map((r) => r.missing).nonNulls.firstOrNull;
+          : _rules.map((r) => r.missing).nonNulls.firstOrNull ?? _refused;
 
   Future<void> _save() async {
     if (_saving || _missing != null) return;
@@ -249,6 +310,7 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
       icon: was?.icon ?? 'filter_list',
       color: was?.color ?? '#64B5F6',
       conditions: [for (final r in _rules) r.condition],
+      any: _anyFits,
       position: was?.position ?? 0,
       createdAt: was?.createdAt ?? now,
       updatedAt: now,
@@ -260,11 +322,11 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
       was == null
           ? made = await lists.create(list)
           : await lists.update(was.id, list);
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
         setState(() {
           _saving = false;
-          _error = "Couldn't save it. Try again.";
+          _error = _reason(e) ?? "Couldn't save it. Try again.";
         });
       }
       return;
@@ -310,11 +372,26 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
                     onSubmitted: (_) => _save(),
                   ),
                   const SizedBox(height: 18),
-                  Text(
-                      _rules.length > 1
-                          ? 'Show series where all of these fit'
-                          : 'Show series where',
-                      style: quiet),
+                  if (_rules.length < 2)
+                    Text('Show series where', style: quiet)
+                  else
+                    Row(children: [
+                      Text('Show series where', style: quiet),
+                      const SizedBox(width: 8),
+                      ShopPopup<bool>(
+                        semanticLabel: 'How many of the rules have to fit',
+                        label: _any ? 'any' : 'all',
+                        checked: {_any},
+                        items: const [
+                          ShopMenuItem(false, 'all'),
+                          ShopMenuItem(true, 'any'),
+                        ],
+                        onSelected: (v) => _changed(() => _any = v),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(_any ? 'of these fits' : 'of these fit',
+                          style: quiet),
+                    ]),
                   const SizedBox(height: 8),
                   for (final (i, rule) in _rules.indexed)
                     Padding(
@@ -376,7 +453,7 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
   Widget _row(ShopColors c, _Rule rule, int i) {
     final ops = _opsOf(rule.field);
     final after = switch (rule.field) {
-      'date_added' => 'days',
+      'date_added' || 'last_read' => 'days',
       'issue_count' => 'issues',
       _ => null,
     };
@@ -399,7 +476,7 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
         ),
         const SizedBox(width: 8),
         SizedBox(
-          width: 118,
+          width: 138,
           child: ShopPopup<String>(
             wide: true,
             semanticLabel: 'How',
@@ -440,18 +517,23 @@ class _MacSmartListEditorState extends ConsumerState<MacSmartListEditor> {
   }
 
   Widget _value(ShopColors c, _Rule rule) {
-    if (rule.field == 'status') {
+    final choices = switch (rule.field) {
+      'status' => _statuses,
+      'file_type' => _fileTypes,
+      _ => null,
+    };
+    if (choices != null) {
       return Align(
         alignment: Alignment.centerLeft,
         child: SizedBox(
           width: 140,
           child: ShopPopup<String>(
             wide: true,
-            semanticLabel: 'Status',
-            label: _statuses[rule.value] ?? 'Choose…',
+            semanticLabel: _fields[rule.field]!,
+            label: choices[rule.value] ?? 'Choose…',
             checked: {rule.value},
             items: [
-              for (final MapEntry(:key, :value) in _statuses.entries)
+              for (final MapEntry(:key, :value) in choices.entries)
                 ShopMenuItem(key, value),
             ],
             onSelected: (v) => _changed(() => rule.text.text = v),
@@ -509,7 +591,9 @@ class _NameField extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
-    final known = ref.watch(knownNamesProvider(rule.field));
+    final known = macKindLabels.containsKey(rule.field)
+        ? ref.watch(knownNamesProvider(rule.field))
+        : const <FacetValue>[];
     final what = _fields[rule.field]!;
     return LayoutBuilder(
       builder: (context, box) => RawAutocomplete<FacetValue>(
@@ -535,9 +619,14 @@ class _NameField extends ConsumerWidget {
               ? rule.names.isEmpty
                   ? '${what}s'
                   : 'Add another'
-              : rule.op == 'contains'
-                  ? 'Part of the name'
-                  : 'Start typing…',
+              : switch (rule.field) {
+                  'folder' => rule.op == 'contains'
+                      ? 'Part of the path'
+                      : 'Marvel or Marvel/Star Wars',
+                  _ when rule.op == 'contains' => 'Part of the name',
+                  'name' => 'The whole name',
+                  _ => 'Start typing…',
+                },
           semanticLabel: what,
           onChanged: (_) => onChanged(),
           onSubmitted: (_) {

@@ -64,9 +64,15 @@ Future<T?> showShopPanel<T>(BuildContext context,
       ),
     );
 
-/// Asks before something that can't be taken back; true for [action].
+/// Asks before something that can't be taken back; true for [action], which
+/// Return does too. [danger] is for what takes something away: its button is
+/// red. Not [onReturn] when a Return pressed too soon would lose work.
 Future<bool> confirmShop(BuildContext context,
-        {required String title, required String body, required String action}) async =>
+        {required String title,
+        required String body,
+        required String action,
+        bool danger = false,
+        bool onReturn = true}) async =>
     await showShopDialog<bool>(
       context,
       builder: (ctx) => AlertDialog(
@@ -78,7 +84,10 @@ Future<bool> confirmShop(BuildContext context,
               onPressed: () => Navigator.pop(ctx, false),
               child: const Text('Cancel')),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true), child: Text(action)),
+              autofocus: onReturn,
+              style: danger ? ShopColors.dangerButton : null,
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(action)),
         ],
       ),
     ) ??

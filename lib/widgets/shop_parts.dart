@@ -582,11 +582,15 @@ class ShelfItem extends ConsumerStatefulWidget {
 
   /// A ⌘-click, or a ⇧-click: then up to here ([range]). Null: both open it.
   final void Function({required bool range})? onSelect;
+
+  /// Space: a look at it without opening it. Null: Space opens it too.
+  final VoidCallback? onPreview;
   const ShelfItem({
     super.key,
     this.focusNode,
     this.selected = false,
     this.onSelect,
+    this.onPreview,
     required this.cover,
     required this.semanticLabel,
     required this.onOpen,
@@ -721,8 +725,14 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
         ),
       ),
     );
-    return ShopMenuTarget(
+    final target = ShopMenuTarget(
         name: w.title ?? w.semanticLabel, onMenu: w.onMenu, child: item);
+    final preview = w.onPreview;
+    return preview == null
+        ? target
+        : CallbackShortcuts(
+            bindings: {const SingleActivator(LogicalKeyboardKey.space): preview},
+            child: target);
   }
 }
 
