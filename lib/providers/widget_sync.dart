@@ -45,6 +45,47 @@ final _readingProvider = StreamProvider<List<ReadingProgress>>((ref) => ref
     .watch(mirrorDbProvider)
     .watchReadingList(listedOnly: ref.watch(isCloudSourceProvider)));
 
+/// What stays out of sight outside the app: the locked series, open in the app
+/// or not, and comics being read privately. The widgets and the shortcut both
+/// ask this, so that neither can show what the other leaves out.
+Future<WidgetHides> hidesOutsideApp(
+    ProviderContainer container, List<MirrorSeries> library) async {
+  final locks = container.read(seriesLocksProvider);
+  final private = container.read(privateReadingProvider).places;
+  final ids = {
+    ...container.read(lockedSeriesIdsProvider),
+    for (final m in library)
+      if (locks.covers(m.series)) m.series.id,
+  };
+  // An annual shown inside a series was read in one of its own.
+  final comics = ids.isEmpty
+      ? const <String>{}
+      : await container.read(mirrorDbProvider).comicIdsIn(ids);
+  return (comic, series) =>
+      // Not known to the library: nothing says that it isn't locked.
+      (!locks.isEmpty && series.isEmpty) ||
+      ids.contains(series) ||
+      comics.contains(comic) ||
+      private.containsKey(comic);
+}
+
+/// The comic to go on with, for "Continue reading" in Siri and Shortcuts: the
+/// one Keep reading shows. Null when there is none, or only hidden ones.
+Future<ReadingProgress?> comicToContinue(ProviderContainer container) async {
+  // Listened to while it loads: nothing else may be keeping these alive yet.
+  final library = container.listen(wholeLibraryProvider.future, (_, _) {});
+  final reading = container.listen(_readingProvider.future, (_, _) {});
+  try {
+    final hides = await hidesOutsideApp(container, await library.read());
+    return (await reading.read())
+        .where((p) => !hides(p.comicId, p.seriesId ?? ''))
+        .firstOrNull;
+  } finally {
+    library.close();
+    reading.close();
+  }
+}
+
 /// Keeps the Home and Lock Screen widgets up to date while the app runs. They
 /// can't ask the app or a server for anything, so the app leaves them a file
 /// with all they show ([widgetSnapshot]) and has iOS draw them again.
@@ -196,7 +237,7 @@ class WidgetSync {
       return;
     }
     final library = await container.read(wholeLibraryProvider.future);
-    final hides = await _hides(library);
+    final hides = await hidesOutsideApp(container, library);
     var was = await store.read();
     if (was?['source'] != source.id) was = null;
     if (was != null) await _save(store, was = withoutHidden(was, hides));
@@ -216,28 +257,6 @@ class WidgetSync {
   WidgetColors _accent() {
     final fill = container.read(highlightProvider);
     return (fill: _hex(fill), on: _hex(Scheme.onAccent(fill)));
-  }
-
-  /// What the widgets leave out: the locked series, open in the app or not, and
-  /// comics being read privately.
-  Future<WidgetHides> _hides(List<MirrorSeries> library) async {
-    final locks = container.read(seriesLocksProvider);
-    final private = container.read(privateReadingProvider).places;
-    final ids = {
-      ...container.read(lockedSeriesIdsProvider),
-      for (final m in library)
-        if (locks.covers(m.series)) m.series.id,
-    };
-    // An annual shown inside a series was read in one of its own.
-    final comics = ids.isEmpty
-        ? const <String>{}
-        : await container.read(mirrorDbProvider).comicIdsIn(ids);
-    return (comic, series) =>
-        // Not known to the library: nothing says that it isn't locked.
-        (!locks.isEmpty && series.isEmpty) ||
-        ids.contains(series) ||
-        comics.contains(comic) ||
-        private.containsKey(comic);
   }
 
   Future<Map<String, Object?>> _gather(

@@ -109,6 +109,10 @@ void main() {
     for (final place in used) {
       expect(links, contains("'$place'"));
     }
+    // Siri and the Shortcuts app.
+    expect(File('ios/Runner/ContinueReading.swift').readAsStringSync(),
+        contains('"spinrack://continue"'));
+    expect(links, contains("'continue'"));
   });
 
   group('the build', () {
@@ -142,7 +146,8 @@ void main() {
           expect(project, contains('$name in Sources'));
         }
       }
-      for (final f in ['WidgetBridge.swift in Sources', 'Example in Resources',
+      for (final f in ['WidgetBridge.swift in Sources',
+          'ContinueReading.swift in Sources', 'Example in Resources',
           'Bangers-Regular.ttf in Resources',
           r'"$(GUTTER_BUNDLE_ID).widgets"']) {
         expect(project, contains(f));

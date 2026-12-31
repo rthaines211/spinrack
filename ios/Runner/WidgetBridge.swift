@@ -8,7 +8,8 @@ import WidgetKit
 /// Dart → native: `folder` (the shared folder's path, nil when this build has no
 /// app group), `reload` (iOS draws the widgets again), `start` (Dart is
 /// listening now; returns the tap that opened the app, or nil).
-/// Native → Dart: `open` (the address behind the widget that was tapped).
+/// Native → Dart: `open` (the address behind the widget that was tapped, or
+/// `spinrack://continue` from `ContinueReading.swift`).
 final class WidgetBridge {
   static let shared = WidgetBridge()
 
@@ -43,11 +44,16 @@ final class WidgetBridge {
   /// registered, so nothing outside the app can send one.
   func open(_ contexts: Set<UIOpenURLContext>) {
     for url in contexts.map(\.url) where url.scheme == "spinrack" {
-      if dartListening {
-        channel?.invokeMethod("open", arguments: url.absoluteString)
-      } else {
-        waiting = url.absoluteString
-      }
+      open(url.absoluteString)
+    }
+  }
+
+  /// On the main thread, like everything on a channel.
+  func open(_ address: String) {
+    if dartListening {
+      channel?.invokeMethod("open", arguments: address)
+    } else {
+      waiting = address
     }
   }
 }

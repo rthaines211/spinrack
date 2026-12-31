@@ -12,7 +12,7 @@ import '../../providers/pro_provider.dart';
 import '../../providers/providers.dart';
 import '../../providers/read_tab_provider.dart';
 import '../../providers/source_provider.dart';
-import '../../providers/widget_sync.dart' show widgetBridgeProvider;
+import '../../providers/widget_sync.dart' show comicToContinue, widgetBridgeProvider;
 import '../../screens/read_screen.dart';
 import '../../screens/series_detail_screen.dart';
 import '../../screens/stats_screen.dart';
@@ -20,7 +20,8 @@ import '../../widgets/pro_sheet.dart';
 
 const widgetsArePro = 'Put your own comics in the widgets with Pro.';
 
-/// Takes a tap on a widget to its place in the app (`widgetLink`).
+/// Takes a tap on a widget to its place in the app (`widgetLink`), and "Continue
+/// reading" from Siri or Shortcuts (`ContinueReading.swift`) to the comic.
 ///
 /// A widget can be older than the app: the comic may be finished, locked or on
 /// another server by now. Then the tap opens Read, and says nothing.
@@ -49,6 +50,9 @@ class WidgetLinks {
     // Nothing set up yet: the first screen is the right one.
     if (source.baseUrl.isEmpty && link.host != 'pro') return;
 
+    // Not one of the widgets, which are Pro: opening a comic is free.
+    if (link.host == 'continue') return _continue();
+
     if (!container.read(proProvider)) {
       final context = _home(null);
       if (context != null) {
@@ -76,6 +80,20 @@ class WidgetLinks {
       default:
         _home(NavDestination.read);
     }
+  }
+
+  /// Goes on with the comic read last. A locked or privately read one is passed
+  /// over, also while the locks are open: it is asked for out loud, or by a
+  /// button anyone can press. With nothing left, Read opens and says nothing.
+  Future<void> _continue() async {
+    // Already reading: that comic goes on, whichever it is.
+    if (container.read(appBreadcrumbsProvider).comicId != null) return;
+    final comic = await comicToContinue(container);
+    if (comic == null) {
+      _home(NavDestination.read);
+      return;
+    }
+    await _read(comic.comicId);
   }
 
   Future<void> _read(String id) async {
