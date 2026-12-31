@@ -41,6 +41,7 @@ MacServerStatus _status({
   int total = 0,
   int? suggestedPort,
   String? problem,
+  DateTime? frozeAt,
 }) =>
     MacServerStatus(
       state: state,
@@ -54,6 +55,7 @@ MacServerStatus _status({
       launchAtLogin: false,
       suggestedPort: suggestedPort,
       problem: problem,
+      frozeAt: frozeAt,
       matchingData: '/cv.db',
     );
 
@@ -80,8 +82,17 @@ class _Mac extends MacServer {
     if (refuseFolder case final why?) {
       throw PlatformException(code: 'addFolder', message: why);
     }
-    return null;
+    return listed.isEmpty
+        ? null
+        : MacServerStatus.fromMap({
+            'listed': [
+              for (final f in listed) {'path': f.path, 'online': f.online}
+            ]
+          });
   }
+
+  /// The picked folders LCS has already.
+  List<MacFolder> listed = [];
 
   @override
   Future<void> start() async => calls.add('start');
@@ -91,6 +102,12 @@ class _Mac extends MacServer {
   Future<void> restart() async => calls.add('restart');
   @override
   Future<void> retry() async => calls.add('retry');
+  @override
+  Future<void> reconnect(String path) async => calls.add('reconnect $path');
+  @override
+  Future<void> connectInFinder(String path) async => calls.add('finder $path');
+  @override
+  Future<void> dismissFroze() async => calls.add('dismissFroze');
   @override
   Future<void> showLogs() async => calls.add('showLogs');
   @override
@@ -275,6 +292,24 @@ void main() {
           _status(problem: 'offline', folders: const [_on, _off]), 0);
       expect(p.single.kind, ServerProblemKind.offline);
       expect(p.single.line, contains('other folders are still being served'));
+    });
+
+    test('an offline folder says why, and what to do', () {
+      String line(String? why, {bool share = true}) => serverProblems(
+              _status(folders: [
+                _on,
+                MacFolder(path: '/Volumes/B', online: false, share: share, why: why)
+              ]),
+              0)
+          .single
+          .line!;
+      expect(line('silent'), contains("isn't answering"));
+      expect(line('login'), contains('in Finder'));
+      expect(line('unreachable'), contains("Check that it's on"));
+      expect(line('ejected'), contains('It was ejected. Reconnect it'));
+      expect(line('ejected', share: false), contains('It was ejected. Connect it'));
+      expect(line(null), contains('every few minutes'));
+      expect(line(null, share: false), startsWith('Connect it, then retry.'));
     });
 
     test('an offline folder never hides why the server is stopped', () {
@@ -1345,6 +1380,75 @@ void main() {
       await t.pumpAndSettle();
       expect(find.text('Show in Finder'), findsNothing);
       expect(find.text('Remove…'), findsOneWidget);
+    });
+
+    const lost = MacFolder(path: '/Volumes/B', online: false, share: true);
+
+    testWidgets('a lost share can be reconnected', (t) async {
+      final (mac, _) = await _pump(t, _status(folders: const [_on, lost]));
+      await t.tap(find.text('Reconnect'));
+      expect(mac.calls, contains('reconnect /Volumes/B'));
+    });
+
+    testWidgets('while it connects the button waits', (t) async {
+      final (mac, _) = await _pump(
+          t,
+          _status(folders: const [
+            _on,
+            MacFolder(
+                path: '/Volumes/B', online: false, share: true, connecting: true)
+          ]));
+      await t.tap(find.text('Connecting…'));
+      expect(mac.calls.where((c) => c.startsWith('reconnect')), isEmpty);
+    });
+
+    testWidgets('a share macOS has no login for goes to Finder', (t) async {
+      final (mac, _) = await _pump(
+          t,
+          _status(folders: const [
+            _on,
+            MacFolder(path: '/Volumes/B', online: false, share: true, why: 'login')
+          ]));
+      await t.tap(find.text('Connect in Finder'));
+      expect(mac.calls, contains('finder /Volumes/B'));
+    });
+
+    testWidgets('a server that hung says so until it is read', (t) async {
+      final now = DateTime.now();
+      final (mac, _) = await _pump(t,
+          _status(frozeAt: DateTime(now.year, now.month, now.day, 18, 12)));
+      expect(find.text('LCS restarted its server'), findsOneWidget);
+      expect(find.text('It had stopped answering at 6:12 PM.'), findsOneWidget);
+      await t.tap(find.text('OK'));
+      expect(mac.calls, contains('dismissFroze'));
+    });
+
+    testWidgets('the sign says what a slow start waits for', (t) async {
+      await _pump(
+          t, _status(state: 'starting', detail: 'Checking your comics folders…'));
+      expect(find.textContaining('Checking your comics folders…'), findsOneWidget);
+    });
+
+    testWidgets('adding a folder that is there already says so', (t) async {
+      final (mac, _) = await _pump(t, _status());
+      mac.listed = [_on];
+      await t.tap(find.text('Add Folder…'));
+      await t.pumpAndSettle();
+      expect(find.text('This folder is already in LCS'), findsOneWidget);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      expect(find.text('This folder is already in LCS'), findsNothing);
+    });
+
+    testWidgets('adding one that is offline offers to reconnect it', (t) async {
+      final (mac, _) = await _pump(t, _status());
+      mac.listed = [lost];
+      await t.tap(find.text('Add Folder…'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Its drive is offline.'), findsOneWidget);
+      await t.tap(find.text('Reconnect'));
+      await t.pumpAndSettle();
+      expect(mac.calls, contains('reconnect /Volumes/B'));
     });
 
     testWidgets('Add Folder… opens the picker', (t) async {

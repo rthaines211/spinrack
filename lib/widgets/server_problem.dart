@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +22,7 @@ enum ServerProblemKind {
   port,
   crash,
   other,
+  froze,
   repaired,
   scan,
   key,
@@ -34,9 +36,31 @@ class ServerProblem {
   final String? line;
   final int? suggestedPort;
   final String? noticeId;
+
+  /// The offline folder.
+  final MacFolder? folder;
+
+  /// When it happened, said after [line].
+  final DateTime? at;
   const ServerProblem(this.kind, this.title,
-      {this.line, this.suggestedPort, this.noticeId});
+      {this.line, this.suggestedPort, this.noticeId, this.folder, this.at});
 }
+
+/// Why [f] is offline and what to do about it.
+String offlineAdvice(MacFolder f) => switch (f.why) {
+      'silent' =>
+        "It's still connected, but it isn't answering. LCS keeps asking.",
+      'login' => 'macOS has no saved login for it. Connect it once in Finder, '
+          'and let your Mac remember the password.',
+      'unreachable' => "Your Mac can't reach it. Check that it's on. LCS tries "
+          'again every few minutes.',
+      'ejected' => f.share
+          ? 'It was ejected. Reconnect it when you want it back.'
+          : 'It was ejected. Connect it when you want it back.',
+      _ => f.share
+          ? 'LCS tries to connect it again every few minutes.'
+          : 'Connect it, then retry.',
+    };
 
 /// What needs fixing, most urgent first; empty when all is well. [scan] adds
 /// what the server itself says: a file it had to repair, a scan that failed.
@@ -46,11 +70,11 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
     for (final f in s.folders)
       if (!f.online)
         ServerProblem(ServerProblemKind.offline, '${f.path} is offline',
+            folder: f,
             line: switch (s.state) {
-              'offline' =>
-                'Connect it, then retry. No comics are being served.',
-              'stopped' => 'Connect it, then retry.',
-              _ => "Its series stay listed, but their issues don't open until "
+              'offline' => '${offlineAdvice(f)} No comics are being served.',
+              'stopped' => offlineAdvice(f),
+              _ => "${offlineAdvice(f)} Its series stay listed, but their issues don't open until "
                   "it's back. Your other folders are still being served.",
             }),
   ];
@@ -64,6 +88,9 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
           line: s.detail)
     else if (stopped && s.detail.isNotEmpty)
       ServerProblem(ServerProblemKind.other, s.detail),
+    if (s.frozeAt case final at?)
+      ServerProblem(ServerProblemKind.froze, 'LCS restarted its server',
+          line: 'It had stopped answering', at: at),
     for (final n in scan?.notices ?? const <ServerNotice>[])
       ServerProblem(ServerProblemKind.repaired, n.title,
           line: n.text, noticeId: n.id),
@@ -122,7 +149,19 @@ class ServerProblemRow extends ConsumerWidget {
     final mac = ref.read(macServerClientProvider);
     final p = problem;
     final (label, onPressed) = switch (p.kind) {
-      ServerProblemKind.offline => ('Retry', mac.retry),
+      ServerProblemKind.offline => switch (p.folder!) {
+          MacFolder(connecting: true) => ('Connecting…', null),
+          MacFolder(share: true, why: 'login', :final path) => (
+              'Connect in Finder',
+              () => mac.connectInFinder(path)
+            ),
+          MacFolder(share: true, :final path) => (
+              'Reconnect',
+              () => mac.reconnect(path)
+            ),
+          _ => ('Retry', mac.retry),
+        },
+      ServerProblemKind.froze => ('OK', mac.dismissFroze),
       ServerProblemKind.port => (
           'Use port ${p.suggestedPort}',
           () => _usePort(context, ref, p.suggestedPort!)
@@ -157,6 +196,12 @@ class ServerProblemRow extends ConsumerWidget {
         ),
     };
     final review = p.kind == ServerProblemKind.review;
+    final line = switch (p.at) {
+      final at? => '${p.line} '
+          '${DateUtils.isSameDay(at, clock.now()) ? 'at' : 'on ${MaterialLocalizations.of(context).formatShortMonthDay(at)} at'} '
+          '${TimeOfDay.fromDateTime(at).format(context)}.',
+      _ => p.line ?? '',
+    };
     return Row(children: [
       Icon(review ? Icons.inbox_outlined : Icons.warning_amber_rounded,
           size: 18,
@@ -173,7 +218,7 @@ class ServerProblemRow extends ConsumerWidget {
             Text(p.title,
                 style: TextStyle(
                     fontSize: 13, fontWeight: FontWeight.w600, color: sc.tx)),
-            if (p.line case final line? when line.isNotEmpty)
+            if (line.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: Text(line, style: TextStyle(fontSize: 12, color: sc.t2)),

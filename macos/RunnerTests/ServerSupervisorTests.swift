@@ -578,7 +578,7 @@ final class ServerSupervisorTests: XCTestCase {
 
     /// A supervisor serving "local" and a share that has just gone away.
     private func makeWithLostShare(_ fake: FakeDrives) async throws -> (ServerSupervisor, URL) {
-        fake.shares = ["share": "smb://ryan@nas/Comics"]
+        fake.shares = ["share": "smb://me@nas/Comics"]
         let share = try folder("share")
         let s = make(fake)
         try s.addFolder(try folder("local"))
@@ -597,6 +597,26 @@ final class ServerSupervisorTests: XCTestCase {
         fake.onConnect = { try? FileManager.default.createDirectory(at: share, withIntermediateDirectories: true) }
         fake.status = 0
         try await until("back") { self.online(s) == [true, true] && self.problem(s) == nil }
+    }
+
+    /// One that was away since before LCS kept addresses: only its bookmark knows.
+    func testRetryAlsoTriesAFolderWhoseAddressIsNotKnown() async throws {
+        let fake = FakeDrives()
+        fake.status = EHOSTUNREACH
+        let old = try folder("share")
+        let s = make(fake)
+        try s.addFolder(try folder("local"))
+        try s.addFolder(old)
+        try FileManager.default.removeItem(at: old)
+        s.boot()
+        try await until("offline") { self.online(s) == [true, false] }
+        s.retry()
+        try await until("tried") { fake.connects == 1 && self.folders(s).last?["connecting"] as? Bool == false }
+        XCTAssertNil(folders(s).last?["why"] as? String, "it may be a disk that isn't plugged in")
+        fake.onConnect = { try? FileManager.default.createDirectory(at: old, withIntermediateDirectories: true) }
+        fake.status = 0
+        s.retry()
+        try await until("back") { self.online(s) == [true, true] }
     }
 
     /// Many a network drive shuts out a computer that keeps coming with a wrong password.
@@ -715,8 +735,8 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(Drives.trouble(EAUTH), .login)
         XCTAssertEqual(Drives.trouble(EHOSTUNREACH), .unreachable)
         XCTAssertEqual(Drives.trouble(-6600), .failed)
-        XCTAssertEqual(Drives.withoutPassword(URL(string: "smb://ryan:secret@nas/My%20Comics")!)?.absoluteString,
-                       "smb://ryan@nas/My%20Comics")
+        XCTAssertEqual(Drives.withoutPassword(URL(string: "smb://me:secret@nas/My%20Comics")!)?.absoluteString,
+                       "smb://me@nas/My%20Comics")
     }
 
     // MARK: a server that hangs

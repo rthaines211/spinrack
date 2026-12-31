@@ -842,9 +842,10 @@ final class ServerSupervisor {
         changed()
     }
 
-    /// Every folder that is offline: connects the shares, and looks again for the others.
+    /// Every folder that is offline: connects what can be connected, and looks again.
     func retry() {
-        for f in folders where !f.online { if f.found.share != nil { reconnect(path: f.path) } else { ejected.remove(f.path) } }
+        // Also one whose address isn't known: its bookmark may lead to a share.
+        for f in folders where !f.online { reconnect(path: f.path) }
         if proc == nil { restart() } else { look() }
     }
 
@@ -864,7 +865,8 @@ final class ServerSupervisor {
                     self.note(trouble == nil ? "connected \(p)" : "can't connect \(p): \(status)")
                 }
                 for p in paths {
-                    self.trouble[p] = trouble
+                    // Without an address it may as well be a disk that isn't plugged in.
+                    self.trouble[p] = share == nil ? nil : trouble
                     // Nobody knows what this one does with a computer that keeps trying.
                     self.reconnectAfter[p] = trouble == .failed ? Date().addingTimeInterval(self.patience.reconnect * 5) : nil
                 }
