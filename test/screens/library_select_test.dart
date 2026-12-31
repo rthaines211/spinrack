@@ -21,7 +21,7 @@ import 'package:comic_reader_app/screens/library_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
-import 'package:comic_reader_app/widgets/facet_picker_sheet.dart';
+import 'package:comic_reader_app/widgets/mac_filter_panel.dart';
 import 'package:comic_reader_app/widgets/mac_menus.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
@@ -96,12 +96,28 @@ class _Collections extends CollectionsNotifier {
   Future<void> removeAll(int collectionId, List<String> seriesIds) async =>
       _did('remove $collectionId ${seriesIds.join(',')}');
   @override
-  Future<void> delete(int id) async => _did('delete $id');
+  Future<Map<String, dynamic>?> delete(int id) async {
+    _did('delete $id');
+    return null;
+  }
 }
 
 class _Queues extends QueueActions {
   _Queues(MirrorDatabase db) : super(db: db, outbox: null, syncEngine: null);
   final calls = <String>[];
+  @override
+  Future<ReadingQueue> create(String name,
+      {List<String> seriesIds = const []}) async {
+    calls.add('new $name ${seriesIds.join(',')}');
+    return ReadingQueue(
+        id: 'new',
+        name: name,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026));
+  }
+
+  @override
+  Future<void> delete(ReadingQueue q) async => calls.add('delete ${q.id}');
   @override
   Future<void> addAll(ReadingQueue q, List<String> ids) async =>
       calls.add('add ${q.id} ${ids.join(',')}');
@@ -154,6 +170,7 @@ void main() {
       List<Collection> inCollections = const [],
       List<ReadingQueue> inQueues = const [],
       String state = 'running',
+      Map<String, int> years = const {},
       bool off = false}) async {
     t.view.physicalSize = const Size(1000, 760);
     t.view.devicePixelRatio = 1;
@@ -184,6 +201,7 @@ void main() {
                 'name': n,
                 'cover_url': '',
                 'publisher': n == 'Batman' ? 'DC' : 'Image',
+                'year': years[n],
               })),
           ])),
       libraryProvider
@@ -344,7 +362,7 @@ void main() {
       await choose(t, 'Collections');
       await choose(t, 'Favorites');
       expect(collections.calls, ['add 1 ${_names.sublist(1, 10).join(',')}']);
-      expect(find.text('Added 10 series to Favorites.'), findsOneWidget);
+      expect(find.text('Added 9 more series to Favorites.'), findsOneWidget);
       await choose(t, 'Undo');
       expect(collections.calls.last,
           'remove 1 ${_names.sublist(1, 10).join(',')}');
@@ -420,6 +438,37 @@ void main() {
       expect(find.text("Couldn't add Bone to Favorites. Try again."),
           findsOneWidget);
       expect(find.text('Undo'), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('a new queue takes the series, and Undo drops it', (t) async {
+      await pump(t);
+      await t.tap(cover('Bone'), buttons: kSecondaryButton);
+      await settle(t);
+      await choose(t, 'New Queue…');
+      await t.enterText(find.byType(TextField).last, 'Next');
+      await choose(t, 'Create');
+      expect(queues.calls, ['new Next Bone']);
+      expect(find.text('Added Bone to Next.'), findsOneWidget);
+      await choose(t, 'Undo');
+      expect(queues.calls.last, 'delete new');
+      await close(t);
+    });
+
+    testWidgets('with queues there, New Queue… comes after them', (t) async {
+      await pump(t, inQueues: [
+        ReadingQueue(
+            id: 'q',
+            name: 'Later',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026)),
+      ]);
+      await t.tap(cover('Bone'), buttons: kSecondaryButton);
+      await settle(t);
+      expect(find.text('New Queue…'), findsNothing);
+      await choose(t, 'Queues');
+      expect(t.getTopLeft(find.text('New Queue…')).dy,
+          greaterThan(t.getTopLeft(find.text('Later')).dy));
       await close(t);
     });
 
@@ -520,6 +569,101 @@ void main() {
     await close(t);
   });
 
+  testWidgets('several names of a kind: a chip each, one rule', (t) async {
+    await pump(t);
+    final filters = c.read(libraryFilterProvider.notifier)
+      ..toggleValue('publisher', 'DC')
+      ..toggleValue('publisher', 'Image')
+      ..setYearRange(1986, 1986);
+    await t.pump();
+    expect(find.text('Filter (3)…'), findsOneWidget);
+    expect(find.text('Publisher: DC'), findsOneWidget);
+    expect(find.text('Publisher: Image'), findsOneWidget);
+    expect(find.text('Year: 1986'), findsOneWidget);
+    await t.tap(find.text('Save as Smart List…'));
+    await settle(t);
+    await choose(t, 'Save');
+    expect([
+      for (final r in lists.saved.single.conditions)
+        '${r.field} ${r.op} ${r.value}'
+    ], ['publisher any_of DC | Image', 'year eq 1986']);
+
+    filters
+      ..toggleValue('publisher', 'DC')
+      ..toggleValue('publisher', 'Image');
+    await t.pump();
+    await t.tap(find.text('Publisher: DC'));
+    await t.pump();
+    expect(c.read(libraryFilterProvider).publishers, ['Image']);
+    await close(t);
+  });
+
+  testWidgets('Filter… speaks of artists, and years go by the decade',
+      (t) async {
+    await pump(t, years: {'Batman': 1986, 'Bone': 1991, 'Saga': 2012, 'Akira': 1982});
+    await t.tap(find.text('Filter…'));
+    await settle(t);
+    expect(find.text('Artist'), findsOneWidget);
+    expect(find.text('Penciller'), findsNothing);
+    final semantics = t.ensureSemantics();
+    ({int? from, int? to}) years() {
+      final f = c.read(libraryFilterProvider);
+      return (from: f.yearMin, to: f.yearMax);
+    }
+
+    await choose(t, 'Year');
+    expect(find.bySemanticsLabel('1980s, 2 series'), findsOneWidget);
+    expect(find.text('1986'), findsNothing);
+    await choose(t, '1980s');
+    expect(years(), (from: 1980, to: 1989));
+    expect(c.read(libraryFilterProvider).chipCount, 1);
+    expect(find.text('1980–1989'), findsOneWidget);
+    // What there is to switch to stays, with its counts.
+    expect(find.bySemanticsLabel('1990s, 1 series'), findsOneWidget);
+    // The decade shows its years; one of them, and back.
+    await choose(t, '1986');
+    expect(years(), (from: 1986, to: 1986));
+    await t.tap(find.bySemanticsLabel('1986, 1 series, selected'));
+    await settle(t);
+    expect(years(), (from: 1980, to: 1989));
+
+    // Typed, also the wrong way around.
+    final fields = find.descendant(
+        of: find.byType(MacFilterPanel), matching: find.byType(TextField));
+    expect(t.widget<TextField>(fields.first).controller!.text, '1980');
+    await t.enterText(fields.first, '2012');
+    await t.enterText(fields.last, '1990');
+    await settle(t);
+    expect(years(), (from: 1990, to: 2012));
+    await t.enterText(fields.last, '');
+    await settle(t);
+    expect(years(), (from: 2012, to: null));
+    await choose(t, 'Clear All');
+    expect(years(), (from: null, to: null));
+    expect(t.widget<TextField>(fields.first).controller!.text, '');
+    semantics.dispose();
+    await close(t);
+  });
+
+  testWidgets('a ticked name that fits nothing else stays to untick',
+      (t) async {
+    await pump(t, years: {'Batman': 1986});
+    c.read(libraryFilterProvider.notifier)
+      ..setPublisher('DC')
+      ..setYearRange(2020, 2020);
+    await t.pump();
+    await t.tap(find.text('Filter (2)…'));
+    await settle(t);
+    final semantics = t.ensureSemantics();
+    await choose(t, 'Publisher');
+    expect(find.bySemanticsLabel('DC, 0 series, selected'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('DC, 0 series, selected'));
+    await settle(t);
+    expect(c.read(libraryFilterProvider).publishers, isEmpty);
+    semantics.dispose();
+    await close(t);
+  });
+
   testWidgets('a smart list with the server off: Start Server brings it up',
       (t) async {
     await pump(t, state: 'stopped', off: true);
@@ -566,7 +710,7 @@ void main() {
         if (here.evaluate().length == 1 &&
             find.descendant(
                     of: find.byElementPredicate((e) => e == at),
-                    matching: find.byType(FacetPickerSheet))
+                    matching: find.byType(MacFilterPanel))
                 .evaluate()
                 .isEmpty) {
           return;

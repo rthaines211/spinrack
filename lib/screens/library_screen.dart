@@ -52,6 +52,7 @@ import '../widgets/sort_picker_sheet.dart';
 import '../widgets/library_section_header.dart';
 import '../providers/library_mode_provider.dart';
 import '../widgets/library_index_rail.dart';
+import '../widgets/mac_filter_panel.dart';
 import '../widgets/match_key_form.dart';
 import '../widgets/library_mode_pill.dart';
 import 'free_shelf_screen.dart';
@@ -218,7 +219,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (place.dest != NavDestination.library) return;
     final next = shelvesOf(place), last = _shelves;
     _shelves = next;
-    final view = (place.status, place.collection, place.smart), was = _view;
+    final view = (place.filter.status, place.collection, place.smart), was = _view;
     _view = view;
     if (last == null || last == next) return;
     // What is selected stays while a search or a filter finds more to select.
@@ -544,7 +545,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         final p = ref.read(macPlaceProvider);
         if (p.dest == NavDestination.library) {
           _shelves = shelvesOf(p);
-          _view = (p.status, p.collection, p.smart);
+          _view = (p.filter.status, p.collection, p.smart);
         }
       }
       ref.listen(macPlaceProvider, (_, place) => _onPlace(place));
@@ -893,6 +894,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             focusNode: ref.watch(librarySearchFocusProvider),
             onChanged: (v) => ref.read(libraryFilterProvider.notifier).setQuery(v),
             onFilterTap: () {
+              // A window too narrow for the toolbar.
+              if (isMac) {
+                showMacFilter(context);
+                return;
+              }
               showModalBottomSheet(
                 context: context,
                 isScrollControlled: true,
@@ -900,7 +906,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 builder: (_) => const FacetPickerSheet(),
               );
             },
-            activeFilterCount: filter.activeFilterCount,
+            activeFilterCount:
+                isMac ? filter.chipCount : filter.activeFilterCount,
             accent: accent,
           ),
         ),

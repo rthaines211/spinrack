@@ -10,6 +10,7 @@ import '../providers/lock_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/smart_filter_provider.dart';
+import 'mac_smart_list_editor.dart';
 import 'smart_filter_editor.dart';
 import '../config/layout_breakpoint.dart';
 
@@ -132,6 +133,10 @@ class ViewsPillRow extends ConsumerWidget {
           GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
+              if (isMac) {
+                editSmartList(context);
+                return;
+              }
               showModalBottomSheet(
                 context: context,
                 isScrollControlled: true,
@@ -194,6 +199,10 @@ class ViewsPillRow extends ConsumerWidget {
               title: Text('Edit', style: TextStyle(color: context.scheme.tx)),
               onTap: () {
                 Navigator.pop(ctx);
+                if (isMac) {
+                  editSmartList(context, sf);
+                  return;
+                }
                 showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
