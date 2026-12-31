@@ -37,6 +37,37 @@ void main() {
     expect(image.covers(_s('x')), isFalse);
   });
 
+  test("a publisher stays locked when LCS changes its name's spelling", () {
+    for (final (locked, now) in [
+      ('VIZ Media', 'Viz'),
+      ('VIZ Media, LLC', 'Viz'),
+      ('Titan', 'Titan Comics'),
+      ('Oni Press, Inc.', 'Oni Press'),
+      ('Boom! Comics', 'BOOM! Studios'),
+      ('DarkHorse', 'Dark Horse Comics'),
+      ('Kodansha USA', 'Kodansha Comics USA'),
+      ('Drawn and Quarterly', 'Drawn & Quarterly'),
+      ('Archie Comic Publications', 'Archie Comics'),
+      ('Marvel Comics Group', 'Marvel'),
+      ('AWA Upshot', 'AWA Studios'),
+      ('Humanoids Inc', 'Humanoids'),
+    ]) {
+      expect(LockRule(LockBy.publisher, locked).covers(_s('x', publisher: now)),
+          isTrue,
+          reason: '$locked, $now');
+    }
+    for (final (locked, other) in [
+      ('First Comics', 'First Second Books'),
+      ('Black Mask Studios', 'Dark Horse Comics'),
+      ('Marvel', 'DC Comics'),
+      ('Comics', 'DC Comics'),
+    ]) {
+      expect(LockRule(LockBy.publisher, locked).covers(_s('x', publisher: other)),
+          isFalse,
+          reason: '$locked, $other');
+    }
+  });
+
   test('a collection rule goes by the members it was last given', () {
     const rule = LockRule(LockBy.collection, 'Night',
         collectionId: 4, members: {'bone'});
