@@ -37,7 +37,7 @@ class CleanPageImage extends ImageProvider<CleanPageImage> {
   @override
   ImageStreamCompleter loadImage(CleanPageImage key, ImageDecoderCallback decode) =>
       // ponytail: an animated page shows its first frame only.
-      _CleanPageCompleter(_load(key, decode));
+      PageCompleter(_load(key, decode));
 
   static Future<ImageInfo> _load(
       CleanPageImage key, ImageDecoderCallback decode) async {
@@ -46,7 +46,7 @@ class CleanPageImage extends ImageProvider<CleanPageImage> {
     final looking = _looking[key.page] = Completer<PageLook?>();
     PageLook? look;
     try {
-      final info = await _decode(key.page, decode);
+      final info = await decodePage(key.page, decode);
       try {
         look = _looks[key.page] ?? await _look(info.image);
         _remember(key.page, look);
@@ -91,7 +91,7 @@ class CleanPageImage extends ImageProvider<CleanPageImage> {
       ImageProvider mate, ImageDecoderCallback decode) async {
     final known = _looks[mate] ?? await _looking[mate]?.future;
     if (known != null) return known.borders;
-    final info = await _decode(mate, decode);
+    final info = await decodePage(mate, decode);
     try {
       final look = await _look(info.image);
       _remember(mate, look);
@@ -103,7 +103,7 @@ class CleanPageImage extends ImageProvider<CleanPageImage> {
 
   /// [page]'s first frame, past the image cache: it would hold the uncleaned
   /// page too. As ResizeImage does.
-  static Future<ImageInfo> _decode(
+  static Future<ImageInfo> decodePage(
       ImageProvider page, ImageDecoderCallback decode) async {
     final key = await page.obtainKey(ImageConfiguration.empty);
     // ignore: invalid_use_of_protected_member
@@ -245,8 +245,8 @@ class CleanPageImage extends ImageProvider<CleanPageImage> {
 /// One image, some time from now. Unlike OneFrameImageStreamCompleter it stays
 /// alive until then: a page can be let go (a fast flip, the reader closing)
 /// while it's still being cleaned.
-class _CleanPageCompleter extends ImageStreamCompleter {
-  _CleanPageCompleter(Future<ImageInfo> page) {
+class PageCompleter extends ImageStreamCompleter {
+  PageCompleter(Future<ImageInfo> page) {
     final hold = keepAlive();
     page
         .then(setImage, onError: (Object e, StackTrace st) {

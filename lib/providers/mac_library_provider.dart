@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart' show Navigator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rxdart/rxdart.dart';
 
@@ -6,6 +7,7 @@ import '../models/library_filter.dart';
 import '../models/scan_status.dart';
 import '../models/series.dart';
 import '../services/mirror/mirror_database.dart' show NewIssue;
+import '../widgets/series_over_reader.dart';
 import 'collection_provider.dart';
 import 'library_provider.dart';
 import 'mac_server_provider.dart';
@@ -182,6 +184,10 @@ void showSeries(WidgetRef ref,
   ref.read(activeCollectionProvider.notifier).select(collection);
   final smart = ref.read(librarySmartFilterProvider.notifier);
   smartList == null ? smart.clear() : smart.select(smartList);
+  // From a series page over a comic: both close, to show the shelves.
+  if (SeriesOverReader.of(ref.context) != null) {
+    Navigator.of(ref.context).popUntil((route) => route.isFirst);
+  }
 }
 
 /// Opens Series on every series by a [publisher], [writer] or [penciller], or

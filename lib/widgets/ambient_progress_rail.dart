@@ -8,12 +8,16 @@ class AmbientProgressRail extends StatelessWidget {
   final List<int> bookmarkPages;
   final Color accent;
 
+  /// Read right to left: it fills from the right.
+  final bool rtl;
+
   const AmbientProgressRail({
     super.key,
     required this.progress,
     required this.totalPages,
     this.bookmarkPages = const [],
     this.accent = AppTheme.accent,
+    this.rtl = false,
   });
 
   @override
@@ -30,6 +34,7 @@ class AmbientProgressRail extends StatelessWidget {
           bookmarkPages: bookmarkPages,
           accent: accent,
           flat: lookOn(context),
+          rtl: rtl,
         ),
       ),
     );
@@ -44,11 +49,17 @@ class _RailPainter extends CustomPainter {
 
   /// Look D: plain bars, no glow; a bookmark is a white notch.
   final bool flat;
+  final bool rtl;
 
-  _RailPainter({this.flat = false, required this.progress, required this.totalPages, required this.bookmarkPages, required this.accent});
+  _RailPainter({this.flat = false, this.rtl = false, required this.progress, required this.totalPages, required this.bookmarkPages, required this.accent});
 
   @override
   void paint(Canvas canvas, Size size) {
+    if (rtl) {
+      canvas
+        ..translate(size.width, 0)
+        ..scale(-1, 1);
+    }
     final trackPaint = Paint()..color = Colors.white.withValues(alpha: 0.08);
     canvas.drawRect(Rect.fromLTWH(0, 0, size.width, size.height), trackPaint);
 
@@ -88,5 +99,5 @@ class _RailPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(_RailPainter old) => old.progress != progress || old.bookmarkPages != bookmarkPages || old.accent != accent;
+  bool shouldRepaint(_RailPainter old) => old.progress != progress || old.bookmarkPages != bookmarkPages || old.accent != accent || old.rtl != rtl;
 }

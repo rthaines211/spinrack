@@ -8,7 +8,9 @@ import 'package:path/path.dart' as p;
 import '../providers/providers.dart';
 import '../services/clean_page_image.dart';
 import '../services/page_cleanup.dart';
+import '../services/turned_page_image.dart';
 import 'retry_page.dart';
+import 'sharp_page.dart';
 import 'zoom_wrapper.dart';
 
 /// The two-page layout (the Mac, and an iPad held sideways): one PageView over
@@ -31,6 +33,9 @@ class SpreadReader extends StatefulWidget {
     this.onPageProvider,
     this.cleanup,
     this.onPagePart,
+    this.turned = const {},
+    this.sharpUrl,
+    this.onSwipe,
     this.transformationController,
     this.isZoomed = false,
     this.onZoomChanged,
@@ -45,6 +50,14 @@ class SpreadReader extends StatefulWidget {
   /// As PageReader's. The two pages of a unit are cut alike.
   final PageCleanup? cleanup;
   final void Function(int page, Rect part)? onPagePart;
+
+  /// As PageReader's.
+  final Map<int, int> turned;
+  final String? Function(int page)? sharpUrl;
+
+  /// Mac, with Reduce Motion on: a swipe turns the pages at once (1 on, -1
+  /// back) instead of dragging them along.
+  final ValueChanged<int>? onSwipe;
 
   /// The reader's zoom, shared by every unit as PageReader's pages share it.
   /// While [isZoomed], a drag pans and the PageView holds still.
@@ -105,7 +118,12 @@ class _SpreadReaderState extends State<SpreadReader> {
     super.dispose();
   }
 
-  ImageProvider? _provider(int page) {
+  ImageProvider? _provider(int page) => switch (_untouched(page)) {
+        final image? => TurnedPageImage.of(image, widget.turned[page] ?? 0),
+        null => null,
+      };
+
+  ImageProvider? _untouched(int page) {
     final dir = widget.localPagesPath;
     if (dir == null) {
       final url = widget.pageUrlBuilder(page);
@@ -170,14 +188,26 @@ class _SpreadReaderState extends State<SpreadReader> {
       _listeners[page] = (stream, listener);
       stream.addListener(listener);
     }
-    return Image(
-      image: provider,
-      fit: BoxFit.contain,
+    final sharp = widget.sharpUrl?.call(page);
+    return SharpPage(
+      on: widget.sharpUrl != null,
+      shown: shown,
+      sharp: sharp == null
+          ? null
+          : TurnedPageImage.of(
+              CachedNetworkImageProvider(sharp,
+                  headers: imageHeadersOf(context, sharp)),
+              widget.turned[page] ?? 0),
       alignment: alignment,
-      width: double.infinity,
-      height: double.infinity,
-      gaplessPlayback: true,
-      errorBuilder: (_, _, _) => _broken(),
+      child: Image(
+        image: provider,
+        fit: BoxFit.contain,
+        alignment: alignment,
+        width: double.infinity,
+        height: double.infinity,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _broken(),
+      ),
     );
   }
 
@@ -194,12 +224,13 @@ class _SpreadReaderState extends State<SpreadReader> {
   @override
   Widget build(BuildContext context) {
     final units = widget.units;
-    return ColoredBox(
+    final onSwipe = widget.onSwipe;
+    final pages = ColoredBox(
       color: widget.background,
       child: PageView.builder(
         controller: widget.controller,
         reverse: widget.rtl,
-        physics: widget.isZoomed ? const NeverScrollableScrollPhysics() : null,
+        physics: widget.isZoomed || onSwipe != null ? const NeverScrollableScrollPhysics() : null,
         itemCount: units.length + (widget.endCardBuilder != null ? 1 : 0),
         onPageChanged: (i) => widget.onPageChanged(i >= units.length
             ? units.last.last + 1
@@ -238,6 +269,16 @@ class _SpreadReaderState extends State<SpreadReader> {
           );
         },
       ),
+    );
+    if (onSwipe == null) return pages;
+    return GestureDetector(
+      onHorizontalDragEnd: widget.isZoomed
+          ? null
+          : (d) {
+              final v = d.primaryVelocity ?? 0;
+              if (v.abs() >= 200) onSwipe((v < 0) == widget.rtl ? -1 : 1);
+            },
+      child: pages,
     );
   }
 }

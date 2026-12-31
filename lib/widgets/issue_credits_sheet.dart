@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/app_theme.dart';
 import '../config/creator_roles.dart';
+import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/comic_info.dart';
 import '../services/reading_order.dart';
@@ -79,8 +80,11 @@ class IssueCreditsSheet extends ConsumerWidget {
             Text(_heading,
                 style: AppTheme.titleMedium.copyWith(fontSize: 20)),
             const SizedBox(height: 10),
-            Text('Credits', style: context.sectionHeader),
-            const SizedBox(height: 8),
+            // The Mac's panel has it.
+            if (!isMac) ...[
+              Text('Credits', style: context.sectionHeader),
+              const SizedBox(height: 8),
+            ],
             creditsAsync.when(
               loading: () => _shimmerRows(),
               error: (_, _) => _rows(context, creditsFromComicInfo(info)),

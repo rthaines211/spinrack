@@ -10,6 +10,7 @@ import '../config/platform.dart';
 import '../config/reading_estimate.dart';
 import '../providers/reading_pace_provider.dart';
 import '../config/scheme.dart';
+import '../config/shop_colors.dart';
 import '../services/sleep_timer.dart';
 import 'claude_panel.dart';
 import 'focus_tap.dart';
@@ -116,6 +117,9 @@ class ReaderTopBar extends ConsumerWidget {
   static const double railTop = 208;
   static const double railWidth = 60;
 
+  /// The Mac's bar, over the whole width of the window.
+  static const double macHeight = 44;
+
   String _subtitle(double secondsPerPage) {
     final parts = [
       if (private) 'Private',
@@ -127,8 +131,109 @@ class ReaderTopBar extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) =>
-      LookChrome(builder: (context) => _build(context, ref));
+  Widget build(BuildContext context, WidgetRef ref) => isMac
+      ? _macBar(context, ref)
+      : LookChrome(builder: (context) => _build(context, ref));
+
+  Widget _macBar(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final more = _subtitle(ref.watch(readingPaceProvider));
+    Widget button(String key, String label, IconData icon, VoidCallback onTap,
+            {Color? color, Color? fill, String? text}) =>
+        _ActionButton(
+            key: Key('reader.$key'),
+            label: label,
+            icon: icon,
+            text: text,
+            size: 32,
+            iconColor: color ?? c.tx,
+            fill: fill,
+            onTap: onTap);
+    return Container(
+      key: const Key('reader.macBar'),
+      height: macHeight,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+          color: c.bg, border: Border(bottom: BorderSide(color: c.hair))),
+      child: Row(children: [
+        button('back', 'Close', Icons.close, onClose),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Semantics(
+              button: onTitleTap != null,
+              onTap: onTitleTap,
+              child: _MacHover(
+                name: onTitleTap == null ? '' : 'Show the Series',
+                round: false,
+                radius: 6,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onTitleTap,
+                  child: Container(
+                    height: 28,
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    alignment: Alignment.centerLeft,
+                    // As wide as the words.
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      Flexible(
+                        flex: 3,
+                        child: Text(title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: c.tx)),
+                      ),
+                      if (more.isNotEmpty) ...[
+                        const SizedBox(width: 10),
+                        Flexible(
+                          flex: 2,
+                          child: Text(more,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12.5, color: c.t2)),
+                        ),
+                      ],
+                    ]),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        button(
+            'bookmark',
+            isBookmarked ? 'Remove Bookmark' : 'Bookmark',
+            isBookmarked ? Icons.bookmark : Icons.bookmark_border,
+            onBookmark,
+            color: isBookmarked ? c.accent : null),
+        const SizedBox(width: 4),
+        Semantics(
+          key: settingsKey,
+          selected: isSettingsOpen,
+          child: button('aa', 'Reader settings', Icons.text_fields, onSettings,
+              text: 'Aa',
+              color: isSettingsOpen ? c.onAccent : null,
+              fill: isSettingsOpen ? c.accent : null),
+        ),
+        if (fullScreen case final full?) ...[
+          const SizedBox(width: 4),
+          button(
+              'fullScreen',
+              full ? 'Exit Full Screen' : 'Enter Full Screen',
+              full ? Icons.fullscreen_exit : Icons.fullscreen,
+              () => onFullScreen?.call()),
+        ],
+        const SizedBox(width: 4),
+        button('more', 'More', Icons.more_horiz, onMore,
+            fill: isMoreOpen ? c.well : null),
+      ]),
+    );
+  }
 
   Widget _build(BuildContext context, WidgetRef ref) {
     final look = lookOn(context);
@@ -493,6 +598,10 @@ class _ActionButton extends StatelessWidget {
   final VoidCallback onTap;
   final Color? iconColor;
   final Color? fill;
+  final double size;
+
+  /// Shown instead of [icon].
+  final String? text;
 
   const _ActionButton({
     super.key,
@@ -501,24 +610,33 @@ class _ActionButton extends StatelessWidget {
     required this.onTap,
     this.iconColor,
     this.fill,
+    this.size = 44,
+    this.text,
   });
 
   @override
   Widget build(BuildContext context) {
     final look = lookOn(context);
     final button = Container(
-      width: 44,
-      height: 44,
+      width: size,
+      height: size,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: fill ?? Colors.transparent,
         shape: look ? BoxShape.rectangle : BoxShape.circle,
       ),
-      child: IconSwap(
-        child: Icon(icon,
-            key: ValueKey(icon),
-            size: look ? 25 : 22,
-            color: iconColor ?? context.scheme.tx),
-      ),
+      child: text != null
+          ? Text(text!,
+              style: TextStyle(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                  color: iconColor))
+          : IconSwap(
+              child: Icon(icon,
+                  key: ValueKey(icon),
+                  size: size < 44 ? 19 : look ? 25 : 22,
+                  color: iconColor ?? context.scheme.tx),
+            ),
     );
     return Semantics(
       label: label,
@@ -530,7 +648,7 @@ class _ActionButton extends StatelessWidget {
               name: label,
               child: FocusTap(
                   ring: context.scheme.tx,
-                  radius: 22,
+                  radius: size / 2,
                   onTap: onTap,
                   child: button),
             )
@@ -545,8 +663,13 @@ class _ActionButton extends StatelessWidget {
 class _MacHover extends StatefulWidget {
   final String name;
   final bool round;
+  final double radius;
   final Widget child;
-  const _MacHover({required this.name, this.round = true, required this.child});
+  const _MacHover(
+      {required this.name,
+      this.round = true,
+      this.radius = 22,
+      required this.child});
 
   @override
   State<_MacHover> createState() => _MacHoverState();
@@ -568,7 +691,7 @@ class _MacHoverState extends State<_MacHover> {
           decoration: BoxDecoration(
             color: _over ? context.scheme.hairStrong : null,
             shape: widget.round ? BoxShape.circle : BoxShape.rectangle,
-            borderRadius: widget.round ? null : BorderRadius.circular(22),
+            borderRadius: widget.round ? null : BorderRadius.circular(widget.radius),
           ),
           child: widget.child,
         ),

@@ -354,6 +354,29 @@ void main() {
     expect(c.read(countAnnualsProvider), isFalse);
   });
 
+  testWidgets('Reader: how a page is shown is saved for every comic',
+      (t) async {
+    await pump(t, section: SettingsSection.reader);
+    ReaderSettings last() => _Settings.saved.last;
+    await choose(t, 'Page fit', 'Original');
+    expect(last().pageFit, 'original');
+    await choose(t, 'Background', 'Sepia');
+    expect(last().theme, 'sepia');
+    await choose(t, 'Page turn', 'None');
+    expect(last().pageAnimation, 'none');
+    final (crop, sharpen) = (last().cropBorders, last().sharpenPages);
+    await t.tap(find.text('Crop empty borders'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sharpen soft scans'));
+    await t.pumpAndSettle();
+    expect((last().cropBorders, last().sharpenPages), (!crop, !sharpen));
+    // One change keeps the others.
+    expect((last().pageFit, last().theme, last().pageAnimation),
+        ('original', 'sepia', 'none'));
+    // What the iPad set is said in the Mac's words.
+    expect(last().zoomMode, 'panels');
+  });
+
   testWidgets('has exactly the six Mac sections, one shown at a time', (t) async {
     await pump(t);
     expect(SettingsSection.values.map((s) => s.title),
