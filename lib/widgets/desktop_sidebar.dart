@@ -3,12 +3,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/app_theme.dart';
 import '../config/flavor.dart';
+import '../config/layout_breakpoint.dart';
 import '../config/shop_colors.dart';
+import '../models/collection.dart';
 import '../models/smart_filter.dart';
 import '../providers/accent_provider.dart';
 import '../providers/collection_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/library_provider.dart';
+import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
@@ -16,7 +19,9 @@ import '../providers/providers.dart';
 import '../providers/review_provider.dart';
 import '../providers/smart_filter_provider.dart';
 import '../services/mac_server.dart';
+import 'connect_device.dart';
 import 'lcs_mark.dart';
+import 'mac_actions.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 import 'smart_filter_editor.dart';
@@ -34,27 +39,215 @@ Color macServerColor(MacServerStatus s) {
           : ShopColors.onSideDim;
 }
 
-/// Whether the desktop sidebar shows. Not persisted.
+const _sidebarPref = 'mac_sidebar';
+
+/// Whether the whole sidebar shows, or only the slim [DesktopRail].
 class SidebarVisibleNotifier extends Notifier<bool> {
   @override
-  bool build() => true;
+  bool build() => ref.watch(sharedPrefsProvider).getBool(_sidebarPref) ?? true;
 
-  void toggle() => state = !state;
+  void toggle() {
+    state = !state;
+    ref.read(sharedPrefsProvider).setBool(_sidebarPref, state);
+  }
 }
 
 final sidebarVisibleProvider =
     NotifierProvider<SidebarVisibleNotifier, bool>(SidebarVisibleNotifier.new);
 
-/// Its width; `MacTitleBar` paints the title bar above it to match.
 const desktopSidebarWidth = 196.0;
+
+/// How wide the ink at the window's left is, sidebar or rail, once it has
+/// stopped moving ([macInkWidth]).
+double macSidebarWidth(BuildContext context, WidgetRef ref) =>
+    LayoutBreakpoint.isDesktop(context) && ref.watch(sidebarVisibleProvider)
+        ? desktopSidebarWidth
+        : DesktopRail.width;
+
+/// How wide the ink is right now: between the two while one turns into the
+/// other. Null when it isn't on screen.
+final macInkWidth = ValueNotifier<double?>(null);
+
+/// The ink at the Mac window's left: the sidebar, or the slim rail when it is
+/// hidden or the window is narrow. One slides and fades into the other.
+class DesktopSide extends ConsumerStatefulWidget {
+  const DesktopSide({super.key});
+
+  static const slide = Duration(milliseconds: 220);
+
+  @override
+  ConsumerState<DesktopSide> createState() => _DesktopSideState();
+}
+
+class _DesktopSideState extends ConsumerState<DesktopSide>
+    with SingleTickerProviderStateMixin {
+  late final _open = AnimationController(vsync: this, duration: DesktopSide.slide)
+    ..addListener(_tick);
+  late final _eased = CurvedAnimation(
+      parent: _open, curve: Curves.easeInOutCubic);
+  bool? _wide;
+
+  double get _width =>
+      DesktopRail.width + (desktopSidebarWidth - DesktopRail.width) * _eased.value;
+
+  void _tick() {
+    setState(() {});
+    macInkWidth.value = _width;
+  }
+
+  void _show(bool wide) {
+    if (_wide == wide) return;
+    final first = _wide == null;
+    _wide = wide;
+    if (first || MediaQuery.disableAnimationsOf(context)) {
+      // Not while building: the title bar listens.
+      _open.removeListener(_tick);
+      _open.value = wide ? 1 : 0;
+      _open.addListener(_tick);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) macInkWidth.value = _width;
+      });
+    } else {
+      wide ? _open.forward() : _open.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _open.dispose();
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => macInkWidth.value = null);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide =
+        ref.watch(sidebarVisibleProvider) && LayoutBreakpoint.isDesktop(context);
+    _show(wide);
+    final still = _open.value == 0 || _open.value == 1;
+    Widget layer(Widget child, double width, bool on, double opacity) =>
+        Positioned(
+          key: ValueKey(width),
+          left: 0,
+          top: 0,
+          bottom: 0,
+          width: width,
+          child: ExcludeFocus(
+            excluding: !on,
+            child: ExcludeSemantics(
+              excluding: !on,
+              child: IgnorePointer(
+                ignoring: !on,
+                child: Opacity(
+                  opacity: opacity,
+                  child:
+                      Material(type: MaterialType.transparency, child: child),
+                ),
+              ),
+            ),
+          ),
+        );
+    // The first half fades one out, the second the other in: labels and icons
+    // never show through each other.
+    final t = _eased.value;
+    return SizedBox(
+      width: _width,
+      child: Material(
+        color: ShopColors.watch(ref, context).side,
+        child: ClipRect(
+          child: Stack(children: [
+            if (!still || !wide)
+              layer(const DesktopRail(), DesktopRail.width, !wide,
+                  (1 - 2 * t).clamp(0, 1)),
+            if (!still || wide)
+              layer(const DesktopSidebar(), desktopSidebarWidth, wide,
+                  (2 * t - 1).clamp(0, 1)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
 
 /// Opens the smart list editor, on [existing] or a new one.
 Future<void> editSmartList(BuildContext context, [SmartFilter? existing]) =>
     showShopPanel<void>(context,
         child: SmartFilterEditor(existing: existing, panel: true));
 
-/// The Mac window's sidebar, ink in both themes: the server (with its state),
-/// the Inbox, Series and its views, collections and smart lists.
+/// What the sidebar's foot and the rail's both hold. These are in the menu bar
+/// too, where a Mac expects them, but nothing in the window says so.
+List<({IconData icon, String label, VoidCallback open})> _foot(
+        BuildContext context, WidgetRef ref) =>
+    [
+      (
+        icon: Icons.qr_code_2_rounded,
+        label: 'Connect iPad',
+        open: () => showScanCode(context)
+      ),
+      (
+        icon: Icons.settings_outlined,
+        label: 'Settings',
+        open: () => openMacSettings(context)
+      ),
+      (
+        icon: Icons.info_outline_rounded,
+        label: 'About $appName',
+        open: () => openMacAbout(context)
+      ),
+      (
+        icon: Icons.power_settings_new_rounded,
+        label: 'Quit $appName…',
+        open: () => ref.read(macServerClientProvider).quit()
+      ),
+    ];
+
+/// The back and forward arrows.
+class _Arrows extends ConsumerWidget {
+  const _Arrows();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final history = ref.watch(macHistoryProvider);
+    final go = ref.read(macHistoryProvider.notifier);
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      _SideIcon(
+        icon: Icons.arrow_back_ios_new_rounded,
+        label: 'Back',
+        shortcut: '⌘[',
+        size: 14,
+        onTap: history.back.isEmpty ? null : go.back,
+      ),
+      _SideIcon(
+        icon: Icons.arrow_forward_ios_rounded,
+        label: 'Forward',
+        shortcut: '⌘]',
+        size: 14,
+        onTap: history.forward.isEmpty ? null : go.forward,
+      ),
+    ]);
+  }
+}
+
+class _Toggle extends ConsumerWidget {
+  const _Toggle();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => _SideIcon(
+        icon: Icons.view_sidebar_outlined,
+        label: ref.watch(sidebarVisibleProvider)
+            ? 'Hide Sidebar'
+            : 'Show Sidebar',
+        shortcut: '⌃⌘S',
+        size: 17,
+        flip: true,
+        onTap: ref.read(sidebarVisibleProvider.notifier).toggle,
+      );
+}
+
+/// The Mac window's sidebar, ink in both themes: the arrows, the server (with
+/// its state), the Inbox, Series and its views, collections and smart lists,
+/// and a foot that never scrolls.
 class DesktopSidebar extends ConsumerWidget {
   const DesktopSidebar({super.key});
 
@@ -101,8 +294,14 @@ class DesktopSidebar extends ConsumerWidget {
     return Ink(
       width: desktopSidebarWidth,
       color: c.side,
-      child: ListView(
-        padding: const EdgeInsets.fromLTRB(10, 18, 10, 16),
+      child: Column(children: [
+        const Padding(
+          padding: EdgeInsets.fromLTRB(10, 2, 10, 0),
+          child: Row(children: [_Arrows(), Spacer(), _Toggle()]),
+        ),
+        Expanded(
+          child: ListView(
+        padding: const EdgeInsets.fromLTRB(10, 10, 10, 12),
         children: [
           Semantics(
             label: macAppFullName,
@@ -160,18 +359,23 @@ class DesktopSidebar extends ConsumerWidget {
               all.where((s) => s.isInProgress).length),
           view(Icons.circle_outlined, 'Unread', 'unread',
               all.where((s) => s.isUnread).length),
-          if (collections.isNotEmpty) ...[
-            const _GroupHeader('Collections'),
+          if (features) ...[
+            _GroupHeader('Collections',
+                add: 'New Collection…',
+                onAdd: online ? () => newCollection(context) : null),
             for (final k in collections)
               _Row(
                 dot: _parseColor(k.color, accent),
                 label: k.name,
                 selected: inSeries && smart == 'all' && collection == k.id,
                 onTap: () => tap(() => showSeries(ref, collection: k.id)),
+                onMenu: (at) => _collectionMenu(context, ref, k, at),
               ),
           ],
-          if (smartLists.isNotEmpty) ...[
-            const _GroupHeader('Smart Lists'),
+          if (features) ...[
+            _GroupHeader('Smart Lists',
+                add: 'New Smart List…',
+                onAdd: online ? () => editSmartList(context) : null),
             for (final f in smartLists)
               _Row(
                 dot: _parseColor(f.color, accent),
@@ -183,7 +387,59 @@ class DesktopSidebar extends ConsumerWidget {
           ],
         ],
       ),
+        ),
+        Container(height: 1, color: _rule),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+          child: Column(children: [
+            for (final f in _foot(context, ref))
+              _Row(
+                  icon: f.icon,
+                  label: f.label,
+                  selected: false,
+                  onTap: () => tap(f.open)),
+          ]),
+        ),
+      ]),
     );
+  }
+
+  Future<void> _collectionMenu(
+      BuildContext context, WidgetRef ref, Collection list, Offset at) async {
+    final choice = await showShopMenu(context, at, const [
+      ShopMenuItem('rename', 'Rename…'),
+      ShopMenuItem('delete', 'Delete…'),
+    ]);
+    if (!context.mounted) return;
+    final collections = ref.read(collectionsProvider.notifier);
+    if (choice == 'rename') {
+      await askShopName(context,
+          title: 'Rename Collection',
+          action: 'Rename',
+          initial: list.name,
+          failed: "Couldn't rename it. Try again.",
+          save: (name) => collections.edit(
+              id: list.id, name: name, icon: list.icon, color: list.color));
+    }
+    if (choice != 'delete' || !context.mounted) return;
+    final yes = await confirmShop(
+      context,
+      title: 'Delete “${list.name}”?',
+      body: 'Its series stay in your library.',
+      action: 'Delete',
+    );
+    if (!yes || !context.mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await collections.delete(list.id);
+    } catch (_) {
+      messenger.showSnackBar(
+          const SnackBar(content: Text("Couldn't delete it. Try again.")));
+      return;
+    }
+    if (ref.read(activeCollectionProvider) == list.id) {
+      ref.read(activeCollectionProvider.notifier).select(null);
+    }
   }
 
   Future<void> _smartListMenu(
@@ -310,17 +566,181 @@ class _Dot extends StatelessWidget {
       );
 }
 
+/// A group's name, and the + that adds to it.
 class _GroupHeader extends StatelessWidget {
-  final String label;
-  const _GroupHeader(this.label);
+  final String label, add;
+
+  /// Null dims the +: the server is off.
+  final VoidCallback? onAdd;
+  const _GroupHeader(this.label, {required this.add, required this.onAdd});
 
   @override
   Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.fromLTRB(10, 16, 10, 5),
-        child: Text(label,
-            style: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: ShopColors.onSideDim)),
+        padding: const EdgeInsets.fromLTRB(10, 10, 0, 0),
+        child: Row(children: [
+          Expanded(
+            child: Text(label,
+                style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: ShopColors.onSideDim)),
+          ),
+          _SideIcon(
+              icon: Icons.add_rounded, label: add, size: 17, onTap: onAdd),
+        ]),
       );
+}
+
+/// The hairline above the foot.
+final _rule = Colors.white.withValues(alpha: 0.13);
+
+/// An icon alone on the ink, its name in a tooltip. A null [onTap] dims it.
+class _SideIcon extends ConsumerWidget {
+  final IconData icon;
+  final String label;
+
+  /// Shown after the name in the tooltip.
+  final String? shortcut;
+  final double size;
+  final Size box;
+  final bool selected, flip;
+
+  /// The Server icon's dot, and what it says.
+  final MacServerStatus? status;
+
+  /// Whether a number of things wait there.
+  final int count;
+  final VoidCallback? onTap;
+  const _SideIcon({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.shortcut,
+    this.size = 20,
+    this.box = const Size(28, 28),
+    this.selected = false,
+    this.flip = false,
+    this.status,
+    this.count = 0,
+  });
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final ink = selected ? c.sideAccent : ShopColors.onSideDim;
+    final dot = switch (status) {
+      final s? => macServerColor(s),
+      null => count > 0 ? c.sideAccent : null,
+    };
+    final says = [
+      label,
+      if (status case final s?) s.state,
+      if (count > 0) '$count',
+    ].join(', ');
+    return Tooltip(
+      message: shortcut == null ? label : '$label ($shortcut)',
+      waitDuration: const Duration(milliseconds: 500),
+      excludeFromSemantics: true,
+      child: Semantics(
+        container: true,
+        button: true,
+        enabled: onTap != null,
+        selected: selected,
+        label: says,
+        excludeSemantics: true,
+        onTap: onTap,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(8),
+          hoverColor: Colors.white.withValues(alpha: 0.05),
+          focusColor: c.sideAccent.withValues(alpha: 0.35),
+          child: Ink(
+            width: box.width,
+            height: box.height,
+            decoration: BoxDecoration(
+                color: selected ? c.sideSelected : null,
+                borderRadius: BorderRadius.circular(8)),
+            child: Stack(alignment: Alignment.center, children: [
+              Transform.flip(
+                flipX: flip,
+                child: Icon(icon,
+                    size: size,
+                    color: onTap == null ? ink.withValues(alpha: 0.35) : ink),
+              ),
+              if (dot != null) Positioned(top: 5, right: 7, child: _Dot(dot)),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The sidebar made small, when it's hidden or the window is narrow: the same
+/// places and the same foot, as icons, so there is always a way around.
+class DesktopRail extends ConsumerWidget {
+  static const width = 76.0;
+  const DesktopRail({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final current = ref.watch(navigationProvider);
+    final online = ref.watch(connectivityProvider);
+    final hidden = {
+      ...ref.watch(hiddenDestinationsProvider),
+      if (!online) ...onlineOnlyDestinations,
+    };
+    const box = Size(44, 38);
+    Widget place(NavDestination dest, IconData icon, String label,
+            VoidCallback go,
+            {MacServerStatus? status, int count = 0}) =>
+        hidden.contains(dest)
+            ? const SizedBox.shrink()
+            : Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: _SideIcon(
+                  icon: icon,
+                  label: label,
+                  box: box,
+                  selected: current == dest,
+                  status: status,
+                  count: count,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    go();
+                  },
+                ),
+              );
+    final nav = ref.read(navigationProvider.notifier);
+    return Ink(
+      width: width,
+      color: c.side,
+      child: Column(children: [
+        const SizedBox(height: 2),
+        const _Arrows(),
+        // A narrow window has no room for the whole sidebar.
+        if (LayoutBreakpoint.isDesktop(context)) const _Toggle(),
+        const SizedBox(height: 10),
+        const LcsMark(size: 34),
+        const SizedBox(height: 16),
+        place(NavDestination.server, Icons.dns_outlined, 'Server',
+            () => nav.go(NavDestination.server),
+            status: ref.watch(macServerProvider)),
+        place(NavDestination.review, Icons.inbox_outlined, 'Inbox',
+            () => nav.go(NavDestination.review),
+            count: ref.watch(reviewCountProvider)),
+        place(NavDestination.library, Icons.auto_stories_outlined, 'Series',
+            () => showSeries(ref)),
+        const Spacer(),
+        for (final f in _foot(context, ref))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: _SideIcon(
+                icon: f.icon, label: f.label, box: box, onTap: f.open),
+          ),
+        const SizedBox(height: 8),
+      ]),
+    );
+  }
 }

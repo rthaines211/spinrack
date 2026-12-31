@@ -16,10 +16,13 @@ import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../screens/reader_screen.dart';
+import '../services/mirror/library_view.dart' show splitCreators;
 import 'annual_sheets.dart';
 import 'cover_flight_route.dart';
 import 'issues_table.dart';
 import 'match_picker.dart';
+import 'series_shelves.dart';
+import 'shelf_grid.dart';
 import 'shop_parts.dart';
 
 /// Opens [issue] in the reader with the rest of [detail] as its run.
@@ -49,9 +52,9 @@ SeriesIssue? resumeIssueOf(SeriesDetail d) =>
     d.nextUnread ??
     d.issues.firstOrNull;
 
-/// "DC, 2016–2020": publisher, first year (start year, else year) and the
-/// latest issue cover year; missing parts are left out.
-String seriesMetaLine(SeriesDetail d) {
+/// "2016–2020": first year (start year, else year) and the latest issue cover
+/// year; empty when neither is known.
+String seriesYears(SeriesDetail d) {
   final first = d.startYear ?? d.year;
   final years = [
     for (final i in d.issues) int.tryParse((i.coverDate ?? '').split('-').first),
@@ -62,7 +65,7 @@ String seriesMetaLine(SeriesDetail d) {
       : last == null || last <= first
           ? '$first'
           : '$first–$last';
-  return [d.publisher, span].whereType<String>().where((s) => s.isNotEmpty).join(', ');
+  return span ?? '';
 }
 
 /// The desktop Series page: it fills the content pane, with the series on the
@@ -305,11 +308,12 @@ class _About extends ConsumerWidget {
     final c = ShopColors.watch(ref, context);
     final source = ref.watch(activeSourceProvider);
     final covers = ref.watch(coversDirProvider);
-    final creators = {d.writer, d.penciller}
-        .whereType<String>()
-        .where((c) => c.isNotEmpty)
-        .join(', ');
-    final meta = seriesMetaLine(d);
+    // Each name opens every series by them, which Series' filter finds by
+    // these same names.
+    final writers = splitCreators(d.writer).toSet();
+    final artists = splitCreators(d.penciller).toSet().difference(writers);
+    final publisher = d.publisher ?? '';
+    final years = seriesYears(d);
     final resume = resumeIssueOf(d);
     final quiet = TextStyle(fontSize: 13, height: 1.35, color: c.t2);
     return SingleChildScrollView(
@@ -326,13 +330,27 @@ class _About extends ConsumerWidget {
           ),
           const SizedBox(height: 16),
           ShopHeading(d.name, size: 21),
-          if (meta.isNotEmpty) ...[
+          if (publisher.isNotEmpty || years.isNotEmpty) ...[
             const SizedBox(height: 5),
-            Text(meta, style: quiet),
+            _Linked(style: quiet, end: years, links: [
+              if (publisher.isNotEmpty)
+                ShopLink(publisher,
+                    tooltip: 'Series from $publisher',
+                    onTap: () => showSeriesBy(ref, publisher: publisher)),
+            ]),
           ],
-          if (creators.isNotEmpty) ...[
+          if (writers.isNotEmpty || artists.isNotEmpty) ...[
             const SizedBox(height: 2),
-            Text(creators, style: quiet),
+            _Linked(style: quiet, links: [
+              for (final name in writers)
+                ShopLink(name,
+                    tooltip: 'Series written by $name',
+                    onTap: () => showSeriesBy(ref, writer: name)),
+              for (final name in artists)
+                ShopLink(name,
+                    tooltip: 'Series drawn by $name',
+                    onTap: () => showSeriesBy(ref, penciller: name)),
+            ]),
           ],
           const SizedBox(height: 14),
           ExcludeSemantics(
@@ -347,21 +365,25 @@ class _About extends ConsumerWidget {
           const SizedBox(height: 6),
           Text('${d.readCount} of ${d.issueCount} read', style: quiet),
           const SizedBox(height: 14),
-          ShopButton(
-            resume == null || !resume.isNumbered
-                ? 'Read'
-                : 'Read ${resume.displayName}',
-            primary: true,
-            height: 30,
-            onPressed:
-                resume == null ? null : () => openSeriesIssue(context, d, resume),
-          ),
+          Row(children: [
+            Expanded(
+              child: ShopButton(
+                resume == null || !resume.isNumbered
+                    ? 'Read'
+                    : 'Read ${resume.displayName}',
+                primary: true,
+                height: 30,
+                onPressed: resume == null
+                    ? null
+                    : () => openSeriesIssue(context, d, resume),
+              ),
+            ),
+            const SizedBox(width: 8),
+            _More(detail: d),
+          ]),
           const SizedBox(height: 8),
           ShopButton(
-            // 'manual' details are typed in, not from a match.
-            const {'auto', 'confirmed'}.contains(d.enrichmentStatus)
-                ? 'Change Match…'
-                : 'Find a Match…',
+            matchLabel(d.enrichmentStatus),
             height: 30,
             onPressed: () => _openMatch(context, d),
           ),
@@ -385,6 +407,79 @@ class _About extends ConsumerWidget {
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// [links], with commas between, then [end] in plain words.
+class _Linked extends StatelessWidget {
+  final List<Widget> links;
+  final String end;
+  final TextStyle style;
+  const _Linked({required this.links, required this.style, this.end = ''});
+
+  @override
+  Widget build(BuildContext context) => Wrap(children: [
+        for (final (i, link) in links.indexed)
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Flexible(child: link),
+            if (i < links.length - 1 || end.isNotEmpty) Text(', ', style: style),
+          ]),
+        if (end.isNotEmpty) Text(end, style: style),
+      ]);
+}
+
+/// The series' menu, for those who don't think to right-click its cover.
+class _More extends ConsumerWidget {
+  final SeriesDetail detail;
+  const _More({required this.detail});
+
+  void _open(BuildContext context, WidgetRef ref) {
+    final d = detail;
+    final box = context.findRenderObject()! as RenderBox;
+    showSeriesMenu(
+      context,
+      ref,
+      box.localToGlobal(box.size.bottomLeft(const Offset(0, 4))),
+      id: d.id,
+      name: d.name,
+      issueCount: d.issueCount,
+      enrichmentStatus: d.enrichmentStatus,
+      folderPath: d.folderPath,
+      completed: d.issueCount > 0 && d.readCount >= d.issueCount,
+      unread: d.readCount == 0 && !d.issues.any((i) => i.status == 'in_progress'),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Tooltip(
+      message: 'More for ${detail.name}',
+      waitDuration: const Duration(milliseconds: 700),
+      excludeFromSemantics: true,
+      child: Semantics(
+        container: true,
+        button: true,
+        label: 'More for ${detail.name}',
+        excludeSemantics: true,
+        onTap: () => _open(context, ref),
+        child: Material(
+          color: c.button,
+          shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8),
+              side: BorderSide(color: c.buttonBorder)),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            focusColor: c.accent.withValues(alpha: 0.25),
+            onTap: () => _open(context, ref),
+            child: SizedBox(
+                width: 34,
+                height: 30,
+                child: Icon(Icons.more_horiz_rounded, size: 17, color: c.tx)),
+          ),
+        ),
       ),
     );
   }
@@ -464,49 +559,33 @@ class _IssuesState extends ConsumerState<_Issues> {
 }
 
 /// The issues standing on shelves, in the order the server lists them.
-class _IssueShelves extends ConsumerWidget {
+class _IssueShelves extends StatelessWidget {
   final SeriesDetail detail;
   final List<SeriesIssue> issues;
   const _IssueShelves({super.key, required this.detail, required this.issues});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => LayoutBuilder(
-        builder: (context, box) {
-          const gap = 20.0;
-          final fit =
-              shelfFit(box.maxWidth - 24 - 2 * shelfInset, target: 98, gap: gap);
-          final rows = [
-            for (var k = 0; k < issues.length; k += fit.count)
-              issues.skip(k).take(fit.count).toList(),
-          ];
-          return ListView.builder(
-            padding: const EdgeInsets.fromLTRB(0, 4, 24, 28),
-            itemCount: rows.length,
-            itemBuilder: (_, row) => Padding(
-              padding: const EdgeInsets.only(bottom: 18),
-              child: Shelf(cover: fit.cover, gap: gap, items: [
-                for (final i in rows[row])
-                  _IssueOnShelf(
-                      key: ValueKey('issue-${i.id}'),
-                      detail: detail,
-                      issue: i,
-                      width: fit.cover),
-              ]),
-            ),
-          );
-        },
-      );
+  Widget build(BuildContext context) => CustomScrollView(slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(0, 4, 24, 28),
+          sliver: ShelfGrid(
+            target: 98,
+            gap: 20,
+            rowGap: 18,
+            itemCount: issues.length,
+            itemBuilder: (_, i) => _IssueOnShelf(
+                key: ValueKey('issue-${issues[i].id}'),
+                detail: detail,
+                issue: issues[i]),
+          ),
+        ),
+      ]);
 }
 
 class _IssueOnShelf extends ConsumerWidget {
   final SeriesDetail detail;
   final SeriesIssue issue;
-  final double width;
-  const _IssueOnShelf(
-      {super.key,
-      required this.detail,
-      required this.issue,
-      required this.width});
+  const _IssueOnShelf({super.key, required this.detail, required this.issue});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -514,7 +593,6 @@ class _IssueOnShelf extends ConsumerWidget {
     final status = issueStatusLabel(issue);
     final title = issue.enrichedDisplayTitle ?? issue.displayName;
     return ShelfItem(
-      width: width,
       title: title,
       line: status,
       semanticLabel: '$title, $status',
@@ -528,7 +606,7 @@ class _IssueOnShelf extends ConsumerWidget {
         comicId: issue.id,
         imageUrl: cover,
         radius: 2,
-        child: ShelfCover(width: width, url: cover),
+        child: ShelfCover(url: cover),
       ),
     );
   }

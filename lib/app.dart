@@ -6,6 +6,7 @@ import 'providers/providers.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'config/app_theme.dart';
 import 'config/flavor.dart';
+import 'config/layout_breakpoint.dart';
 import 'config/platform.dart';
 import 'config/scheme.dart';
 import 'widgets/mac_menus.dart';
@@ -104,7 +105,10 @@ class ComicReaderApp extends ConsumerWidget {
         }
         // Above the Navigator, so the menus and ⌘F work on every route.
         return ReduceMotion(
-            child: isMac ? MacMenus(child: MacTitleBar(child: app)) : app);
+            child: isMac
+                ? MacWindowClass(
+                    child: MacMenus(child: MacTitleBar(child: app)))
+                : app);
       },
       // A first launch on iOS opens on the free shelf, with server setup as
       // one of its buttons (Android, with no local source, keeps the

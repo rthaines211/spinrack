@@ -13,6 +13,13 @@ import 'match_key_form.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
+/// What to call [showMatchPanel] for a series with this status. 'manual' details
+/// are typed in, not from a match.
+String matchLabel(String? enrichmentStatus) =>
+    const {'auto', 'confirmed'}.contains(enrichmentStatus)
+        ? 'Change Match…'
+        : 'Find a Match…';
+
 /// Picks which published series [name] is, over the page it was opened from.
 /// Without a ComicVine key or a matching data file it asks for a key first.
 Future<void> showMatchPanel(BuildContext context,

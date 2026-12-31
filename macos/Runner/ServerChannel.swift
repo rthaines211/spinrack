@@ -89,6 +89,10 @@ final class ServerChannel {
         case "connectClaude": connectClaude(result)
         case "checkForUpdates": Updater.shared.check(); result(nil)
         case "closeWindow": NSApp.mainWindow?.performClose(nil); result(nil)
+        case "quit":
+            result(nil)
+            // After the answer: the quit question runs its own loop.
+            DispatchQueue.main.async { NSApp.terminate(nil) }
         case "openUrl":
             if let s = args["url"] as? String, let u = URL(string: s), u.scheme == "https" {
                 NSWorkspace.shared.open(u)

@@ -19,4 +19,13 @@ class RunnerTests: XCTestCase {
     XCTAssertEqual(view.title, "View")
   }
 
+  @MainActor func testQuitAsksOnlyWhileServingAndOnlyThePerson() {
+    for state in [ServerSupervisor.State.running, .scanning, .starting] {
+      XCTAssertTrue(AppDelegate.asksBeforeQuit(state: state, byEvent: false))
+      XCTAssertFalse(AppDelegate.asksBeforeQuit(state: state, byEvent: true))
+    }
+    XCTAssertFalse(AppDelegate.asksBeforeQuit(state: .stopped, byEvent: false))
+    XCTAssertFalse(AppDelegate.asksBeforeQuit(state: .offline, byEvent: false))
+  }
+
 }

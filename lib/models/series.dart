@@ -333,7 +333,9 @@ class SeriesIssue {
     return SeriesIssue(
       id: json['id'] as String,
       name: json['name'] as String,
-      number: json['number'] as String?,
+      // LCS keeps an annual's number apart, so SpinRack before 1.3, which
+      // knows nothing of annuals, doesn't list a second "#1".
+      number: json['annual_number'] as String? ?? json['number'] as String?,
       coverUrl: json['cover_url'] as String? ?? '',
       status: json['status'] as String? ?? 'unread',
       currentPage: json['current_page'] as int?,

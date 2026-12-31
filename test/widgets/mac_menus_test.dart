@@ -26,6 +26,7 @@ List<String> _opened = [];
 
 MacMenuActions _actions({Set<NavDestination> hidden = const {}}) =>
     MacMenuActions(
+      about: () => _opened.add('about'),
       checkForUpdates: () => _opened.add('updates'),
       settings: () => _settings++,
       privacy: () => _opened.add('privacy'),
@@ -71,9 +72,13 @@ void main() {
     expect(_settings, 1);
   });
 
-  test('Updates, Privacy, Licenses and the scan code are in the app menu', () {
+  test('About, Updates, Privacy, Licenses and the scan code are in the app menu',
+      () {
+    isMac = true;
+    addTearDown(() => isMac = false);
     final app = _all([macMenus(_actions()).first]);
     for (final l in [
+      'About LCS',
       'Check for Updates…',
       'Privacy…',
       'Licenses…',
@@ -81,7 +86,7 @@ void main() {
     ]) {
       app.firstWhere((i) => i.label == l).onSelected!();
     }
-    expect(_opened, ['updates', 'privacy', 'licenses', 'code']);
+    expect(_opened, ['about', 'updates', 'privacy', 'licenses', 'code']);
   });
 
   test('without Inbox, Series keeps its shortcut', () {
@@ -97,7 +102,9 @@ void main() {
     expect((s.trigger, s.meta, s.alt, s.control, s.shift),
         (LogicalKeyboardKey.digit1, true, true, false, false));
     final go = macMenus(_actions()).firstWhere((m) => m.label == 'Go');
-    expect(_all([go]).skip(1).map((i) => i.label), ['Server', 'Inbox', 'Series']);
+    expect(
+        _all([go]).skip(1).where((i) => i is! PlatformMenuItemGroup).map((i) => i.label),
+        ['Back', 'Forward', 'Server', 'Inbox', 'Series']);
   });
 
   test('go items for hidden destinations are left out', () {
@@ -113,8 +120,17 @@ void main() {
         const SingleActivator(LogicalKeyboardKey.keyO, meta: true, shift: true));
   });
 
-  test('New Smart List… is dimmed without a server', () {
+  test('New Collection… and New Smart List… are dimmed without a server', () {
+    expect(_item('New Collection…').onSelected, isNull);
     expect(_item('New Smart List…').onSelected, isNull);
+  });
+
+  test('back and forward are cmd-brackets, dimmed with nowhere to go', () {
+    expect(_item('Back').shortcut,
+        const SingleActivator(LogicalKeyboardKey.bracketLeft, meta: true));
+    expect(_item('Forward').shortcut,
+        const SingleActivator(LogicalKeyboardKey.bracketRight, meta: true));
+    expect(_item('Back').onSelected, isNull);
   });
 
   test('close window is cmd-W', () {

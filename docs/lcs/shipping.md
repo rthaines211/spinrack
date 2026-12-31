@@ -21,10 +21,17 @@ The new look for LCS (#167, #168) is in, first run shows the LCS mark, and a ser
 none. Since December 30 LCS also has an App Store code for SpinRack, folders named in any script are series of
 their own, and a folder of loose comics says why its library is empty.
 
-**The first release goes out from `main`** (my recommendation of December 30; Ryan decides). LCS tells people to
-tap "Scan the code in LCS", which needs SpinRack 1.2, so publish after Apple has released that. Annuals in their
-series need SpinRack 1.3: with 1.2 they show as a second "#1" at the end of a series. They and comic ePUBs come
-to LCS with the first update, once SpinRack 1.3 is out.
+**The first release is LCS 1.3.0**, made from this code (Ryan, December 30: "Yes, fix it", to making the newer LCS
+the public one). LCS 1.2.0 was built and never published: it could match a series wrongly with no screen to fix it,
+and its Licenses page showed only an error.
+
+It doesn't wait for SpinRack 1.3. LCS tells people to tap "Scan the code in LCS", which SpinRack 1.2 has, and an annual's
+number goes in `annual_number`, so 1.2 lists it last under its file name and not as a second "#1".
+
+The steps: `make lcs-trial` from `roadmap-next` and the tries below; then `roadmap-next` into `main` in both repos, on
+Ryan's yes; then `make lcs-release` and, on his next yes, `make lcs-publish`. Until SpinRack 1.3 is out, `main` is ahead of the
+SpinRack in the App Store: a fix for 1.2 starts from `fc2bc8d`, not from `main`. The two share the version in `pubspec.yaml`,
+but only LCS needs its build number to go up each time it is published.
 
 Build loop entries (`tools/build-loop/roadmap.md`): 1 to 5 are merged. 6 is merged except ⌘K, which
 nobody has built; it isn't needed for a download. 7 is this. 8 (`gutter-server/macapp`) is still
@@ -97,7 +104,8 @@ port 8081. With the real LCS running, the test also shows what a taken port look
    "damaged" or "unidentified developer" message.
 3. Go through first run with a few comics. Connect an iPad to it and read a page.
 4. Quit and open it again: no keychain question, same password.
-5. LCS > Licenses lists "LCS server" and "Sparkle". LCS > Privacy is about LCS.
+5. LCS > Licenses lists "LCS server", "LCS server (pdfium)" and "Sparkle", and each opens. LCS > Privacy is about LCS.
+   Do this for every build that goes out: the 1.2.0 of Dec 30, 2026 had only an error there, and nobody had looked.
 6. **An update, before the first release:** on a throwaway branch raise the build number, then run
    `LCS_DOWNLOAD_PREFIX=http://127.0.0.1:8765/ make lcs-trial` and serve that folder. In the test account run
    `defaults write com.ryanhaines.spinrack SUFeedURL http://127.0.0.1:8765/appcast.xml`, then

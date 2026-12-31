@@ -3,11 +3,13 @@ import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/config/scheme.dart';
 import 'package:comic_reader_app/config/shop_colors.dart';
 import 'package:comic_reader_app/providers/mac_first_run_provider.dart';
+import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/widgets/desktop_sidebar.dart';
 import 'package:comic_reader_app/widgets/mac_title_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 class _FirstRun extends MacFirstRunNotifier {
   _FirstRun(this.value);
@@ -24,6 +26,8 @@ void main() {
       {Size size = const Size(1200, 800),
       Scheme scheme = Scheme.sepiaPaper,
       bool? firstRun = false}) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     final sent = <Map>[];
     t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
         MacTitleBar.channel, (call) async {
@@ -37,7 +41,10 @@ void main() {
     addTearDown(t.view.reset);
     final nav = GlobalKey<NavigatorState>();
     await t.pumpWidget(ProviderScope(
-      overrides: [macFirstRunProvider.overrideWith(() => _FirstRun(firstRun))],
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        macFirstRunProvider.overrideWith(() => _FirstRun(firstRun)),
+      ],
       child: MaterialApp(
         navigatorKey: nav,
         theme: AppTheme.themeData(scheme),
@@ -67,17 +74,17 @@ void main() {
     });
   });
 
-  testWidgets('one colour with no sidebar to continue', (t) async {
+  testWidgets('hidden or narrow, the ink is as wide as the rail', (t) async {
     final (sent, _, c) = await pump(t);
     c.read(sidebarVisibleProvider.notifier).toggle();
     await t.pump();
-    expect((sent.last['split'], sent.last['right']), (0.0, paper));
+    expect((sent.last['split'], sent.last['right']), (DesktopRail.width, paper));
     c.read(sidebarVisibleProvider.notifier).toggle();
     await t.pump();
     expect(sent.last['split'], desktopSidebarWidth);
     t.view.physicalSize = const Size(800, 800); // the narrow rail
     await t.pump();
-    expect(sent.last['split'], 0.0);
+    expect(sent.last['split'], DesktopRail.width);
   });
 
   for (final firstRun in [true, null]) {
@@ -109,8 +116,13 @@ void main() {
   });
 
   testWidgets('an unanswered channel is fine', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
     await t.pumpWidget(ProviderScope(
-      overrides: [macFirstRunProvider.overrideWith(() => _FirstRun(false))],
+      overrides: [
+        sharedPrefsProvider.overrideWithValue(prefs),
+        macFirstRunProvider.overrideWith(() => _FirstRun(false)),
+      ],
       child: const MaterialApp(home: MacTitleBar(child: SizedBox())),
     ));
     await t.pump();

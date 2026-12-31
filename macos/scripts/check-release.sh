@@ -35,6 +35,7 @@ plist() { plutil -extract "$1" raw -o - "$APP/Contents/Info.plist" 2>/dev/null |
 [ "$(plist SURequireSignedFeed)" = true ] || fail "SURequireSignedFeed is off"
 L="$APP/Contents/Resources/bundled-licenses.txt"
 [ -s "$L" ] || fail "no bundled-licenses.txt"
+perl -0777 -ne 'exit(utf8::decode($_) ? 0 : 1)' "$L" || fail "bundled-licenses.txt isn't UTF-8: LCS > Licenses would lose letters"
 grep -qs "/tree/$COMMIT\$" "$L" || fail "the server wasn't built from $COMMIT"
 
 [ "$bad" = 0 ] || exit 1

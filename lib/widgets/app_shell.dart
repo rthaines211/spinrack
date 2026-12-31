@@ -204,11 +204,15 @@ class AppShell extends ConsumerWidget {
     return Scaffold(
       backgroundColor: context.scheme.bg,
       body: BelowClock(
-        on: look,
+        on: look, // never on the Mac
         child: Row(
           children: [
-            look ? const LookRail() : IconRail(accent: accent),
-            Container(width: look ? 0 : 0.5, color: context.scheme.hair),
+            if (isMac)
+              const DesktopSide()
+            else
+              look ? const LookRail() : IconRail(accent: accent),
+            Container(
+                width: look || isMac ? 0 : 0.5, color: context.scheme.hair),
             Expanded(child: _screens(context, ref)),
           ],
         ),
@@ -220,14 +224,13 @@ class AppShell extends ConsumerWidget {
     // Same wrapper and three slots as _buildTablet, so the screens' Expanded
     // keeps its index (and every screen its state) across a resize or a
     // sidebar toggle.
-    final visible = ref.watch(sidebarVisibleProvider);
     return Scaffold(
       backgroundColor: context.scheme.bg,
       body: BelowClock(
         on: false,
         child: Row(
           children: [
-            visible ? const DesktopSidebar() : const SizedBox.shrink(),
+            const DesktopSide(),
             const SizedBox.shrink(),
             Expanded(child: _screens(context, ref)),
           ],
