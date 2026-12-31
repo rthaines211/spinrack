@@ -180,6 +180,7 @@ class _Api extends ApiClient {
   String interval = '1h0m0s';
   Map<String, dynamic> lookups = {};
   bool fail = false;
+  String? badFile;
 
   @override
   Future<dynamic> requestJson(String method, String path,
@@ -187,6 +188,9 @@ class _Api extends ApiClient {
     requests.add('$method $path${body == null ? '' : ' $body'}');
     if (fail) throw ApiException(500, 'no');
     if (path == '/enrichment/status') return lookups;
+    if (path == '/admin/match/data') {
+      return {'path': '/x', if (badFile != null) 'text': badFile};
+    }
     if (body is Map) {
       interval = body['interval'] == 'off' ? '' : body['interval'] as String;
     }
@@ -535,6 +539,18 @@ void main() {
     await t.pump();
     expect(mac.calls, ['clear']);
     expect(find.text('Disk full.'), findsOneWidget);
+  });
+
+  testWidgets("matching data that can't be read is named", (t) async {
+    final (mac, _, _) = await pump(t,
+        section: SettingsSection.metadata,
+        matchingData: '/Volumes/D/localcv.db',
+        api: _Api()..badFile = '"localcv.db" is damaged.');
+    expect(find.text('"localcv.db" is damaged.'), findsOneWidget);
+    await t.tap(find.text('Choose Again…'));
+    await t.pump();
+    expect(mac.calls, ['choose']);
+    expect(inRow('Matching data', find.text('Remove')), findsOneWidget);
   });
 
   testWidgets('scan schedule reads and writes the server', (t) async {

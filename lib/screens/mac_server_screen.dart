@@ -511,9 +511,9 @@ class _UnreadableRow extends ConsumerWidget {
 
 /// Why there are fewer series than folders.
 String tuckedAnnualsLine(int n) => n == 1
-    ? "1 folder of annuals is shown inside another series, so it isn't "
+    ? "1 folder of annuals or specials is shown inside another series, so it isn't "
         'counted as a series.'
-    : "$n folders of annuals are shown inside other series, so they aren't "
+    : "$n folders of annuals and specials are shown inside other series, so they aren't "
         'counted as series.';
 
 class _Folders extends ConsumerWidget {

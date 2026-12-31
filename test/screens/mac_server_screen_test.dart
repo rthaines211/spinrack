@@ -1234,10 +1234,10 @@ void main() {
   testWidgets('annual folders inside other series are counted', (t) async {
     await _pump(t, _status(), api: _Api()..tucked = 3);
     expect(
-        find.text('3 folders of annuals are shown inside other series, so '
+        find.text('3 folders of annuals and specials are shown inside other series, so '
             "they aren't counted as series."),
         findsOneWidget);
-    expect(tuckedAnnualsLine(1), startsWith('1 folder of annuals is shown'));
+    expect(tuckedAnnualsLine(1), startsWith('1 folder of annuals or specials is shown'));
     expect(ScanStatus.fromJson({'tucked_annuals': 3}).tuckedAnnuals, 3);
     expect(ScanStatus.fromJson({}).tuckedAnnuals, 0);
 
