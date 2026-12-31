@@ -16,6 +16,7 @@ import '../providers/settings_provider.dart';
 import '../providers/providers.dart';
 import '../providers/stats_provider.dart';
 import '../models/reader_settings.dart';
+import '../services/opened_comic.dart';
 import '../services/page_sound.dart';
 import '../models/series.dart';
 import '../widgets/cover_flight_route.dart';
@@ -2413,7 +2414,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             divided: true),
         if (_spreadController != null)
           ShopMenuItem(() => _shiftPairs(page), 'Shift Pairs by One Page'),
-        ShopMenuItem(_readOnIPad, 'Read on iPad…', divided: true),
+        if (!isOpenedComic(_comicId))
+          ShopMenuItem(_readOnIPad, 'Read on iPad…', divided: true),
       ],
     );
     if (act == null || !mounted) return;
@@ -2825,7 +2827,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       onPick: _openPick,
       proOffer: _proOffer(onScreen: onEndCard),
       // Hidden for good on a series' page: it stays away here too.
-      onReadOnIPad: isMac && ref.read(iPadLineProvider)
+      onReadOnIPad: isMac && !isOpenedComic(_comicId) && ref.read(iPadLineProvider)
           ? () => openGetSpinRack(context)
           : null,
     );
@@ -3393,7 +3395,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final flagPage = _flaggablePage();
     final fixPage = _fixablePage();
     // Chapters and clipping need a Gutter server's detection.
-    final gutter = ref.read(isCustomSourceProvider);
+    final opened = isOpenedComic(_comicId); // of which no server knows anything
+    final gutter = ref.read(isCustomSourceProvider) && !opened;
     return ReaderMoreMenu(
       onChapters: gutter ? _openChapterList : null,
       onAllPages: _openPageGrid,
@@ -3409,9 +3412,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           fixPage == null ? null : () => _fixPage(fixPage, LabelMode.panels),
       onFixBalloons:
           fixPage == null ? null : () => _fixPage(fixPage, LabelMode.balloons),
-      onCredits: _showCredits,
-      onReadOnIPad: isMac ? _readOnIPad : null,
-      onPrivate: canReadPrivately ? _turnPrivate : null,
+      onCredits: opened ? null : _showCredits,
+      onReadOnIPad: isMac && !opened ? _readOnIPad : null,
+      onPrivate: canReadPrivately && !opened ? _turnPrivate : null,
       private: _private,
       sheetTitle: sheetTitle,
       sheetIssue: sheetIssue,

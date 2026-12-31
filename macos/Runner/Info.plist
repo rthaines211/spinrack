@@ -48,6 +48,125 @@
 				<string>public.folder</string>
 			</array>
 		</dict>
+		<!-- A comic file is read in LCS, also one that is in no comics folder. The rank is None
+		     except in a download (AppInfo.xcconfig). The names after ours are what other comic
+		     apps call the same files. -->
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Comic</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>$(LCS_COMIC_RANK)</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.ryanhaines.gutter.cbz</string>
+				<string>com.ryanhaines.gutter.cbr</string>
+				<string>com.ryanhaines.gutter.cb7</string>
+				<string>com.ryanhaines.gutter.cbt</string>
+				<string>vnd.comicbook-zip</string>
+				<string>vnd.comicbook-rar</string>
+				<string>public.cbz-archive</string>
+				<string>public.cbr-archive</string>
+				<string>com.yacreader.yacreader.cbz</string>
+				<string>com.yacreader.yacreader.cbr</string>
+				<string>com.kmworks.kmreader.cbz</string>
+				<string>com.kmworks.kmreader.cbr</string>
+				<string>com.readest.cbz</string>
+				<string>cx.c3.cbz-archive</string>
+				<string>cx.c3.cbr-archive</string>
+				<string>com.milke.cbz-archive</string>
+				<string>com.milke.cbr-archive</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>PDF or ePUB comic</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>$(LCS_COMIC_RANK)</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>com.adobe.pdf</string>
+				<string>org.idpf.epub-container</string>
+			</array>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.ryanhaines.gutter.cbz</string>
+			<key>UTTypeDescription</key>
+			<string>Comic Book Archive</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.zip-archive</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>cbz</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.ryanhaines.gutter.cbr</string>
+			<key>UTTypeDescription</key>
+			<string>Comic Book Archive (RAR)</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.archive</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>cbr</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.ryanhaines.gutter.cb7</string>
+			<key>UTTypeDescription</key>
+			<string>Comic Book Archive (7-Zip)</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.archive</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>cb7</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>com.ryanhaines.gutter.cbt</string>
+			<key>UTTypeDescription</key>
+			<string>Comic Book Archive (TAR)</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.archive</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>cbt</string>
+				</array>
+			</dict>
+		</dict>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>LCS shows this Mac to your iPad and iPhone by name, if you turn that on, and checks the comic server that Claude reads from.</string>

@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../config/mac_window.dart';
 import '../config/server_url.dart';
 import '../config/shop_colors.dart';
 import '../models/seen_device.dart';
@@ -109,6 +110,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   /// Not while another page is in front or the window is closed.
   void _ask() {
     if (!mounted || !widget.status.isUp || !Visibility.of(context)) return;
+    if (!macWindowSeen.value) return;
     final app = WidgetsBinding.instance.lifecycleState;
     if (app == AppLifecycleState.hidden || app == AppLifecycleState.paused) {
       return;

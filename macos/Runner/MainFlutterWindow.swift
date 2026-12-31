@@ -235,7 +235,14 @@ class MainFlutterWindow: NSWindow {
 
   @objc private func visibilityChanged(_ note: Notification) {
     let visible = note.name == NSWindow.didBecomeKeyNotification || occlusionState.contains(.visible)
+    seen(visible)
+  }
+
+  /// Tells the reader, the window's own checks of the server, and the Mac's side of LCS.
+  func seen(_ visible: Bool) {
     readerChannel?.invokeMethod("visible", arguments: visible)
+    windowChannel?.invokeMethod("visible", arguments: visible)
+    if !AppDelegate.underTest { ServerSupervisor.shared.sees(.window, visible) }
   }
 
   /// Flutter's menus don't validate their items, so AppKit never renames
@@ -307,11 +314,12 @@ class MainFlutterWindow: NSWindow {
   // a window the app lives only in the menu bar, with no Dock icon.
   override func close() {
     super.close()
-    readerChannel?.invokeMethod("visible", arguments: false)
+    seen(false)
     // Dart lets go of the pictures it keeps for quick scrolling.
     windowChannel?.invokeMethod("windowClosed", arguments: nil)
     if AppDelegate.underTest { return }
-    NSApp.setActivationPolicy(.accessory)
+    Reopening.windowIs(open: false, .standard)
+    if !UserDefaults.standard.bool(forKey: ServerSupervisor.dockKey) { NSApp.setActivationPolicy(.accessory) }
     (NSApp.delegate as? AppDelegate)?.windowClosed()
   }
 }

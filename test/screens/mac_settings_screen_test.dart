@@ -61,6 +61,11 @@ class _Mac extends MacServer {
   Future<void> setLaunchAtLogin(bool on) => _call('launch $on');
   @override
   Future<void> setAnnounced(bool on) => _call('announce $on');
+  @override
+  Future<void> setKeepDockIcon(bool on) => _call('dock $on');
+  @override
+  Future<void> setNotify(MacNotice about, bool on) =>
+      _call('notify ${about.name} $on');
 
   @override
   Future<void> openSettings(MacSettingsPane pane) =>
@@ -267,6 +272,7 @@ void main() {
       String? matchingData,
       bool hasKey = false,
       bool loginNeedsApproval = false,
+      bool notificationsDenied = false,
       MacReadingServer reading = const MacReadingServer(),
       _Homelab? homelab,
       double width = 1000,
@@ -298,6 +304,7 @@ void main() {
               'password': 'old-pw',
               'matchingData': matchingData,
               'loginNeedsApproval': loginNeedsApproval,
+              'notificationsDenied': notificationsDenied,
             }))),
       ],
       child: const MaterialApp(home: MacSettingsScreen()),
@@ -388,7 +395,7 @@ void main() {
   testWidgets('general: launch at login, theme and accent', (t) async {
     final h = t.ensureSemantics();
     final (mac, _, c) = await pump(t);
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     expect(mac.calls, ['launch true']);
     await choose(t, 'Theme', 'Ink');
     expect(c.read(schemeProvider), SchemeId.oledBlack);
@@ -399,18 +406,18 @@ void main() {
   testWidgets('a login item macOS holds up says so, and opens the setting',
       (t) async {
     final (mac, _, _) = await pump(t, loginNeedsApproval: true);
-    expect(t.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    expect(t.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
     expect(find.textContaining('macOS is waiting for you'), findsOneWidget);
     await t.tap(find.text('Open Login Items'));
     expect(mac.calls, ['settings login']);
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     expect(mac.calls.last, 'launch false');
   });
 
   testWidgets('macOS refusing the login item shows why', (t) async {
     final (mac, _, _) = await pump(t);
     mac.fail = PlatformException(code: 'x', message: 'Not allowed.');
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     await t.pump();
     expect(find.text('Not allowed.'), findsOneWidget);
   });
@@ -654,8 +661,27 @@ void main() {
     expect(inRow('Matching data', find.text('Remove')), findsOneWidget);
   });
 
+  testWidgets('General: the Dock icon and what LCS notifies about', (t) async {
+    final (mac, _, _) = await pump(t);
+    expect(find.text('Open Settings'), findsNothing);
+    await t.tap(find.text('Keep LCS in the Dock when its window is closed'));
+    await t.tap(find.text('New comics'));
+    await t.tap(find.text("Comics can't be read"));
+    await t.pumpAndSettle();
+    expect(mac.calls,
+        ['dock true', 'notify newComics false', 'notify problems false']);
+  });
+
+  testWidgets("notifications macOS doesn't show say so", (t) async {
+    final (mac, _, _) = await pump(t, notificationsDenied: true);
+    expect(find.textContaining("macOS doesn't show them."), findsOneWidget);
+    await t.tap(find.text('Open Settings'));
+    expect(mac.calls, ['settings notifications']);
+  });
+
   testWidgets('scan schedule reads and writes the server', (t) async {
     final (_, api, _) = await pump(t, section: SettingsSection.metadata);
+    expect(find.textContaining('On battery'), findsOneWidget);
     expect(find.text('Every hour'), findsOneWidget);
     await choose(t, 'Scan for new comics', 'Only when I ask');
     expect(api.requests, contains('PUT /admin/scan/schedule {interval: off}'));
