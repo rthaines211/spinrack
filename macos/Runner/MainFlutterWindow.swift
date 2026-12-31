@@ -23,6 +23,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     serverChannel = ServerChannel(messenger: flutterViewController.engine.binaryMessenger, supervisor: .shared)
+    serverChannel?.catchDrops(over: flutterViewController.view)
     // Guided view: the iOS Core ML panel model, same `app.comic_reader/panels` channel.
     panelBridge = PanelBridge(messenger: flutterViewController.engine.binaryMessenger)
 
@@ -93,6 +94,9 @@ class MainFlutterWindow: NSWindow {
       if call.method == "reduceMotion" {
         return result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
       }
+      if call.method == "increaseContrast" {
+        return result(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+      }
       if call.method == "menuTicks" {
         self?.menuTicks = call.arguments as? [String] ?? []
         return result(nil)
@@ -104,7 +108,7 @@ class MainFlutterWindow: NSWindow {
       result(nil)
     }
     self.windowChannel = windowChannel
-    // Flutter doesn't tell of this one on the Mac.
+    // Flutter doesn't tell of these on the Mac.
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(displayOptionsChanged),
       name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -124,6 +128,9 @@ class MainFlutterWindow: NSWindow {
   @objc private func displayOptionsChanged() {
     windowChannel?.invokeMethod(
       "reduceMotion", arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    windowChannel?.invokeMethod(
+      "increaseContrast",
+      arguments: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
   }
 
   // MARK: where the window was
@@ -228,7 +235,14 @@ class MainFlutterWindow: NSWindow {
 
   @objc private func visibilityChanged(_ note: Notification) {
     let visible = note.name == NSWindow.didBecomeKeyNotification || occlusionState.contains(.visible)
+    seen(visible)
+  }
+
+  /// Tells the reader, the window's own checks of the server, and the Mac's side of LCS.
+  func seen(_ visible: Bool) {
     readerChannel?.invokeMethod("visible", arguments: visible)
+    windowChannel?.invokeMethod("visible", arguments: visible)
+    if !AppDelegate.underTest { ServerSupervisor.shared.sees(.window, visible) }
   }
 
   /// Flutter's menus don't validate their items, so AppKit never renames
@@ -300,9 +314,12 @@ class MainFlutterWindow: NSWindow {
   // a window the app lives only in the menu bar, with no Dock icon.
   override func close() {
     super.close()
-    readerChannel?.invokeMethod("visible", arguments: false)
+    seen(false)
+    // Dart lets go of the pictures it keeps for quick scrolling.
+    windowChannel?.invokeMethod("windowClosed", arguments: nil)
     if AppDelegate.underTest { return }
-    NSApp.setActivationPolicy(.accessory)
+    Reopening.windowIs(open: false, .standard)
+    if !UserDefaults.standard.bool(forKey: ServerSupervisor.dockKey) { NSApp.setActivationPolicy(.accessory) }
     (NSApp.delegate as? AppDelegate)?.windowClosed()
   }
 }

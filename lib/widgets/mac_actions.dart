@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,8 +10,12 @@ import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../providers/collection_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/providers.dart';
 import '../screens/mac_settings_screen.dart';
+import '../services/api_client.dart';
 import 'lcs_mark.dart';
+import 'mac_licenses.dart';
+import 'mark_with_undo.dart';
 import 'privacy_sheet.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -40,8 +45,7 @@ void openMacPrivacy(BuildContext context) => showModalBottomSheet<void>(
       builder: (_) => const PrivacySheet(),
     );
 
-void openMacLicenses(BuildContext context) =>
-    showLicensePage(context: context, applicationName: macAppFullName);
+void openMacLicenses(BuildContext context) => showMacLicenses(context);
 
 /// Where a problem with LCS is reported, as the privacy text says.
 const macProblemUrl = 'https://github.com/rthaines211/spinrack/issues/new';
@@ -65,6 +69,29 @@ const diagnosticsHold =
     'not your password or ComicVine key. Reports on GitHub are public.';
 
 bool _aboutOpen = false;
+
+/// Asks where to save the library as a table and saves it there. `savePage` of
+/// the reader's channel takes any file.
+Future<void> saveLibraryTable(BuildContext context) async {
+  final container = ProviderScope.containerOf(context, listen: false);
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  try {
+    final bytes = await container.read(apiClientProvider).fetchLibraryTable();
+    final day = clock.now().toIso8601String().substring(0, 10);
+    final saved = await const MethodChannel('app.spinrack/reader')
+        .invokeMethod<bool>(
+            'savePage', {'bytes': bytes, 'name': 'LCS Library $day.xlsx'});
+    if (saved == true) sayDone(messenger, 'Saved your library as a table.');
+  } catch (e) {
+    sayDone(
+        messenger,
+        switch (e) {
+          PlatformException(message: final m?) => m,
+          ApiException(statusCode: 404) => 'This LCS server is too old for that.',
+          _ => "Couldn't save the table. Try again.",
+        });
+  }
+}
 
 /// The version, updates, reporting a problem, and the texts.
 Future<void> openMacAbout(BuildContext context) async {
@@ -160,25 +187,32 @@ class _MacAboutState extends ConsumerState<_MacAbout> {
   }
 }
 
-/// Opens the folder picker, and says why when a folder can't be added, or that
-/// it was here already.
-Future<void> addComicsFolder(BuildContext context) async {
+/// Opens the folder picker, or takes the folders at [paths], and says why when
+/// one can't be added, or that it was here already. True when all of them are
+/// comics folders now.
+Future<bool> addComicsFolder(BuildContext context, {List<String>? paths}) async {
   final mac = ProviderScope.containerOf(context, listen: false)
       .read(macServerClientProvider);
   try {
-    final now = await mac.addFolder();
-    if (now?.refused case final refused? when context.mounted) {
-      return await tellShop(context, title: refused.title, body: refused.text);
+    final now =
+        await (paths == null ? mac.addFolder() : mac.addFolders(paths));
+    if (now == null) return false; // called off
+    if (now.refused case final refused?) {
+      if (context.mounted) {
+        await tellShop(context, title: refused.title, body: refused.text);
+      }
+      return false;
     }
-    final listed = now?.listed ?? const [];
-    if (listed.isEmpty || !context.mounted) return;
+    final listed = now.listed;
+    if (listed.isEmpty || !context.mounted) return true;
     final offline = [for (final f in listed) if (!f.online) f.path];
     final title = listed.length == 1
         ? 'This folder is already in LCS'
         : 'These folders are already in LCS';
     if (offline.isEmpty) {
-      return await tellShop(context,
+      await tellShop(context,
           title: title, body: [for (final f in listed) f.path].join('\n'));
+      return true;
     }
     if (await confirmShop(context,
         title: title,
@@ -189,12 +223,14 @@ Future<void> addComicsFolder(BuildContext context) async {
         await mac.reconnect(path);
       }
     }
+    return true;
   } on PlatformException catch (e) {
-    if (!context.mounted) return;
+    if (!context.mounted) return false;
     final why = e.message ?? '';
     await tellShop(context,
         title: "Couldn't add the folder",
         body: why.isEmpty ? "The Mac didn't say why. Try again." : why);
+    return false;
   }
 }
 

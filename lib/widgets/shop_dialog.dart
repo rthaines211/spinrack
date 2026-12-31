@@ -7,6 +7,7 @@ import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../config/shop_theme.dart';
 import 'desktop_sidebar.dart';
+import 'series_over_reader.dart';
 
 /// A dialog in the middle of the Mac's page. The middle of the window looks
 /// off to the left, because the sidebar takes that side of it (not in first
@@ -16,13 +17,15 @@ import 'desktop_sidebar.dart';
 Future<T?> showShopDialog<T>(BuildContext context,
         {required WidgetBuilder builder,
         bool overWindow = false,
-        bool plain = false}) =>
-    showDialog<T>(
+        bool plain = false}) {
+  // The series page over a comic has no sidebar beside it.
+  final whole = overWindow || SeriesOverReader.of(context) != null;
+  return showDialog<T>(
       context: context,
       builder: (_) => Consumer(
         builder: (context, ref, _) => Padding(
           padding: EdgeInsets.only(
-              left: isMac && !overWindow && macInkWidth.value != null
+              left: isMac && !whole && macInkWidth.value != null
                   ? macSidebarWidth(context, ref)
                   : 0),
           child: Theme(
@@ -34,6 +37,7 @@ Future<T?> showShopDialog<T>(BuildContext context,
         ),
       ),
     );
+}
 
 /// A box that the iPad's old look has too: [showDialog] there, in LCS's own look
 /// on the Mac.

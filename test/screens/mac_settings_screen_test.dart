@@ -12,6 +12,7 @@ import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/widgets/drawn_steps.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/shop_parts.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +61,11 @@ class _Mac extends MacServer {
   Future<void> setLaunchAtLogin(bool on) => _call('launch $on');
   @override
   Future<void> setAnnounced(bool on) => _call('announce $on');
+  @override
+  Future<void> setKeepDockIcon(bool on) => _call('dock $on');
+  @override
+  Future<void> setNotify(MacNotice about, bool on) =>
+      _call('notify ${about.name} $on');
 
   @override
   Future<void> openSettings(MacSettingsPane pane) =>
@@ -266,6 +272,7 @@ void main() {
       String? matchingData,
       bool hasKey = false,
       bool loginNeedsApproval = false,
+      bool notificationsDenied = false,
       MacReadingServer reading = const MacReadingServer(),
       _Homelab? homelab,
       double width = 1000,
@@ -297,6 +304,7 @@ void main() {
               'password': 'old-pw',
               'matchingData': matchingData,
               'loginNeedsApproval': loginNeedsApproval,
+              'notificationsDenied': notificationsDenied,
             }))),
       ],
       child: const MaterialApp(home: MacSettingsScreen()),
@@ -324,6 +332,29 @@ void main() {
     await t.tap(find.text('Count annuals'));
     await t.pumpAndSettle();
     expect(c.read(countAnnualsProvider), isFalse);
+  });
+
+  testWidgets('Reader: how a page is shown is saved for every comic',
+      (t) async {
+    await pump(t, section: SettingsSection.reader);
+    ReaderSettings last() => _Settings.saved.last;
+    await choose(t, 'Page fit', 'Original');
+    expect(last().pageFit, 'original');
+    await choose(t, 'Background', 'Sepia');
+    expect(last().theme, 'sepia');
+    await choose(t, 'Page turn', 'None');
+    expect(last().pageAnimation, 'none');
+    final (crop, sharpen) = (last().cropBorders, last().sharpenPages);
+    await t.tap(find.text('Crop empty borders'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sharpen soft scans'));
+    await t.pumpAndSettle();
+    expect((last().cropBorders, last().sharpenPages), (!crop, !sharpen));
+    // One change keeps the others.
+    expect((last().pageFit, last().theme, last().pageAnimation),
+        ('original', 'sepia', 'none'));
+    // What the iPad set is said in the Mac's words.
+    expect(last().zoomMode, 'panels');
   });
 
   testWidgets('has exactly the six Mac sections, one shown at a time', (t) async {
@@ -387,7 +418,7 @@ void main() {
   testWidgets('general: launch at login, theme and accent', (t) async {
     final h = t.ensureSemantics();
     final (mac, _, c) = await pump(t);
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     expect(mac.calls, ['launch true']);
     await choose(t, 'Theme', 'Ink');
     expect(c.read(schemeProvider), SchemeId.oledBlack);
@@ -398,18 +429,18 @@ void main() {
   testWidgets('a login item macOS holds up says so, and opens the setting',
       (t) async {
     final (mac, _, _) = await pump(t, loginNeedsApproval: true);
-    expect(t.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    expect(t.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
     expect(find.textContaining('macOS is waiting for you'), findsOneWidget);
     await t.tap(find.text('Open Login Items'));
     expect(mac.calls, ['settings login']);
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     expect(mac.calls.last, 'launch false');
   });
 
   testWidgets('macOS refusing the login item shows why', (t) async {
     final (mac, _, _) = await pump(t);
     mac.fail = PlatformException(code: 'x', message: 'Not allowed.');
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     await t.pump();
     expect(find.text('Not allowed.'), findsOneWidget);
   });
@@ -541,30 +572,32 @@ void main() {
 
   testWidgets('ComicVine key: set, then remove', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
-    expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
-    await t.tap(inRow('ComicVine API key', find.text('Get a Key')));
+    expect(inRow('ComicVine key', find.text('Not set')), findsOneWidget);
+    await t.tap(inRow('ComicVine key', find.text('Add…')));
+    await t.pumpAndSettle();
+    // Where to find one, as setup shows it.
+    expect(find.byType(VineKeySteps), findsOneWidget);
+    await t.tap(find.text('Open ComicVine'));
     expect(mac.calls, ['open https://comicvine.gamespot.com/api/']);
     mac.calls.clear();
-    await t.tap(inRow('ComicVine API key', find.text('Add…')));
-    await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), ' abc ');
     await t.pump();
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(mac.calls, ['key abc']);
-    expect(inRow('ComicVine API key', find.text('Set')), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
-    await t.tap(inRow('ComicVine API key', find.text('Remove')));
+    expect(inRow('ComicVine key', find.text('Set')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Change…')), findsOneWidget);
+    await t.tap(inRow('ComicVine key', find.text('Remove')));
     await t.pumpAndSettle();
     expect(mac.calls.last, 'key ');
-    expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Not set')), findsOneWidget);
   });
 
   testWidgets('a wrong ComicVine key is refused, and the old one stays',
       (t) async {
     final (mac, _, _) =
         await pump(t, section: SettingsSection.metadata, hasKey: true);
-    await t.tap(inRow('ComicVine API key', find.text('Change…')));
+    await t.tap(inRow('ComicVine key', find.text('Change…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'wrong');
     await t.pump();
@@ -582,7 +615,7 @@ void main() {
 
   testWidgets('cancelling a key check saves nothing', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
-    await t.tap(inRow('ComicVine API key', find.text('Add…')));
+    await t.tap(inRow('ComicVine key', find.text('Add…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'abc');
     await t.pump();
@@ -603,10 +636,10 @@ void main() {
         hasKey: true,
         api: _Api()..lookups = {'problem': 'key', 'total': 3, 'waiting': 3});
     await t.pumpAndSettle();
-    expect(inRow('ComicVine API key', find.text('Refused')), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Set')), findsNothing);
+    expect(inRow('ComicVine key', find.text('Refused')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Set')), findsNothing);
     expect(find.textContaining("ComicVine didn't accept this key"), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Change…')), findsOneWidget);
   });
 
   testWidgets('diagnostics say what they hold before the copy', (t) async {
@@ -651,8 +684,27 @@ void main() {
     expect(inRow('Matching data', find.text('Remove')), findsOneWidget);
   });
 
+  testWidgets('General: the Dock icon and what LCS notifies about', (t) async {
+    final (mac, _, _) = await pump(t);
+    expect(find.text('Open Settings'), findsNothing);
+    await t.tap(find.text('Keep LCS in the Dock when its window is closed'));
+    await t.tap(find.text('New comics'));
+    await t.tap(find.text("Comics can't be read"));
+    await t.pumpAndSettle();
+    expect(mac.calls,
+        ['dock true', 'notify newComics false', 'notify problems false']);
+  });
+
+  testWidgets("notifications macOS doesn't show say so", (t) async {
+    final (mac, _, _) = await pump(t, notificationsDenied: true);
+    expect(find.textContaining("macOS doesn't show them."), findsOneWidget);
+    await t.tap(find.text('Open Settings'));
+    expect(mac.calls, ['settings notifications']);
+  });
+
   testWidgets('scan schedule reads and writes the server', (t) async {
     final (_, api, _) = await pump(t, section: SettingsSection.metadata);
+    expect(find.textContaining('On battery'), findsOneWidget);
     expect(find.text('Every hour'), findsOneWidget);
     await choose(t, 'Scan for new comics', 'Only when I ask');
     expect(api.requests, contains('PUT /admin/scan/schedule {interval: off}'));

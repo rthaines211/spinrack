@@ -15,6 +15,7 @@ import '../providers/series_selection.dart';
 import '../providers/source_provider.dart';
 import 'mac_actions.dart';
 import 'mac_details_editor.dart';
+import 'mac_many_editor.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'scan_report.dart';
@@ -94,6 +95,11 @@ Future<void> showSelectionMenu(
       ShopMenuItem(() => shelf.mark(false), 'Mark as Unread'),
     ...lists,
     ...shelf.order(),
+    if (shelf.serverUp)
+      ShopMenuItem(() async {
+        if (!context.mounted) return;
+        await editManySeries(context, series);
+      }, 'Edit Details…', divided: true),
     if (shelf.serverUp)
       ShopMenuItem(shelf.hide, one ? 'Hide Series' : 'Hide ${series.length} Series',
           divided: true),

@@ -258,7 +258,7 @@ void main() {
     ]);
     expect(menu('Comic', _comic).where(lit).map((i) => i.label), [
       'Next Page', 'Previous Page', 'Next Issue', 'Go to Page…', 'All Pages…', //
-      'Bookmark', 'Close Comic',
+      'Bookmark', 'Rotate Page', 'Close Comic',
     ]);
   });
 
@@ -359,7 +359,8 @@ void main() {
       actions.licenses();
       await t.pump();
       await t.pump(const Duration(seconds: 1));
-      expect(find.byType(LicensePage), findsOneWidget);
+      expect(find.text('Licenses'), findsOneWidget);
+      expect(find.byType(LicensePage), findsNothing);
     });
 
     testWidgets('the menu bar panel opens places in the window', (t) async {

@@ -147,7 +147,7 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
       const ServerProblem(ServerProblemKind.firewall,
           "This Mac's firewall keeps your iPad out",
           line: 'Open Firewall → Options and allow incoming connections for '
-              'LCS and gutter-server. If “Block all incoming connections” is '
+              'LCS and LCS Server. If “Block all incoming connections” is '
               'on, turn it off.'),
     if (s.settingsAside case final name?)
       ServerProblem(ServerProblemKind.settings,
@@ -169,7 +169,7 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
           line: scan.lastScanError),
     if (keyRefused)
       const ServerProblem(
-          ServerProblemKind.key, "ComicVine didn't accept your API key",
+          ServerProblemKind.key, "ComicVine didn't accept your key",
           line: "New series aren't looked up until you change it."),
     if (reviewCount > 0)
       ServerProblem(
@@ -188,12 +188,17 @@ class ServerProblemRow extends ConsumerWidget {
   const ServerProblemRow(
       {super.key, required this.problem, this.tryAgain = false});
 
+  /// In setup, with no device connected yet. Not when setup runs again.
+  static bool _firstRun(WidgetRef ref) =>
+      (ref.read(macFirstRunProvider) ?? false) &&
+      !ref.read(macFirstRunProvider.notifier).again;
+
   /// Says what a new address means before it changes, then shows its scan code.
   /// Not in first run: no device has the old one yet.
   static Future<void> _usePort(
       BuildContext context, WidgetRef ref, int port) async {
     final mac = ref.read(macServerClientProvider);
-    final firstRun = ref.read(macFirstRunProvider) ?? false;
+    final firstRun = _firstRun(ref);
     // This row goes once the server starts.
     final window = Navigator.of(context, rootNavigator: true).context;
     if (!firstRun &&
@@ -260,7 +265,7 @@ class ServerProblemRow extends ConsumerWidget {
   /// and then shows its scan code, as [_usePort] does.
   static Future<void> _newPassword(BuildContext context, WidgetRef ref) async {
     final mac = ref.read(macServerClientProvider);
-    final firstRun = ref.read(macFirstRunProvider) ?? false;
+    final firstRun = _firstRun(ref);
     final window = Navigator.of(context, rootNavigator: true).context;
     if (!firstRun &&
         !await confirmShop(context,

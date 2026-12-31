@@ -1,9 +1,16 @@
+import 'dart:async';
+import 'dart:collection';
 import 'dart:io';
 
+import 'package:file/file.dart' as f;
+import 'package:file/memory.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../config/platform.dart';
 import 'cloud/clouds.dart';
 import 'local_pages.dart';
 
@@ -90,9 +97,109 @@ class SourceAuthClient extends http.BaseClient {
 }
 
 /// The app-wide image cache (same store as the package default), fetching
-/// through [SourceAuthClient].
+/// through [SourceAuthClient]. On the Mac, what this Mac's own server sends
+/// ([ownServer]) is only passed on: it reads the comics from this very disk, so
+/// a copy of each page there would be a second one.
 class SourceImageCacheManager extends CacheManager with ImageCacheManager {
-  SourceImageCacheManager()
-      : super(Config(DefaultCacheManager.key,
-            fileService: HttpFileService(httpClient: SourceAuthClient())));
+  /// [http] and [config] are for tests.
+  factory SourceImageCacheManager({http.Client? http, Config? config}) {
+    final client = http ?? SourceAuthClient();
+    return SourceImageCacheManager._(
+        client,
+        config ??
+            Config(DefaultCacheManager.key,
+                fileService: HttpFileService(httpClient: client)));
+  }
+  SourceImageCacheManager._(this._http, super.config);
+  final http.Client _http;
+
+  /// Whether [url] is an address of the server this Mac runs.
+  static bool ownServer(String url) {
+    if (!isMac) return false;
+    final uri = Uri.tryParse(url);
+    return uri != null &&
+        uri.scheme == 'http' &&
+        uri.host == '127.0.0.1' &&
+        SourceAuthClient._ownedBySource(uri);
+  }
+
+  /// What is on its way, by address: asked for twice, it's fetched once.
+  final _coming = <String, Future<FileInfo>>{};
+
+  /// As many at once as the package's own queue lets through.
+  static const _atOnce = 10;
+  int _running = 0;
+  final _waiting = Queue<Completer<void>>();
+
+  Future<FileInfo> _pass(String url, Map<String, String>? headers) =>
+      _coming[url] ??= _fetch(url, headers).whenComplete(() {
+        _coming.remove(url);
+      });
+
+  Future<FileInfo> _fetch(String url, Map<String, String>? headers) async {
+    if (_running >= _atOnce) {
+      final turn = Completer<void>();
+      _waiting.add(turn);
+      await turn.future; // whoever finished left its place to this one
+    } else {
+      _running++;
+    }
+    try {
+      final uri = Uri.parse(url);
+      final answer = await _http.get(uri, headers: headers);
+      if (answer.statusCode != 200) {
+        throw HttpExceptionWithStatus(
+            answer.statusCode, 'Invalid statusCode: ${answer.statusCode}',
+            uri: uri);
+      }
+      final file = MemoryFileSystem().file('page');
+      await file.writeAsBytes(answer.bodyBytes);
+      return FileInfo(file, FileSource.Online, DateTime.now(), url,
+          statusCode: 200);
+    } finally {
+      _waiting.isEmpty ? _running-- : _waiting.removeFirst().complete();
+    }
+  }
+
+  @override
+  Stream<FileResponse> getFileStream(String url,
+          {String? key,
+          Map<String, String>? headers,
+          bool withProgress = false}) =>
+      ownServer(url)
+          ? Stream.fromFuture(_pass(url, headers))
+          : super.getFileStream(url,
+              key: key, headers: headers, withProgress: withProgress);
+
+  @override
+  Future<f.File> getSingleFile(String url,
+          {String? key, Map<String, String>? headers}) async =>
+      ownServer(url)
+          ? (await _pass(url, headers)).file
+          : super.getSingleFile(url, key: key, headers: headers);
+
+  @override
+  Future<FileInfo> downloadFile(String url,
+          {String? key,
+          Map<String, String>? authHeaders,
+          bool force = false}) =>
+      ownServer(url)
+          ? _pass(url, authHeaders)
+          : super.downloadFile(url,
+              key: key, authHeaders: authHeaders, force: force);
+}
+
+const _copiesGonePref = 'mac_page_copies_gone';
+
+/// Deletes the copies an older LCS saved of its own pages and covers, once:
+/// nothing looks at them any more, so they would stay for good.
+Future<void> deleteOldPageCopies(
+    SharedPreferences prefs, BaseCacheManager cache) async {
+  if (prefs.getBool(_copiesGonePref) ?? false) return;
+  try {
+    await cache.emptyCache();
+    await prefs.setBool(_copiesGonePref, true);
+  } catch (e) {
+    debugPrint('old page copies: $e'); // tried again at the next start
+  }
 }

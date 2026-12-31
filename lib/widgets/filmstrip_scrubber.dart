@@ -1,4 +1,6 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../config/platform.dart';
 import '../providers/providers.dart';
 import 'package:flutter/services.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -9,6 +11,7 @@ import '../services/local_pages.dart';
 import '../services/scrubber_geometry.dart';
 import 'liquid_glass.dart';
 import 'look_controls.dart' show LookSliderThumb;
+import 'look_motion.dart' show lookStill;
 import 'look_reader.dart';
 import 'look_theme.dart';
 import 'page_jump_pill.dart';
@@ -27,6 +30,9 @@ class FilmstripScrubber extends StatefulWidget {
 
   /// Double layout: every page of the current unit shows as current.
   final Set<int> highlightPages;
+
+  /// Mac: the quarter turns pages are shown with ([turnedPagesProvider]).
+  final Map<int, int> turned;
 
   /// A downloaded comic's pages dir: thumbnails come from disk (offline too).
   final String? localPagesPath;
@@ -50,6 +56,7 @@ class FilmstripScrubber extends StatefulWidget {
     this.thumbUrlBuilder,
     this.rtl = false,
     this.highlightPages = const {},
+    this.turned = const {},
     this.localPagesPath,
     required this.onPageSelected,
     this.bookmarkPages = const [],
@@ -129,7 +136,7 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
     final pos = _strip.position;
     final target = (_activePage * _slot + _currentSlot / 2 - pos.viewportDimension / 2)
         .clamp(pos.minScrollExtent, pos.maxScrollExtent);
-    if (animate) {
+    if (animate && !(isMac && lookStill(context))) {
       _strip.animateTo(target, duration: const Duration(milliseconds: 250), curve: Curves.easeOutCubic);
     } else {
       _strip.jumpTo(target);
@@ -229,7 +236,7 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
           }
           return false;
         },
-        child: ListView.builder(
+        child: _forMouse(ListView.builder(
           controller: _strip,
           scrollDirection: Axis.horizontal,
           reverse: widget.rtl,
@@ -237,10 +244,36 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
           itemExtentBuilder: (i, _) => _isCurrent(i) ? _currentSlot : _slot,
           itemBuilder: (context, page) =>
               _buildThumb(context, page, _isCurrent(page)),
-        ),
+        )),
       ),
     );
   }
+
+  /// Mac: a mouse drags the row, and its wheel, which only turns up and down,
+  /// goes along it in reading order. A trackpad could already.
+  Widget _forMouse(Widget strip) => !isMac
+      ? strip
+      : Listener(
+          onPointerSignal: (event) {
+            if (event is! PointerScrollEvent || event.scrollDelta.dy == 0) return;
+            // The row asked first when the wheel turns sideways.
+            GestureBinding.instance.pointerSignalResolver.register(event, (_) {
+              if (_strip.hasClients) {
+                _strip.position.pointerScroll(event.scrollDelta.dy);
+              }
+            });
+          },
+          child: ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+                scrollbars: false, dragDevices: PointerDeviceKind.values.toSet()),
+            child: strip,
+          ),
+        );
+
+  Widget _turned(int page, Widget thumb) => switch (widget.turned[page]) {
+        final turns? => RotatedBox(quarterTurns: turns, child: thumb),
+        null => thumb,
+      };
 
   Widget _buildThumb(BuildContext context, int page, bool isCurrent) {
     final isChapterStart = widget.chapterPages.contains(page);
@@ -274,7 +307,7 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
             child: Stack(
               children: [
                 Positioned.fill(
-                  child: _localThumb(context, page) ?? CachedNetworkImage(
+                  child: _turned(page, _localThumb(context, page) ?? CachedNetworkImage(
                     imageUrl: _thumbUrl(page),
                     httpHeaders: imageHeadersOf(context, _thumbUrl(page)),
                     fit: BoxFit.cover,
@@ -284,7 +317,7 @@ class _FilmstripScrubberState extends State<FilmstripScrubber> {
                         (68 * MediaQuery.devicePixelRatioOf(context)).round(),
                     placeholder: (_, _) => const ShimmerBox(width: double.infinity, height: double.infinity, radius: 3),
                     errorWidget: (_, _, _) => Container(color: context.scheme.s2),
-                  ),
+                  )),
                 ),
                 if (isChapterStart)
                   Positioned(

@@ -69,6 +69,18 @@ class ShopButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
+    if (onPressed == null) {
+      // Flat, without color or outline, and its word still reads.
+      return ShopBareButton(
+        label: label,
+        onPressed: null,
+        height: height,
+        fill: c.well,
+        ink: c.t2,
+        focus: c.accent,
+        fades: false,
+      );
+    }
     return ShopBareButton(
       label: label,
       onPressed: onPressed,
@@ -88,6 +100,9 @@ class ShopBareButton extends StatelessWidget {
   final double height, borderWidth;
   final Color fill, ink, focus;
   final Color? border;
+
+  /// Half as strong while it can't be used.
+  final bool fades;
   const ShopBareButton({
     super.key,
     required this.label,
@@ -98,11 +113,12 @@ class ShopBareButton extends StatelessWidget {
     this.border,
     this.height = 28,
     this.borderWidth = 1,
+    this.fades = true,
   });
 
   @override
   Widget build(BuildContext context) => Opacity(
-        opacity: onPressed == null ? 0.5 : 1,
+        opacity: onPressed == null && fades ? 0.5 : 1,
         child: TextButton(
           onPressed: onPressed,
           style: ButtonStyle(
@@ -740,6 +756,10 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
 /// [file] when it's there, else [url]. As wide as its slot without a [width].
 class ShelfCover extends ConsumerWidget {
   final double? width;
+
+  /// Without a [width], the widest its slot gets: a shelf's covers stay under
+  /// this ([shelfFit]).
+  final double upTo;
   final ImageProvider? file;
   final String url;
 
@@ -748,6 +768,7 @@ class ShelfCover extends ConsumerWidget {
   const ShelfCover(
       {super.key,
       this.width,
+      this.upTo = 160,
       this.file,
       required this.url,
       this.dimmed = false});
@@ -775,9 +796,11 @@ class ShelfCover extends ConsumerWidget {
       ),
     );
     Widget image(ImageProvider provider, Widget fallback) => Image(
-          // The same decode width as elsewhere, so CoverSyncer's eviction of a
-          // replaced cover reaches this one too.
-          image: ResizeImage.resizeIfNeeded(coverDecodeWidth, null, provider),
+          image: ResizeImage.resizeIfNeeded(
+              coverPixels(this.width ?? upTo,
+                  MediaQuery.devicePixelRatioOf(context)),
+              null,
+              provider),
           width: width,
           fit: BoxFit.contain,
           alignment: Alignment.bottomCenter,

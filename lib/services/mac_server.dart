@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
@@ -96,8 +97,11 @@ DateTime? _scanTime(String? text) {
 }
 
 /// The pages of System Settings that LCS sends people to: Login Items, Files &
-/// Folders, and the firewall.
-enum MacSettingsPane { login, folders, firewall }
+/// Folders, the firewall, and LCS's own under Notifications.
+enum MacSettingsPane { login, folders, firewall, notifications }
+
+/// What LCS sends a notification about.
+enum MacNotice { problems, newComics }
 
 /// The bundled server's state, as `ServerSupervisor.status()` reports it.
 class MacServerStatus {
@@ -119,6 +123,15 @@ class MacServerStatus {
 
   /// Whether other devices can find this Mac's LCS by name on the network.
   final bool announced;
+
+  /// Whether LCS stays in the Dock when its window is closed.
+  final bool keepDockIcon;
+
+  final bool notifyProblems, notifyNewComics;
+
+  /// macOS doesn't show LCS's notifications: turned off in System Settings, or
+  /// refused when it asked.
+  final bool notificationsDenied;
 
   /// When the server last finished a scan; null until it has.
   final DateTime? lastScan;
@@ -172,6 +185,10 @@ class MacServerStatus {
     required this.total,
     required this.launchAtLogin,
     this.announced = false,
+    this.keepDockIcon = false,
+    this.notifyProblems = true,
+    this.notifyNewComics = true,
+    this.notificationsDenied = false,
     this.lastScan,
     this.loginNeedsApproval = false,
     this.settingsAside,
@@ -224,6 +241,10 @@ class MacServerStatus {
         total: m['total'] as int? ?? 0,
         launchAtLogin: m['launchAtLogin'] as bool? ?? false,
         announced: m['announced'] as bool? ?? false,
+        keepDockIcon: m['keepDockIcon'] as bool? ?? false,
+        notifyProblems: m['notifyProblems'] as bool? ?? true,
+        notifyNewComics: m['notifyNewComics'] as bool? ?? true,
+        notificationsDenied: m['notificationsDenied'] as bool? ?? false,
         lastScan: _scanTime(m['lastScan'] as String?),
         loginNeedsApproval: m['loginNeedsApproval'] as bool? ?? false,
         settingsAside: m['settingsAside'] as String?,
@@ -317,8 +338,13 @@ class MacReadingServer {
 }
 
 /// A place in the window that the menu bar panel asks for: `settings`, `about`,
-/// `inbox`, `series` with its [id], or `scan`, a scan started there.
+/// `inbox`, `series` with its [id], or `scan`, a scan started there; or
+/// `comic`, a file opened with LCS, whose path is the [id].
 typedef MacPlaceAsked = ({String place, String? id});
+
+/// Something dragged from Finder: [over] the window now, or, with [folders] or
+/// [files], dropped on it.
+typedef MacDrag = ({bool over, List<String> folders, List<String> files});
 
 /// The `app.spinrack/server` channel to `ServerChannel.swift`.
 class MacServer {
@@ -330,6 +356,17 @@ class MacServer {
         final m = call.arguments as Map;
         final a = (place: m['place'] as String, id: m['id'] as String?);
         _asked.hasListener ? _asked.add(a) : _early = a;
+      } else if (call.method == 'dragging') {
+        _drags.add((over: call.arguments as bool, folders: const [], files: const []));
+      } else if (call.method == 'dropped') {
+        final m = call.arguments as Map;
+        List<String> paths(String key) =>
+            [for (final p in m[key] as List? ?? const []) p as String];
+        _drags.add(
+            (over: false, folders: paths('folders'), files: paths('files')));
+      } else if (call.method == 'unpacked') {
+        final m = call.arguments as Map;
+        _unpacked.add((m['done'] as int) / (m['total'] as int));
       }
     });
   }
@@ -343,11 +380,26 @@ class MacServer {
     _early = null;
   });
 
+  final _unpacked = StreamController<double>.broadcast();
+
+  /// How far [unpackComic] is, up to 1.
+  Stream<double> get unpacked => _unpacked.stream;
+
   /// Asked for before the window's first page was there to listen.
   MacPlaceAsked? _early;
 
   /// What the menu bar panel opens in the window.
   Stream<MacPlaceAsked> get asked => _asked.stream;
+
+  final _drags = StreamController<MacDrag>.broadcast();
+
+  /// Files and folders dragged over the window, and dropped on it, while
+  /// [takeDrops] is on.
+  Stream<MacDrag> get drags => _drags.stream;
+
+  /// Whether the page in front does something with a dropped folder; Finder
+  /// shows it beside the pointer.
+  Future<void> takeDrops(bool on) => _channel.invokeMethod('takeDrops', {'on': on});
 
   /// Every status the Swift side pushes (state, folders, scan progress).
   Stream<MacServerStatus> get changes => _changes.stream;
@@ -357,6 +409,8 @@ class MacServer {
     _channel.setMethodCallHandler(null);
     _changes.close();
     _asked.close();
+    _drags.close();
+    _unpacked.close();
   }
 
   Future<MacServerStatus> status() async =>
@@ -367,6 +421,18 @@ class MacServer {
     final m = await _channel.invokeMethod('addFolder');
     return m == null ? null : MacServerStatus.fromMap(m as Map);
   }
+
+  /// Adds folders without a picker, as [addFolder] does with the picked ones:
+  /// dropped ones, or the sample's.
+  Future<MacServerStatus?> addFolders(List<String> paths) async {
+    final m = await _channel.invokeMethod('addFolders', {'paths': paths});
+    return m == null ? null : MacServerStatus.fromMap(m as Map);
+  }
+
+  /// Opens Finder's Network window, where a NAS and other computers are listed.
+  /// False when macOS has none; Finder is in front then.
+  Future<bool> showNetwork() async =>
+      await _channel.invokeMethod<bool>('showNetwork') ?? false;
 
   Future<void> start() => _channel.invokeMethod('start');
   Future<void> stop() => _channel.invokeMethod('stop');
@@ -457,6 +523,21 @@ class MacServer {
   /// A PNG QR code of [text].
   Future<Uint8List> qrCode(String text) async =>
       (await _channel.invokeMethod<Uint8List>('qrCode', {'text': text}))!;
+
+  /// Writes the pages of the comic file at [path] into the folder [dir], and
+  /// says what the comic is. Throws a [PlatformException] with the reason in
+  /// words. One at a time.
+  Future<Map<String, dynamic>> unpackComic(String path, String dir) async =>
+      jsonDecode((await _channel.invokeMethod<String>(
+          'unpackComic', {'path': path, 'dir': dir}))!) as Map<String, dynamic>;
+
+  Future<void> setKeepDockIcon(bool on) =>
+      _channel.invokeMethod('setKeepDockIcon', {'on': on});
+
+  Future<void> setNotify(MacNotice about, bool on) =>
+      _channel.invokeMethod('setNotify', {'about': about.name, 'on': on});
+
+  Future<void> stopUnpacking() => _channel.invokeMethod('stopUnpacking');
 
   /// The path of a comic or folder picked in a file panel; null on Cancel.
   Future<String?> chooseComic() => _channel.invokeMethod<String>('chooseComic');

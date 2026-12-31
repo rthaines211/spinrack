@@ -30,12 +30,15 @@ import 'connectivity_overlay.dart' show atRootRoute;
 import 'desktop_series_detail.dart' show openSeriesIssue, resumeIssueOf;
 import 'desktop_sidebar.dart';
 import 'mac_actions.dart';
+import 'mac_changes.dart';
 import 'mac_hidden.dart';
+import 'mac_missing.dart';
 import 'mac_details_editor.dart';
 import 'mac_smart_list_editor.dart';
 import 'mac_help.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
+import 'open_comic.dart';
 import 'quick_open.dart';
 import 'swipe_back.dart';
 
@@ -79,7 +82,7 @@ class MacMenuActions {
   final VoidCallback? newCollection, newSmartList;
 
   /// Null dims it: the server is off.
-  final VoidCallback? hiddenSeries;
+  final VoidCallback? hiddenSeries, missingDetails, changes, saveTable;
 
   /// Null dims it: nowhere to go.
   final VoidCallback? back, forward;
@@ -121,6 +124,9 @@ class MacMenuActions {
     this.newCollection,
     this.newSmartList,
     this.hiddenSeries,
+    this.missingDetails,
+    this.changes,
+    this.saveTable,
     this.back,
     this.forward,
     this.scan,
@@ -228,6 +234,8 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
         onSelected: a.scan,
       ),
       PlatformMenuItem(
+          label: 'Save Library as a Table…', onSelected: a.saveTable),
+      PlatformMenuItem(
         label: a.covered ? 'Close' : 'Close Window',
         shortcut: const SingleActivator(LogicalKeyboardKey.keyW, meta: true),
         onSelected: a.closeWindow,
@@ -284,6 +292,8 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
         onSelected: a.toggleSidebar,
       ),
       PlatformMenuItem(label: 'Hidden Series…', onSelected: a.hiddenSeries),
+      PlatformMenuItem(label: 'Missing Details…', onSelected: a.missingDetails),
+      PlatformMenuItem(label: 'Recent Changes…', onSelected: a.changes),
       // Sent to whatever has focus: only the reader handles them.
       PlatformMenuItemGroup(members: [
         for (final r in readerMenuItems.where((r) => r.intent is ReaderLayoutIntent))
@@ -395,6 +405,10 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
           label: comic?.bookmarked ?? false ? 'Remove Bookmark' : 'Bookmark',
           shortcut: bookmarkKey,
           onSelectedIntent: onPage ? const BookmarkIntent() : null,
+        ),
+        PlatformMenuItem(
+          label: 'Rotate Page',
+          onSelectedIntent: onPage ? const RotatePageIntent() : null,
         ),
       ]),
       PlatformMenuItemGroup(members: [
@@ -557,6 +571,9 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
       newCollection: organizes && pages ? () => _atRoot() ? _inFront(newCollection) : null : null,
       newSmartList: organizes && pages ? _newSmartList : null,
       hiddenSeries: organizes && pages ? () => _inFront(openMacHidden) : null,
+      missingDetails: organizes && pages ? () => _inFront(openMacMissing) : null,
+      changes: organizes && pages ? () => _inFront(openMacChanges) : null,
+      saveTable: organizes && pages ? () => _inFront(saveLibraryTable) : null,
       back: pages && canGoBack
           ? () => _atRoot() ? ref.read(macHistoryProvider.notifier).back() : null
           : null,
@@ -626,6 +643,8 @@ void openAsked(WidgetRef ref, MacMenuActions actions, MacPlaceAsked asked) {
     case 'scan':
       // The window follows it, and syncs once it's done.
       ref.read(scanStatusProvider.notifier).watchIfBusy();
+    case 'comic':
+      if (asked.id case final path?) unawaited(openComicFile(ref, path));
   }
 }
 

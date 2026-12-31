@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../config/mac_window.dart';
 import '../config/server_url.dart';
 import '../config/shop_colors.dart';
 import '../models/seen_device.dart';
@@ -15,16 +16,12 @@ import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
 import '../services/connection_check.dart';
 import '../services/mac_server.dart';
+import 'drawn_steps.dart';
 import 'get_spinrack.dart';
 import 'mac_actions.dart';
 import 'server_problem.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
-
-/// How to use the code, for the line above it.
-const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, pick LCS and tap '
-    'Scan the code in LCS. If SpinRack already has a server, tap Add server '
-    'first.';
 
 /// What a new address does to a device whose SpinRack can't tell yet that it's
 /// the same LCS.
@@ -71,7 +68,7 @@ class ConnectDevice extends ConsumerStatefulWidget {
 
   final MacServerStatus status;
 
-  /// Whether [scanCodeSteps] go above the code. Off where the page says them.
+  /// Whether [ScanSteps] go above the code. Off where the page says them.
   final bool steps;
 
   /// Whether the page itself lists what keeps the server from starting. Else
@@ -93,6 +90,9 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   /// Whether the App Store's code is up instead of the server's.
   bool _getApp = false;
 
+  /// For someone whose SpinRack is too old to scan, with [_getApp].
+  bool _update = false;
+
   /// Running while a code that holds the password is on screen.
   Timer? _shown;
   String? _qrFor;
@@ -110,6 +110,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   /// Not while another page is in front or the window is closed.
   void _ask() {
     if (!mounted || !widget.status.isUp || !Visibility.of(context)) return;
+    if (!macWindowSeen.value) return;
     final app = WidgetsBinding.instance.lifecycleState;
     if (app == AppLifecycleState.hidden || app == AppLifecycleState.paused) {
       return;
@@ -129,9 +130,12 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
         _shown = Timer(ConnectDevice.showFor, _hideCode);
       });
 
-  void _setGetApp(bool on) {
+  void _setGetApp(bool on, {bool update = false}) {
     _hideCode();
-    setState(() => _getApp = on);
+    setState(() {
+      _getApp = on;
+      _update = update;
+    });
   }
 
   void _hideCode() {
@@ -154,7 +158,10 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
       final known = {for (final d in before) d.id};
       if (now.any((d) => !known.contains(d.id))) _hideCode();
     });
-    if (_getApp) return GetSpinRack(onBack: () => _setGetApp(false));
+    if (_getApp) {
+      return GetSpinRack(
+          onBack: () => _setGetApp(false), update: _update);
+    }
     final c = ShopColors.watch(ref, context);
     final devices = ref.watch(connectedDevicesProvider) ?? const [];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -163,8 +170,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
         const SizedBox(height: 14),
       ],
       if (widget.steps && widget.status.isUp) ...[
-        Text(scanCodeSteps,
-            style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+        ScanSteps(onUpdate: () => _setGetApp(true, update: true)),
         const SizedBox(height: 12),
       ],
       _connect(context),

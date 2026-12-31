@@ -23,6 +23,7 @@ import 'package:comic_reader_app/services/mirror/mirror_database.dart'
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:drift/native.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/drawn_steps.dart';
 import 'package:comic_reader_app/widgets/get_spinrack.dart';
 import 'package:comic_reader_app/services/connection_check.dart';
 import 'package:http/http.dart' as http;
@@ -224,9 +225,11 @@ class _Api extends ApiClient {
         tuckedAnnuals: tucked,
         found: found,
         skippedFolders: skipped,
+        cloudFolders: cloud,
         saysWhy: saysWhy);
   }
 
+  List<SkippedFolder> cloud = const [];
   PageCheck? check;
   @override
   Future<PageCheck> pageCheck([String method = 'GET']) async {
@@ -551,11 +554,11 @@ void main() {
           hasKey: true,
           api: _Api()..lookups = {'problem': 'key', 'total': 9, 'waiting': 9});
       await t.pumpAndSettle();
-      expect(find.text("ComicVine didn't accept your API key"), findsOneWidget);
+      expect(find.text("ComicVine didn't accept your key"), findsOneWidget);
       expect(find.text('Looking up your series'), findsNothing);
       await t.tap(find.text('Change…'));
       await t.pumpAndSettle();
-      expect(find.text('ComicVine API Key'), findsOneWidget);
+      expect(find.text('ComicVine Key'), findsOneWidget);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
     });
@@ -860,6 +863,23 @@ void main() {
       expect(mac.calls, contains('reveal /Users/me/Comics/1'));
       expect(t.takeException(), isNull);
     });
+  });
+
+  testWidgets('comics that are only in a cloud are named, with what to do',
+      (t) async {
+    final s = ScanStatus.fromJson({
+      'cloud_folders': [
+        {'path': '/Users/me/iCloud/Saga', 'comics': 3, 'text': 'Keep them.'}
+      ],
+    });
+    final (mac, _) = await _pump(t, _status(),
+        api: _Api()..cloud = s.cloudFolders);
+    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text("Comics in /Users/me/iCloud/Saga aren't on this Mac"),
+        findsOneWidget);
+    expect(find.text('Keep them.'), findsOneWidget);
+    await t.tap(find.text('Show in Finder').first);
+    expect(mac.calls, contains('reveal /Users/me/iCloud/Saga'));
   });
 
   group('checking every page', () {
@@ -1189,7 +1209,7 @@ void main() {
       }
       expect(find.text(spinRackNeeds), findsOneWidget);
       expect(find.text(_lan), findsNothing);
-      expect(find.text(scanCodeSteps), findsNothing); // they are for the other code
+      expect(find.byType(ScanSteps), findsNothing); // they are for the other code
 
       await t.tap(find.text('Back to My Code'));
       await t.pump();

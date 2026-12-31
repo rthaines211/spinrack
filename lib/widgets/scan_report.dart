@@ -63,12 +63,10 @@ Future<void> rescanSeries(
     messenger
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(
-          behavior: SnackBarBehavior.floating,
-          backgroundColor: bad ? Colors.red.shade800 : messenger.context.scheme.s2,
+          backgroundColor: bad ? ShopColors.danger : null,
           duration: waits ? const Duration(hours: 1) : const Duration(seconds: 4),
           content: Text(text,
-              style: TextStyle(
-                  color: bad ? Colors.white : messenger.context.scheme.tx))));
+              style: bad ? const TextStyle(color: Colors.white) : null)));
   }
 
   try {
@@ -112,20 +110,26 @@ const maxSkippedShown = 3;
 /// A folder the last scan couldn't read, with the server's reason.
 class SkippedFolderRow extends ConsumerWidget {
   final SkippedFolder folder;
-  const SkippedFolderRow(this.folder, {super.key});
+
+  /// Its comics are in a cloud, not on this Mac.
+  final bool inCloud;
+  const SkippedFolderRow(this.folder, {super.key, this.inCloud = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sc = context.scheme;
     return Row(children: [
-      Icon(Icons.warning_amber_rounded,
+      Icon(inCloud ? Icons.cloud_outlined : Icons.warning_amber_rounded,
           size: 18, color: sc.dark ? AppTheme.amber : const Color(0xFF8A5A00)),
       const SizedBox(width: 12),
       Expanded(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('The last scan skipped ${folder.path}',
+            Text(
+                inCloud
+                    ? "Comics in ${folder.path} aren't on this Mac"
+                    : 'The last scan skipped ${folder.path}',
                 style: TextStyle(
                     fontSize: 13, fontWeight: FontWeight.w600, color: sc.tx)),
             Padding(

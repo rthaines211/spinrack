@@ -90,7 +90,11 @@ PREFIX="https://github.com/$REPO/releases/download/$TAG/"
 # --- Build ---------------------------------------------------------------------------
 
 step "Building"
+# Only a real download offers itself in Finder for comic files: a trial would take them from
+# the LCS someone uses.
+RANK=Alternate; [ "$MODE" != --trial ] || RANK=None
 GUTTER_SERVER_DIR="$SERVER_DIR" GUTTER_SERVER_REF="$COMMIT" FLUTTER_XCODE_ARCHS="$ARCHS" \
+	FLUTTER_XCODE_LCS_COMIC_RANK="$RANK" \
 	flutter build macos --release
 [ -z "$(git status --porcelain)" ] || { git status --short; echo "The build changed files in the repo. Commit them and start again." >&2; exit 1; }
 
@@ -100,6 +104,8 @@ mkdir -p "$OUT/work" "$OUT/feed"
 APP="$OUT/work/LCS.app"
 ditto build/macos/Build/Products/Release/LCS.app "$APP"
 xattr -cr "$APP"
+[ "$(plutil -extract CFBundleDocumentTypes.1.LSHandlerRank raw -o - "$APP/Contents/Info.plist")" = "$RANK" ] ||
+	{ echo "The app should offer itself for comic files as $RANK." >&2; exit 1; }
 "$S/sign-app.sh" "$APP" "$ID"
 "$S/check-release.sh" "$APP" "$COMMIT"
 

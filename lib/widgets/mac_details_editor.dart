@@ -13,16 +13,28 @@ import 'shop_parts.dart';
 
 /// Edits what LCS says about a series, over the page it was opened from.
 /// Whether anything was saved.
-Future<bool> showSeriesEditor(BuildContext context, SeriesDetail series) async =>
+/// [at] is the field that gets the cursor.
+Future<bool> showSeriesEditor(BuildContext context, SeriesDetail series,
+        {String at = 'name'}) async =>
     await showShopPanel<bool>(context,
-        width: 540, child: MacDetailsEditor.series(series)) ??
+        width: 540, child: MacDetailsEditor.series(series, at: at)) ??
     false;
 
 /// Edits what LCS says about one comic of the series [seriesId].
 Future<void> showIssueEditor(
-        BuildContext context, SeriesIssue issue, String seriesId) =>
+        BuildContext context, SeriesIssue issue, String seriesId,
+        {String at = 'title'}) =>
     showShopPanel<void>(context,
-        width: 540, child: MacDetailsEditor.issue(issue, seriesId));
+        width: 540, child: MacDetailsEditor.issue(issue, seriesId, at: at));
+
+/// The people of a comic besides its writer and artist.
+const _morePeople = {
+  'colorist': 'Colorist',
+  'inker': 'Inker',
+  'letterer': 'Letterer',
+  'cover_artist': 'Cover artist',
+  'editor': 'Editor',
+};
 
 /// The Mac's Edit Details form. It saves to the server first and stays open,
 /// with what was typed, when that fails; only what changed is sent, because
@@ -30,12 +42,13 @@ Future<void> showIssueEditor(
 class MacDetailsEditor extends ConsumerStatefulWidget {
   final SeriesDetail? series;
   final SeriesIssue? issue;
-  final String seriesId;
-  MacDetailsEditor.series(SeriesDetail this.series, {super.key})
+  final String seriesId, at;
+  MacDetailsEditor.series(SeriesDetail this.series,
+      {super.key, this.at = 'name'})
       : issue = null,
         seriesId = series.id;
   const MacDetailsEditor.issue(SeriesIssue this.issue, this.seriesId,
-      {super.key})
+      {super.key, this.at = 'title'})
       : series = null;
 
   @override
@@ -83,10 +96,37 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
   final _before = <String, String>{};
   bool _handedBack = false;
 
+  /// The server keeps a cover date and more people for a comic; an older one
+  /// doesn't, and the form then leaves them out.
+  bool _hasMore = false;
+
   @override
   void initState() {
     super.initState();
     _loadTyped();
+    if (widget.issue != null) _loadPeople();
+  }
+
+  Future<void> _loadPeople() async {
+    final Map<String, String> people;
+    try {
+      people = await ref.read(apiClientProvider).fetchPeople(widget.issue!.id);
+    } catch (_) {
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      final more = {
+        'cover_date': widget.issue!.coverDate ?? '',
+        for (final key in _morePeople.keys) key: people[key] ?? '',
+      };
+      _was.addAll(more);
+      _text.addAll({
+        for (final MapEntry(:key, :value) in more.entries)
+          key: TextEditingController(text: value),
+      });
+      _hasMore = true;
+    });
   }
 
   Future<void> _loadTyped() async {
@@ -134,6 +174,9 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
       _typed.remove(key);
       sync?.sync().ignore();
       final now = await api.fetchSeriesDetail(widget.seriesId);
+      final person = _morePeople.containsKey(key)
+          ? (await api.fetchPeople(issue!.id))[key] ?? ''
+          : null;
       if (!mounted) return;
       final comic = issue == null
           ? null
@@ -143,7 +186,9 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
         if (issue != null && comic == null) return;
         final value = key == 'format'
             ? comic?.format ?? ''
-            : _valuesOf(comic == null ? now : null, comic)[key]!;
+            : key == 'cover_date'
+            ? comic?.coverDate ?? ''
+            : person ?? _valuesOf(comic == null ? now : null, comic)[key]!;
         _before[key] = key == 'format' ? _wasFormat : _was[key]!;
         key == 'format' ? _wasFormat = value : _was[key] = value;
         _put(key, value);
@@ -293,7 +338,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
           ],
         );
     Widget field(String key, String text,
-            {String hint = '', int lines = 1, bool first = false}) =>
+            {String hint = '', int lines = 1}) =>
         labelled(
           key,
           text,
@@ -304,7 +349,7 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
               controller: _text[key]!,
               hint: hint,
               enabled: !_busy,
-              autofocus: first,
+              autofocus: key == widget.at,
               maxLines: lines,
               formatters: key == 'year'
                   ? [
@@ -327,14 +372,14 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
 
     final rows = issue == null
         ? [
-            field('name', 'Name', first: true),
+            field('name', 'Name'),
             pair(field('publisher', 'Publisher'), field('year', 'Year'), flex: 3),
             pair(field('writer', 'Writer'), field('penciller', 'Artist')),
             field('genres', 'Genres', hint: 'Horror, Fantasy'),
             field('description', 'Description', lines: 5),
           ]
         : [
-            field('title', 'Title', first: true),
+            field('title', 'Title'),
             pair(
               field('number', 'Number'),
               labelled(
@@ -354,6 +399,13 @@ class _MacDetailsEditorState extends ConsumerState<MacDetailsEditor> {
               ),
             ),
             pair(field('writer', 'Writer'), field('penciller', 'Artist')),
+            if (_hasMore) ...[
+              pair(field('inker', 'Inker'), field('colorist', 'Colorist')),
+              pair(field('letterer', 'Letterer'),
+                  field('cover_artist', 'Cover artist')),
+              pair(field('editor', 'Editor'),
+                  field('cover_date', 'Cover date', hint: '2012-03-14')),
+            ],
             field('summary', 'Summary', lines: 5),
           ];
     return PopScope(

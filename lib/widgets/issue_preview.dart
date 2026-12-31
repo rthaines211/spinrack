@@ -119,6 +119,7 @@ class _PreviewState extends ConsumerState<_Preview> {
                       label: 'Cover of ${_title(i)}',
                       child: ShelfCover(
                           key: ValueKey('preview-${i.id}'),
+                          upTo: 360,
                           url: ref.watch(issueCoverUrlProvider(i.id))),
                     ),
                   ),
@@ -136,14 +137,32 @@ class _PreviewState extends ConsumerState<_Preview> {
                         Expanded(
                           child: SingleChildScrollView(
                             key: ValueKey('story-${i.id}'),
-                            child: Text(
-                                story.isEmpty
-                                    ? 'No story text for this one.'
-                                    : story,
-                                style: TextStyle(
-                                    fontSize: 13.5,
-                                    height: 1.45,
-                                    color: story.isEmpty ? c.t2 : c.tx)),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                    story.isEmpty
+                                        ? 'No story text for this one.'
+                                        : story,
+                                    style: TextStyle(
+                                        fontSize: 13.5,
+                                        height: 1.45,
+                                        color: story.isEmpty ? c.t2 : c.tx)),
+                                for (final (label, names) in [
+                                  ('Characters', i.characters),
+                                  ('Teams', i.teams),
+                                ])
+                                  if (names.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 10),
+                                      child: Text('$label: ${names.join(', ')}',
+                                          style: TextStyle(
+                                              fontSize: 13,
+                                              height: 1.4,
+                                              color: c.t2)),
+                                    ),
+                              ],
+                            ),
                           ),
                         ),
                         const SizedBox(height: 14),
