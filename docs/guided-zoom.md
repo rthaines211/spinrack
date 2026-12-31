@@ -4,30 +4,40 @@ Measured on December 31, 2026, on iPhone and iPad code. For 1.4 or later (after 
 
 ## The numbers
 
-146 story pages with 563 panels, Pepper&Carrot episodes 1 to 23 (CC BY 4.0). A page is right when every panel is a step, in order, with nothing extra.
-
-| | Before | After |
-|---|---|---|
-| Pages fully right | 116 (79%) | 135 (92%) |
-| Panels skipped | 33 | 10 |
-| Extra steps | 10 | 9 |
-| Pages in the wrong order | 2 | 0 |
-| Panels cut by more than 3% | 84% | 1% |
-
-The same pages, changed to look like harder ones (every second page, 73 of each):
+**It is better on the comic it was made on, and about the same on others.** A page is right when every panel is a step, in order, with nothing extra.
 
 | Pages right | Before | After |
 |---|---|---|
-| Yellowed, noisy scan | 71% | 89% |
-| Black gutters | 79% | 93% |
-| Trimmed to the art | 74% | 89% |
+| Other comics, pages set aside (89) | 43 (48%) | 44 (49%) |
+| Other comics, pages looked at (90) | 37 (41%) | 42 (47%) |
+| Pepper&Carrot, made on these (146) | 116 (79%) | 136 (93%) |
 
-What these numbers don't say:
+The first row is the one to go by. It was scored once, after the last change. On those 89 pages 88 panels are skipped (97 before) and 44 steps are extra (33 before).
 
-- It is one artist's comic. There are no real Golden Age scans, superhero comics or manga in it: the sites that have them can't be reached from where this was measured. Four newspaper pages from 1915 were only looked at (all panels found, in order, before and after).
-- The rules were tuned on these same pages, so expect less on comics they have never seen.
-- The true panels were first traced from the white gutters, which is also how the new rules find edges. "Cut by more than 3%" is kinder to the new rules for that.
-- It ran on the model's own weights in PyTorch, not in Core ML, and never on an iPhone or iPad.
+All 179 pages of the other comics:
+
+| Pages right | Before | After |
+|---|---|---|
+| Captain Aero, 1941 (61) | 15 | 15 |
+| Baffling Mysteries, 1952 (30) | 21 | 19 |
+| Outworlders, black gutters (65) | 29 | 33 |
+| Arthur's Curios, gray on cream (23) | 15 | 19 |
+
+On Pepper&Carrot, panels cut by more than 3% went from 84% to 1%. That is kind to the new rules: its true panels were traced from the white gutters first. The other comics were marked by eye, too roughly to measure edges.
+
+The first version of these rules did worse than none on the other comics: 74 of 179 right, against 80. Dark art runs into black gutters, and the pieces became steps. Now dark gutters only count for whole panels.
+
+Not measured: manga read right to left, today's superhero comics, a real iPhone or iPad. It ran on the model's own weights in PyTorch, not in Core ML.
+
+## The worst layouts
+
+1. **Panels that share a border, or are parted by a thin or jagged line**: two or three become one step. Most of what is skipped in Captain Aero.
+2. **Round panels and panels over panels**: the round one is skipped, or its neighbor.
+3. **Opening pages**: the title becomes a step of its own.
+4. **A caption in a box beside its panel** becomes a step.
+5. **Black art on black gutters**, with balloons across them.
+
+The first two are the model's: it returns one box for the row, and the gutters can't say otherwise. The next real gain is training it on pages like these, not more rules.
 
 ## What was wrong
 
@@ -42,6 +52,7 @@ What these numbers don't say:
 
 - It takes the paper's color at the page's edge and follows it in along the gutters. What the paper doesn't reach is art.
 - A panel goes out to its gutters. One box over two pieces of art becomes two. Art no box covers becomes a panel, if it is big enough.
+- When the gutters are dark, only whole panels count, and a box over a row is cut where a straight gutter runs through it.
 - With no gutters to follow (art to every edge), it keeps the model's boxes and makes them a little larger.
 
 `orderPanels(slanted: true)` orders what was found here. Panels from a server keep the old order, which has a twin on the server.

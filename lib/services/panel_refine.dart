@@ -7,9 +7,13 @@ import 'dart:ui' show Rect;
 /// passed over. Pure, so it can run off the UI isolate. Measured in
 /// `docs/guided-zoom.md`; tune it there, not by eye on one page.
 
-/// Model score a box needs to count by itself, and to be looked at when the
-/// art under it belongs to no panel.
-const _sure = 0.4, _unsure = 0.05;
+/// How much of a line is paper in a gutter, and at most beside it, and how wide
+/// a gutter inside a box may be.
+const _gutter = 0.88, _art = 0.6, _wideGutter = 16;
+
+/// How much of its box a panel fills when the gutters are dark. Dark art runs
+/// into them and comes out in pieces, so there only whole panels count.
+const _whole = 0.85;
 
 /// The least a panel takes of the page's area, when only one of the two finds
 /// it, and of its sides.
@@ -18,7 +22,8 @@ const _minPanel = 0.03, _minSide = 0.06;
 /// The size of a leftover's grid square, in picture pixels.
 const _cell = 8;
 
-/// The panels on a page, unordered, in picture pixels. [rgba] is [stride]
+/// The panels on a page, unordered, in picture pixels: what [_found] finds,
+/// cut where a straight dark gutter runs right through. [rgba] is [stride]
 /// pixels wide; the page is its top-left [w] x [h]. [boxes] are the model's,
 /// best first, overlapping ones already dropped.
 List<Rect> refinePanels(
@@ -26,20 +31,69 @@ List<Rect> refinePanels(
   required int stride,
   required int w,
   required int h,
-  required List<(double, Rect)> boxes,
+  required List<Rect> boxes,
 }) {
   final page = Rect.fromLTWH(0, 0, w.toDouble(), h.toDouble());
-  final area = page.width * page.height;
-  final cand = [for (final (s, b) in boxes) if (s >= _unsure && _hits(b, page)) (s, b.intersect(page))];
-  final model = [for (final (s, b) in cand) if (s >= _sure) b];
-  final ink = _inkMap(rgba, stride, w, h, model);
-  if (ink == null) {
+  final area = _area(page);
+  final model = [for (final b in boxes) if (_inter(b, page) > 0) b.intersect(page)];
+  final paper = _paperOf(rgba, stride, w, h, model);
+  final ink = paper == null ? null : _inkMap(rgba, stride, w, h, paper);
+  if (paper == null || ink == null) {
     // No gutters to go by: a little more than the model says, since its boxes
     // often stop short of the frame and would cut words off.
     final pad = 0.012 * math.max(w, h);
     return [for (final b in model) b.inflate(pad).intersect(page)];
   }
 
+  var found = _found(ink, w, h, model, dark: paper.dark);
+  // Only dark gutters: on light paper a pale sky or a caption passes for one.
+  if (paper.dark) found = [for (final b in found) ..._cut(rgba, stride, b, paper, area)];
+  // A few small pieces of a page aren't its panels: a caption or two on a
+  // full-page picture.
+  if (model.length < 2 && found.fold(0.0, (n, b) => n + _area(b)) < 0.4 * area) return model;
+  return found;
+}
+
+/// [b], or the panels it holds: a straight line of paper from one side to the
+/// other (a balloon may cross it), with art along both sides.
+List<Rect> _cut(Uint8List rgba, int stride, Rect b, _Paper paper, double page) {
+  for (final down in const [true, false]) {
+    final from = (down ? b.left : b.top).ceil(), to = (down ? b.right : b.bottom).floor();
+    final start = (down ? b.top : b.left).ceil() + 3, end = (down ? b.bottom : b.right).floor() - 3;
+    if (end - start < 20 || to - from < 40) continue;
+    double clear(int at) {
+      var n = 0;
+      for (var i = start; i < end; i++) {
+        if (paper.distance(rgba, down ? i * stride + at : at * stride + i) <= paper.tolerance) n++;
+      }
+      return n / (end - start);
+    }
+
+    final line = [for (var i = from; i < to; i++) clear(i)];
+    final edge = (line.length * 0.18).ceil();
+    for (var i = edge; i < line.length - edge; i++) {
+      if (line[i] < _gutter) continue;
+      var last = i;
+      while (last + 1 < line.length && line[last + 1] >= _gutter) {
+        last++;
+      }
+      if (last - i < _wideGutter && line[i - 4] < _art && line[last + 4] < _art) {
+        final cut = from + i.toDouble(), next = from + last + 1.0;
+        final one = down ? Rect.fromLTRB(b.left, b.top, cut, b.bottom) : Rect.fromLTRB(b.left, b.top, b.right, cut);
+        final two = down ? Rect.fromLTRB(next, b.top, b.right, b.bottom) : Rect.fromLTRB(b.left, next, b.right, b.bottom);
+        if (_area(one) >= _minPanel * page && _area(two) >= _minPanel * page) {
+          return [..._cut(rgba, stride, one, paper, page), ..._cut(rgba, stride, two, paper, page)];
+        }
+      }
+      i = last;
+    }
+  }
+  return [b];
+}
+
+/// The panels as the art's pieces and the model's boxes give them.
+List<Rect> _found(Uint8List ink, int w, int h, List<Rect> model, {required bool dark}) {
+  final area = w * h.toDouble();
   var blocks = [
     for (final b in _components(_opened(ink, w, h), w, h, diagonal: false))
       if (_area(b.box) >= 0.012 * area && b.box.shortestSide >= _minSide * math.min(w, h)) b,
@@ -55,7 +109,7 @@ List<Rect> refinePanels(
   final loose = <Rect>[];
   for (final m in model) {
     final hit = [for (var i = 0; i < blocks.length; i++) if (_inter(m, blocks[i].box) >= 0.6 * _area(blocks[i].box)) i];
-    final solid = [for (final i in hit) if (blocks[i].fill >= 0.5 && _area(blocks[i].box) >= 0.12 * _area(m)) i];
+    final solid = [for (final i in hit) if (blocks[i].fill >= (dark ? _whole : 0.5) && _area(blocks[i].box) >= 0.12 * _area(m)) i];
     if (solid.length >= 2) {
       split.addAll(solid); // one box over panels with a gutter between them
       continue;
@@ -75,10 +129,12 @@ List<Rect> refinePanels(
   final out = <Rect>[], fresh = <_Blob>[];
   for (var i = 0; i < blocks.length; i++) {
     final b = blocks[i].box, ms = inside[i];
-    if (split.contains(i) || (ms.length == 1 && _iou(ms.single, b) >= 0.6)) {
+    if (split.contains(i)) {
       out.add(b);
+    } else if (ms.length == 1 && _iou(ms.single, b) >= 0.6) {
+      out.add(dark && blocks[i].fill < _whole ? b.expandToInclude(ms.single) : b);
     } else if (ms.isNotEmpty) {
-      out.addAll(_share(ms, b, area));
+      out.addAll(dark && blocks[i].fill < _whole ? ms : _share(ms, b, area));
     } else if (!taken.contains(i)) {
       fresh.add(blocks[i]);
     }
@@ -87,17 +143,11 @@ List<Rect> refinePanels(
   // Panels the model passed over, often the biggest on the page.
   final known = [...out];
   for (final f in fresh) {
-    if (f.fill >= 0.6 && _area(f.box) >= _minPanel * area && !known.any((o) => _inter(f.box, o) > 0.5 * _area(f.box))) {
+    if (f.fill >= (dark ? _whole : 0.6) && _area(f.box) >= _minPanel * area && !known.any((o) => _inter(f.box, o) > 0.5 * _area(f.box))) {
       out.add(f.box);
     }
   }
-  for (final (s, b) in cand) {
-    if (s < _sure &&
-        _area(b) >= _minPanel * area &&
-        out.every((o) => _inter(b, o) <= 0.15 * math.min(_area(b), _area(o)))) {
-      out.add(b);
-    }
-  }
+  if (dark) return out;
   out.addAll([
     for (final b in _leftovers(ink, w, h, out))
       if (_area(b) >= _minPanel * area &&
@@ -142,16 +192,14 @@ List<Rect> _share(List<Rect> boxes, Rect b, double page) {
   return [...ms, ?rest];
 }
 
-/// 1 where there is art: everything the paper, followed in from the page's
-/// edges, doesn't reach (so a white balloon inside a panel is art). Null when
-/// no paper shows, as on a page drawn to its edges.
-Uint8List? _inkMap(Uint8List rgba, int stride, int w, int h, List<Rect> model) {
+/// The page's paper: the color at its edges, or of its gutters.
+_Paper? _paperOf(Uint8List rgba, int stride, int w, int h, List<Rect> model) {
   if (w < 16 || h < 16) return null;
   final ring = <int>[
     for (var y = 1; y < 3; y++) for (var x = 0; x < w; x++) ...[y * stride + x, (h - 1 - y) * stride + x],
     for (var x = 1; x < 3; x++) for (var y = 0; y < h; y++) ...[y * stride + x, y * stride + w - 1 - x],
   ];
-  var paper = _paper(rgba, ring);
+  final paper = _paper(rgba, ring);
   if (paper.share < 0.5) {
     // Trimmed to the art: the gutters are what the model's panels leave, else white.
     _Paper? gutters;
@@ -164,9 +212,15 @@ Uint8List? _inkMap(Uint8List rgba, int stride, int w, int h, List<Rect> model) {
       ];
       if (rest.length >= 0.01 * w * h) gutters = _paper(rgba, rest);
     }
-    paper = gutters != null && gutters.share >= 0.35 ? gutters : const _Paper(255, 255, 255, 1, 14);
+    return gutters != null && gutters.share >= 0.35 ? gutters : const _Paper(255, 255, 255, 1, 14);
   }
+  return paper;
+}
 
+/// 1 where there is art: everything the paper, followed in from the page's
+/// edges, doesn't reach (so a white balloon inside a panel is art). Null when
+/// no paper shows, as on a page drawn to its edges.
+Uint8List? _inkMap(Uint8List rgba, int stride, int w, int h, _Paper paper) {
   final ink = Uint8List(w * h)..fillRange(0, w * h, 1);
   final todo = <int>[];
   void visit(int x, int y) {
@@ -205,6 +259,8 @@ class _Paper {
 
   /// How far a pixel may be from it: more on a noisy scan.
   final double tolerance;
+
+  bool get dark => math.max(r, math.max(g, b)) < 80;
 
   int distance(Uint8List rgba, int pixel) {
     final i = pixel * 4;
@@ -351,8 +407,6 @@ List<Rect> _leftovers(Uint8List ink, int w, int h, List<Rect> panels) {
   while (join()) {}
   return pieces;
 }
-
-bool _hits(Rect a, Rect b) => _inter(a, b) > 0;
 
 double _area(Rect a) => a.width * a.height;
 
