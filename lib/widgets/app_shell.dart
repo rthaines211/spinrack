@@ -29,6 +29,7 @@ import 'floating_tab_bar.dart';
 import 'icon_rail.dart';
 import 'look_motion.dart';
 import 'look_nav.dart';
+import 'scan_banner.dart';
 import 'scan_indicator.dart';
 
 class AppShell extends ConsumerWidget {
@@ -257,7 +258,24 @@ class AppShell extends ConsumerWidget {
           child: ref.watch(newLookProvider)
               ? LookTabs(
                   index: nav.index, axis: Axis.vertical, children: screens)
-              : IndexedStack(index: nav.index, children: screens),
+              : isMac
+                  ? Stack(children: [
+                      Positioned.fill(
+                          child: IndexedStack(
+                              index: nav.index, children: screens)),
+                      // A scan can be started from any page. The Server page
+                      // says all this itself.
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 8,
+                        child: Offstage(
+                          offstage: nav == NavDestination.server,
+                          child: const ScanBanner(),
+                        ),
+                      ),
+                    ])
+                  : IndexedStack(index: nav.index, children: screens),
         ),
         const ScanIndicator(),
       ],

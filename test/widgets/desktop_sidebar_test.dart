@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
+import 'package:comic_reader_app/widgets/scan_banner.dart';
 import 'package:comic_reader_app/widgets/app_shell.dart';
 import 'package:comic_reader_app/screens/library_screen.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -368,6 +369,20 @@ void main() {
     await t.tap(row('Series').first);
     await t.pump();
     expect(c.read(desktopSeriesProvider), isNull);
+  });
+
+  shellTest('a scan shows on every page but Server, which says it itself',
+      (t) async {
+    await pump(t, nav: NavDestination.server);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    // One: a second would sync twice when it's done.
+    expect(find.byType(ScanBanner, skipOffstage: false), findsOneWidget);
+    expect(find.byType(ScanBanner), findsNothing);
+    for (final page in [NavDestination.review, NavDestination.library]) {
+      c.read(navigationProvider.notifier).go(page);
+      await t.pump();
+      expect(find.byType(ScanBanner), findsOneWidget, reason: page.name);
+    }
   });
 
   shellTest("a row's menu by Control-click, by keyboard and by VoiceOver",

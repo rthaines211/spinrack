@@ -5,7 +5,9 @@ import 'package:comic_reader_app/models/seen_device.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/providers/scan_status_provider.dart';
 import 'package:comic_reader_app/models/server_source.dart';
 import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
@@ -23,6 +25,7 @@ import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/screens/mac_first_run_screen.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/widgets/lcs_mark.dart';
+import 'package:comic_reader_app/widgets/no_comics_found.dart';
 import 'package:comic_reader_app/widgets/spinrack_mark.dart';
 
 import '../fake_comicvine.dart';
@@ -59,6 +62,14 @@ class _Api extends ApiClient {
   List<SeenDevice> devices = [];
   @override
   Future<List<SeenDevice>> fetchSeenDevices() async => devices;
+
+  /// What it says of its scans, and how many were asked for.
+  ScanStatus scan = const ScanStatus();
+  int scans = 0;
+  @override
+  Future<ScanStatus> getScanStatus() async => scan;
+  @override
+  Future<bool> refreshLibrary() async => ++scans > 0;
 }
 
 void main() {
@@ -482,6 +493,25 @@ void main() {
       await t.pump();
       await t.pump(const Duration(seconds: 9));
       expect(find.text(noComicsLine), findsOneWidget);
+
+      // The folder it looked in, and another look.
+      await t.tap(find.text('Show in Finder'));
+      expect(fake.calls, contains('reveal ${_comics.path}'));
+      api.scan = const ScanStatus(isScanning: true);
+      await t.tap(find.text('Scan Again'));
+      await t.pump();
+      await t.pump();
+      expect(api.scans, 1);
+      expect(find.text('Scanning…'), findsOneWidget);
+      api.scan = const ScanStatus();
+      final synced = sync.calls;
+      await t.pump(const Duration(seconds: 2));
+      await t.pump();
+      expect(find.text('Scan Again'), findsOneWidget);
+      expect(sync.calls, greaterThan(synced));
+      final c = ProviderScope.containerOf(t.element(find.byType(MacFirstRunScreen)));
+      expect(c.read(scanStatusProvider).phase, ScanPhase.idle);
+
       fake.push(macStatus(
           state: 'running', folders: [_comics], scanned: 3, total: 3));
       await t.pump();

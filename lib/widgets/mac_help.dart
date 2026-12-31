@@ -166,14 +166,17 @@ const macShortcutGroups = [
   (
     'Anywhere',
     [
+      ('⌘K', 'Go to a series, a collection or a page by its name'),
       ('⌘F', 'Search your series'),
       ('⌘[  ⌘]', 'Back and forward'),
       ('⌥⌘1  ⌥⌘3', 'Server and Series'),
       ('⌥⌘4  ⌥⌘5  ⌥⌘6', 'In Progress, Unread and Read'),
       ('⌃⌘S', 'Show or hide the sidebar'),
       ('⇧⌘O', 'Add a folder'),
+      ('⌘R', 'Scan for new comics'),
       ('⌘,', 'Settings'),
-      ('⌘W', 'Close the window; the server keeps running'),
+      ('⌘W', 'Close the comic or panel in front, then the window; the '
+            'server keeps running'),
     ]
   ),
   (
@@ -195,6 +198,15 @@ const macShortcutGroups = [
       ('↑ ↓', 'Select a comic'),
       ('⇧↑  ⇧↓', 'Select more'),
       ('⌘A', 'Select all'),
+    ]
+  ),
+  (
+    'Inbox',
+    [
+      ('↑ ↓', 'Go through the series'),
+      ('1–9', 'Pick the choice with that number'),
+      ('0', 'No Match'),
+      ('S', 'Keep Separate, for a folder of separate books'),
     ]
   ),
   (

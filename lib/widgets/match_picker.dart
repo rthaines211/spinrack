@@ -248,6 +248,10 @@ class MatchPicker extends ConsumerStatefulWidget {
 
   /// Called once a choice is saved.
   final VoidCallback? onChanged;
+
+  /// The page's own, where number keys pick: the choices then show theirs, and
+  /// it gets the keyboard back after a search.
+  final FocusNode? keys;
   const MatchPicker({
     super.key,
     required this.seriesId,
@@ -257,13 +261,14 @@ class MatchPicker extends ConsumerStatefulWidget {
     this.choices = const [],
     this.isCollection = false,
     this.onChanged,
+    this.keys,
   });
 
   @override
-  ConsumerState<MatchPicker> createState() => _MatchPickerState();
+  ConsumerState<MatchPicker> createState() => MatchPickerState();
 }
 
-class _MatchPickerState extends ConsumerState<MatchPicker> {
+class MatchPickerState extends ConsumerState<MatchPicker> {
   late final _words = TextEditingController(text: matchQuery(widget.name));
   List<VolumeHit>? _hits; // null while searching
 
@@ -386,6 +391,23 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
       '${widget.name} is matched to ${h.label}.',
       (api) => api.pinReviewVolume(widget.seriesId, h, replace: true));
 
+  /// Picks the choice with this number, from 1, as they are on screen. False
+  /// when there is none.
+  bool pick(int number) {
+    final all = [...?_hits, ...?_online];
+    if (number < 1 || number > all.length) return false;
+    _pick(all[number - 1]);
+    return true;
+  }
+
+  void noMatch() => _change('', '${widget.name} has no match.',
+      (api) => api.dontMatchReview(widget.seriesId));
+
+  void keepSeparate() => _change(
+      '',
+      '${widget.name} stays a folder of separate books.',
+      (api) => api.confirmReview(widget.seriesId));
+
   @override
   Widget build(BuildContext context) {
     final c = ShopColors.watch(ref, context);
@@ -393,13 +415,16 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
     final busy = _saving != null;
     final online = _online;
     final quiet = TextStyle(fontSize: 12.5, height: 1.35, color: c.t2);
-    Widget cards(List<VolumeHit> hits, double width) =>
+    Widget cards(List<VolumeHit> hits, double width, [int before = 0]) =>
         Wrap(spacing: 12, runSpacing: 12, children: [
-          for (final h in hits)
+          for (final (i, h) in hits.indexed)
             SizedBox(
               width: width,
               child: _HitCard(
                 hit: h,
+                number: widget.keys != null && before + i < 9
+                    ? before + i + 1
+                    : null,
                 have: widget.issueCount,
                 current: h.isSame(widget.now?.match),
                 saving: _saving == '${h.source}:${h.volumeId}',
@@ -419,7 +444,10 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
                 hint: 'Series name or ComicVine address',
                 icon: Icons.search_rounded,
                 enabled: !busy,
-                onSubmitted: (_) => _search(),
+                onSubmitted: (_) {
+                  widget.keys?.requestFocus();
+                  _search();
+                },
               ),
             ),
             const SizedBox(width: 8),
@@ -429,21 +457,13 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
             if (widget.isCollection) ...[
               ShopButton('Keep Separate',
                   height: 30,
-                  onPressed: busy
-                      ? null
-                      : () => _change(
-                          '',
-                          '${widget.name} stays a folder of separate books.',
-                          (api) => api.confirmReview(widget.seriesId))),
+                  onPressed: busy ? null : keepSeparate),
               const SizedBox(width: 8),
             ],
             if (widget.now?.state != 'skipped')
               ShopButton('No Match',
                   height: 30,
-                  onPressed: busy
-                      ? null
-                      : () => _change('', '${widget.name} has no match.',
-                          (api) => api.dontMatchReview(widget.seriesId))),
+                  onPressed: busy ? null : noMatch),
           ]),
         ),
         if (_error case final e?) ...[
@@ -495,7 +515,7 @@ class _MatchPickerState extends ConsumerState<MatchPicker> {
                               if (online == null || _onlineError != null)
                                 Text(_onlineError ?? 'Searching…', style: quiet)
                               else
-                                cards(online, width),
+                                cards(online, width, hits.length),
                             ],
                           ],
                         ),
@@ -521,8 +541,12 @@ class _HitCard extends ConsumerWidget {
   final VolumeHit hit;
   final int? have;
   final bool current, saving;
+
+  /// The key that picks it.
+  final int? number;
   final VoidCallback? onPick;
   const _HitCard({
+    this.number,
     required this.hit,
     required this.have,
     required this.current,
@@ -577,6 +601,26 @@ class _HitCard extends ConsumerWidget {
                     else
                       ShopButton(saving ? 'Saving…' : 'Use This',
                           primary: h.likely, onPressed: onPick),
+                    if (number != null && !current) ...[
+                      const SizedBox(width: 8),
+                      Tooltip(
+                        message: 'Press $number to pick it',
+                        excludeFromSemantics: true,
+                        child: ExcludeSemantics(
+                          child: Container(
+                            width: 20,
+                            height: 20,
+                            alignment: Alignment.center,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(color: c.buttonBorder),
+                            ),
+                            child: Text('$number',
+                                style: TextStyle(fontSize: 12, color: c.t2)),
+                          ),
+                        ),
+                      ),
+                    ],
                     if (h.source == 'gcd') ...[
                       const SizedBox(width: 8),
                       Text('GCD', style: quiet),
