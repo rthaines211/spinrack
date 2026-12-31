@@ -22,6 +22,7 @@ import '../models/smart_filter.dart';
 import '../providers/source_provider.dart';
 import 'facet_picker_sheet.dart';
 import 'desktop_sidebar.dart';
+import 'mac_actions.dart';
 import 'series_menu.dart';
 import 'shelf_grid.dart';
 import 'shop_dialog.dart';
@@ -289,7 +290,7 @@ class SeriesEmpty extends ConsumerWidget {
       body = line;
       action = (
         'Add Folder…',
-        () => ref.read(macServerClientProvider).addFolder()
+        () => addComicsFolder(context)
       );
     } else if (filter.narrows) {
       final search = filter.query;

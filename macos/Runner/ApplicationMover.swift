@@ -179,6 +179,7 @@ enum ApplicationMover {
         }
         let how = NSWorkspace.OpenConfiguration()
         how.createsNewApplicationInstance = true // else macOS brings this one forward
+        how.environment = [OneCopy.takesOver: "1"] // this one is still here for a moment
         let answer = Answer()
         NSWorkspace.shared.openApplication(at: app, configuration: how) { _, error in
             DispatchQueue.main.async { answer.failed = error != nil; answer.came = true }
