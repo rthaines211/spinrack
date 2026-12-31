@@ -28,7 +28,7 @@ import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/look_queues.dart';
 import 'package:comic_reader_app/widgets/look_servers.dart';
 import 'package:comic_reader_app/widgets/look_shelf.dart';
-import 'package:comic_reader_app/widgets/pro_sheet.dart' show ProTag;
+import 'package:comic_reader_app/widgets/pro_sheet.dart' show ProSheet, ProTag;
 import 'package:comic_reader_app/providers/pro_provider.dart' show proStoreProvider;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -418,6 +418,19 @@ void main() {
     testWidgets('nothing', (t) async {
       await _pump(t, const DownloadsScreen());
       expect(find.text('Pack for the trip'), findsOne);
+      await _close(t);
+    });
+
+    testWidgets('nothing, and the server is out of reach: Pro takes them along',
+        (t) async {
+      isStore = true;
+      addTearDown(() => isStore = false);
+      await _pump(t, const DownloadsScreen(), online: false);
+      expect(find.text('Take comics along'), findsOne);
+      expect(find.textContaining('Your first 3 are free. Pro downloads'),
+          findsOne);
+      await _tap(t, find.text('See SpinRack Pro'));
+      expect(find.byType(ProSheet), findsOne);
       await _close(t);
     });
   });

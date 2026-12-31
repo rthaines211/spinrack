@@ -26,6 +26,7 @@ import '../widgets/look_reader.dart';
 import '../widgets/look_theme.dart';
 import '../widgets/end_card_page.dart';
 import '../widgets/jump_back_chip.dart';
+import '../services/pro_offers.dart';
 import '../services/review_prompt.dart';
 import '../services/api_client.dart';
 import '../widgets/page_reader.dart';
@@ -543,7 +544,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             if (takeZoomTrialOffer(prefs)) {
               _zoomSheetShown = true;
               showProSheet(context,
-                  reason: zoomTrialOver, feature: ProFeature.zoom);
+                  reason: zoomTrialOver,
+                  feature: ProFeature.zoom,
+                  offered: true);
             } else {
               _clipHint(zoomTrialOver);
             }
@@ -572,7 +575,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             // curl offer stays due).
             if (!_zoomSheetShown && takeCurlTrialOffer(prefs)) {
               showProSheet(context,
-                  reason: curlTrialOver, feature: ProFeature.curl);
+                  reason: curlTrialOver,
+                  feature: ProFeature.curl,
+                  offered: true);
             } else {
               _clipHint(curlTrialOver);
             }
@@ -2290,7 +2295,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
 
   /// Leaves a finished issue, then offers Pro once, unless the rating ask
   /// showed on its end page: first when this was the last free guided-zoom
-  /// issue, then the free curl issue, else after the 3rd finished issue. In
+  /// issue, then the free curl issue, else after the 3rd finished issue (a
+  /// note, once more, from the 10th), and never soon after another. In
   /// look D the end page made the trials' offers itself ([_endOffer]).
   Future<void> _leaveFinished() async {
     await _markCurrentCompletedAndFlushSession();
@@ -2303,22 +2309,25 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final curlOn = settings?.pageAnimation == 'curl';
     nav.pop();
     if (_ratingAsked || _endOffer != null) return; // one ask for each issue
-    final String reason;
     final trial = isStore && !pro
         ? trialExitOffer(prefs, _comicId, zoomOn: zoomOn, curlOn: curlOn)
         : null;
-    if (trial != null) {
-      reason = trial;
-    } else if (takeFinishOffer(prefs, pro: pro)) {
-      reason = "You've finished ${ReviewPrompt.finishedCount(prefs)} comics in $appName. Here is what Pro adds.";
-    } else {
-      return;
-    }
+    final offer = trial == null ? takeFinishOffer(prefs, pro: pro) : null;
+    if (trial == null && offer == null) return;
+    final finished = ReviewPrompt.finishedCount(prefs);
     // After the closing cover flight (420ms) lands.
     await Future<void>.delayed(const Duration(milliseconds: 600));
     final host = nav.overlay?.context;
     if (host == null || !host.mounted) return;
-    unawaited(showProSheet(host, useRootNavigator: true, reason: reason));
+    if (offer != null) {
+      return showFinishOffer(host, offer, finished: finished);
+    }
+    unawaited(showProSheet(host,
+        useRootNavigator: true,
+        reason: trial,
+        feature:
+            trial == curlTrialLast ? ProFeature.curl : ProFeature.zoom,
+        offered: true));
   }
 
   Future<void> _markCurrentCompletedAndFlushSession() async {

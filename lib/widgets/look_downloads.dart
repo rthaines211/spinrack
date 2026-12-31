@@ -132,6 +132,7 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
 
   Widget _empty(BuildContext context) {
     final margin = lookMargin(context), free = _free;
+    final along = takeAlong(ref);
     return ListView(children: [
       const LookPageHead('Downloads'),
       Padding(
@@ -154,10 +155,17 @@ class _LookDownloadsPageState extends ConsumerState<LookDownloadsPage> {
         ),
       ),
       LookMessage(
-        title: 'Pack for the trip',
-        line: 'Download comics from a series page, and they open with no '
-            'internet.',
+        title: along == null ? 'Pack for the trip' : 'Take comics along',
+        line: along ??
+            'Download comics from a series page, and they open with no '
+                'internet.',
         actions: [
+          if (along != null)
+            LookPlainButton('See SpinRack Pro',
+                icon: Icons.chevron_right_rounded,
+                onTap: () => showProSheet(context,
+                    reason: 'Take your comics anywhere, with no internet.',
+                    feature: ProFeature.downloads)),
           LookButton(
               label: 'Open Library',
               colors: highlightStripe(ref),

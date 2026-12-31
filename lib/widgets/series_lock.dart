@@ -97,8 +97,13 @@ class SeriesLockRow extends ConsumerWidget {
   /// The page under the menu.
   final BuildContext page;
   final WidgetRef pageRef;
+
+  /// In the menu of one issue, under Read privately: it says that it locks the
+  /// whole series, and isn't there once that is locked.
+  final bool fromIssue;
   const SeriesLockRow(
       {super.key,
+      this.fromIssue = false,
       required this.seriesId,
       required this.then,
       required this.page,
@@ -116,13 +121,18 @@ class SeriesLockRow extends ConsumerWidget {
     if (series == null) return const SizedBox.shrink();
     final locks = ref.watch(seriesLocksProvider);
     final locked = locks.covers(series);
+    if (fromIssue && locked) return const SizedBox.shrink();
     final name = ref.watch(unlockNameProvider).value ?? 'Face ID';
     return LookRow(
-      locked ? 'Take the lock off' : 'Lock with $name',
+      locked
+          ? 'Take the lock off'
+          : fromIssue
+              ? 'Lock the whole series'
+              : 'Lock with $name',
       icon: locked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
       subtitle: switch (locks.ruleFor(series)) {
         final rule? => 'Locked by your rule for ${rule.name}',
-        null => null,
+        null => fromIssue ? 'Hidden until you unlock it with $name' : null,
       },
       trailing: locked ? null : const ProTag(),
       onTap: () =>

@@ -1,6 +1,6 @@
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/services/review_prompt.dart';
-import 'package:comic_reader_app/widgets/pro_sheet.dart';
+import 'package:comic_reader_app/services/pro_offers.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -59,10 +59,10 @@ void main() {
       for (var i = 0; i < finishOfferAfter - 1; i++) {
         await finish();
       }
-      expect(takeFinishOffer(p, pro: false), isFalse);
+      expect(takeFinishOffer(p, pro: false), isNull);
       await finish();
-      expect(takeFinishOffer(p, pro: false), isTrue);
-      expect(takeFinishOffer(p, pro: false), isFalse);
+      expect(takeFinishOffer(p, pro: false), FinishOffer.page);
+      expect(takeFinishOffer(p, pro: false), isNull);
     });
 
     test('never with Pro or in the personal build', () async {
@@ -70,9 +70,9 @@ void main() {
       for (var i = 0; i < finishOfferAfter; i++) {
         await finish();
       }
-      expect(takeFinishOffer(p, pro: true), isFalse);
+      expect(takeFinishOffer(p, pro: true), isNull);
       isStore = false;
-      expect(takeFinishOffer(p, pro: false), isFalse);
+      expect(takeFinishOffer(p, pro: false), isNull);
     });
   });
 
