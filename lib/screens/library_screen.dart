@@ -39,6 +39,9 @@ import '../models/collection.dart';
 import '../providers/collection_provider.dart';
 import '../providers/smart_filter_provider.dart';
 import '../providers/queue_provider.dart';
+import '../providers/series_selection.dart';
+import '../config/sort_title.dart';
+import '../widgets/shelf_grid.dart';
 import '../widgets/library_search_bar.dart';
 import '../widgets/views_pill_row.dart';
 import '../widgets/facet_picker_sheet.dart';
@@ -193,12 +196,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     });
     // ⌘F with a desktop Series detail open: the search is under it.
     _searchFocus = ref.read(librarySearchFocusProvider)..addListener(_onSearchFocus);
+    if (isMac) FocusManager.instance.addEarlyKeyEventHandler(_onKey);
   }
 
   late final FocusNode _searchFocus;
 
   /// The Mac's shelves on show, and where each was scrolled to.
   Object? _shelves;
+  (String, int?, String)? _view;
   final _shelfOffsets = <Object, double>{};
 
   /// Where to scroll once what's listed reaches that far, and until when: a
@@ -212,7 +217,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (place.dest != NavDestination.library) return;
     final next = shelvesOf(place), last = _shelves;
     _shelves = next;
-    if (last == null || last == next || !_scrollController.hasClients) return;
+    final view = (place.status, place.collection, place.smart), was = _view;
+    _view = view;
+    if (last == null || last == next) return;
+    // What is selected stays while a search or a filter finds more to select.
+    // Told after the frame: this can be in the middle of building one.
+    if (view != was) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) ref.read(seriesSelectionProvider.notifier).clear();
+      });
+    }
+    if (!_scrollController.hasClients) return;
     _shelfOffsets[last] = _returnTo ?? _scrollController.offset;
     final back =
         ref.read(macHistoryProvider.notifier).returnedTo == place;
@@ -240,6 +255,104 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     }
   }
 
+  final _shelfGrid = GlobalKey<ShelfGridState>();
+
+  /// What was typed to jump to a series, forgotten after a second.
+  String _typed = '';
+  Timer? _typedTimer;
+
+  /// Typing on the Mac's shelves goes to the first series that starts so, as in
+  /// Finder, and ⇧ with an arrow selects on from the cover that has focus.
+  KeyEventResult _onKey(KeyEvent event) {
+    if (event is KeyUpEvent ||
+        !mounted ||
+        !LayoutBreakpoint.isDesktop(context) ||
+        ref.read(navigationProvider) != NavDestination.library ||
+        ref.read(desktopSeriesProvider) != null ||
+        Navigator.of(context).canPop()) {
+      return KeyEventResult.ignored;
+    }
+    final keys = HardwareKeyboard.instance;
+    if (keys.isMetaPressed || keys.isControlPressed) {
+      return KeyEventResult.ignored;
+    }
+    final on = FocusManager.instance.primaryFocus?.context;
+    if (on != null &&
+        (on.findAncestorStateOfType<EditableTextState>() != null ||
+            on.findAncestorWidgetOfExactType<MenuItemButton>() != null)) {
+      return KeyEventResult.ignored;
+    }
+    final columns = _shelfGrid.currentState?.columns ?? 1;
+    final step = switch (event.logicalKey) {
+      LogicalKeyboardKey.arrowLeft => -1,
+      LogicalKeyboardKey.arrowRight => 1,
+      LogicalKeyboardKey.arrowUp => -columns,
+      LogicalKeyboardKey.arrowDown => columns,
+      _ => 0,
+    };
+    if (step != 0) {
+      return keys.isShiftPressed ? _selectOn(step) : KeyEventResult.ignored;
+    }
+    final typed = event.character;
+    if (event is! KeyDownEvent ||
+        typed == null ||
+        typed.isEmpty ||
+        !_types(typed.runes.first) ||
+        // Space opens the cover that has focus.
+        typed == ' ' && _typed.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    _typed += typed;
+    _typedTimer?.cancel();
+    _typedTimer = Timer(const Duration(seconds: 1), () => _typed = '');
+    final shown = ref.read(shelfSeriesProvider) ?? const <Series>[];
+    int? found;
+    var how = 0;
+    for (final (i, s) in shown.indexed) {
+      final starts = startsAs(s.name, _typed);
+      if (starts > how ||
+          starts > 0 &&
+              starts == how &&
+              compareTitles(s.name, shown[found!].name) < 0) {
+        (found, how) = (i, starts);
+      }
+    }
+    if (found != null) _showCover(shown[found].id, found);
+    return KeyEventResult.handled;
+  }
+
+  /// Not a control character, nor one of those macOS sends for its other keys.
+  static bool _types(int rune) =>
+      rune >= 0x20 && rune != 0x7f && !(rune >= 0xf700 && rune <= 0xf8ff);
+
+  KeyEventResult _selectOn(int step) {
+    final from =
+        _coverFocus.entries.where((e) => e.value.hasFocus).firstOrNull?.key;
+    if (from == null) return KeyEventResult.ignored;
+    final shown = [
+      for (final s in ref.read(shelfSeriesProvider) ?? const <Series>[]) s.id,
+    ];
+    final at = shown.indexOf(from), to = at + step;
+    if (at >= 0 && to >= 0 && to < shown.length) {
+      ref
+          .read(seriesSelectionProvider.notifier)
+          .extend(shown[to], shown, from: from);
+      _showCover(shown[to], to);
+    }
+    return KeyEventResult.handled;
+  }
+
+  /// Brings the cover at [index] on screen and puts focus on it.
+  void _showCover(String id, int index) {
+    _returnTo = null;
+    _shelfGrid.currentState?.reveal(index);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final cover = mounted ? _coverFocus[id] : null;
+      if (cover?.context != null) cover!.requestFocus();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   void _onSearchFocus() {
     if (_searchFocus.hasFocus && LayoutBreakpoint.isDesktop(context)) {
       ref.read(desktopSeriesProvider.notifier).close();
@@ -263,6 +376,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
 
   @override
   void dispose() {
+    FocusManager.instance.removeEarlyKeyEventHandler(_onKey);
+    _typedTimer?.cancel();
     _searchFocus.removeListener(_onSearchFocus);
     _searchController.dispose();
     _scrollController.dispose();
@@ -424,10 +539,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     });
     ref.listen(locksOpenProvider, (_, open) => _onLocks(open));
     if (isMac) {
-      _shelves ??= switch (ref.read(macPlaceProvider)) {
-        final p when p.dest == NavDestination.library => shelvesOf(p),
-        _ => null,
-      };
+      if (_shelves == null) {
+        final p = ref.read(macPlaceProvider);
+        if (p.dest == NavDestination.library) {
+          _shelves = shelvesOf(p);
+          _view = (p.status, p.collection, p.smart);
+        }
+      }
       ref.listen(macPlaceProvider, (_, place) => _onPlace(place));
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollBack());
     }
@@ -836,7 +954,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     if (LayoutBreakpoint.isDesktop(context)) {
       _headerPinned = true;
       WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeader());
-      return Column(children: [header, Expanded(child: scrollView(true))]);
+      return Column(children: [
+        header,
+        Expanded(
+          // A click beside the covers.
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            excludeFromSemantics: true,
+            onTap: () {
+              ref.read(seriesSelectionProvider.notifier).clear();
+              _shelvesFocus.requestFocus();
+            },
+            child: scrollView(true),
+          ),
+        ),
+      ]);
     }
 
     // Pinned only when the body is tall enough: on phone landscape or with
@@ -1118,7 +1250,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       List<Series> seriesList, bool tablet, int columns, String serverUrl,
       {double? end, double right = 0}) {
     if (LayoutBreakpoint.isDesktop(context)) {
-      return SeriesShelves(series: seriesList, focusNodeFor: _coverFocusFor);
+      return SeriesShelves(
+          series: seriesList,
+          focusNodeFor: _coverFocusFor,
+          gridKey: _shelfGrid);
     }
     final coversDir = ref.watch(coversDirProvider);
     // Offline: how many of a series' issues are on the device (null online).
@@ -1293,7 +1428,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final async = ref.watch(shownSmartFilterProvider(filterId));
     return async.when(
       loading: () => _buildShimmerGrid(tablet, columns),
-      error: (err, _) => _buildErrorSliver(err),
+      error: (err, _) => _buildErrorSliver(err, smartList: filterId),
       data: (seriesList) => _underLocked(seriesList, tablet, columns, serverUrl,
           rest: (seriesList, {required onlyLocked}) {
             if (onlyLocked) return const SliverToBoxAdapter();
@@ -1348,7 +1483,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   /// Error sliver with retry button.
-  Widget _buildErrorSliver(Object err) {
+  Widget _buildErrorSliver(Object err, {int? smartList}) {
     void retry() {
       // libraryProvider streams from the mirror — a "not in mirror" error
       // only clears after a sync pull, so kick one off too.
@@ -1360,6 +1495,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       ref.invalidate(libraryProvider);
     }
 
+    if (isMac) {
+      return SliverFillRemaining(
+        hasScrollBody: false,
+        child: SeriesUnavailable(
+            list: smartList != null,
+            onRetry: smartList == null
+                ? retry
+                : () => ref.invalidate(smartFilterSeriesProvider(smartList))),
+      );
+    }
     if (_look) {
       return SliverToBoxAdapter(
         child: LookMessage(

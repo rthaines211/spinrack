@@ -251,7 +251,14 @@ class ShopMenuItem<T> {
 
   /// A rule above it.
   final bool divided;
-  const ShopMenuItem(this.value, this.label, {this.divided = false});
+
+  /// Ticked or not, in a [showShopMenu] whose lines can be; null in others.
+  final bool? checked;
+
+  /// It leads to a menu of its own.
+  final bool submenu;
+  const ShopMenuItem(this.value, this.label,
+      {this.divided = false, this.checked, this.submenu = false});
 }
 
 /// A pop-up button: shows [label] and lists [items], [checked] ones ticked.
@@ -354,12 +361,32 @@ Future<T?> showShopMenu<T>(
     position:
         RelativeRect.fromRect(at & Size.zero, Offset.zero & overlay.size),
     items: [
-      for (final i in items) ...[
-        if (i.divided) const PopupMenuDivider(height: 9),
+      for (final (n, i) in items.indexed) ...[
+        if (i.divided && n > 0) const PopupMenuDivider(height: 9),
         PopupMenuItem(
           value: i.value,
           height: 30,
-          child: Text(i.label, style: const TextStyle(fontSize: 13)),
+          child: Semantics(
+            label: [
+              i.label,
+              if (i.checked ?? false) 'ticked',
+              if (i.submenu) 'more choices',
+            ].join(', '),
+            excludeSemantics: true,
+            child: Row(children: [
+              if (i.checked case final on?)
+                SizedBox(
+                    width: 22,
+                    child: on ? const Icon(Icons.check_rounded, size: 15) : null),
+              Expanded(
+                child: Text(i.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 13)),
+              ),
+              if (i.submenu) const Icon(Icons.chevron_right_rounded, size: 17),
+            ]),
+          ),
         ),
       ],
     ],
@@ -480,9 +507,17 @@ class ShelfItem extends ConsumerStatefulWidget {
   final VoidCallback onOpen;
   final void Function(Offset at)? onMenu;
   final FocusNode? focusNode;
+
+  /// Picked out, together with others.
+  final bool selected;
+
+  /// A ⌘-click, or a ⇧-click: then up to here ([range]). Null: both open it.
+  final void Function({required bool range})? onSelect;
   const ShelfItem({
     super.key,
     this.focusNode,
+    this.selected = false,
+    this.onSelect,
     required this.cover,
     required this.semanticLabel,
     required this.onOpen,
@@ -509,11 +544,21 @@ class ShelfItem extends ConsumerStatefulWidget {
 class _ShelfItemState extends ConsumerState<ShelfItem> {
   bool _focused = false;
 
+  void _click() {
+    final keys = HardwareKeyboard.instance;
+    final select = widget.onSelect;
+    if (select != null && (keys.isMetaPressed || keys.isShiftPressed)) {
+      select(range: keys.isShiftPressed);
+    } else {
+      widget.onOpen();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = ShopColors.watch(ref, context);
     final w = widget;
-    final ring = _focused ? c.accent : null;
+    final ring = _focused || w.selected ? c.accent : null;
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -524,7 +569,24 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
               border: ring == null ? null : Border.all(color: ring, width: 3),
               borderRadius: BorderRadius.circular(3),
             ),
-            child: w.cover,
+            child: w.selected
+                ? Stack(fit: StackFit.expand, children: [
+                    w.cover,
+                    Positioned(
+                      top: 7,
+                      right: 7,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                            color: c.accent, shape: BoxShape.circle),
+                        child: Padding(
+                          padding: const EdgeInsets.all(3),
+                          child: Icon(Icons.check_rounded,
+                              size: 15, color: c.onAccent),
+                        ),
+                      ),
+                    ),
+                  ])
+                : w.cover,
           ),
         ),
         if (w.title case final title?) ...[
@@ -533,7 +595,9 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
             height: ShelfItem.labelHeight(context),
             padding: const EdgeInsets.fromLTRB(6, 4, 6, 5),
             decoration: BoxDecoration(
-              color: c.strip,
+              color: w.selected
+                  ? Color.alphaBlend(c.accent.withValues(alpha: 0.18), c.strip)
+                  : c.strip,
               borderRadius: BorderRadius.circular(3),
               border: Border.all(color: ring ?? c.stripBorder),
             ),
@@ -565,7 +629,7 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
     final item = Semantics(
       container: true,
       button: true,
-      label: w.semanticLabel,
+      label: w.selected ? '${w.semanticLabel}, selected' : w.semanticLabel,
       onTap: w.onOpen,
       excludeSemantics: true,
       child: Tooltip(
@@ -582,7 +646,7 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
           },
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTap: w.onOpen,
+            onTap: _click,
             child: body,
           ),
         ),

@@ -149,12 +149,15 @@ class _Collections extends CollectionsNotifier {
   final calls = <String>[];
 
   @override
-  Future<void> create(
-          {required String name,
-          String icon = '',
-          String color = '',
-          String? seriesId}) async =>
-      calls.add('create $name');
+  Future<int> create(
+      {required String name,
+      String icon = '',
+      String color = '',
+      List<String> seriesIds = const []}) async {
+    calls.add('create $name');
+    return 8;
+  }
+
   @override
   Future<void> edit(
           {required int id,
