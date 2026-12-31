@@ -165,6 +165,55 @@ void main() {
     expect(t.takeException(), isNull);
   });
 
+  testWidgets('from a Pro page a gate opened: buys on that page, and it closes',
+      (t) async {
+    final store = FakeProStore();
+    await launch(t, store);
+    unawaited(showProSheet(navigatorKey.currentContext!, reason: 'gate'));
+    await t.pumpAndSettle();
+    await fromNative(intent());
+    await fromNative(intent()); // told twice
+    await t.pumpAndSettle();
+    expect(find.byType(ProSheet, skipOffstage: false), findsOneWidget);
+    expect(store.buys, greaterThan(0));
+
+    store.controller.add([purchase(PurchaseStatus.purchased)]);
+    await t.pumpAndSettle();
+    expect(find.byType(ProSheet, skipOffstage: false), findsNothing);
+    expect(find.text('home'), findsOneWidget);
+  });
+
+  testWidgets('a Pro page on its way out is not used', (t) async {
+    final store = FakeProStore();
+    await launch(t, store);
+    unawaited(showProSheet(navigatorKey.currentContext!));
+    await t.pumpAndSettle();
+    navigatorKey.currentState!.pop();
+    await t.pump(const Duration(milliseconds: 20));
+    await fromNative(intent());
+    await t.pumpAndSettle();
+    expect(find.byType(ProSheet), findsOneWidget);
+    expect(store.buys, 1);
+  });
+
+  testWidgets('over an open sheet: buys, and the sheet is still there after',
+      (t) async {
+    final store = FakeProStore();
+    await launch(t, store);
+    unawaited(showModalBottomSheet<void>(
+        context: navigatorKey.currentContext!,
+        builder: (_) => const Text('a sheet')));
+    await t.pumpAndSettle();
+    await fromNative(intent());
+    await t.pumpAndSettle();
+    expect(store.buys, 1);
+    expect(find.byType(ProSheet), findsOneWidget);
+    store.controller.add([purchase(PurchaseStatus.purchased)]);
+    await t.pumpAndSettle();
+    expect(find.byType(ProSheet), findsNothing);
+    expect(find.text('a sheet'), findsOneWidget);
+  });
+
   testWidgets('another product is ignored', (t) async {
     final store = FakeProStore();
     await launch(t, store, waiting: intent(product: 'com.example.other'));

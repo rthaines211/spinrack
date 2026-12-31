@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:comic_reader_app/services/local_import.dart' show sampleComicId;
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:in_app_purchase/in_app_purchase.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -16,6 +17,12 @@ class FakeProStore implements ProStore {
   final controller = StreamController<List<PurchaseDetails>>.broadcast();
   final completed = <PurchaseDetails>[];
   int restores = 0, buys = 0, syncs = 0;
+
+  /// StoreKit's sheet is up: a purchase ends when this completes.
+  Future<void>? buying;
+
+  /// StoreKit refuses the purchase.
+  Object? buyError;
 
   /// What the Apple Account owns now, for a refund.
   bool ownsPro = false;
@@ -40,15 +47,29 @@ class FakeProStore implements ProStore {
       price: r'$12.99', rawPrice: 12.99, currencyCode: 'USD');
   }
   @override
-  Future<void> buy(ProductDetails p) async => buys++;
+  Future<void> buy(ProductDetails p) async {
+    buys++;
+    await buying;
+    if (buyError case final e?) throw e;
+  }
   @override
   Future<void> restore() async => restores++;
   @override
   Future<void> sync() async => syncs++;
   @override
   Future<bool> owned() async => ownsPro;
+
+  /// Every purchase of Pro was taken back.
+  bool tookBack = false;
+  @override
+  Future<bool> refunded() async => tookBack;
   @override
   Future<void> complete(PurchaseDetails p) async => completed.add(p);
+}
+
+class _BrokenStore extends FakeProStore {
+  @override
+  Future<bool> owned() async => throw Exception('no answer');
 }
 
 PurchaseDetails purchase(PurchaseStatus status,
@@ -261,6 +282,138 @@ void main() {
       store.offline = true;
       expect(await pro.product, isNull);
       expect(pro.knownProduct?.price, r'$12.99');
+    });
+
+    test('two taps, from two pages: one purchase', () async {
+      final (c, store) = await container();
+      final pro = c.read(proProvider.notifier);
+      final sheet = Completer<void>();
+      store.buying = sheet.future;
+      final taps = [pro.buy(), pro.buy()];
+      await pumpEventQueue();
+      expect(store.buys, 1);
+      // One that never ends doesn't block buying for good.
+      final now = DateTime.now();
+      proCheckClock = () => now.add(const Duration(minutes: 2));
+      addTearDown(() => proCheckClock = DateTime.now);
+      taps.add(pro.buy());
+      await pumpEventQueue();
+      expect(store.buys, 2);
+      sheet.complete();
+      await Future.wait(taps);
+      await pro.buy();
+      expect(store.buys, 3, reason: 'closed: it can be tried again');
+    });
+
+    test('an earlier purchase that is not finished yet unlocks Pro', () async {
+      final (c, store) = await container();
+      final sheet = Completer<void>();
+      store
+        ..buying = sheet.future
+        ..buyError = Exception('storekit_duplicate_product_object');
+      final tap = c.read(proProvider.notifier).buy();
+      await pumpEventQueue();
+      store.ownsPro = true;
+      sheet.complete();
+      await tap;
+      expect(c.read(proProvider), isTrue);
+      expect(c.read(sharedPrefsProvider).getBool('pro_unlocked'), isTrue);
+    });
+
+    test('a purchase that fails still says so', () async {
+      final (c, store) = await container();
+      store.buyError = Exception('no');
+      await expectLater(c.read(proProvider.notifier).buy(), throwsException);
+    });
+
+    group('the weekly check', () {
+      var now = DateTime(2027, 2, 1, 9);
+      setUp(() {
+        now = DateTime(2027, 2, 1, 9);
+        proCheckClock = () => now;
+        FlutterSecureStorage.setMockInitialValues({});
+      });
+      tearDown(() => proCheckClock = DateTime.now);
+
+      /// One launch with what the last one saved; whether Pro is unlocked.
+      Future<bool> launch(SharedPreferences prefs, FakeProStore store) async {
+        final c = ProviderContainer(overrides: [
+          sharedPrefsProvider.overrideWithValue(prefs),
+          proStoreProvider.overrideWithValue(store),
+        ]);
+        c.read(proProvider);
+        await pumpEventQueue();
+        final pro = c.read(proProvider);
+        c.dispose();
+        return pro;
+      }
+
+      Future<SharedPreferences> unlocked() async {
+        SharedPreferences.setMockInitialValues({'pro_unlocked': true});
+        return SharedPreferences.getInstance();
+      }
+
+      test('locks after a refund the app never heard of', () async {
+        final prefs = await unlocked();
+        final store = FakeProStore()..ownsPro = true;
+        expect(await launch(prefs, store), isTrue);
+        store
+          ..ownsPro = false
+          ..tookBack = true;
+        now = now.add(const Duration(days: 6));
+        expect(await launch(prefs, store), isTrue, reason: 'once a week');
+        now = now.add(const Duration(days: 1));
+        expect(await launch(prefs, store), isFalse);
+        expect(prefs.getBool('pro_unlocked'), isFalse);
+      });
+
+      test('an owner StoreKit says nothing about stays unlocked', () async {
+        final prefs = await unlocked();
+        final store = FakeProStore()..ownsPro = true;
+        await launch(prefs, store);
+        store.ownsPro = false; // signed out of the App Store
+        for (var week = 0; week < 10; week++) {
+          now = now.add(proCheckEvery);
+          expect(await launch(prefs, store), isTrue);
+        }
+      });
+
+      test("someone else's backup: ends after four checks that got through",
+          () async {
+        final prefs = await unlocked();
+        final store = FakeProStore();
+        store.offline = true;
+        for (var week = 0; week < 10; week++) {
+          expect(await launch(prefs, store), isTrue, reason: 'offline');
+          now = now.add(proCheckEvery);
+        }
+        store.offline = false;
+        for (var week = 1; week <= proUnprovenChecks; week++) {
+          expect(await launch(prefs, store), week < proUnprovenChecks,
+              reason: 'week $week');
+          now = now.add(proCheckEvery);
+        }
+      });
+
+      test('own backup on a new device: a purchase found in time keeps Pro',
+          () async {
+        final prefs = await unlocked();
+        final store = FakeProStore();
+        for (var week = 0; week < 10; week++) {
+          store.ownsPro = week == 2;
+          expect(await launch(prefs, store), isTrue);
+          now = now.add(proCheckEvery);
+        }
+      });
+
+      test('StoreKit or the keychain fails: Pro stays', () async {
+        final prefs = await unlocked();
+        final store = _BrokenStore();
+        for (var week = 0; week < 6; week++) {
+          expect(await launch(prefs, store), isTrue);
+          now = now.add(proCheckEvery);
+        }
+      });
     });
 
     test('buy asks the store for the Pro product', () async {

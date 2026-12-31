@@ -53,15 +53,9 @@ class PurchaseIntentService {
     final owned = intent['owned'] == true;
     if (owned && !container.read(proProvider)) await _restore();
     final pro = container.read(proProvider);
-    if (_sheetOpen && !pro) {
-      // The paywall of an earlier, cancelled try is still up: buy on it.
-      try {
-        await container.read(proProvider.notifier).buy();
-      } catch (e) {
-        debugPrint('purchase intent: $e');
-      }
-      return;
-    }
+    // The Pro page is up already, from a gate or an earlier, cancelled try:
+    // buy on it. One still opening for the last intent buys by itself.
+    if (buyOnOpenProPage() || _sheetOpen) return;
     final context = navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
     _sheetOpen = true;

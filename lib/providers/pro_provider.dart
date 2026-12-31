@@ -252,6 +252,18 @@ bool trialNearlyOver(SharedPreferences prefs) =>
     freeDownloadsLeft(prefs) == 1;
 
 final proStoreProvider = Provider<ProStore>((ref) => InAppPurchaseProStore());
+final proMarkProvider = Provider<ProMark>((ref) => const ProMark());
+
+/// How often an unlocked Pro is checked with StoreKit.
+const proCheckEvery = Duration(days: 7);
+
+/// An unlock that came with a backup, which this device's Apple Account never
+/// turned out to own, ends after this many checks that reached the App Store.
+const proUnprovenChecks = 4;
+
+/// How long Restore waits for a purchase after the App Store has answered: it
+/// can reach the device a moment later.
+const restoreWait = Duration(seconds: 6);
 
 /// Whether Pro is unlocked. The personal build always is. The store build
 /// starts from the cached flag (so Pro works offline) and listens to
@@ -271,6 +283,7 @@ class ProNotifier extends Notifier<bool> {
     // the app was closed unlocks, and an unacknowledged one is acknowledged
     // before Play refunds it (3 days).
     if (isAndroid || !saved) store.restore().catchError((_) {});
+    if (saved) scheduleMicrotask(checkOwned);
     return saved;
   }
 
@@ -284,13 +297,13 @@ class ProNotifier extends Notifier<bool> {
           // Another purchase can still stand: bought again after a refund, or
           // shared by family. When StoreKit can't say, Pro stays.
           if (!await store.owned().catchError((_) => true)) await _set(false);
+          ref.read(proWaitingProvider.notifier).set(false);
         } else if (bought) {
-          await _set(true);
-        }
-        // Anything else (a second try that was closed) leaves the first
-        // request with the parent.
-        if (bought || p.status == PurchaseStatus.pending) {
-          ref.read(proWaitingProvider.notifier).set(!bought);
+          await _unlock();
+        } else if (p.status == PurchaseStatus.pending) {
+          // Anything else (a second try that was closed) leaves the first
+          // request with the parent.
+          ref.read(proWaitingProvider.notifier).set(true);
         }
       }
       // StoreKit re-delivers every uncompleted transaction on launch; on
@@ -306,6 +319,68 @@ class ProNotifier extends Notifier<bool> {
     state = pro;
     await ref.read(sharedPrefsProvider).setBool(_unlockedKey, pro);
   }
+
+  /// The store says this account owns Pro.
+  Future<void> _unlock() async {
+    ref.read(proWaitingProvider.notifier).set(false);
+    // Not waited for: a slow keychain must not hold up finishing a purchase.
+    ref.read(proMarkProvider).set().catchError((_) {});
+    ref.read(sharedPrefsProvider).remove(_unprovenKey);
+    await _set(true);
+  }
+
+  /// Unlocks Pro when this account already owns it, as far as the device
+  /// knows. True when it is unlocked. Play sends what is owned to the
+  /// purchase stream instead.
+  Future<bool> _unlockOwned() async {
+    if (!state &&
+        !isAndroid &&
+        await ref.read(proStoreProvider).owned().catchError((_) => false)) {
+      await _unlock();
+    }
+    return state;
+  }
+
+  /// Once a week, for an unlocked Pro: a refund that never reached the app,
+  /// and an unlock that came with someone else's backup. Only proof locks: a
+  /// purchase that was taken back, or [proUnprovenChecks] weeks without one
+  /// on a device that never saw one. No connection and no answer keep Pro.
+  @visibleForTesting
+  Future<void> checkOwned() async {
+    try {
+      if (!state || isAndroid) return;
+      final prefs = ref.read(sharedPrefsProvider);
+      final store = ref.read(proStoreProvider);
+      final mark = ref.read(proMarkProvider);
+      final now = proCheckClock();
+      if (prefs.getInt(_checkedKey) case final last?) {
+        final age = now.difference(DateTime.fromMillisecondsSinceEpoch(last));
+        // Not from the future: the clock was wrong.
+        if (!age.isNegative && age < proCheckEvery) return;
+      }
+      if (await store.owned()) {
+        await mark.set();
+        await prefs.remove(_unprovenKey);
+      } else if (await store.refunded()) {
+        await _set(false);
+      } else if (!await mark.isSet()) {
+        if (await store.product() == null) return; // offline: next launch
+        final times = (prefs.getInt(_unprovenKey) ?? 0) + 1;
+        await prefs.setInt(_unprovenKey, times);
+        if (times >= proUnprovenChecks) {
+          await prefs.remove(_unprovenKey);
+          await _set(false);
+        }
+      }
+      await prefs.setInt(_checkedKey, now.millisecondsSinceEpoch);
+    } catch (_) {
+      // StoreKit or the keychain can't say: Pro stays, and the next launch
+      // asks again.
+    }
+  }
+
+  static const _checkedKey = 'pro_checked_at';
+  static const _unprovenKey = 'pro_unproven_checks';
 
   ProductDetails? _known;
   bool _asking = false;
@@ -336,12 +411,39 @@ class ProNotifier extends Notifier<bool> {
     }
   }
 
+  Future<void>? _buying;
+  DateTime? _buyingSince;
+
+  /// Buys Pro, or unlocks it when this account owns it already (bought on
+  /// another device a moment ago). A second call while one is on its way joins
+  /// it, from whichever page; after a minute it may try again, because a
+  /// purchase StoreKit never answers must not block buying for good.
   /// Throws [StoreUnreachable] when the store can't be reached.
-  Future<void> buy() async {
+  Future<void> buy() {
+    final now = proCheckClock();
+    if (_buying case final running?
+        when now.difference(_buyingSince!).inSeconds < 60) {
+      return running;
+    }
+    _buyingSince = now;
+    late final Future<void> mine;
+    return _buying = mine = _buy().whenComplete(() {
+      if (identical(_buying, mine)) _buying = null;
+    });
+  }
+
+  Future<void> _buy() async {
+    if (await _unlockOwned()) return;
     final store = ref.read(proStoreProvider);
     final p = await store.product();
     if (p == null) throw const StoreUnreachable();
-    await store.buy(p);
+    try {
+      await store.buy(p);
+    } catch (_) {
+      // StoreKit refuses while an earlier purchase isn't finished: that one
+      // counts.
+      if (!await _unlockOwned()) rethrow;
+    }
   }
 
   Future<void> restore() => ref.read(proStoreProvider).restore();
@@ -351,15 +453,23 @@ class ProNotifier extends Notifier<bool> {
   Future<bool> restoreFromStore() async {
     final store = ref.read(proStoreProvider);
     await store.restore();
-    // The unlock comes on the purchase stream, not from the call.
-    await Future<void>.delayed(const Duration(seconds: 1));
-    if (state) return true;
+    if (await _unlockOwned()) return true;
     await store.sync();
     await store.restore();
-    await Future<void>.delayed(const Duration(seconds: 2));
+    // It can come late, here or on the purchase stream. Later still, the
+    // stream unlocks Pro all the same.
+    for (var waited = Duration.zero;
+        !await _unlockOwned() && waited < restoreWait;
+        waited += const Duration(seconds: 1)) {
+      await Future<void>.delayed(const Duration(seconds: 1));
+    }
     return state;
   }
 }
+
+/// Tests set the time.
+@visibleForTesting
+DateTime Function() proCheckClock = DateTime.now;
 
 class StoreUnreachable implements Exception {
   const StoreUnreachable();

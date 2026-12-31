@@ -11,6 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'package:comic_reader_app/app.dart' show navigatorKey;
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
@@ -258,6 +259,7 @@ Future<ReaderHarness> pumpReader(
       ...extraOverrides,
     ],
     child: MaterialApp(
+      navigatorKey: navigatorKey,
       // overRoute: the reader is pushed over a route ('below'), so closing
       // it has somewhere to go.
       home: overRoute ? null : reader,
