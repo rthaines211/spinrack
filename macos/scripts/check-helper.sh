@@ -14,4 +14,10 @@ codesign -d --entitlements - --xml "$H" 2>/dev/null | grep -q allow-unsigned-exe
 for F in -bookmark -offline -mcp; do
 	"$H" -h 2>&1 | grep -Eq -e "^ *$F( |\$)" || { echo "FAIL: -h does not mention $F"; exit 1; }
 done
-echo "PASS: $A, signed, -bookmark, -offline, -mcp"
+# A server from before -version can't be asked.
+if "$H" -h 2>&1 | grep -Eq -e "^ *-version( |\$)"; then
+	V=$("$H" -version) || { echo "FAIL: -version"; exit 1; }
+	W=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$1/Contents/Info.plist") || exit 1
+	[ "$V" = "$W" ] || { echo "FAIL: the server says it is $V, the app is $W"; exit 1; }
+fi
+echo "PASS: $A, signed, -bookmark, -offline, -mcp, version ${V:-not known}"

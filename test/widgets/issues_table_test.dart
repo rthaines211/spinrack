@@ -121,6 +121,9 @@ void main() {
   test('natural number compare', () {
     expect(compareIssueNumbers('2', '10'), lessThan(0));
     expect(compareIssueNumbers('1.5', '2'), lessThan(0));
+    final numbers = ['10A', '2A', 'AU', '10', '.5', '2', '1/2', '1', '2B', '1.5', '0'];
+    expect(numbers..sort(compareIssueNumbers),
+        ['0', '.5', '1/2', '1', '1.5', '2', '2A', '2B', '10', '10A', 'AU']);
     expect(compareIssueNumbers('1', '1.5'), lessThan(0));
   });
 

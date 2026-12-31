@@ -22,4 +22,12 @@ void main() {
       expect(comicIdToPath(id), 'Saga/Saga 001.$ext');
     }
   });
+
+  test('a saved page is named after the comic, the page and its own format', () {
+    expect(pageFileName('Saga #1', 0, [0x89, ...'PNG'.codeUnits]),
+        'Saga #1 page 1.png');
+    expect(pageFileName('Fables: 1/2.cbz', 9, [0xFF, 0xD8]),
+        'Fables- 1-2 page 10.jpg');
+    expect(pageFileName('', 1, 'RIFF....WEBP'.codeUnits), 'Comic page 2.webp');
+  });
 }

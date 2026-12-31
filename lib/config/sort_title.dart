@@ -43,6 +43,18 @@ String sortTitle(String name) {
   return s.codeUnitAt(0) > 0x7a ? '$_otherScript$s' : s;
 }
 
+/// Whether [name] starts with what was [typed] to jump to it: "bo" and "the b"
+/// both find The Boys. 2 when it files under it, 1 when only the name as it is
+/// written starts so, 0 when neither does.
+int startsAs(String name, String typed) {
+  final t = _fold(typed.toLowerCase().trimLeft());
+  if (t.isEmpty) return 0;
+  var s = sortTitle(name);
+  if (s.startsWith(_otherScript)) s = s.substring(1);
+  if (s.startsWith(t)) return 2;
+  return _fold(name.toLowerCase().trimLeft()).startsWith(t) ? 1 : 0;
+}
+
 String _fold(String s) {
   if (!s.codeUnits.any((c) => c > 0x7a)) return s;
   final out = StringBuffer();

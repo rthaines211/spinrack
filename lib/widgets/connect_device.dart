@@ -655,20 +655,20 @@ bool _scanCodeOpen = false;
 
 /// The scan code in a panel over whatever is in front (LCS → Show Scan Code…).
 /// After a change that every device needs, [changed] names what is new:
-/// 'password' or 'address'.
-Future<void> showScanCode(BuildContext context, {String? changed}) async {
+/// 'password' or 'address'. [note] is a line of its own, above the code.
+Future<void> showScanCode(BuildContext context, {String? changed, String? note}) async {
   if (_scanCodeOpen) return;
   _scanCodeOpen = true;
   try {
-    await showShopPanel<void>(context, width: 460, child: _ScanCodePanel(changed));
+    await showShopPanel<void>(context, width: 460, child: _ScanCodePanel(changed, note));
   } finally {
     _scanCodeOpen = false;
   }
 }
 
 class _ScanCodePanel extends ConsumerWidget {
-  final String? changed;
-  const _ScanCodePanel(this.changed);
+  final String? changed, note;
+  const _ScanCodePanel(this.changed, this.note);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -691,6 +691,10 @@ class _ScanCodePanel extends ConsumerWidget {
                 'Every iPad and iPhone needs the new $changed. In SpinRack, go '
                 'to Servers, edit this server, and scan this code.',
                 style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+            const SizedBox(height: 12),
+          ],
+          if (note case final note?) ...[
+            Text(note, style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
             const SizedBox(height: 12),
           ],
           if (s == null)

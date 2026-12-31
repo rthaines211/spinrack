@@ -6,7 +6,8 @@ import 'spread_detector.dart';
 /// Groups pages into reading units of 1-2 page indices: the cover alone, a
 /// landscape page alone, the rest paired in order. A portrait page that would
 /// pair across a landscape page stays alone. Unknown sizes count as portrait.
-List<List<int>> pairPages(List<Size?> sizes) {
+/// A page in [alone] gets no partner either, so the pairs after it shift by one.
+List<List<int>> pairPages(List<Size?> sizes, {Set<int> alone = const {}}) {
   bool wide(int i) {
     final s = sizes[i];
     return s != null && isSpread(s.width.round(), s.height.round());
@@ -15,7 +16,7 @@ List<List<int>> pairPages(List<Size?> sizes) {
   final units = <List<int>>[];
   var i = 0;
   while (i < sizes.length) {
-    if (i == 0 || wide(i) || i + 1 >= sizes.length || wide(i + 1)) {
+    if (i == 0 || alone.contains(i) || wide(i) || i + 1 >= sizes.length || wide(i + 1)) {
       units.add([i]);
       i++;
     } else {
@@ -24,6 +25,17 @@ List<List<int>> pairPages(List<Size?> sizes) {
     }
   }
   return units;
+}
+
+/// The page to put alone, or to pair again, to shift the pairs around [page] by
+/// one: the first after the cover or after the landscape page before it. A
+/// landscape page starts the pairs again, so those on its other side stay.
+int shiftPoint(List<Size?> sizes, int page) {
+  for (var i = page; i > 0; i--) {
+    final s = sizes[i];
+    if (s != null && isSpread(s.width.round(), s.height.round())) return i + 1;
+  }
+  return 1;
 }
 
 /// Index of the unit holding [page] (0 when none does).

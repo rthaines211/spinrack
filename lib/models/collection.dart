@@ -29,6 +29,17 @@ class Collection {
       createdAt: createdAt,
       updatedAt: updatedAt);
 
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'icon': icon,
+        'color': color,
+        'position': position,
+        'series_ids': seriesIds,
+        'created_at': createdAt.toIso8601String(),
+        'updated_at': updatedAt.toIso8601String(),
+      };
+
   factory Collection.fromJson(Map<String, dynamic> json) {
     return Collection(
       id: json['id'] as int,

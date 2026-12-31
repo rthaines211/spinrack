@@ -193,14 +193,21 @@ Future<void> addComicsFolder(BuildContext context) async {
   }
 }
 
-/// Asks for a new collection's name and makes it, with [seriesId] in it.
-Future<void> newCollection(BuildContext context, {String? seriesId}) async {
+/// Asks for a new collection's name and makes it, with [seriesIds] in it. Null
+/// when it was called off.
+Future<({int id, String name})?> newCollection(BuildContext context,
+    {List<String> seriesIds = const []}) async {
   // Neither `ref` nor the page may still be there after the question.
   final collections = ProviderScope.containerOf(context, listen: false)
       .read(collectionsProvider.notifier);
+  ({int id, String name})? made;
   await askShopName(context,
       title: 'New Collection',
       action: 'Create',
       failed: "Couldn't make the collection. Try again.",
-      save: (name) => collections.create(name: name, seriesId: seriesId));
+      save: (name) async => made = (
+            id: await collections.create(name: name, seriesIds: seriesIds),
+            name: name
+          ));
+  return made;
 }

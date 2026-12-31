@@ -53,6 +53,8 @@ class FakeComicServer {
 
   /// GET /browse, which asks whether the server is there, answers.
   bool answers = false;
+  /// Added to what /info says, as when LCS can't open the comic.
+  Map<String, dynamic> infoProblem = const {};
   Duration settingsDelay = Duration.zero;
   final _pngCache = <String, Uint8List>{};
 
@@ -133,7 +135,7 @@ class FakeComicServer {
     }
     // Covers (the series page) serve page 0.
     final pageMatch =
-        RegExp(r'^/comics/([^/]+)/(?:pages/(\d+)|cover)$').firstMatch(path);
+        RegExp(r'^/comics/([^/]+)/(?:pages/(\d+)(?:/thumbnail)?|cover)$').firstMatch(path);
     final infoMatch = RegExp(r'^/comics/([^/]+)/info$').firstMatch(path);
 
     if (path == '/reading/sessions' && req.method == 'POST') {
@@ -159,6 +161,7 @@ class FakeComicServer {
         'page_count': pages.length,
         'chapters': <dynamic>[],
         'reading_direction': ?bookDirection,
+        ...infoProblem,
       });
     } else if (pageMatch != null) {
       final pages = comics[Uri.decodeComponent(pageMatch.group(1)!)];

@@ -152,6 +152,7 @@ class _Rescans extends ApiClient {
 Future<List<Object>> detailOverrides(SeriesDetail d,
     {List<String> review = const [],
     ServerSource source = macSource,
+    bool lists = true,
     List<Object> extra = const []}) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
@@ -163,8 +164,10 @@ Future<List<Object>> detailOverrides(SeriesDetail d,
     activeSourceProvider.overrideWithValue(source),
     issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
     coversDirProvider.overrideWithValue(null),
-    queuesProvider.overrideWith((ref) => Stream.value(const [])),
-    collectionsProvider.overrideWith(_NoCollections.new),
+    if (lists) ...[
+      queuesProvider.overrideWith((ref) => Stream.value(const [])),
+      collectionsProvider.overrideWith(_NoCollections.new),
+    ],
     ...extra,
   ];
 }

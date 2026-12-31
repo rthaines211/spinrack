@@ -55,6 +55,9 @@ class EndCard extends StatefulWidget {
   /// Look D: why Pro is offered here, or null for no offer.
   final String? proOffer;
 
+  /// Mac: about SpinRack, from one quiet line under Next. Null hides it.
+  final VoidCallback? onReadOnIPad;
+
   const EndCard({
     super.key,
     required this.currentIssueTitle,
@@ -71,6 +74,7 @@ class EndCard extends StatefulWidget {
     this.currentIssueName,
     this.onPick,
     this.proOffer,
+    this.onReadOnIPad,
   });
 
   @override
@@ -430,6 +434,18 @@ class _EndCardState extends State<EndCard> with SingleTickerProviderStateMixin {
         ),
         const SizedBox(height: 18),
         _nextButton(),
+        if (widget.onReadOnIPad case final onIPad?) ...[
+          const SizedBox(height: 10),
+          TextButton(
+            key: const Key('endcard.onIPad'),
+            onPressed: onIPad,
+            style: TextButton.styleFrom(
+              foregroundColor: _onScrimSecondary,
+              textStyle: const TextStyle(fontSize: 13),
+            ),
+            child: const Text('Or read it on an iPad with SpinRack'),
+          ),
+        ],
       ],
     );
   }
