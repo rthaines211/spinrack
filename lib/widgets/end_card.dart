@@ -9,6 +9,7 @@ import '../config/scheme.dart';
 import '../models/reading_progress.dart';
 import '../models/series.dart';
 import '../config/layout_breakpoint.dart';
+import 'local_import_button.dart';
 import 'look_reader.dart';
 import 'look_theme.dart';
 
@@ -55,6 +56,10 @@ class EndCard extends StatefulWidget {
   /// Look D: why Pro is offered here, or null for no offer.
   final String? proOffer;
 
+  /// The sample comic's own ending, in both looks: what guided zoom just did,
+  /// with a button under it to add comics. Null for any other comic.
+  final String? sampleNote;
+
   const EndCard({
     super.key,
     required this.currentIssueTitle,
@@ -71,6 +76,7 @@ class EndCard extends StatefulWidget {
     this.currentIssueName,
     this.onPick,
     this.proOffer,
+    this.sampleNote,
   });
 
   @override
@@ -434,7 +440,27 @@ class _EndCardState extends State<EndCard> with SingleTickerProviderStateMixin {
     );
   }
 
+  Widget _sampleBlock(String note) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(note,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 17, height: 1.4, color: _onScrimSecondary)),
+          const SizedBox(height: 12),
+          const Text('Now add comics of your own.',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                  fontSize: 20, fontWeight: FontWeight.w600, color: _onScrim)),
+          const SizedBox(height: 18),
+          const LocalImportButton(key: Key('endcard.import'), main: true),
+          const SizedBox(height: 12),
+          _backToSeriesButton(primary: false),
+        ],
+      );
+
   Widget _caughtUpBlock() {
+    if (widget.sampleNote case final note?) return _sampleBlock(note);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,

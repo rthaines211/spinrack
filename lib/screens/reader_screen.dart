@@ -38,6 +38,7 @@ import '../widgets/one_hand_menu.dart';
 import '../widgets/reader_toolbar.dart';
 import '../providers/rail_side_provider.dart';
 import '../services/clean_page_image.dart';
+import '../services/local_import.dart' show sampleComicId;
 import '../services/local_pages.dart';
 import '../services/page_cleanup.dart';
 import '../services/page_prefetcher.dart';
@@ -542,7 +543,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             ref.read(settingsProvider.notifier).save(now.copyWith(pageAnimation: 'slide'));
             // One Pro sheet per open: after the zoom one, a note (and the
             // curl offer stays due).
-            if (!_zoomSheetShown && takeCurlTrialOffer(prefs)) {
+            if (!_zoomSheetShown && zoomWordDue(prefs) && takeCurlTrialOffer(prefs)) {
               showProSheet(context,
                   reason: curlTrialOver, feature: ProFeature.curl);
             } else {
@@ -890,12 +891,15 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         ref.read(settingsProvider.notifier).save(b.copyWith(zoomMode: 'off'));
         // The offer is due at the end of the last free issue; this is
         // the fallback when that issue wasn't finished.
-        if (takeZoomTrialOffer(prefs)) {
+        // Right after another word about zoom it's only a note, and the
+        // offer stays due; right after the offer itself, nothing.
+        final due = zoomWordDue(prefs);
+        if (due && takeZoomTrialOffer(prefs)) {
           _zoomSheetShown = true;
           showProSheet(context,
               reason: zoomTrialOver, feature: ProFeature.zoom);
-        } else {
-          _clipHint(zoomTrialOver);
+        } else if (due || !zoomTrialOffered(prefs)) {
+          _sayAboutZoom(zoomTrialOver);
         }
       });
       return true;
@@ -906,10 +910,64 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         (!_zoomNoted && !inZoomTrial(prefs, _comicId))) {
       _zoomNoted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _clipHint(zoomTrialNote(prefs, _comicId));
+        if (!mounted) return;
+        // The last free issue's end page makes the offer.
+        final last = !inZoomTrial(prefs, _comicId)
+            ? zoomTrialComics(prefs).length == zoomTrialIssues - 1
+            : isLastZoomTrialIssue(prefs, _comicId);
+        _sayAboutZoom(zoomTrialNote(prefs, _comicId),
+            action: last || !zoomWordDue(prefs) ? null : _seePro);
       });
     }
     return false;
+  }
+
+  /// A hint or a note about guided zoom. Everything of that kind comes through
+  /// here, so that the next one knows to wait ([zoomWordDue]).
+  void _sayAboutZoom(String text, {SnackBarAction? action}) {
+    markZoomWord(ref.read(sharedPrefsProvider));
+    if (action == null) return _clipHint(text);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        content: Text(text),
+        duration: const Duration(seconds: 6),
+        persist: false,
+        action: action,
+      ));
+  }
+
+  SnackBarAction get _seePro => SnackBarAction(
+        label: 'See Pro',
+        onPressed: () {
+          if (mounted && !ref.read(proProvider)) {
+            showProSheet(context, feature: ProFeature.zoom);
+          }
+        },
+      );
+
+  static const _spreadHintKey = 'spread_hint_shown';
+
+  /// A two-page spread in single pages, after the free issues: it shows whole,
+  /// where it used to zoom in steps. Said once, on a page that is really on
+  /// screen, and not in private reading.
+  void _maybeExplainSpread(int page, int width, int height) {
+    if (!isSpread(width, height) || _private || ref.read(proProvider)) return;
+    final prefs = ref.read(sharedPrefsProvider);
+    if (prefs.getBool(_spreadHintKey) ?? false) return;
+    if (zoomTrialCovers(prefs, _comicId)) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          !(ModalRoute.of(context)?.isCurrent ?? true) ||
+          ref.read(readerProvider(_readerKey)).value?.currentPage != page ||
+          (prefs.getBool(_spreadHintKey) ?? false) ||
+          !zoomWordDue(prefs)) {
+        return;
+      }
+      prefs.setBool(_spreadHintKey, true);
+      _sayAboutZoom('With Pro, a tap zooms through a wide page like this.',
+          action: _seePro);
+    });
   }
 
   /// With Pro: turns zoom back on when the end of the free issues had turned
@@ -945,9 +1003,10 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
   void _countZoomTurn(int page, {required bool atEnd}) {
     final turned = (page - _turnedFrom).abs() == 1;
     _turnedFrom = page;
-    if (!turned || ref.read(proProvider)) return;
+    if (!turned) return;
     if ((ref.read(settingsProvider).value?.zoomMode ?? 'off') == 'off') return;
     _zoomTurns.add(page);
+    if (ref.read(proProvider)) return;
     if (atEnd || _zoomTurns.length >= zoomTrialTurns) {
       useZoomTrial(ref.read(sharedPrefsProvider), _comicId);
     }
@@ -967,18 +1026,14 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (!offersZoom(gutter: ref.read(isCustomSourceProvider))) return;
     final prefs = ref.read(sharedPrefsProvider);
     if (!ref.read(proProvider) && !zoomTrialCovers(prefs, _comicId)) return;
+    if (!zoomWordDue(prefs)) return;
     _handZooms = 0;
     final told = prefs.getStringList(_zoomHintKey) ?? const <String>[];
     if (told.contains(_comicId)) return;
     // ponytail: the newest 200 comics; an older one can be told again.
     prefs.setStringList(_zoomHintKey,
         [...told.skip(told.length > 199 ? told.length - 199 : 0), _comicId]);
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(
-        content: const Text('Small lettering? Guided zoom goes panel by panel.'),
-        duration: const Duration(seconds: 6),
-        persist: false,
+    _sayAboutZoom('Small lettering? Guided zoom goes panel by panel.',
         action: SnackBarAction(
           label: 'Turn on',
           onPressed: () {
@@ -987,8 +1042,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               _toggleOneHandPanels(now);
             }
           },
-        ),
-      ));
+        ));
   }
 
   void _onZoomChanged(bool zoomed) {
@@ -1867,6 +1921,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     } else {
       _animateTo(_panController.currentTransform);
     }
+    _maybeExplainSpread(page, imageWidth, imageHeight);
   }
 
   /// Turn the page directly via PageController instead of going through the
@@ -2303,8 +2358,28 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final text = offer(prefs, _comicId,
         zoomOn: (settings?.zoomMode ?? 'off') != 'off',
         curlOn: settings?.pageAnimation == 'curl');
-    if (onScreen) _endOffer = text;
+    if (onScreen && text != null) {
+      _endOffer = text;
+      markZoomWord(prefs);
+    }
     return text;
+  }
+
+  /// The end of the sample comic, with nothing after it: what guided zoom just
+  /// did, and then adding comics of one's own. Null for any other end page.
+  /// Nothing else is asked there, not Pro and not a rating.
+  String? _sampleEnding(ReaderState? state) {
+    if (state == null ||
+        state.comicId != sampleComicId ||
+        state.nextIssue != null ||
+        !ref.read(isLocalSourceProvider)) {
+      return null;
+    }
+    if (_zoomTurns.isEmpty) return 'That was the whole sample.';
+    final ahead = zoomTrialAhead(ref.read(sharedPrefsProvider),
+        pro: ref.read(proProvider));
+    return 'Guided zoom took you through it one panel at a time.'
+        '${ahead == null ? '' : ' $ahead'}';
   }
 
   WidgetBuilder? _buildEndCardBuilder(ReaderState state) {
@@ -2350,6 +2425,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
             ? rawNext.coverUrl
             : '$baseUrl${rawNext.coverUrl}');
 
+    final sample = _sampleEnding(state);
     return buildEndCardPageBuilder(
       currentIssueTitle: currentTitle,
       currentSeriesName: currentSeries,
@@ -2370,7 +2446,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
               ? null
               : 'Issue #${info!.number}',
       onPick: _openPick,
-      proOffer: _proOffer(onScreen: onEndCard),
+      proOffer: sample == null ? _proOffer(onScreen: onEndCard) : null,
+      sampleNote: sample,
     );
   }
 
@@ -2399,6 +2476,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // count the ask reads is written first, well within the wait below.
     unawaited(_markCurrentCompletedAndFlushSession());
     if (!isStore || _private || _ratingAsked) return;
+    if (_sampleEnding(ref.read(readerProvider(_readerKey)).value) != null) return;
     // Let the page land and be seen first.
     await Future<void>.delayed(const Duration(milliseconds: 800));
     // Turned back or already leaving: it stays due for the next issue.
@@ -2428,24 +2506,48 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     final settings = ref.read(settingsProvider).value;
     final zoomOn = (settings?.zoomMode ?? 'off') != 'off';
     final curlOn = settings?.pageAnimation == 'curl';
+    final sample =
+        _sampleEnding(ref.read(readerProvider(_readerKey)).value) != null;
     nav.pop();
-    if (_ratingAsked || _endOffer != null) return; // one ask for each issue
+    // One ask for each issue.
+    if (_ratingAsked || _endOffer != null || sample) return;
     final String reason;
     final trial = isStore && !pro
-        ? trialExitOffer(prefs, _comicId, zoomOn: zoomOn, curlOn: curlOn)
+        ? trialOfferDue(prefs, _comicId, zoomOn: zoomOn, curlOn: curlOn)
         : null;
     if (trial != null) {
       reason = trial;
-    } else if (takeFinishOffer(prefs, pro: pro)) {
+    } else if (finishOfferDue(prefs, pro: pro) && zoomWordDue(prefs)) {
       reason = "You've finished ${ReviewPrompt.finishedCount(prefs)} comics in $appName. Here is what Pro adds.";
     } else {
       return;
     }
-    // After the closing cover flight (420ms) lands.
+    // After the closing cover flight (420ms) lands. The offer stays due when
+    // its page can't be seen then: the app was left, or something else opened.
+    final under = _topRoute(nav);
     await Future<void>.delayed(const Duration(milliseconds: 600));
     final host = nav.overlay?.context;
-    if (host == null || !host.mounted) return;
+    if (host == null || !host.mounted || _topRoute(nav) != under) return;
+    final life = WidgetsBinding.instance.lifecycleState;
+    if (life != null && life != AppLifecycleState.resumed) return;
     unawaited(showProSheet(host, useRootNavigator: true, reason: reason));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!host.mounted) return;
+      if (trial == null) {
+        markFinishOffer(prefs);
+      } else {
+        trialExitOffer(prefs, _comicId, zoomOn: zoomOn, curlOn: curlOn);
+      }
+    });
+  }
+
+  static Route<dynamic>? _topRoute(NavigatorState nav) {
+    Route<dynamic>? top;
+    nav.popUntil((r) {
+      top = r;
+      return true;
+    });
+    return top;
   }
 
   Future<void> _markCurrentCompletedAndFlushSession() async {

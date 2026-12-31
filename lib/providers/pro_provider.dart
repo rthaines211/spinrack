@@ -87,6 +87,16 @@ bool isLastZoomTrialIssue(SharedPreferences prefs, String comicId) {
   return trial.length >= zoomTrialIssues && trial.last == comicId;
 }
 
+/// The last line of the sample comic's end page: how many of the reader's own
+/// comics guided zoom is free in. Null with Pro, or with none left.
+String? zoomTrialAhead(SharedPreferences prefs, {required bool pro}) {
+  final left = zoomTrialIssues - zoomTrialComics(prefs).length;
+  if (pro || left <= 0) return null;
+  return left == 1
+      ? 'It is free in your next comic too.'
+      : 'It is free in your next $left comics too.';
+}
+
 /// The note shown when guided zoom is on in a free issue.
 String zoomTrialNote(SharedPreferences prefs, String comicId) {
   if (comicId == sampleComicId) {
@@ -121,6 +131,28 @@ bool takeZoomTrialOffer(SharedPreferences prefs) {
   prefs.setBool(_trialOfferKey, true);
   return true;
 }
+
+/// True once [takeZoomTrialOffer] has been used up.
+bool zoomTrialOffered(SharedPreferences prefs) =>
+    prefs.getBool(_trialOfferKey) ?? false;
+
+/// Hints, notes and offers about guided zoom keep this far apart.
+const zoomWordGap = Duration(minutes: 10);
+const zoomWordKey = 'zoom_word_at';
+
+/// Enough time has gone by since the last word about guided zoom, or since the
+/// Pro page. Anything nobody asked for checks this first, and waits its turn
+/// without being used up. A clock set back doesn't hold it up.
+bool zoomWordDue(SharedPreferences prefs) {
+  final at = prefs.getInt(zoomWordKey);
+  if (at == null) return true;
+  final since = DateTime.now().millisecondsSinceEpoch - at;
+  return since < 0 || since >= zoomWordGap.inMilliseconds;
+}
+
+/// Something about guided zoom, or the Pro page, just came up.
+void markZoomWord(SharedPreferences prefs) =>
+    prefs.setInt(zoomWordKey, DateTime.now().millisecondsSinceEpoch);
 
 /// Page curl without Pro works in this many issues.
 const curlTrialIssues = 1;

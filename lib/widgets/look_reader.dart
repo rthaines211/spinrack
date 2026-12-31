@@ -20,6 +20,7 @@ import '../providers/pro_provider.dart' show curlTrialLast;
 import '../providers/reading_pace_provider.dart';
 import '../services/chapter_merge.dart';
 import 'end_card.dart';
+import 'local_import_button.dart';
 import 'look_controls.dart';
 import 'look_cover_header.dart' show FitHeading;
 import 'look_motion.dart';
@@ -498,7 +499,8 @@ class _LastPage extends ConsumerWidget {
     final of = series.isEmpty ? '' : ' of $series';
     // An issue skipped earlier in the series is still unread.
     final all = card.readCount >= card.totalCount;
-    final picks = card.onPick == null
+    final sample = card.sampleNote;
+    final picks = card.onPick == null || sample != null
         ? const <ReadingProgress>[]
         : ref.watch(endPicksProvider(card.comicId)).value ?? const [];
     final body = Builder(builder: (context) {
@@ -519,7 +521,9 @@ class _LastPage extends ConsumerWidget {
                       MediaQuery.withClampedTextScaling(
                         maxScaleFactor: 1.4,
                         child: LookHeading(
-                            note ??
+                            sample != null
+                                ? "That's the sample"
+                                : note ??
                                 (all
                                     ? 'All caught up'
                                     : "That's the last issue"),
@@ -529,7 +533,9 @@ class _LastPage extends ConsumerWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                          note != null
+                          sample != null
+                              ? '$sample\n\nNow add comics of your own.'
+                              : note != null
                               ? "You're offline, so the next issue can't open. "
                                   "Download it when you're back online."
                               : all
@@ -569,14 +575,23 @@ class _LastPage extends ConsumerWidget {
                         ),
                       ],
                       const SizedBox(height: 24),
-                      LookButton(
-                        key: const Key('endcard.backToSeries'),
-                        label: 'Back to series',
-                        colors: note == null
-                            ? const StripeColors(lookInk, Colors.white)
-                            : highlightStripe(ref),
-                        onTap: card.onBackToSeries,
-                      ),
+                      if (sample != null) ...[
+                        const LocalImportButton(
+                            key: Key('endcard.import'), main: true),
+                        const SizedBox(height: 16),
+                        LookPlainButton('Back to series',
+                            key: const Key('endcard.backToSeries'),
+                            icon: Icons.chevron_left_rounded,
+                            onTap: card.onBackToSeries),
+                      ] else
+                        LookButton(
+                          key: const Key('endcard.backToSeries'),
+                          label: 'Back to series',
+                          colors: note == null
+                              ? const StripeColors(lookInk, Colors.white)
+                              : highlightStripe(ref),
+                          onTap: card.onBackToSeries,
+                        ),
                       if (card.proOffer case final offer?) ...[
                         const SizedBox(height: 18),
                         _EndOffer(offer),

@@ -116,19 +116,24 @@ const finishOfferAfter = 3;
 const _finishOfferKey = 'pro_offer_after_finish_shown';
 
 /// Once, without Pro: true on a finished-issue exit from the 3rd finish on,
-/// when the rating prompt didn't just show. Marks the offer as shown.
-bool takeFinishOffer(SharedPreferences prefs, {required bool pro}) {
-  if (!isStore || pro) return false;
-  if (prefs.getBool(_finishOfferKey) ?? false) return false;
-  if (ReviewPrompt.finishedCount(prefs) < finishOfferAfter) return false;
-  prefs.setBool(_finishOfferKey, true);
-  return true;
-}
+/// when the rating prompt didn't just show. It stays due until
+/// [markFinishOffer], which waits for its page to be on screen.
+bool finishOfferDue(SharedPreferences prefs, {required bool pro}) =>
+    isStore &&
+    !pro &&
+    !(prefs.getBool(_finishOfferKey) ?? false) &&
+    ReviewPrompt.finishedCount(prefs) >= finishOfferAfter;
+
+void markFinishOffer(SharedPreferences prefs) =>
+    prefs.setBool(_finishOfferKey, true);
 
 /// The Pro page. [feature], what the person was after, comes first on it.
 Future<void> showProSheet(BuildContext context,
-        {String? reason, ProFeature? feature, bool useRootNavigator = false, bool buyNow = false}) =>
-    lookOn(context)
+        {String? reason, ProFeature? feature, bool useRootNavigator = false, bool buyNow = false}) {
+    // Nothing about guided zoom comes up on its own soon after this.
+    markZoomWord(ProviderScope.containerOf(context, listen: false)
+        .read(sharedPrefsProvider));
+    return lookOn(context)
         ? Navigator.of(context, rootNavigator: useRootNavigator)
             .push(MaterialPageRoute<void>(
             fullscreenDialog: true,
@@ -142,6 +147,7 @@ Future<void> showProSheet(BuildContext context,
       backgroundColor: context.scheme.s2,
       builder: (_) => ProSheet(reason: reason, feature: feature, buyNow: buyNow),
     );
+}
 
 /// The one-time Pro unlock: features, price, Buy and Restore Purchases.
 /// Closes itself once Pro unlocks.
