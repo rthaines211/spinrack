@@ -1,4 +1,8 @@
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../config/platform.dart';
 import '../services/zoom_math.dart';
 
 class ZoomWrapper extends StatefulWidget {
@@ -23,6 +27,10 @@ class ZoomWrapper extends StatefulWidget {
   /// it (or a locked zoom) can pan.
   final bool Function()? allowPan;
 
+  /// Mac: the mouse wheel turned over the page. Null leaves it to the list
+  /// around the page.
+  final ValueChanged<Offset>? onWheel;
+
   const ZoomWrapper({
     super.key,
     required this.child,
@@ -33,6 +41,7 @@ class ZoomWrapper extends StatefulWidget {
     this.viewportSize,
     this.onOverscroll,
     this.allowPan,
+    this.onWheel,
   });
 
   @override
@@ -60,24 +69,54 @@ class _ZoomWrapperState extends State<ZoomWrapper> {
 
   bool get _isScaled => _controller.value.entry(0, 0) > 1.01;
 
-  void _onStart(ScaleStartDetails _) {
+  /// Mac: the zoom before a turn of the wheel. InteractiveViewer makes every
+  /// one a zoom, and has no switch for it that leaves pinching.
+  Matrix4? _beforeWheel;
+
+  void _onStart(ScaleStartDetails details) {
+    // A wheel has no pointers down; a pinch, on a trackpad too, has two.
+    if (isMac && details.pointerCount == 0 && !_wheelZooms) {
+      _beforeWheel = _controller.value.clone();
+      return;
+    }
     _recentDeltas.clear();
     final scale = _controller.value.entry(0, 0);
     if (scale > 1.01) _lastZoomFromUser = true;
   }
 
   void _onUpdate(ScaleUpdateDetails details) {
+    if (_beforeWheel != null) return;
     _recentDeltas.add((DateTime.now(), details.focalPointDelta));
     final cutoff = DateTime.now().subtract(const Duration(milliseconds: 80));
     _recentDeltas.removeWhere((s) => s.$1.isBefore(cutoff));
   }
 
   void _onEnd(ScaleEndDetails _) {
+    if (_beforeWheel case final before?) {
+      _beforeWheel = null;
+      _controller.value = before;
+      return;
+    }
     final scaleNow = _controller.value.entry(0, 0);
     if (scaleNow <= 1.01) _lastZoomFromUser = false;
     widget.onZoomChanged?.call(_isScaled);
     _checkOverscroll();
     widget.onTransformEnd?.call(_controller.value);
+  }
+
+  /// ⌘ and the wheel still zoom.
+  bool get _wheelZooms => HardwareKeyboard.instance.isMetaPressed;
+
+  void _onSignal(PointerSignalEvent event) {
+    if (event is! PointerScrollEvent) return;
+    final onWheel = widget.onWheel;
+    // Whoever asks first gets it: before the PageView or the list outside.
+    if (_wheelZooms) {
+      GestureBinding.instance.pointerSignalResolver.register(event, (_) {});
+    } else if (onWheel != null) {
+      GestureBinding.instance.pointerSignalResolver
+          .register(event, (_) => onWheel(event.scrollDelta));
+    }
   }
 
   void _checkOverscroll() {
@@ -107,7 +146,7 @@ class _ZoomWrapperState extends State<ZoomWrapper> {
   Widget build(BuildContext context) {
     // Rebuild on every transform change so panEnabled tracks the live
     // transform, not whatever it was when the parent last built.
-    return ListenableBuilder(
+    final viewer = ListenableBuilder(
       listenable: _controller,
       builder: (context, child) => InteractiveViewer(
         transformationController: _controller,
@@ -126,5 +165,6 @@ class _ZoomWrapperState extends State<ZoomWrapper> {
       ),
       child: widget.child,
     );
+    return isMac ? Listener(onPointerSignal: _onSignal, child: viewer) : viewer;
   }
 }
