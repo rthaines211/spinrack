@@ -198,6 +198,9 @@ void main() {
       final fake = await pump(t, [_comics]);
       await t.tap(find.text('Continue'));
       await t.pump();
+      fake.push(macStatus(state: 'starting', folders: [_comics]));
+      await t.pump();
+      await t.pump();
       expect(find.text('Scanning your library'), findsOneWidget);
       expect(find.text('Starting the server…'), findsOneWidget);
       fake.push(macStatus(
@@ -215,6 +218,89 @@ void main() {
       await t.pump();
       expect(find.byType(SeriesGridTile), findsNWidgets(3));
     });
+
+    for (final (name, status, reason, button, calls) in [
+      (
+        'a busy port',
+        macStatus(
+            folders: [_comics],
+            port: 8081,
+            detail: 'Port 8081 is in use by another app.',
+            problem: 'port',
+            suggestedPort: 8082),
+        'Port 8081 is in use by another app.',
+        'Use port 8082',
+        ['setPort 8082', 'start']
+      ),
+      (
+        'a crash',
+        macStatus(
+            folders: [_comics],
+            detail: 'Server exited (2); restarting in 4s. See logs.',
+            problem: 'crash'),
+        'Server exited (2); restarting in 4s. See logs.',
+        'Try Again',
+        ['restart']
+      ),
+      (
+        'a crash, while it starts again',
+        macStatus(state: 'starting', folders: [_comics], problem: 'crash'),
+        'The server stopped unexpectedly',
+        'Show Logs',
+        ['showLogs']
+      ),
+      (
+        'an offline folder',
+        macStatus(
+            state: 'offline',
+            folders: [const MacFolder(path: '/Volumes/Comics', online: false)],
+            detail: 'Waiting for Comics. Connect it, then retry.',
+            problem: 'offline'),
+        '/Volumes/Comics is offline',
+        'Retry',
+        ['retry']
+      ),
+      (
+        'a keychain that says no',
+        macStatus(
+            folders: [_comics],
+            detail: "Can't read the server password from the keychain.",
+            problem: 'other'),
+        "Can't read the server password from the keychain.",
+        'Try Again',
+        ['restart']
+      ),
+      (
+        'a stop from the menu bar',
+        macStatus(folders: [_comics]),
+        'The server is stopped',
+        'Try Again',
+        ['restart']
+      ),
+    ]) {
+      testWidgets('scan step says why the server is down: $name', (t) async {
+        final fake = await pump(t, [_comics]);
+        await t.tap(find.text('Continue'));
+        await t.pump();
+        fake.push(status);
+        await t.pump();
+        await t.pump();
+        expect(find.text("The server isn't running"), findsOneWidget);
+        expect(find.text(reason), findsOneWidget);
+        expect(find.text('Starting the server…'), findsNothing);
+        await t.tap(find.text(button));
+        await t.pump();
+        expect(fake.calls, calls);
+
+        // Up again: the scan, and no reason.
+        fake.push(macStatus(
+            state: 'running', folders: [_comics], scanned: 8, total: 8));
+        await t.pump();
+        await t.pump();
+        expect(find.text('Found 8 series'), findsOneWidget);
+        expect(find.text(reason), findsNothing);
+      });
+    }
 
     testWidgets('a scan that finds nothing says why, after a moment', (t) async {
       final fake = await pump(t, [_comics]);

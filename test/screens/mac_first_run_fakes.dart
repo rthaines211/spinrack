@@ -10,18 +10,23 @@ MacServerStatus macStatus({
   int scanned = 0,
   int total = 0,
   String password = 'secret-pw',
+  int port = 18081,
+  String detail = '',
+  String? problem,
+  int? suggestedPort,
 }) =>
     MacServerStatus(
       state: state,
-      detail: '',
-      port: 18081,
+      detail: detail,
+      port: port,
       password: password,
       urls: urls,
       folders: folders,
       scanned: scanned,
       total: total,
       launchAtLogin: false,
-      suggestedPort: null,
+      suggestedPort: suggestedPort,
+      problem: problem,
     );
 
 /// A [MacServer] with no channel behind it: [push] stands in for Swift.
@@ -68,6 +73,24 @@ class FakeMacServer extends MacServer {
     push(macStatus(
         folders: [for (final f in current.folders) if (f.path != path) f]));
   }
+
+  /// The buttons pressed, in order.
+  final calls = <String>[];
+
+  @override
+  Future<void> start() async => calls.add('start');
+
+  @override
+  Future<void> restart() async => calls.add('restart');
+
+  @override
+  Future<void> retry() async => calls.add('retry');
+
+  @override
+  Future<void> showLogs() async => calls.add('showLogs');
+
+  @override
+  Future<void> setPort(int port) async => calls.add('setPort $port');
 
   @override
   Future<Uint8List> qrCode(String text) async => Uint8List.fromList(_png);
