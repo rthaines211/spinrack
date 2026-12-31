@@ -50,7 +50,8 @@ SeriesIssue issue(String n,
 SeriesDetail series(List<SeriesIssue> issues,
         {int read = 0,
         String folder = '/lib/Saga',
-        String writer = 'Tom King'}) =>
+        String writer = 'Tom King',
+        String? description}) =>
     SeriesDetail(
       id: 's1',
       name: 'Saga',
@@ -59,6 +60,7 @@ SeriesDetail series(List<SeriesIssue> issues,
       readCount: read,
       coverUrl: '',
       writer: writer,
+      description: description,
       penciller: 'Fiona Staples',
       publisher: 'DC',
       startYear: 2016,
@@ -205,6 +207,11 @@ const _unsure = "LCS isn't sure which series this is.";
 void main() {
   setUp(() => isMac = true);
   tearDown(() => isMac = false);
+
+  testWidgets('a description keeps its paragraphs', (t) async {
+    await pumpDetail(t, series(threeIssues, description: 'One.\n\nTwo.'));
+    expect(find.text('One.\n\nTwo.'), findsOneWidget);
+  });
 
   testWidgets('header shows publisher, years, creators, progress', (t) async {
     await pumpDetail(t, series(threeIssues));

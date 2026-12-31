@@ -366,7 +366,7 @@ class ResumeHeroCard extends ConsumerWidget {
                           child: Align(
                             alignment: Alignment.bottomLeft,
                             child: Text(
-                              summary,
+                              onOneLine(summary),
                               maxLines: lines,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(

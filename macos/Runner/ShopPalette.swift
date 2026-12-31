@@ -130,7 +130,10 @@ struct ShopPalette: Equatable {
 
     /// Settings → General keeps the theme and the accent in the app's preferences.
     init(defaults: UserDefaults) {
-        self.init(dark: defaults.string(forKey: "flutter.theme_scheme") == "oledBlack",
+        let theme = defaults.string(forKey: "flutter.theme_scheme")
+        // Automatic: macOS keeps "Dark" here while it is dark, and nothing while it is light.
+        let macIsDark = defaults.string(forKey: "AppleInterfaceStyle") == "Dark"
+        self.init(dark: theme == "oledBlack" || theme == "automatic" && macIsDark,
                   accent: Self.accent(preset: defaults.string(forKey: "flutter.accent_preset"),
                                       hex: defaults.string(forKey: "flutter.accent_custom_hex")))
     }

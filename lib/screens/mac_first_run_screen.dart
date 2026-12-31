@@ -9,6 +9,8 @@ import '../config/app_theme.dart';
 import '../config/comic_style.dart';
 import '../config/flavor.dart';
 import '../config/scheme.dart';
+import '../config/shop_colors.dart';
+import '../config/shop_theme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/library_provider.dart';
@@ -62,7 +64,9 @@ class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
       MacFirstRunStep.metadata => _MetadataStep(accent: accent, onContinue: _next),
       MacFirstRunStep.ready => _ReadyStep(accent: accent),
     };
-    return Scaffold(
+    return Theme(
+      data: shopTheme(Theme.of(context), ShopColors.watch(ref, context)),
+      child: Scaffold(
       backgroundColor: context.scheme.bg,
       body: Center(
         child: ConstrainedBox(
@@ -88,6 +92,7 @@ class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
             ),
           ),
         ),
+      ),
       ),
     );
   }
@@ -462,7 +467,6 @@ Widget _continue(Color accent, VoidCallback? onPressed, [String label = 'Continu
     Align(
       alignment: Alignment.centerRight,
       child: FilledButton(
-        style: FilledButton.styleFrom(backgroundColor: accent),
         onPressed: onPressed,
         child: Text(label),
       ),
