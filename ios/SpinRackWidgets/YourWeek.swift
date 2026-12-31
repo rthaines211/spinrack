@@ -5,7 +5,7 @@ import WidgetKit
 struct YourWeekWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "YourWeek", provider: SnapshotProvider(daily: true)) { entry in
-      YourWeekView(entry: entry).leftToRight()
+      YourWeekView(entry: entry)
     }
     .configurationDisplayName("Your week")
     .description("Pages and days in a row, as a comic page.")
@@ -243,7 +243,7 @@ struct ComicPage: View {
 struct StreakWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "Streak", provider: SnapshotProvider(daily: true)) { entry in
-      StreakView(entry: entry).leftToRight()
+      StreakView(entry: entry)
     }
     .configurationDisplayName("Streak")
     .description("Your days in a row, with a circle for each day.")
@@ -310,7 +310,7 @@ struct StreakView: View {
           }
         } else {
           VStack(spacing: -2) {
-            Text(verbatim: "\(day?.streak ?? 0)").font(Letters.font(40 * k)).lineLimit(1).minimumScaleFactor(0.5)
+            Text("\(day?.streak ?? 0)").font(Letters.font(40 * k)).lineLimit(1).minimumScaleFactor(0.5)
               .widgetAccentable()
             Text(day?.streak == 1 ? "day" : "days").font(.system(size: 11 * k, weight: .semibold)).opacity(0.88)
           }
