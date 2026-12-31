@@ -9,12 +9,15 @@ import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/accent_provider.dart';
+import '../providers/connectivity_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/table_selection.dart';
 import 'annual_sheets.dart';
 import 'issue_list_view.dart' show WritebackBadge;
+import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
 import 'shop_parts.dart';
 
@@ -41,7 +44,7 @@ List<SeriesIssue> sortIssues(List<SeriesIssue> issues, IssueSort sort, bool asce
         IssueSort.title => (i.title ?? i.displayName).toLowerCase(),
         IssueSort.file => i.name.toLowerCase(),
         IssueSort.date => (i.coverDate?.isNotEmpty ?? false) ? i.coverDate : null,
-        IssueSort.pages => i.totalPages,
+        IssueSort.pages => issuePages(i),
         IssueSort.status => const ['unread', 'in_progress', 'completed'].indexOf(i.status),
       };
   final out = [...issues];
@@ -57,6 +60,11 @@ List<SeriesIssue> sortIssues(List<SeriesIssue> issues, IssueSort sort, bool asce
   });
   return out;
 }
+
+/// How many pages [i] has; null when nobody knows. A device that marked a comic
+/// it never opened as read said 1.
+int? issuePages(SeriesIssue i) =>
+    i.filePages ?? ((i.totalPages ?? 0) > 1 ? i.totalPages : null);
 
 String issueStatusLabel(SeriesIssue i) => switch (i.status) {
       'completed' => 'Read',
@@ -99,6 +107,9 @@ Future<void> showIssuesMenu(
       ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:') &&
           // Its file is in the annuals' own folder, not this series'.
           clicked.annualSeriesId == null;
+  final editable = issues.length == 1 &&
+      ref.read(libraryFeaturesProvider) &&
+      ref.read(connectivityProvider);
   final own = detail == null ? null : annualSeriesOf(detail, clicked);
   final choice = await showShopMenu<String>(context, at, [
     const ShopMenuItem('read', 'Mark as Read'),
@@ -107,6 +118,8 @@ Future<void> showIssuesMenu(
     if (queues.isNotEmpty) const ShopMenuItem('queue', 'Add Series to Queue ▸'),
     if (local && folderPath.isNotEmpty)
       const ShopMenuItem('finder', 'Show in Finder'),
+    // One at a time: comics don't share a title or a number.
+    if (editable) const ShopMenuItem('edit', 'Edit Details…', divided: true),
     if (detail != null && clicked.movable) ...[
       const ShopMenuItem('order', 'Choose When to Read It…', divided: true),
       if (own != null) const ShopMenuItem('out', 'Show as Its Own Series'),
@@ -126,6 +139,8 @@ Future<void> showIssuesMenu(
       await ref
           .read(macServerClientProvider)
           .revealInFinder(issuePath(folderPath, clicked));
+    case 'edit':
+      await showIssueEditor(context, clicked);
     case 'order':
       await chooseReadAfter(context, detail!, clicked);
     case 'out':
@@ -335,7 +350,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
               if (pages)
                 SizedBox(
                     width: 70,
-                    child: Text('${i.totalPages ?? ''}', style: cell(s.t2))),
+                    child: Text('${issuePages(i) ?? ''}', style: cell(s.t2))),
               SizedBox(
                   width: 110,
                   child: Text(issueStatusLabel(i),

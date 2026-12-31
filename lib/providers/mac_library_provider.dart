@@ -103,15 +103,17 @@ void showSeries(WidgetRef ref,
   smartList == null ? smart.clear() : smart.select(smartList);
 }
 
-/// Opens Series on every series by a [publisher], [writer] or [penciller].
+/// Opens Series on every series by a [publisher], [writer] or [penciller], or
+/// of a [genre].
 void showSeriesBy(WidgetRef ref,
-    {String? publisher, String? writer, String? penciller}) {
+    {String? publisher, String? writer, String? penciller, String? genre}) {
   showSeries(ref);
   final sorted = ref.read(libraryFilterProvider);
   ref.read(libraryFilterProvider.notifier).show(LibraryFilter(
       sort: sorted.sort,
       order: sorted.order,
       publisher: publisher,
+      genre: genre,
       writer: writer,
       penciller: penciller));
 }

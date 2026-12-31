@@ -96,6 +96,10 @@ class MacServerScreen extends ConsumerWidget {
 
 /// The sign's word and line for a server state.
 (String, String) _signText(MacServerStatus s) => switch (s.state) {
+      'running' when s.address == null => (
+          'Open',
+          "Only this Mac can read: it isn't on a network."
+        ),
       'running' => ('Open', 'Your devices can read from this Mac.'),
       'scanning' => (
           'Open',
@@ -507,9 +511,9 @@ class _UnreadableRow extends ConsumerWidget {
 
 /// Why there are fewer series than folders.
 String tuckedAnnualsLine(int n) => n == 1
-    ? "1 folder of annuals is shown inside another series, so it isn't "
+    ? "1 folder of annuals or specials is shown inside another series, so it isn't "
         'counted as a series.'
-    : "$n folders of annuals are shown inside other series, so they aren't "
+    : "$n folders of annuals and specials are shown inside other series, so they aren't "
         'counted as series.';
 
 class _Folders extends ConsumerWidget {

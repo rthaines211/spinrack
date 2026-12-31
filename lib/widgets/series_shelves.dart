@@ -12,6 +12,7 @@ import '../providers/collection_provider.dart';
 import '../providers/connectivity_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_offline.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
@@ -20,6 +21,7 @@ import '../providers/smart_filter_provider.dart';
 import '../providers/source_provider.dart';
 import 'facet_picker_sheet.dart';
 import 'mac_actions.dart';
+import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'scan_report.dart';
@@ -426,6 +428,9 @@ class SeriesOnShelf extends ConsumerWidget {
     final news = this.news;
     final covers = ref.watch(coversDirProvider);
     final server = ref.watch(activeSourceProvider.select((s) => s.baseUrl));
+    final offline = offlineFolderOf(
+            series.folderPath, ref.watch(macFoldersProvider)) !=
+        null;
     // A series found by a comic in it says which one.
     final comic = labelled
         ? ref.watch(librarySearchProvider.select((found) =>
@@ -433,13 +438,16 @@ class SeriesOnShelf extends ConsumerWidget {
                 ? null
                 : found.inIssues[series.id]?.label))
         : null;
-    final line =
-        comic == null || comic.isEmpty ? seriesShelfLine(series) : comic;
+    final line = offline
+        ? 'Offline'
+        : comic == null || comic.isEmpty
+            ? seriesShelfLine(series)
+            : comic;
     return ShelfItem(
       focusNode: focusNode,
       title: labelled ? series.name : null,
       line: line,
-      semanticLabel: labelled
+      semanticLabel: labelled || offline
           ? '${series.name}, $line'
           : news == null
               ? series.name
@@ -461,6 +469,7 @@ class SeriesOnShelf extends ConsumerWidget {
       cover: _stickered(
         news,
         ShelfCover(
+          dimmed: offline,
           file: covers == null
               ? null
               : FileImage(File(p.join(covers, '${series.id}.jpg'))),
@@ -569,6 +578,13 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
         await showMatchPanel(context,
             seriesId: id, name: name, issueCount: issueCount);
       }, matchLabel(enrichmentStatus), divided: true),
+    if (serverUp)
+      ShopMenuItem(() async {
+        final detail = await db.watchSeriesDetail(id).first;
+        if (detail != null && context.mounted) {
+          await showSeriesEditor(context, detail);
+        }
+      }, 'Edit Details…'),
     if (serverUp && local)
       ShopMenuItem(() async {
         if (context.mounted) await rescanSeries(context, container, id, name);

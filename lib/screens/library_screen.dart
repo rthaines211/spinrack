@@ -27,6 +27,7 @@ import '../providers/library_provider.dart';
 import '../providers/lock_provider.dart';
 import '../providers/grid_density_provider.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_offline.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/new_look_provider.dart';
@@ -1605,6 +1606,13 @@ class _ServerStoppedBanner extends ConsumerWidget {
     final down = ref.watch(macServerProvider
         .select((s) => s?.state == 'stopped' || s?.state == 'offline'));
     if (!down) return const SizedBox.shrink();
+    // Not stopped by anyone: it waits for a comics folder.
+    final waiting = ref.watch(macServerProvider.select((s) => s?.state == 'offline'));
+    final away = [
+      if (waiting)
+        for (final f in ref.watch(macFoldersProvider))
+          if (!f.online) f.path,
+    ];
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
       child: ShopCard(
@@ -1613,7 +1621,10 @@ class _ServerStoppedBanner extends ConsumerWidget {
           const Icon(Icons.warning_amber_rounded, size: 16, color: AppTheme.amber),
           const SizedBox(width: 8),
           Expanded(
-            child: Text('The server is stopped.',
+            child: Text(
+                away.isEmpty
+                    ? 'The server is stopped.'
+                    : '${offlineLine(away)} ${connectLine(away.length)}',
                 style: TextStyle(fontSize: 13, color: context.scheme.tx)),
           ),
           ShopButton('Server',

@@ -36,8 +36,11 @@ class _Mac extends MacServer {
 
   @override
   Future<void> setPort(int port) => _call('setPort $port');
+  bool refusePassword = false;
   @override
-  Future<void> setPassword(String password) => _call('setPassword $password');
+  Future<void> setPassword(String password) => refusePassword
+      ? throw PlatformException(code: 'keychain')
+      : _call('setPassword $password');
   @override
   Future<void> setLaunchAtLogin(bool on) => _call('launch $on');
   @override
@@ -177,6 +180,7 @@ class _Api extends ApiClient {
   String interval = '1h0m0s';
   Map<String, dynamic> lookups = {};
   bool fail = false;
+  String? badFile;
 
   @override
   Future<dynamic> requestJson(String method, String path,
@@ -184,6 +188,9 @@ class _Api extends ApiClient {
     requests.add('$method $path${body == null ? '' : ' $body'}');
     if (fail) throw ApiException(500, 'no');
     if (path == '/enrichment/status') return lookups;
+    if (path == '/admin/match/data') {
+      return {'path': '/x', if (badFile != null) 'text': badFile};
+    }
     if (body is Map) {
       interval = body['interval'] == 'off' ? '' : body['interval'] as String;
     }
@@ -381,6 +388,19 @@ void main() {
     await t.pumpAndSettle();
   });
 
+  testWidgets('a password the keychain refuses says so, with no new code',
+      (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.server);
+    mac.refusePassword = true;
+    await t.tap(inRow('Password', find.text('Change…')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'new-pw');
+    await t.tap(find.text('Change Password'));
+    await t.pumpAndSettle();
+    expect(find.textContaining("didn't save the new password"), findsOneWidget);
+    expect(find.byType(ConnectDevice), findsNothing);
+  });
+
   testWidgets('port: warns first, rejects bad ones, then saves', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.server);
     expect(find.text('18081'), findsOneWidget);
@@ -519,6 +539,18 @@ void main() {
     await t.pump();
     expect(mac.calls, ['clear']);
     expect(find.text('Disk full.'), findsOneWidget);
+  });
+
+  testWidgets("matching data that can't be read is named", (t) async {
+    final (mac, _, _) = await pump(t,
+        section: SettingsSection.metadata,
+        matchingData: '/Volumes/D/localcv.db',
+        api: _Api()..badFile = '"localcv.db" is damaged.');
+    expect(find.text('"localcv.db" is damaged.'), findsOneWidget);
+    await t.tap(find.text('Choose Again…'));
+    await t.pump();
+    expect(mac.calls, ['choose']);
+    expect(inRow('Matching data', find.text('Remove')), findsOneWidget);
   });
 
   testWidgets('scan schedule reads and writes the server', (t) async {

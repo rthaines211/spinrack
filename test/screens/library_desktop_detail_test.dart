@@ -40,7 +40,15 @@ class _Mac extends MacServerNotifier {
   _Mac(this.serverState);
   final String serverState;
   @override
-  MacServerStatus? build() => MacServerStatus.fromMap({'state': serverState});
+  MacServerStatus? build() => MacServerStatus.fromMap({
+        'state': serverState,
+        // What it waits for.
+        if (serverState == 'offline')
+          'folders': [
+            {'path': '/Volumes/NAS', 'online': false},
+            {'path': '/Users/me/Comics', 'online': true},
+          ],
+      });
 }
 
 class _Adds extends FakeMacServer {
@@ -65,6 +73,12 @@ class _FakeApi extends ApiClient {
           Series.fromJson({'id': name, 'name': name, 'cover_url': ''}),
       ];
 }
+
+const _bars = {
+  'stopped': 'The server is stopped.',
+  'offline': '/Volumes/NAS is offline. Connect its drive or network share to '
+      'read these comics.',
+};
 
 void main() {
   setUp(() => isMac = true);
@@ -106,7 +120,7 @@ void main() {
     testWidgets('$state: series still list, under a banner to Server', (t) async {
       await pumpLibrary(t, state: state);
       expect(find.byType(SeriesOnShelf), findsOneWidget);
-      expect(find.text('The server is stopped.'), findsOneWidget);
+      expect(find.text(_bars[state]!), findsOneWidget);
       final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
       c.read(navigationProvider.notifier).go(NavDestination.library);
       await t.tap(find.text('Server'));
@@ -122,8 +136,8 @@ void main() {
       await t.pump();
       await t.pump();
       expect(find.byType(DesktopSeriesDetail), findsOneWidget);
-      expect(find.text('The server is stopped.').hitTestable(), findsOneWidget);
-      expect(find.text('The server is stopped.', skipOffstage: false),
+      expect(find.text(_bars[state]!).hitTestable(), findsOneWidget);
+      expect(find.text(_bars[state]!, skipOffstage: false),
           findsOneWidget);
       final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
       c.read(navigationProvider.notifier).go(NavDestination.library);
@@ -390,6 +404,8 @@ void main() {
     await t.pump();
     expect(find.text('Clear Filter'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
+    // The search's look into the mirror closes a tick later.
+    await t.pump(const Duration(milliseconds: 1));
   });
 
   testWidgets('an empty view says so, and goes to all series', (t) async {
@@ -420,6 +436,8 @@ void main() {
     expect(find.text('Akira'), findsOneWidget);
     expect(c.read(librarySmartFilterProvider), 'smart:4');
     await t.pumpWidget(const SizedBox());
+    // The search's look into the mirror closes a tick later.
+    await t.pump(const Duration(milliseconds: 1));
   });
 
   testWidgets('no folders yet: Add Folder… opens the folder chooser',
