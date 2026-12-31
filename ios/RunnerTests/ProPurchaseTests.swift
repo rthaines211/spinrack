@@ -55,7 +55,7 @@ final class ProPurchaseTests: XCTestCase {
     await bought.finish()
 
     let update = nextUpdate { $0.revocationDate != nil }
-    try session.refundTransaction(identifier: Int(bought.id))
+    try session.refundTransaction(identifier: UInt(bought.id))
     let refunded = try await value(of: update, orFail: "no update after the refund")
 
     XCTAssertEqual(refunded.productID, pro)

@@ -79,10 +79,12 @@ check:
 	flutter test
 
 ## Buying Pro against Apple's local test store, in a simulator: no Apple
-## Account, nothing charged (ios/RunnerTests/ProPurchaseTests.swift). Another
-## simulator: make pro-tests SIMULATOR='iPhone 16,OS=18.5'. If purchases hang,
-## try an older iOS: Apple's test store is broken in some iOS 26 and 27 ones.
-SIMULATOR ?= iPhone 16
+## Account, nothing charged (ios/RunnerTests/ProPurchaseTests.swift). On iOS 17
+## because the test store is unsteady on 26 and 27: finished purchases stay
+## listed, and products come back empty. Add that simulator in Xcode if it's
+## missing, or try another: make pro-tests SIMULATOR='iPhone 16,OS=18.5'. With
+## Xcode 27: FLUTTER_XCODE_ARCHS=arm64 FLUTTER_XCODE_ONLY_ACTIVE_ARCH=YES.
+SIMULATOR ?= iPhone 15,OS=17.0
 pro-tests:
 	$(personal_flavor)
 	flutter build ios --simulator --debug $(DART_DEFINES)
