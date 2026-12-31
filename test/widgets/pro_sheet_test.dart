@@ -283,6 +283,32 @@ void _tests() {
       expect(find.byType(GuidedZoomPreview).hitTestable(), findsOneWidget);
     });
 
+    for (final word in ['Not now', 'Close']) {
+      testWidgets('$word holds the rating ask, but not while waiting for approval',
+          (t) async {
+        final store = await pumpHost(t, (c, _) => showProSheet(c));
+        final prefs = await SharedPreferences.getInstance();
+        final no = word == 'Close' ? find.bySemanticsLabel(word) : find.text(word);
+        Future<int?> refuse() async {
+          await t.tap(no.first);
+          await t.pumpAndSettle();
+          expect(find.text('Not now'), findsNothing);
+          return prefs.getInt('review_pro_declined_at');
+        }
+
+        await t.tap(find.text('go'));
+        await t.pumpAndSettle();
+        expect(await refuse(), isNotNull);
+
+        await prefs.remove('review_pro_declined_at');
+        await t.tap(find.text('go'));
+        await t.pumpAndSettle();
+        store.controller.add([purchase(PurchaseStatus.pending)]);
+        await t.pumpAndSettle();
+        expect(await refuse(), isNull);
+      });
+    }
+
     testWidgets('the Pro tag goes once Pro is unlocked', (t) async {
       SharedPreferences.setMockInitialValues({});
       final prefs = await SharedPreferences.getInstance();

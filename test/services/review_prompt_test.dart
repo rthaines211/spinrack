@@ -1,6 +1,7 @@
 import 'package:comic_reader_app/config/flavor.dart';
 import 'package:comic_reader_app/services/review_prompt.dart';
 import 'package:comic_reader_app/widgets/pro_sheet.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,8 +10,15 @@ void main() {
   var n = 0;
   Future<void> finish() => ReviewPrompt.recordFinish('s/${n++}');
   Future<void> request() async => asked++;
-  Future<bool> askOn(String version) =>
-      ReviewPrompt.maybeAsk(request: request, version: version);
+  final day0 = DateTime(2027, 1, 20, 21);
+  DateTime day(int n) => day0.add(Duration(days: n));
+  // Each version comes a month after the one before, unless [at] says when.
+  Future<bool> askOn(String version, {int? at, bool steady = false}) =>
+      ReviewPrompt.maybeAsk(
+          request: request,
+          version: version,
+          steady: steady,
+          now: day(at ?? 30 * int.parse(version.replaceAll('.', ''))));
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -145,5 +153,117 @@ void main() {
       await finish();
       expect(await ReviewPrompt.maybeAsk(request: request), isFalse);
     });
+  });
+
+  Future<void> finishes(int n) async {
+    for (var i = 0; i < n; i++) {
+      await finish();
+    }
+  }
+
+  group('after Not now on Pro', () {
+    test('waits three days, then asks', () async {
+      await finishes(2);
+      await ReviewPrompt.proDeclined(now: day(0));
+      expect(await askOn('1.4.0', at: 0), isFalse);
+      expect(await askOn('1.4.0', at: 2), isFalse);
+      expect(await askOn('1.4.0', at: 3), isTrue);
+    });
+
+    test('a refusal dated ahead (the clock was wrong) holds nothing', () async {
+      await finishes(2);
+      await ReviewPrompt.proDeclined(now: day(400));
+      expect(await askOn('1.4.0', at: 0), isTrue);
+    });
+  });
+
+  group('after buying Pro', () {
+    test('asked in this version already: once in the next', () async {
+      await finishes(2);
+      expect(await askOn('1.4.0', at: 0), isTrue);
+      await ReviewPrompt.proBought();
+      await finish();
+      expect(await askOn('1.5.0', at: 30), isFalse);
+      await finish();
+      expect(await askOn('1.4.0', at: 30), isFalse);
+      expect(await askOn('1.5.0', at: 30), isTrue);
+      await finish();
+      expect(await askOn('1.6.0', at: 60), isFalse, reason: 'back to every 3');
+    });
+
+    test('takes the place of the first ask', () async {
+      await finish();
+      await ReviewPrompt.proBought();
+      await finish();
+      expect(await askOn('1.4.0', at: 0), isFalse);
+      await finish();
+      expect(await askOn('1.4.0', at: 0), isTrue);
+    });
+
+    test('an earlier Not now no longer holds it', () async {
+      await ReviewPrompt.proDeclined(now: day(0));
+      await ReviewPrompt.proBought();
+      await finishes(2);
+      expect(await askOn('1.4.0', at: 1), isTrue);
+    });
+  });
+
+  group('long books', () {
+    Future<void> read(int days, {int from = 0}) async {
+      for (var i = 0; i < days; i++) {
+        await ReviewPrompt.recordReadingDay(now: day(from + i));
+      }
+    }
+
+    test('asks once, after five days of reading', () async {
+      await read(4);
+      await read(1, from: 3); // the same day again
+      expect(await askOn('1.4.0', at: 4, steady: true), isFalse);
+      await read(1, from: 9);
+      expect(await askOn('1.4.0', at: 9), isFalse, reason: 'an end page counts finishes');
+      expect(await askOn('1.4.0', at: 9, steady: true), isTrue);
+      await read(9, from: 10);
+      expect(await askOn('1.5.0', at: 90, steady: true), isFalse);
+    });
+
+    test('never for someone the finishes asked', () async {
+      await finishes(2);
+      expect(await askOn('1.4.0', at: 0), isTrue);
+      await read(5);
+      expect(await askOn('1.5.0', at: 90, steady: true), isFalse);
+    });
+  });
+
+  test('three asks a year at most, and the held one stays due', () async {
+    for (final (v, at) in [('1.4.0', 0), ('1.5.0', 30), ('1.6.0', 60)]) {
+      await finishes(3);
+      expect(await askOn(v, at: at), isTrue);
+    }
+    await finishes(3);
+    expect(await askOn('1.7.0', at: 90), isFalse);
+    await ReviewPrompt.proBought();
+    await finishes(2);
+    expect(await askOn('1.7.0', at: 100), isFalse);
+    expect(await askOn('1.7.0', at: 364), isFalse);
+    expect(await askOn('1.7.0', at: 365), isTrue);
+    expect(asked, 4);
+  });
+
+  test("nothing to show it: the ask isn't used up", () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('dev.britannio.in_app_review');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var there = false;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'requestReview') asked++;
+      return call.method == 'isAvailable' ? there : null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    await finishes(2);
+    expect(await ReviewPrompt.maybeAsk(version: '1.4.0'), isFalse);
+    there = true;
+    expect(await ReviewPrompt.maybeAsk(version: '1.4.0'), isTrue);
+    expect(asked, 1);
   });
 }

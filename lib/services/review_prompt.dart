@@ -8,12 +8,24 @@ import '../config/platform.dart';
 /// Asks for an App Store rating after the reader has finished [firstAsk]
 /// issues, then at most once per app version, after [askAgain] more.
 /// Apple's dialog caps itself at 3 a year and may not show at all when
-/// asked, so a later version asks again rather than never.
+/// asked, so a later version asks again rather than never. The same cap is
+/// kept here ([yearlyAsks]), so an ask Apple would drop isn't used up.
 class ReviewPrompt {
   // 2: few new readers finish many issues in their first weeks, and it is one
   // before the general Pro offer (finishOfferAfter).
   static const firstAsk = 2;
   static const askAgain = 3;
+
+  /// Finished issues between buying Pro and the ask.
+  static const afterPro = 2;
+
+  /// Reading days that make up for never reaching an end page.
+  static const steadyDays = 5;
+
+  /// No ask this soon after Pro was turned down.
+  static const quiet = Duration(days: 3);
+  static const yearlyAsks = 3;
+  static const _year = Duration(days: 365);
 
   /// SpinRack's id on the App Store.
   static const appStoreId = '6831270255';
@@ -23,6 +35,10 @@ class ReviewPrompt {
   static const _askedVersionKey = 'review_asked_version';
   static const _askedAtCountKey = 'review_asked_at_count';
   static const _finishedIdsKey = 'review_finished_ids';
+  static const _askTimesKey = 'review_ask_times';
+  static const _declinedKey = 'review_pro_declined_at';
+  static const _boughtAtCountKey = 'review_pro_bought_at_count';
+  static const _daysKey = 'review_reading_days';
 
   /// Counts [issueKey] (source id + comic id) as finished, once: a re-read
   /// doesn't count again. Counts from older versions are kept.
@@ -37,12 +53,44 @@ class ReviewPrompt {
 
   static int finishedCount(SharedPreferences p) => p.getInt(_countKey) ?? 0;
 
+  /// Pro was turned down: no favor is asked for the next [quiet] days.
+  static Future<void> proDeclined({DateTime? now}) async => (await SharedPreferences
+          .getInstance())
+      .setInt(_declinedKey, (now ?? DateTime.now()).millisecondsSinceEpoch);
+
+  /// Pro was bought (not restored): the ask waits for [afterPro] more
+  /// finished issues. A version that asked already doesn't ask again: then
+  /// it comes in the next one, with no more to finish.
+  static Future<void> proBought() async {
+    final p = await SharedPreferences.getInstance();
+    await p.remove(_declinedKey);
+    await p.setInt(_boughtAtCountKey, finishedCount(p));
+  }
+
+  /// A day with some reading in it, for those who never reach an end page
+  /// (see [maybeAsk]'s [steady]). Only days are kept, no comic.
+  static Future<void> recordReadingDay({DateTime? now}) async {
+    final p = await SharedPreferences.getInstance();
+    final days = p.getStringList(_daysKey) ?? const <String>[];
+    final t = now ?? DateTime.now();
+    final day = '${t.year}-${t.month}-${t.day}';
+    if (days.length >= steadyDays || days.contains(day)) return;
+    await p.setStringList(_daysKey, [...days, day]);
+  }
+
   /// Shows the rating dialog when it's due. Call it on the end page of a
   /// finished issue, never mid-page and never from a button: Apple may show
   /// nothing, and asks not to be called from a tap.
-  /// True when it asked. [request] and [version] are for tests.
+  ///
+  /// [steady]: a long book was closed part way. Asks only someone who was
+  /// never asked and has read on [steadyDays] days.
+  ///
+  /// True when it asked. [request], [version] and [now] are for tests.
   static Future<bool> maybeAsk(
-      {Future<void> Function()? request, String? version}) async {
+      {bool steady = false,
+      Future<void> Function()? request,
+      String? version,
+      DateTime? now}) async {
     if (!isStore) return false; // the personal build isn't on the App Store
     if (isMac) return false; // nor is the Mac app
     final p = await SharedPreferences.getInstance();
@@ -56,18 +104,47 @@ class ReviewPrompt {
       await p.setString(_askedVersionKey, askedVersion);
       await p.setInt(_askedAtCountKey, askedAt);
     }
-    final due = askedVersion == null ? firstAsk : askedAt + askAgain;
-    if (count < due) return false;
     final current = version ?? await _appVersion();
-    if (askedVersion == current) return false;
+    final boughtAt = p.getInt(_boughtAtCountKey);
+    final bool due;
+    if (steady) {
+      due = askedVersion == null &&
+          (p.getStringList(_daysKey)?.length ?? 0) >= steadyDays;
+    } else {
+      final from = boughtAt != null
+          ? boughtAt + afterPro
+          : askedVersion == null
+              ? firstAsk
+              : askedAt + askAgain;
+      due = count >= from && askedVersion != current;
+    }
+    if (!due) return false;
+
+    final time = now ?? DateTime.now();
+    // A time ahead of now is from a clock that was wrong: it holds nothing.
+    Duration? since(int? ms) {
+      if (ms == null) return null;
+      final d = time.difference(DateTime.fromMillisecondsSinceEpoch(ms));
+      return d.isNegative ? null : d;
+    }
+
+    final asks = [
+      for (final ms in p.getStringList(_askTimesKey) ?? const <String>[])
+        if (since(int.tryParse(ms)) case final d? when d < _year) ms,
+    ];
+    if (asks.length >= yearlyAsks) return false;
+    if (since(p.getInt(_declinedKey)) case final d? when d < quiet) {
+      return false;
+    }
+
+    final review = InAppReview.instance;
+    // Not used up when there is nothing to show it.
+    if (request == null && !await review.isAvailable()) return false;
     await p.setString(_askedVersionKey, current);
     await p.setInt(_askedAtCountKey, count);
-    if (request != null) {
-      await request();
-      return true;
-    }
-    final review = InAppReview.instance;
-    if (await review.isAvailable()) await review.requestReview();
+    await p.setStringList(_askTimesKey, [...asks, '${time.millisecondsSinceEpoch}']);
+    await p.remove(_boughtAtCountKey);
+    await (request ?? review.requestReview)();
     return true;
   }
 

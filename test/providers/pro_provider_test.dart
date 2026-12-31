@@ -92,6 +92,27 @@ void main() {
       expect(c.read(proProvider), isTrue);
     });
 
+    test('only a purchase, told once, sets up the rating ask for buyers', () async {
+      const key = 'review_pro_bought_at_count';
+      final (c, store) = await container({'review_finished_count': 4});
+      final prefs = c.read(sharedPrefsProvider);
+      c.read(proProvider);
+      store.controller.add([purchase(PurchaseStatus.purchased)]);
+      await pumpEventQueue();
+      expect(prefs.getInt(key), 4);
+      await prefs.remove(key);
+      store.controller.add([purchase(PurchaseStatus.purchased)]);
+      await pumpEventQueue();
+      expect(prefs.getInt(key), isNull, reason: 'told again');
+
+      final (c2, store2) = await container();
+      c2.read(proProvider);
+      store2.controller.add([purchase(PurchaseStatus.restored)]);
+      await pumpEventQueue();
+      expect(c2.read(proProvider), isTrue);
+      expect(c2.read(sharedPrefsProvider).getInt(key), isNull);
+    });
+
     test('errors and cancels are completed but do not unlock', () async {
       final (c, store) = await container();
       c.read(proProvider);
