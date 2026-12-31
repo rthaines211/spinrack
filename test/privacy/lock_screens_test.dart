@@ -568,6 +568,31 @@ void main() {
       await done(t);
     });
 
+    // In the app the Library under the page has read what is hidden while the
+    // locks were open. The cover must not go by that old answer.
+    testWidgets('covered too when the Library is under it', (t) async {
+      await pump(
+          t,
+          Consumer(
+              builder: (_, ref, _) => Text(
+                  'Hidden: ${ref.watch(hiddenSeriesProvider).ids.length}')),
+          locks: const SeriesLocks(ids: _saga));
+      await t.runAsync(() => c.read(locksOpenProvider.notifier).open('x'));
+      await settle(t);
+      expect(find.text('Hidden: 0'), findsOneWidget);
+      navigator.currentState!
+          .push(MaterialPageRoute<void>(builder: (_) => const _Page('saga')));
+      await settle(t);
+      lock.answer = UnlockResult.no;
+      life(t, leave);
+      await t.pump();
+      life(t, back);
+      await settle(t);
+      expect(find.byType(LockCover), findsOneWidget);
+      expect(lock.asked, hasLength(2));
+      await done(t);
+    });
+
     testWidgets('a rule nothing has looked at yet still covers its series',
         (t) async {
       lock.answer = UnlockResult.ok;
