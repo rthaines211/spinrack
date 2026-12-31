@@ -47,6 +47,7 @@ MacServerStatus _status({
   int total = 0,
   int? suggestedPort,
   String? problem,
+  bool gaveUp = false,
   DateTime? frozeAt,
 }) =>
     MacServerStatus(
@@ -62,6 +63,7 @@ MacServerStatus _status({
       launchAtLogin: false,
       suggestedPort: suggestedPort,
       problem: problem,
+      gaveUp: gaveUp,
       frozeAt: frozeAt,
       matchingData: '/cv.db',
     );
@@ -112,6 +114,14 @@ class _Mac extends MacServer {
   Future<void> stop() async => calls.add('stop');
   @override
   Future<void> restart() async => calls.add('restart');
+  @override
+  Future<void> copyDiagnostics() async => calls.add('diagnostics');
+  @override
+  Future<String?> restoreBackup({required bool keepPlaces}) async {
+    calls.add('restore $keepPlaces');
+    return 'Restored from a.db.';
+  }
+
   @override
   Future<void> retry() async => calls.add('retry');
   @override
@@ -536,6 +546,35 @@ void main() {
       await _pump(t, _status(), api: api);
       await t.pump(MacLookupsNotifier.seldom);
       expect(api.lookupsAsked, 0);
+    });
+
+    testWidgets('five failed starts: Restore a Backup, Copy Diagnostics, Try Again',
+        (t) async {
+      final (mac, _) = await _pump(
+          t,
+          _status(
+              state: 'stopped',
+              detail: 'Server exited (1).',
+              problem: 'crash',
+              gaveUp: true));
+      expect(find.text('The server fails each time it starts'), findsOneWidget);
+      expect(find.text('The server stopped unexpectedly'), findsNothing);
+      await t.tap(find.text('Copy Diagnostics'));
+      await t.pump();
+      expect(mac.calls, ['diagnostics']);
+      expect(find.text('Diagnostics copied.'), findsOneWidget);
+      await t.tap(find.text('Restore a Backup…'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Choose Backup…'));
+      await t.pumpAndSettle();
+      expect(mac.calls.last, 'restore true');
+      expect(find.text('Backup restored'), findsOneWidget);
+      expect(find.text('Restored from a.db.'), findsOneWidget);
+      await t.tap(find.text('OK'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Try Again'));
+      await t.pump();
+      expect(mac.calls.last, 'restart');
     });
 
     testWidgets('crash: Show Logs', (t) async {

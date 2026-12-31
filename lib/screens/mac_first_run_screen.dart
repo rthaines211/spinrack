@@ -185,6 +185,8 @@ class _FoldersStepState extends ConsumerState<_FoldersStep> {
           icon: const Icon(Icons.create_new_folder_outlined, size: 16),
           label: const Text('Add Folder…'),
         ),
+        const SizedBox(height: 10),
+        const _Moving(),
         const SizedBox(height: 16),
         Expanded(
           child: ListView(children: [
@@ -206,6 +208,72 @@ class _FoldersStepState extends ConsumerState<_FoldersStep> {
             _slow && !ready ? 'Continue Anyway' : 'Continue'),
       ],
     );
+  }
+}
+
+/// For someone who had LCS on another Mac: its backup brings the library along.
+class _Moving extends ConsumerStatefulWidget {
+  const _Moving();
+
+  @override
+  ConsumerState<_Moving> createState() => _MovingState();
+}
+
+class _MovingState extends ConsumerState<_Moving> {
+  bool _busy = false;
+  String? _said;
+
+  Future<void> _open() async {
+    setState(() {
+      _busy = true;
+      _said = null;
+    });
+    String? said;
+    try {
+      said = await ref
+          .read(macServerClientProvider)
+          .restoreBackup(keepPlaces: true);
+      // The server scans by itself only while its library is empty, and this
+      // one isn't any more: with no folders scanned yet, LCS asks for one.
+      if (said != null) {
+        await ref
+            .read(sharedPrefsProvider)
+            .setStringList(macScannedFoldersPref, const []);
+      }
+    } catch (e) {
+      debugPrint('first run backup: $e');
+      said = (e is PlatformException ? e.message : null) ??
+          "The backup couldn't be opened. Try again.";
+    }
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _said = said;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final small =
+        TextStyle(fontSize: 13, height: 1.4, color: context.scheme.t2);
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(
+        spacing: 10,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text('Moving from another Mac? There, use Settings → Advanced → '
+              'Back Up Now.', style: small),
+          ShopButton(_busy ? 'Opening…' : 'Open Backup…',
+              onPressed: _busy ? null : _open),
+        ],
+      ),
+      if (_said case final said?)
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Semantics(liveRegion: true, child: Text(said, style: small)),
+        ),
+    ]);
   }
 }
 

@@ -42,6 +42,21 @@ class _Mac extends MacServer {
       ? throw PlatformException(code: 'keychain')
       : _call('setPassword $password');
   @override
+  Future<void> setGuestPassword(String password) => _call('guests "$password"');
+  String? answer;
+  @override
+  Future<String?> backUp() async {
+    await _call('backUp');
+    return answer;
+  }
+
+  @override
+  Future<String?> restoreBackup({required bool keepPlaces}) async {
+    await _call('restore, keep $keepPlaces');
+    return answer;
+  }
+
+  @override
   Future<void> setLaunchAtLogin(bool on) => _call('launch $on');
   @override
   Future<void> chooseMatchingData() => _call('choose');
@@ -388,6 +403,23 @@ void main() {
     await t.pumpAndSettle();
   });
 
+  testWidgets('guest password: set, never the same as yours', (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.server);
+    expect(inRow('Guest password', find.text('Off')), findsOneWidget);
+    expect(find.text('Turn Off'), findsNothing);
+    await t.tap(inRow('Guest password', find.text('Set…')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'old-pw');
+    await t.tap(find.text('Save'));
+    await t.pump();
+    expect(find.textContaining('Use another than your own'), findsOneWidget);
+    expect(mac.calls, isEmpty);
+    await t.enterText(find.byType(TextField), 'friends');
+    await t.tap(find.text('Save'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['guests "friends"']);
+  });
+
   testWidgets('a password the keychain refuses says so, with no new code',
       (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.server);
@@ -611,6 +643,43 @@ void main() {
     await t.pump();
     expect(mac.calls, ['logs', 'diagnostics']);
     expect(find.text('Diagnostics copied.'), findsOneWidget);
+  });
+
+  testWidgets('advanced: backs up and restores, and says how it went',
+      (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.advanced);
+    mac.answer = 'Your library is saved in LCS Backup.db.';
+    await t.tap(find.text('Back Up Now…'));
+    await t.pumpAndSettle();
+    expect(find.text('Your library is saved in LCS Backup.db.'), findsOneWidget);
+
+    await t.tap(find.text('Restore…'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('LCS keeps the library you have now'),
+        findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['backUp']);
+
+    mac.answer = 'Restored from LCS Backup.db.';
+    await t.tap(find.text('Restore…'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Choose Backup…'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['backUp', 'restore, keep true']);
+    expect(find.text('Restored from LCS Backup.db.'), findsOneWidget);
+
+    mac.fail = PlatformException(
+        code: 'x', message: "Nothing was restored: that file isn't a backup.");
+    await t.tap(find.text('Restore…'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Keep newer reading places'));
+    await t.pump();
+    await t.tap(find.text('Choose Backup…'));
+    await t.pumpAndSettle();
+    expect(mac.calls.last, 'restore, keep false');
+    expect(find.text("Nothing was restored: that file isn't a backup."),
+        findsOneWidget);
   });
 
   group('Claude', () {
