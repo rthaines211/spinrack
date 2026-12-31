@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -78,21 +79,23 @@ void main() {
             tmp, name, {'1.jpg': [1], 'ComicInfo.xml': xml.codeUnits}),
         docsDir: docs,
         sourceId: 'local');
-    await tagged('Moth 1.cbz', '<ComicInfo><Series>Other</Series>'
+    await tagged('Moth 1.cbz', '<ComicInfo><Series>Moth Season</Series>'
         '<Title>The Lamp</Title><Year>2024</Year><Writer>Ines Calder</Writer>'
         '<Genre>Mystery</Genre><Publisher>Lantern Press</Publisher></ComicInfo>');
-    await tagged('Moth 2.cbz', '<ComicInfo><Year>2025</Year>'
+    await tagged('scan2.cbz', '<ComicInfo><Series>Moth Season</Series>'
+        '<Number>2</Number><Year>2025</Year>'
         '<Writer>Ines Calder</Writer><Genre>Mystery, Sea</Genre></ComicInfo>');
-    await add('Moth 3.cbz');
+    await add('Moth Season 3.cbz');
     final s = (await client.fetchSync(since: 0)).series.single;
-    // The file's name still says which series it is.
-    expect(s['name'], 'Moth');
+    // Its series, and its number where it gives one.
+    expect(s['name'], 'Moth Season');
     expect((s['publisher'], s['start_year']), ('Lantern Press', 2024));
     expect(s['genres'], ['Mystery', 'Sea']);
     expect(s['creators'], [
       {'name': 'Ines Calder', 'role': 'writer'}
     ]);
     final issues = (s['issues'] as List).cast<Map<String, dynamic>>();
+    expect(issues.map((i) => i['number']), ['1', '2', '3']);
     expect(issues.map((i) => i['title']), ['The Lamp', null, null]);
     expect(issues.map((i) => i['cover_date']), ['2024', '2025', null]);
   });
@@ -146,6 +149,77 @@ void main() {
     expect((await db.select(db.issueRows).get()).map((r) => r.id), [a.comicId]);
     final progress = await db.select(db.progressRows).get();
     expect(progress.map((r) => (r.comicId, r.currentPage)), [(a.comicId, 2)]);
+  });
+
+  test('a library from 1.3 is the same after an update and new imports',
+      () async {
+    // As 1.3 wrote it: the ids are of the file names, and a comic of two
+    // tagged files is on the shelf its file name gives.
+    void old(String name, String series, String number, List<List<int>> pages) {
+      final id = localId('c', name), dir = p.join(docs, 'downloads', 'local', id);
+      for (final (i, bytes) in pages.indexed) {
+        File(p.join(dir, 'pages', '${pageFileName(i)}.jpg'))
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(bytes);
+      }
+      File(p.join(dir, 'metadata.json')).writeAsStringSync(jsonEncode({
+        'info': {'publisher': 'DC'},
+        'comic_id': id,
+        'source_id': 'local',
+        'series_id': localId('s', series),
+        'series_name': series,
+        'comic_name': name,
+        'number': number,
+        'page_count': pages.length,
+        'downloaded_at': '2026-12-01T10:00:00.000Z',
+        'size_bytes': pages.fold<int>(0, (n, p) => n + p.length),
+      }));
+      File(p.join(docs, 'covers', 'local', '${localId('s', series)}.jpg'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(pages.first);
+    }
+
+    old('Batman 001', 'Batman', '1', [[1], [2]]);
+    old('Chapter 1', 'Chapter', '1', [[3]]);
+    Map<String, List<int>> files() => {
+          for (final f in Directory(docs).listSync(recursive: true).whereType<File>())
+            p.relative(f.path, from: docs): f.readAsBytesSync(),
+        };
+    final before = files();
+    final db = MirrorDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.applySync(await client.fetchSync(since: 0));
+    final batman = localId('c', 'Batman 001'), chapter = localId('c', 'Chapter 1');
+    await db.saveProgressLocal(comicId: batman, currentPage: 1, totalPages: 2);
+    await db.saveProgressLocal(comicId: chapter, currentPage: 1, totalPages: 1);
+
+    List<int> info(String series, int n) =>
+        '<ComicInfo><Series>$series</Series><Number>$n</Number></ComicInfo>'.codeUnits;
+    Future<ImportedComic> add(String name, List<int> page, List<int> info) =>
+        importCbz(
+            cbzPath: writeZip(tmp, name, {'1.jpg': page, 'ComicInfo.xml': info}),
+            docsDir: docs,
+            sourceId: 'local');
+    final joined = await add('Batman 002.cbz', [4], info('Batman (2016)', 2));
+    final other = await add('Chapter 1.cbz', [5, 5], info('Moth Season', 1));
+    await db.applySync(await client.fetchSync(since: 0));
+
+    // Every file from before is there, unchanged.
+    final after = files();
+    for (final MapEntry(:key, :value) in before.entries) {
+      expect(after[key], value, reason: key);
+    }
+    final progress = await db.select(db.progressRows).get();
+    expect({for (final r in progress) r.comicId: r.currentPage},
+        {batman: 1, chapter: 1});
+    final issues = await db.select(db.issueRows).get();
+    expect(issues.map((r) => r.id).toSet(),
+        {batman, chapter, joined.comicId, other.comicId});
+    expect((await db.select(db.seriesRows).get()).map((r) => r.id).toSet(),
+        {localId('s', 'Batman'), localId('s', 'Chapter'), other.seriesId});
+    expect(joined.seriesId, localId('s', 'Batman'));
+    expect(other.seriesName, 'Moth Season',
+        reason: 'another comic than the Chapter 1 on the old shelf');
   });
 
   test('is always reachable and never touches the network', () async {

@@ -46,6 +46,10 @@ class ServerSource {
   /// folder here (`CloudFolder.encode`), and has nothing else secret: its
   /// token is in `CloudTokenStore`.
   final String? catalogPath;
+
+  /// OPDS only: list the catalog's every PDF and ePUB, not only those it calls
+  /// comics.
+  final bool allBooks;
   final bool isDefault;
 
   const ServerSource({
@@ -58,6 +62,7 @@ class ServerSource {
     this.password,
     this.apiKey,
     this.catalogPath,
+    this.allBooks = false,
     this.isDefault = false,
   });
 
@@ -140,6 +145,7 @@ class ServerSource {
       password: password ?? this.password,
       apiKey: apiKey ?? this.apiKey,
       catalogPath: catalogPath ?? this.catalogPath,
+      allBooks: allBooks,
       isDefault: isDefault,
     );
   }
@@ -153,6 +159,7 @@ class ServerSource {
         'auth_type': authType.name,
         if (username != null) 'username': username,
         // password, apiKey and catalogPath stored separately in secure storage
+        if (allBooks) 'all_books': true,
         'is_default': isDefault,
       };
 
@@ -167,6 +174,7 @@ class ServerSource {
       password: json['password'] as String?,
       apiKey: json['api_key'] as String?,
       catalogPath: json['catalog_path'] as String?,
+      allBooks: json['all_books'] as bool? ?? false,
       isDefault: json['is_default'] as bool? ?? false,
     );
   }

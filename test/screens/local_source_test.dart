@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
+import 'package:wakelock_plus/wakelock_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:comic_reader_app/config/flavor.dart';
@@ -46,6 +47,7 @@ import 'package:comic_reader_app/widgets/series_detail_header.dart';
 
 import '../providers/pro_provider_test.dart' show FakeProStore;
 import '../reader/harness.dart' show initReaderTestEnv;
+import '../services/keep_awake_test.dart' show FakeWakelock;
 import '../services/local_import_test.dart'
     show FakePdfPages, writePdf, writeZip;
 
@@ -219,7 +221,7 @@ void main() {
 
     expect(outcomes, [
       (fileName: 'Saga 001.cbz', problem: null),
-      (fileName: 'Bad.cbz', problem: 'Not a CBZ, CBR, PDF or ePUB file.'),
+      (fileName: 'Bad.cbz', problem: 'Not a CBZ, CBR, CB7, CBT, PDF or ePUB file.'),
       (fileName: 'Saga 001.cbz', problem: 'Already imported.'),
     ]);
     expect(seen.first, (done: 0, total: 3));
@@ -298,6 +300,25 @@ void main() {
     expect(series.map((s) => s.series.name), ['Pepper&Carrot']);
   });
 
+  test('the screen stays on for as long as an import runs', () async {
+    final lock = FakeWakelock();
+    final was = wakelockPlusPlatformInstance;
+    wakelockPlusPlatformInstance = lock;
+    addTearDown(() => wakelockPlusPlatformInstance = was);
+    final bad = p.join(tmp.path, 'Bad.cbz');
+    File(bad).writeAsStringSync('not a zip');
+    final c = await container(
+        picked: [writeZip(tmp, 'Saga 001.cbz', {'1.png': png}), bad]);
+    final during = <bool>[];
+    c.listen(localImportProvider, (_, next) {
+      if (next != null && next.done > 0) during.add(lock.on);
+    });
+    await c.read(localImportProvider.notifier).pickAndImport();
+    expect(during, isNotEmpty);
+    expect(during, everyElement(isTrue));
+    expect(lock.on, isFalse);
+  });
+
   test('every import problem has its own message', () {
     expect({for (final e in LocalImportError.values) importProblem(e)}.length,
         LocalImportError.values.length);
@@ -325,7 +346,7 @@ void main() {
       testWidgets('empty local library offers Import comics at $size', (t) async {
         await pumpLibrary(t, size: size);
         expect(t.takeException(), isNull);
-        expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsOneWidget);
+        expect(find.textContaining('Import CBZ, CBR, CB7, CBT, PDF or ePUB files'), findsOneWidget);
         expect(find.widgetWithText(FilledButton, 'Import comics'), findsOneWidget);
         // And the header button.
         expect(find.byTooltip('Import comics'), findsOneWidget);
@@ -338,7 +359,7 @@ void main() {
       addTearDown(() => isAndroid = false);
       await pumpLibrary(t);
       expect(find.byType(LocalImportButton), findsNothing);
-      expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsOneWidget);
+      expect(find.textContaining('Import CBZ, CBR, CB7, CBT, PDF or ePUB files'), findsOneWidget);
     });
 
     testWidgets('import: the series appears, and each bad file is named',
@@ -356,7 +377,7 @@ void main() {
       await t.tap(find.text('OK'));
       await settle(t, until: shows(find.text('Saga')));
       expect(find.text('Saga'), findsOneWidget);
-      expect(find.textContaining('Import CBZ, CBR, PDF or ePUB files'), findsNothing);
+      expect(find.textContaining('Import CBZ, CBR, CB7, CBT, PDF or ePUB files'), findsNothing);
       // Free: the Pro sheet never opened.
       expect(find.byType(ProSheet), findsNothing);
       expect(c.read(downloadManagerProvider)!.currentState.completed.length, 1);
@@ -366,9 +387,9 @@ void main() {
       String fixture(String name, String as) => File('test/fixtures/rar/$name')
           .copySync(p.join(tmp.path, as))
           .path;
-      final good = writeZip(tmp, 'Saga 001.cbz', {'1.png': png});
+      final good = writeZip(tmp, 'Synthetic 001.cbz', {'1.png': png});
       final locked = fixture('encrypted.rar', 'Locked 001.cbr');
-      final cbr = fixture('synthetic_comic.cbr', 'Saga 002.cbr');
+      final cbr = fixture('synthetic_comic.cbr', 'Synthetic 002.cbr');
       final c = await pumpLibrary(t, picked: [good, locked, cbr]);
 
       await t.tap(find.widgetWithText(FilledButton, 'Import comics'));
@@ -620,7 +641,7 @@ void main() {
     final c = await container(picked: [good, bad]);
     await c.read(docsDirProvider.future);
     final outcomes = (await c.read(localImportProvider.notifier).pickAndImport())!.outcomes;
-    expect(outcomes.map((o) => o.problem), [null, 'Not a CBZ, CBR, PDF or ePUB file.']);
+    expect(outcomes.map((o) => o.problem), [null, 'Not a CBZ, CBR, CB7, CBT, PDF or ePUB file.']);
     expect(Directory(p.join(tmp.path, 'fetched')).listSync(), isEmpty);
     expect(File(good).existsSync(), true);
     expect(File(bad).existsSync(), true);

@@ -53,7 +53,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   test('an id is safe in a path and gives the file back', () {
-    for (final name in ['a.cbz', 'a.CBR', 'a.pdf', 'a.epub']) {
+    for (final name in ['a.cbz', 'a.CBR', 'a.cb7', 'a.cbt', 'a.pdf', 'a.epub']) {
       final id = cloudComicId(_f(name, id: 'id:été-漫画_?/&'));
       expect(cloudFileId(id), 'id:été-漫画_?/&');
       expect(id, matches(RegExp(r'^[A-Za-z0-9_-]+$')));
@@ -343,6 +343,23 @@ void main() {
         ).listSync().map((f) => f.path.split('/').last).toList()..sort());
         final cbz = cloudComicId(_f('a.cbz', id: 'id:s1'));
         final cbr = cloudComicId(_f('a.cbr', id: 'id:m1'));
+
+        test('a CB7 and a CBT', () async {
+          final e = await cloudEnv(box);
+          final m = e.container.read(downloadManagerProvider)!;
+          final ids = <String>[];
+          for (final (i, f) in ['solid.cb7', 'gnu.cbt'].indexed) {
+            box.add('/Comics/Q $i${f.substring(f.length - 4)}',
+                File('test/fixtures/cb7/$f').readAsBytesSync(),
+                id: 'id:q$i');
+            ids.add(cloudComicId(_f(f, id: 'id:q$i')));
+            download(e, ids.last);
+          }
+          await _until(() => m.currentState.completed.length == 2);
+          for (final id in ids) {
+            expect(pages(e, id), ['001.png', '002.png', '003.png']);
+          }
+        });
 
         test('a CBZ, a CBR and a PDF', () async {
           box.add('/Comics/P 1.pdf', utf8.encode('%PDF-1.4 x'), id: 'id:p1');

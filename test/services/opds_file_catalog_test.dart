@@ -1,6 +1,7 @@
 import 'package:comic_reader_app/config/server_url.dart';
 import 'package:comic_reader_app/config/source_urls.dart';
 import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/providers/providers.dart' show clientFor;
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/download_manager.dart'
@@ -33,10 +34,13 @@ String _boNav(String id, String title, String href) =>
 /// A BookOrbit book: series link "Name #n", cover with the image token, and
 /// one acquisition link per file.
 String _boBook(int id, String title,
-        {String? series, List<(int, String, String)> files = const []}) =>
+        {String? series,
+        String category = '',
+        List<(int, String, String)> files = const []}) =>
     '<entry><title>$title</title><id>urn:bookorbit:book:$id</id>'
     '<updated>2026-12-0${id % 9 + 1}T08:00:00.000Z</updated>'
     '<author><name>Someone</name></author><content type="text"/>'
+    '${category.isEmpty ? '' : '<category term="${category.replaceAll('&', '&amp;')}"/>'}'
     '${series == null ? '' : '<link rel="http://opds-spec.org/sort/series" href="/api/v1/opds/catalog?seriesId=7" title="$series"/>'}'
     '<link rel="http://opds-spec.org/image" href="/api/v1/opds/$id/cover?t=1.abc" type="image/jpeg"/>'
     '<link rel="http://opds-spec.org/image/thumbnail" href="/api/v1/opds/$id/thumbnail?t=1.abc" type="image/jpeg"/>'
@@ -124,8 +128,9 @@ Map<String, String> calibreWeb() => {
     };
 
 OpdsClient client(Map<String, String> feeds, String catalogPath,
-        List<http.Request> requests) =>
+        List<http.Request> requests, {bool allBooks = false}) =>
     OpdsClient(
+      allBooks: allBooks,
       baseUrl: _o,
       catalogPath: catalogPath,
       deviceId: 'd',
@@ -145,18 +150,53 @@ void main() {
   tearDown(AppLogger.resetForTest);
 
   group('parsing', () {
-    test('a CBZ link is found by type, extension or format title', () {
-      bool cbz(String type, String href, [String title = '']) =>
+    test('a link is of a kind by type, extension or format title', () {
+      OpdsFile? kind(String type, String href, [String title = '']) =>
           OpdsLink('http://opds-spec.org/acquisition', href, type, null, title)
-              .isCbz;
-      expect(cbz('application/vnd.comicbook+zip', '/d/1'), isTrue);
-      expect(cbz('application/x-cbz', '/d/1'), isTrue);
-      expect(cbz('', '/files/Saga 001.cbz'), isTrue);
-      expect(cbz('application/zip', '/d/1', 'CBZ'), isTrue);
-      expect(cbz('application/octet-stream', '/d/x.CBZ?token=1'), isTrue);
-      expect(cbz('application/vnd.comicbook-rar', '/d/1.cbz'), isFalse);
-      expect(cbz('application/pdf', '/d/1'), isFalse);
-      expect(cbz('', '/d/1.cbr'), isFalse);
+              .file;
+      expect(kind('application/vnd.comicbook+zip', '/d/1'), OpdsFile.cbz);
+      expect(kind('application/x-cbz', '/d/1'), OpdsFile.cbz);
+      expect(kind('', '/files/Saga 001.cbz'), OpdsFile.cbz);
+      expect(kind('application/zip', '/d/1', 'CBZ'), OpdsFile.cbz);
+      expect(kind('application/octet-stream', '/d/x.CBZ?token=1'), OpdsFile.cbz);
+      expect(kind('application/vnd.comicbook-rar', '/d/1.cbz'), OpdsFile.cbr);
+      expect(kind('application/x-rar-compressed; version=5', '/d/1.cbr'),
+          OpdsFile.cbr);
+      expect(kind('application/x-cb7', '/d/1'), OpdsFile.cb7);
+      expect(kind('', '/d/1.cbt'), OpdsFile.cbt);
+      expect(kind('application/pdf', '/d/1'), OpdsFile.pdf);
+      expect(kind('application/epub+zip', '/d/1'), OpdsFile.epub);
+      expect(kind('application/x-mobipocket-ebook', '/d/1', 'CBZ'), isNull);
+      expect(kind('application/zip', '/d/1'), isNull);
+    });
+
+    OpdsFile? taken(List<(int, String, String)> files,
+            {String category = '', bool allBooks = false, bool pdf = true}) =>
+        parseOpdsFeed(_feed('x', _boBook(1, 'B', files: files, category: category)))
+            .entries
+            .single
+            .download(allBooks: allBooks, pdf: pdf)
+            ?.file;
+    const pdf = (1, 'application/pdf', 'PDF'),
+        epub = (2, 'application/epub+zip', 'EPUB');
+
+    test('of a book in several kinds, the first that opens best', () {
+      expect(taken([pdf, (3, _cbr, 'CBR'), (4, _cbz, 'CBZ')]), OpdsFile.cbz);
+      expect(taken([pdf, (3, _cbr, 'CBR')]), OpdsFile.cbr);
+      expect(taken([epub, pdf], allBooks: true), OpdsFile.pdf);
+      expect(taken([epub, pdf], allBooks: true, pdf: false), OpdsFile.epub);
+    });
+
+    test('a PDF or ePUB counts when the catalog calls it a comic, or if asked',
+        () {
+      expect(taken([pdf]), isNull);
+      expect(taken([epub], category: 'Fiction / Historical'), isNull);
+      expect(taken([epub], category: 'Comical Tales'), isNull);
+      for (final c in ['Comics & Graphic Novels / Horror', 'Manga', 'comic']) {
+        expect(taken([epub], category: c), OpdsFile.epub, reason: c);
+      }
+      expect(taken([epub], allBooks: true), OpdsFile.epub);
+      expect(taken([pdf], category: 'Manga', pdf: false), isNull);
     });
 
     test('series hints: BookOrbit link title, Calibre-Web content', () {
@@ -174,7 +214,7 @@ void main() {
   });
 
   group('BookOrbit', () {
-    test('books are grouped by their series, in number order, CBZ only',
+    test('books are grouped by their series, in number order, novels left out',
         () async {
       final requests = <http.Request>[];
       final sync = await client(bookOrbit(), '/api/v1/opds', requests)
@@ -195,14 +235,14 @@ void main() {
 
       // No series named: the file name's series and number.
       final rq = issuesOf(sync.series.firstWhere((s) => s['name'] == 'Rat Queens'));
-      expect([for (final i in rq) (i['name'], i['number'])], [('Rat Queens 001', '1')]);
+      expect([for (final i in rq) (i['name'], i['number'])], [('Rat Queens 001', '1'), ('Only a CBR', '2')]);
 
       // Recent, Random, Authors and SmartScopes are views: never read.
       final paths = [for (final r in requests) r.url.toString()];
       expect(paths.where((p) => RegExp('recent|surprise|authors|smart').hasMatch(p)),
           isEmpty);
       expect(paths.toSet(), hasLength(paths.length));
-      expect(sync.progressIds, hasLength(4));
+      expect(sync.progressIds, hasLength(5));
       expect(sync.seriesIds, [for (final s in sync.series) s['id']]);
     });
 
@@ -226,6 +266,29 @@ void main() {
       expect(c.pageUrl(id, 0), '');
       expect(source.page(id, 0), '');
       await expectLater(c.getComicInfo(id), throwsA(isA<ApiException>()));
+    });
+
+    test('every book, when the source asks for them', () async {
+      const source = ServerSource(
+          id: 's',
+          name: 'BookOrbit',
+          type: SourceType.opds,
+          baseUrl: _o,
+          authType: AuthType.none,
+          allBooks: true);
+      expect(ServerSource.fromJson(source.toJson()).allBooks, true);
+      expect(ServerSource.fromJson(source.toJson()..remove('all_books')).allBooks,
+          false, reason: 'a source saved by 1.3');
+      expect(source.copyWith(name: 'x').allBooks, true);
+      expect((clientFor(source, deviceId: 'd') as OpdsClient).allBooks, true);
+
+      final plain = await client(bookOrbit(), '/api/v1/opds', []).fetchSync(since: 0);
+      final all = await client(bookOrbit(), '/api/v1/opds', [], allBooks: true)
+          .fetchSync(since: 0);
+      expect(all.progressIds.toSet().difference(plain.progressIds.toSet()),
+          hasLength(1));
+      expect(all.progressIds, containsAll(plain.progressIds));
+      expect([for (final s in all.series) s['name']], contains('A Novel'));
     });
 
     test('a named series opens from the last crawl', () async {

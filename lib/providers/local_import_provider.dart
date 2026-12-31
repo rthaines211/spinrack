@@ -10,6 +10,7 @@ import '../config/flavor.dart';
 import '../models/free_shelf.dart';
 import '../models/server_source.dart';
 import '../services/comic_files.dart';
+import '../services/keep_awake.dart';
 import '../services/local_import.dart';
 import '../services/pdf_pages.dart';
 import 'cache_providers.dart';
@@ -54,8 +55,12 @@ class ImportReport {
   final int notTried;
   final List<String> unread;
 
+  /// The last comic imported.
+  final String? comicId;
+
   const ImportReport({
     this.outcomes = const [],
+    this.comicId,
     this.alreadyHere = 0,
     this.ended,
     this.notTried = 0,
@@ -76,19 +81,30 @@ typedef FolderImport = ({
 });
 
 /// One comic to import: [fetch] gives the path of a temp file, called [name],
-/// that is the import's to delete.
-typedef _Job = ({String name, Future<String> Function() fetch});
+/// that is the import's to delete. [size] and [byName] are [findImported]'s.
+typedef _Job = ({
+  String name,
+  int? size,
+  bool byName,
+  Future<String> Function() fetch,
+});
+
+typedef _Imported = ({
+  List<ImportOutcome> outcomes,
+  FetchProblem? ended,
+  String? comicId,
+});
 
 String importProblem(LocalImportError e) => switch (e) {
-      LocalImportError.notAZip => 'Not a CBZ, CBR, PDF or ePUB file.',
+      LocalImportError.notAZip => 'Not a CBZ, CBR, CB7, CBT, PDF or ePUB file.',
       LocalImportError.noImages => 'No pages found in it.',
       LocalImportError.alreadyImported => 'Already imported.',
       LocalImportError.tooLarge =>
-        'Too large (over 4 GB unpacked, or 512 MB for a solid RAR).',
+        'Too large (over 4 GB unpacked, or 512 MB for a 7z).',
       LocalImportError.encrypted =>
         'Password-protected. Remove the password and try again.',
       LocalImportError.unsupported =>
-        'This kind of RAR file isn\'t supported (it may be one part of a set, or a solid RAR).',
+        'This kind of RAR or 7z file isn\'t supported (it may be one part of a set).',
       LocalImportError.damagedPdf =>
         'This PDF is damaged. Download it again and try once more.',
       LocalImportError.locked =>
@@ -211,7 +227,10 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
       if (sourceId != null) {
         comics = [
           for (final c in comics)
-            if (!isImported(docsDir, sourceId, c.name)) c
+            if (findImported(docsDir, sourceId, c.name,
+                    size: c.comic.size, byName: true) ==
+                null)
+              c
         ];
       }
       alreadyHere = pick.comics.length - comics.length;
@@ -232,10 +251,16 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
     }
     final report = await _import([
       for (final c in comics)
-        (name: c.name, fetch: () => files.fetch(c.comic, name: c.name))
+        (
+          name: c.name,
+          size: c.comic.size,
+          byName: false,
+          fetch: () => files.fetch(c.comic, name: c.name),
+        )
     ], intoLocal);
     return ImportReport(
         outcomes: report.outcomes,
+        comicId: report.comicId,
         alreadyHere: alreadyHere,
         ended: report.ended,
         notTried: comics.length - report.outcomes.length,
@@ -252,6 +277,8 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
     final report = await _import([
       (
         name: name,
+        size: null,
+        byName: true,
         fetch: () async {
           final data = await rootBundle.load(sampleComicAsset);
           final path = p.join(Directory.systemTemp.path, name);
@@ -290,9 +317,9 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
       state = null;
     }
     try {
-      final report = await _import(
-          [(name: book.fileName, fetch: () async => path)], true,
-          extra: book.importMetadata);
+      final report = await _import([
+        (name: book.fileName, size: null, byName: true, fetch: () async => path)
+      ], true, extra: book.importMetadata);
       return report.outcomes;
     } finally {
       try {
@@ -346,10 +373,10 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
     }
   }
 
-  Future<({List<ImportOutcome> outcomes, FetchProblem? ended})> _import(
+  Future<_Imported> _import(
       List<_Job> jobs, bool intoLocal,
       {Map<String, dynamic>? extra}) async {
-    if (jobs.isEmpty) return (outcomes: const <ImportOutcome>[], ended: null);
+    if (jobs.isEmpty) return (outcomes: const <ImportOutcome>[], ended: null, comicId: null);
     if (intoLocal) {
       ref.read(navigationProvider.notifier).go(NavDestination.library);
       ref.read(serverActionsProvider).useLocal();
@@ -357,7 +384,10 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
     final sourceId = ref.read(activeSourceProvider).id;
     final outcomes = <ImportOutcome>[];
     FetchProblem? ended;
+    String? comicId;
     state = (done: 0, total: jobs.length);
+    // iOS stops the app soon after the screen goes off, and the import with it.
+    KeepAwake.hold(KeepAwake.import);
     try {
       final docsDir = await ref.read(docsDirProvider.future);
       for (final job in jobs) {
@@ -368,7 +398,9 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
         String? problem;
         String? path;
         try {
-          if (isImported(docsDir, sourceId, job.name)) {
+          if (findImported(docsDir, sourceId, job.name,
+                  size: job.size, byName: job.byName) !=
+              null) {
             throw LocalImportException(
                 LocalImportError.alreadyImported, job.name);
           }
@@ -382,6 +414,7 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
               onPage: (done, total) => ref
                   .read(pdfImportProvider.notifier)
                   .show((page: done, pages: total)));
+          comicId = comic.comicId;
           await ref.read(downloadManagerProvider)?.adopt(comic.comicId, sourceId);
         } on ComicFetchException catch (e) {
           if (e.problem != FetchProblem.read) {
@@ -414,8 +447,9 @@ class LocalImportNotifier extends Notifier<({int done, int total})?> {
         // The next sync (launch, resume, the 60 s timer) lists them.
       }
     } finally {
+      KeepAwake.release(KeepAwake.import);
       state = null;
     }
-    return (outcomes: outcomes, ended: ended);
+    return (outcomes: outcomes, ended: ended, comicId: comicId);
   }
 }

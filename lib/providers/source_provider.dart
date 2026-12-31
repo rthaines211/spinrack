@@ -193,6 +193,7 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
             password: server.password,
             apiKey: server.apiKey,
             catalogPath: server.catalogPath,
+            allBooks: server.allBooks,
             isDefault: true,
           )
         else

@@ -273,6 +273,7 @@ class ServerActions {
         password: s.password,
         apiKey: s.apiKey,
         catalogPath: s.catalogPath,
+        allBooks: s.allBooks,
         isDefault: isDefault,
       );
 }
