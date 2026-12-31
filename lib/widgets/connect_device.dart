@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:http/http.dart' as http;
 
 import '../config/server_url.dart';
 import '../config/shop_colors.dart';
@@ -12,7 +13,9 @@ import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
+import '../services/connection_check.dart';
 import '../services/mac_server.dart';
+import 'get_spinrack.dart';
 import 'mac_actions.dart';
 import 'server_problem.dart';
 import 'shop_dialog.dart';
@@ -28,18 +31,9 @@ const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, pick LCS and tap '
 const oldSpinRackWarning = 'SpinRack 1.2 and older removes its downloaded '
     "comics when you change its server's address.";
 
-/// The provider token in App Store Connect's campaign links: the number after
-/// `pt=`, the same in every link of this developer. Not a secret. Apple counts
-/// a campaign only with it.
-const appStoreProviderToken = '129074378';
-
-/// Names LCS in App Store Connect's campaigns (Analytics → Acquisition).
-const lcsCampaign = 'lcs-mac';
-
-/// SpinRack's App Store page, in the reader's own country's store, marked as
-/// coming from LCS so its installs can be counted. The one place that does.
-const spinRackStoreUrl = 'https://apps.apple.com/app/id6831270255?'
-    'pt=$appStoreProviderToken&ct=$lcsCampaign&mt=8';
+/// Makes the client for one check of the connection. Tests override it.
+final connectionHttpProvider =
+    Provider<http.Client Function()>((_) => http.Client.new);
 
 const _passwordInCodePref = 'mac_code_has_password';
 
@@ -160,7 +154,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
       final known = {for (final d in before) d.id};
       if (now.any((d) => !known.contains(d.id))) _hideCode();
     });
-    if (_getApp) return _GetSpinRack(onBack: () => _setGetApp(false));
+    if (_getApp) return GetSpinRack(onBack: () => _setGetApp(false));
     final c = ShopColors.watch(ref, context);
     final devices = ref.watch(connectedDevicesProvider) ?? const [];
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -244,7 +238,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
       };
       return _Waiting(line: line, label: label, onPressed: onPressed);
     }
-    final address = s.urls.where((u) => !u.contains('//127.0.0.1')).firstOrNull;
+    final address = s.address?.url;
     if (address == null) {
       return const _Waiting(
           line: "This Mac isn't on a network right now. Connect it to Wi-Fi, "
@@ -306,7 +300,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
         ],
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Column(children: [
-            _CodeBox(qr: hidden ? null : _qr, onShow: _showCode),
+            CodeBox(qr: hidden ? null : _qr, onShow: _showCode),
             if (withPassword && !hidden) ...[
               const SizedBox(height: 6),
               ShopButton('Hide Code', onPressed: _hideCode),
@@ -317,6 +311,10 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               field('Address', address, [copy(address)]),
+              if (s.networks.length > 1) ...[
+                const SizedBox(height: 8),
+                _Networks(networks: s.networks, used: s.address!),
+              ],
               const SizedBox(height: 10),
               field('Password', _showPassword ? s.password : '••••••', [
                 ShopButton(_showPassword ? 'Hide' : 'Show',
@@ -327,15 +325,139 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
             ]),
           ),
         ]),
-        const SizedBox(height: 12),
-        Align(
-          alignment: Alignment.centerLeft,
-          child: ShopLink("Can't connect?",
-              onTap: () => showShopPanel<void>(context,
-                  width: 440, child: const _CantConnect())),
-        ),
+        const SizedBox(height: 14),
+        // A new address or password: the last answer was about the old one.
+        _CheckConnection(
+            key: ValueKey((address, s.password)),
+            address: address,
+            password: s.password),
       ],
     );
+  }
+}
+
+/// Which of the Mac's networks the code is for, when it is on several.
+class _Networks extends ConsumerWidget {
+  final List<MacNetwork> networks;
+  final MacNetwork used;
+  const _Networks({required this.networks, required this.used});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final mac = ref.read(macServerClientProvider);
+    // Two with one name (two docks, say) are told apart by their address.
+    String label(MacNetwork n) =>
+        networks.where((o) => o.name == n.name).length > 1
+            ? '${n.name} ${Uri.parse(n.url).host}'
+            : n.name;
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text(
+          used.vpn
+              ? 'Only for a device on the same VPN.'
+              : 'Pick the network your device is on:',
+          style: TextStyle(fontSize: 12, color: c.t2)),
+      const SizedBox(height: 4),
+      Wrap(spacing: 6, runSpacing: 6, children: [
+        for (final n in networks)
+          Semantics(
+            selected: n.id == used.id,
+            inMutuallyExclusiveGroup: true,
+            child: ShopButton(label(n),
+                primary: n.id == used.id, onPressed: () => mac.useNetwork(n.id)),
+          ),
+      ]),
+    ]);
+  }
+}
+
+/// Tries this Mac's own address and password and names the first thing that is
+/// wrong; "Can't connect?" beside it has what only the device can tell.
+class _CheckConnection extends ConsumerStatefulWidget {
+  final String address, password;
+  const _CheckConnection(
+      {super.key, required this.address, required this.password});
+
+  @override
+  ConsumerState<_CheckConnection> createState() => _CheckConnectionState();
+}
+
+class _CheckConnectionState extends ConsumerState<_CheckConnection> {
+  bool _busy = false, _done = false;
+  ConnectionFault? _fault;
+
+  Future<void> _check() async {
+    setState(() {
+      _busy = true;
+      _done = false;
+    });
+    final client = ref.read(connectionHttpProvider)();
+    final fault = await checkConnection(client,
+        address: widget.address,
+        username: macServerUsername,
+        password: widget.password,
+        firewall: ref.read(macServerClientProvider).firewall);
+    client.close();
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _done = true;
+      _fault = fault;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = ShopColors.watch(ref, context);
+    final fault = _fault;
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Wrap(
+        spacing: 14,
+        runSpacing: 6,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          ShopButton(_busy ? 'Checking…' : 'Check Connection',
+              onPressed: _busy ? null : _check),
+          ShopLink("Can't connect?",
+              onTap: () => showShopPanel<void>(context,
+                  width: 440, child: const _CantConnect())),
+        ],
+      ),
+      if (_done)
+        Padding(
+          padding: const EdgeInsets.only(top: 10),
+          child: Semantics(
+            liveRegion: true,
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Icon(
+                  fault == null
+                      ? Icons.check_circle_rounded
+                      : Icons.warning_amber_rounded,
+                  size: 18,
+                  color: c.accent),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(fault?.title ?? 'This Mac is ready',
+                          style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: c.tx)),
+                      const SizedBox(height: 1),
+                      Text(
+                          fault?.line ??
+                              "Its address and password work. If your device "
+                                  "still can't get in, see Can't connect?",
+                          style: TextStyle(
+                              fontSize: 13, height: 1.4, color: c.t2)),
+                    ]),
+              ),
+            ]),
+          ),
+        ),
+    ]);
   }
 }
 
@@ -445,50 +567,6 @@ class _Connected extends ConsumerWidget {
   }
 }
 
-/// The App Store's code for SpinRack. Not a secret, so it is just there.
-class _GetSpinRack extends ConsumerStatefulWidget {
-  final VoidCallback onBack;
-  const _GetSpinRack({required this.onBack});
-
-  @override
-  ConsumerState<_GetSpinRack> createState() => _GetSpinRackState();
-}
-
-class _GetSpinRackState extends ConsumerState<_GetSpinRack> {
-  late final _qr = ref.read(macServerClientProvider).qrCode(spinRackStoreUrl);
-
-  @override
-  Widget build(BuildContext context) {
-    final c = ShopColors.watch(ref, context);
-    return Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _CodeBox(
-          qr: _qr,
-          onShow: () {},
-          label: 'QR code for SpinRack in the App Store'),
-      const SizedBox(width: 18),
-      Expanded(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('Get SpinRack on your iPad or iPhone',
-              style: TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w600, color: c.tx)),
-          const SizedBox(height: 4),
-          Text(
-              'Point its camera at this code to open the App Store. Then come '
-              'back here to connect.',
-              style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
-          const SizedBox(height: 10),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            ShopButton('Back to My Code', onPressed: widget.onBack, primary: true),
-            ShopButton('Copy Link',
-                onPressed: () => Clipboard.setData(
-                    const ClipboardData(text: spinRackStoreUrl))),
-          ]),
-        ]),
-      ),
-    ]);
-  }
-}
-
 /// Where the code will be, and the button that gets there.
 class _Waiting extends ConsumerWidget {
   final String line;
@@ -564,56 +642,6 @@ class _CodeChoice extends ConsumerWidget {
             ),
           ]),
         ),
-      ),
-    );
-  }
-}
-
-/// The QR code, or, while [qr] is null, its place with Show Code in it.
-class _CodeBox extends ConsumerWidget {
-  static const _size = 156.0;
-  final Future<Uint8List>? qr;
-  final VoidCallback onShow;
-  final String label;
-  const _CodeBox(
-      {required this.qr,
-      required this.onShow,
-      this.label = 'QR code to connect a device'});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final c = ShopColors.watch(ref, context);
-    final qr = this.qr;
-    if (qr == null) {
-      return Container(
-        width: _size,
-        height: _size,
-        decoration: BoxDecoration(
-          color: c.well,
-          border: Border.all(color: c.hair),
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-          Icon(Icons.qr_code_2_rounded, size: 48, color: c.t2),
-          const SizedBox(height: 10),
-          ShopButton('Show Code', onPressed: onShow, primary: true),
-        ]),
-      );
-    }
-    return Container(
-      width: _size,
-      height: _size,
-      padding: const EdgeInsets.all(7),
-      decoration: BoxDecoration(
-          color: Colors.white, borderRadius: BorderRadius.circular(6)),
-      child: FutureBuilder<Uint8List>(
-        future: qr,
-        builder: (_, snap) => snap.hasData
-            ? Image.memory(snap.data!,
-                filterQuality: FilterQuality.none,
-                gaplessPlayback: true,
-                semanticLabel: label)
-            : const SizedBox.shrink(),
       ),
     );
   }

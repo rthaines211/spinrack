@@ -274,6 +274,14 @@ class SeriesIssue {
   /// Where the user put this annual in the reading order: the id of the issue
   /// it follows, or [atEnd]. Null goes by when it came out.
   final String? readAfter;
+
+  /// How many pages its file has, opened or not; null when the server doesn't
+  /// say. [totalPages] is what the last device to read or mark it said.
+  final int? filePages;
+
+  /// The folder its file is in, when that isn't in its series' folder.
+  final String? libraryFolder;
+
   static const atEnd = 'end';
 
   const SeriesIssue({
@@ -300,6 +308,8 @@ class SeriesIssue {
     this.movable = false,
     this.annualSeriesId,
     this.readAfter,
+    this.filePages,
+    this.libraryFolder,
   });
 
   SeriesIssue copyWith({String? coverUrl, bool? annual, String? annualName}) =>
@@ -327,6 +337,8 @@ class SeriesIssue {
         movable: movable,
         annualSeriesId: annualSeriesId,
         readAfter: readAfter,
+        filePages: filePages,
+        libraryFolder: libraryFolder,
       );
 
   factory SeriesIssue.fromJson(Map<String, dynamic> json) {
@@ -358,6 +370,8 @@ class SeriesIssue {
       movable: json['annual'] as bool? ?? false,
       annualSeriesId: json['annual_series_id'] as String?,
       readAfter: json['read_after'] as String?,
+      filePages: json['file_pages'] as int?,
+      libraryFolder: json['library_folder'] as String?,
     );
   }
 
