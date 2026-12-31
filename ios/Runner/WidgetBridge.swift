@@ -39,10 +39,12 @@ final class WidgetBridge {
     }
   }
 
-  /// From the scene delegate. Only the widgets use this scheme, and it isn't
-  /// registered, so nothing outside the app can send one.
+  /// From the scene delegate. `spinrack:` is the widgets', and `lcs:` comes from
+  /// "Open" at the top of LCS's welcome page (Safari's own bar). Neither is
+  /// registered, so other apps and links can't send one, but any web page can
+  /// have such a bar: `openConnectLink` in Dart does nothing before a tap.
   func open(_ contexts: Set<UIOpenURLContext>) {
-    for url in contexts.map(\.url) where url.scheme == "spinrack" {
+    for url in contexts.map(\.url) where url.scheme == "spinrack" || url.scheme == "lcs" {
       if dartListening {
         channel?.invokeMethod("open", arguments: url.absoluteString)
       } else {

@@ -22,12 +22,14 @@ import 'pro_sheet.dart';
 bool hasServer(List<ServerSource> sources) =>
     sources.any((s) => s.type != SourceType.local && s.baseUrl.isNotEmpty);
 
+const moreServersArePro = 'Keep all your servers in one app with Pro.';
+
 /// Whether another server may be added: the first is free. "On this iPad" is
 /// not a server, so someone who started with an import still gets theirs.
 bool mayAddServer(BuildContext context, WidgetRef ref) =>
     !hasServer(ref.read(sourceListProvider)) ||
     requirePro(context, ref, 
-        reason: 'Keep all your servers in one app with Pro.',
+        reason: moreServersArePro,
         feature: ProFeature.servers);
 
 /// "Open Dropbox", or a choice when this build can open more than one cloud.
