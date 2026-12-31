@@ -98,6 +98,9 @@ class _Api extends ApiClient {
   final calls = <String>[];
   DateTime? lastScan;
   List<String> locked = const [];
+  List<UnreadableComic>? unreadable;
+  int unreadableCount = 0;
+  int tucked = 0;
   bool fail = false;
 
   /// Holds a started scan open.
@@ -115,7 +118,12 @@ class _Api extends ApiClient {
   Future<ScanStatus> getScanStatus() async {
     if (fail) throw ApiException(500, 'no');
     return ScanStatus(
-        lastScanAt: lastScan, isScanning: busy, lockedEpubs: locked);
+        lastScanAt: lastScan,
+        isScanning: busy,
+        lockedEpubs: locked,
+        unreadable: unreadable,
+        unreadableCount: unreadableCount,
+        tuckedAnnuals: tucked);
   }
 
   @override
@@ -615,6 +623,77 @@ void main() {
         findsOneWidget);
     expect(lockedEpubsLine(['A.epub']),
         "A.epub isn't listed: the store it came from copy-locked it.");
+  });
+
+  group("comics that can't be read", () {
+    const bad = UnreadableComic(
+        path: '/Users/me/Comics/Saga/Saga 001.cbz',
+        text: 'This comic is damaged.');
+
+    testWidgets('are listed with the reason and their file', (t) async {
+      final (mac, _) = await _pump(t, _status(),
+          api: _Api()
+            ..locked = ['A.epub']
+            ..unreadable = [bad]
+            ..unreadableCount = 3);
+      expect(find.textContaining('copy-locked'), findsNothing);
+      await t.tap(find.text("3 comics can't be opened"));
+      await t.pumpAndSettle();
+      expect(find.text('Saga 001.cbz'), findsOneWidget);
+      expect(find.text('This comic is damaged.'), findsOneWidget);
+      expect(find.text('And 2 more.'), findsOneWidget);
+      await t.tap(find.text('Show in Finder'));
+      expect(mac.calls, contains('reveal ${bad.path}'));
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(find.text('Saga 001.cbz'), findsNothing);
+    });
+
+    testWidgets('200 of them scroll in the smallest window', (t) async {
+      await _pump(t, _status(),
+          size: const Size(960, 640),
+          api: _Api()
+            ..unreadable = List.filled(200, bad)
+            ..unreadableCount = 200);
+      final link = find.text("200 comics can't be opened");
+      await t.ensureVisible(link);
+      await t.tap(link);
+      await t.pumpAndSettle();
+      expect(find.text('Close').hitTestable(), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('none shows nothing', (t) async {
+      await _pump(t, _status(), api: _Api()..unreadable = []);
+      expect(find.textContaining("can't be opened"), findsNothing);
+    });
+
+    test('come from the status, which an older LCS sends without them', () {
+      final s = ScanStatus.fromJson({
+        'unreadable_comics': [
+          {'id': 'x', 'series_id': 's', 'path': bad.path, 'code': 'damaged', 'text': bad.text}
+        ],
+        'unreadable_comic_count': 1,
+      });
+      expect(s.unreadable!.single.name, 'Saga 001.cbz');
+      expect(s.unreadable!.single.text, bad.text);
+      expect(s.unreadableCount, 1);
+      expect(ScanStatus.fromJson({}).unreadable, isNull);
+    });
+  });
+
+  testWidgets('annual folders inside other series are counted', (t) async {
+    await _pump(t, _status(), api: _Api()..tucked = 3);
+    expect(
+        find.text('3 folders of annuals are shown inside other series, so '
+            "they aren't counted as series."),
+        findsOneWidget);
+    expect(tuckedAnnualsLine(1), startsWith('1 folder of annuals is shown'));
+    expect(ScanStatus.fromJson({'tucked_annuals': 3}).tuckedAnnuals, 3);
+    expect(ScanStatus.fromJson({}).tuckedAnnuals, 0);
+
+    await _pump(t, _status());
+    expect(find.textContaining('of annuals'), findsNothing);
   });
 
   group('the sign', () {
