@@ -535,7 +535,7 @@ void main() {
       final link = Uri.parse(spinRackStoreUrl);
       expect(link.path, '/app/id6831270255');
       expect(link.queryParameters, {
-        if (appStoreProviderToken != '') 'pt': appStoreProviderToken,
+        'pt': '129074378',
         'ct': 'lcs-mac',
         'mt': '8',
       });
