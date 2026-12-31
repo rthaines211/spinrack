@@ -9,7 +9,6 @@ import '../models/scan_status.dart';
 import '../models/series.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
-import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
 import '../services/mac_server.dart';
