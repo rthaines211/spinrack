@@ -139,6 +139,17 @@ String issuePath(String folderPath, SeriesIssue issue) {
   return '$folderPath/${issue.name}';
 }
 
+/// The comics of [detail] that are read before [issue] and aren't yet: its
+/// annuals too, where they fall in the reading order.
+List<SeriesIssue> unreadBefore(SeriesDetail detail, SeriesIssue issue) {
+  final run = detail.inReadingOrder;
+  final at = run.indexWhere((i) => i.id == issue.id);
+  return [
+    for (final i in run.take(at < 0 ? 0 : at))
+      if (i.status != 'completed') i,
+  ];
+}
+
 /// The right-click menu for [issues] of a series, clicked on [clicked].
 Future<void> showIssuesMenu(
     BuildContext context, WidgetRef ref, Offset at, List<SeriesIssue> issues,
@@ -156,10 +167,16 @@ Future<void> showIssuesMenu(
       ref.read(libraryFeaturesProvider) &&
       ref.read(connectivityProvider);
   final own = detail == null ? null : annualSeriesOf(detail, clicked);
+  // For who comes to LCS halfway through a long series.
+  final before = detail == null || issues.length > 1
+      ? const <SeriesIssue>[]
+      : unreadBefore(detail, clicked);
   final choice = await showShopMenu<String>(context, at, [
     if (onOpen != null) const ShopMenuItem('open', 'Open'),
     const ShopMenuItem('read', 'Mark as Read'),
     const ShopMenuItem('unread', 'Mark as Unread'),
+    if (before.isNotEmpty)
+      const ShopMenuItem('before', 'Mark All Before This as Read'),
     // Queues hold series, not issues.
     const ShopMenuItem('queue', 'Queues of This Series', submenu: true),
     if (local && folderPath.isNotEmpty)
@@ -177,6 +194,8 @@ Future<void> showIssuesMenu(
       onOpen!();
     case 'read' || 'unread':
       await mark(context, issues, read: choice == 'read');
+    case 'before':
+      await mark(context, before, read: true);
     case 'queue':
       await showQueuesMenu(context, at, seriesId, detail?.name ?? 'the series');
     case 'finder':

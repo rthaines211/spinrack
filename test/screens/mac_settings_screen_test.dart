@@ -486,6 +486,29 @@ void main() {
     await t.pumpAndSettle();
   });
 
+  testWidgets('port: one that another app has is refused in the form',
+      (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.server);
+    mac.fail = PlatformException(
+        code: 'port',
+        message: 'Another app on this Mac uses port 9000. Port 9001 is free.');
+    await t.tap(inRow('Port', find.text('Change…')));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), '9000');
+    await t.tap(find.text('Change Port'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('Port 9001 is free.'), findsOneWidget);
+    expect(find.byType(ConnectDevice), findsNothing);
+    mac.fail = null;
+    await t.enterText(find.byType(TextField), '9001');
+    await t.tap(find.text('Change Port'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['setPort 9000', 'setPort 9001']);
+    expect(find.byType(ConnectDevice), findsOneWidget);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+  });
+
   testWidgets('the same port, or Cancel, restarts nothing', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.server);
     await t.tap(inRow('Port', find.text('Change…')));

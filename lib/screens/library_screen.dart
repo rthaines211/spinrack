@@ -10,7 +10,7 @@ import '../config/app_theme.dart';
 import '../config/flavor.dart';
 import '../config/layout_breakpoint.dart';
 import '../config/platform.dart';
-import 'mac_first_run_screen.dart' show noComicsLine;
+import '../widgets/no_comics_found.dart';
 import '../widgets/local_import_button.dart';
 import 'cloud_screens.dart';
 import '../widgets/look_controls.dart';
@@ -678,13 +678,14 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   },
                   child: _buildScrollView(tablet, columns, libraryAsync, serverUrl, filter, viewMode, activeCollection, collectionsAsync, isCustom, isOnline),
                 ),
-            // Scan progress banner
-            const Positioned(
-              left: 0,
-              right: 0,
-              bottom: 8,
-              child: ScanBanner(),
-            ),
+            // Scan progress banner; the Mac's is on every page (AppShell).
+            if (!isMac)
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 8,
+                child: ScanBanner(),
+              ),
             // A-Z index rail. Only meaningful when the grid is actually
             // sectioned (same condition as `_buildSectionedGrid`, read
             // through `_isSectioned` so the two can't disagree) — on any
@@ -1036,8 +1037,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
             final collections = collectionsAsync.value ?? [];
             final col = collections.where((c) => c.id == activeCollection).firstOrNull;
             if (col != null) {
-              final idSet = col.seriesIds.toSet();
-              filteredList = seriesList.where((s) => idSet.contains(s.id)).toList();
+              filteredList = inCollection(seriesList, col.seriesIds,
+                  own: LayoutBreakpoint.isDesktop(context) &&
+                      ref.watch(inOwnOrderProvider));
             }
           }
 
@@ -1124,13 +1126,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
               if (isMac) {
                 return SliverFillRemaining(
                   hasScrollBody: false,
-                  child: SeriesEmpty(
-                      addFolder:
-                          unfiltered && ref.read(isCustomSourceProvider),
-                      line: ref.read(isCustomSourceProvider)
-                          ? 'No comics found in your library folder yet.\n'
-                              '$noComicsLine'
-                          : 'No series found.\nAdd comics and refresh.'),
+                  child: unfiltered && ref.read(isCustomSourceProvider)
+                      ? const NoComicsFound()
+                      : const SeriesEmpty(
+                          line: 'No series found.\nAdd comics and refresh.'),
                 );
               }
               return SliverFillRemaining(

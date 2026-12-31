@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
@@ -17,6 +19,7 @@ import '../providers/navigation_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/api_error.dart';
+import '../services/library_search.dart' show foldText;
 import 'accept_likely.dart';
 import 'data_file_problem.dart';
 import 'issues_table.dart';
@@ -26,7 +29,8 @@ import 'shop_parts.dart';
 
 /// The Mac's Inbox: the series LCS isn't sure about in a list on the left, and
 /// what the chosen one could be on the right. Deciding takes it off the list
-/// and opens the next.
+/// and opens the next. The keyboard can do it all: the arrows go through the
+/// list, a number picks that choice, 0 is No Match and S is Keep Separate.
 class MacInbox extends ConsumerStatefulWidget {
   const MacInbox({super.key});
 
@@ -43,6 +47,150 @@ class _MacInboxState extends ConsumerState<MacInbox> {
   /// Showing what LCS matched by itself instead.
   bool _matched = false;
 
+  /// Has the keyboard while nobody types.
+  final _keys = FocusNode(debugLabel: 'Inbox', skipTraversal: true);
+  final _find = TextEditingController();
+  final _findFocus = FocusNode();
+  final _scroll = ScrollController();
+
+  /// Decided, and gone from the list before the server's new one is here: a
+  /// second key must not decide the same series.
+  final _decided = <String>{};
+
+  @override
+  void dispose() {
+    _keys.dispose();
+    _find.dispose();
+    _findFocus.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  /// What waits, the quick ones first: where one choice is clearly ahead, then
+  /// where a person has to choose, then where nothing was found.
+  List<ReviewItem> _waiting(ReviewQueueState st) {
+    final by = <int, List<ReviewItem>>{};
+    for (final i in st.items) {
+      if (_decided.contains(i.seriesId)) continue;
+      final rank = i.likely || (i.choices.firstOrNull?.likely ?? false)
+          ? 0
+          : i.choices.isNotEmpty || i.isCollection
+              ? 1
+              : 2;
+      (by[rank] ??= []).add(i);
+    }
+    return [...?by[0], ...?by[1], ...?by[2]];
+  }
+
+  /// The ones the search leaves.
+  List<ReviewItem> _listed(List<ReviewItem> waiting) {
+    final q = foldText(_find.text);
+    return q.isEmpty
+        ? waiting
+        : [
+            for (final i in waiting)
+              if (foldText(i.name).contains(q) ||
+                  foldText(i.name, joined: true).contains(q))
+                i,
+          ];
+  }
+
+  void _clearFind() => setState(_find.clear);
+
+  void _choose(ReviewItem item) {
+    setState(() => _id = item.seriesId);
+    _keys.requestFocus();
+    _showChosen();
+  }
+
+  void _showChosen() => WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _id == null) return;
+        final row = _IdKey(_id!).currentContext;
+        if (row == null || !row.mounted) return;
+        for (final edge in const [
+          ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+        ]) {
+          Scrollable.ensureVisible(row, alignmentPolicy: edge);
+        }
+      });
+
+  void _onDecided(String id) {
+    if (!mounted) return;
+    setState(() => _decided.add(id));
+    _keys.requestFocus();
+    _showChosen();
+    final st = ref.read(reviewQueueProvider).value;
+    final next =
+        st == null ? null : _listed(_waiting(st)).elementAtOrNull(_at);
+    if (next != null) _say(next);
+  }
+
+  /// VoiceOver doesn't follow a list that moves by itself.
+  void _say(ReviewItem i) => SemanticsService.sendAnnouncement(
+      View.of(context), '${i.name}, ${_rowLine(i)}', TextDirection.ltr);
+
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    final st = ref.read(reviewQueueProvider).value;
+    final board = HardwareKeyboard.instance;
+    if (e is KeyUpEvent ||
+        st == null ||
+        st.problem == 'key' ||
+        _matched ||
+        ref.read(navigationProvider) != NavDestination.review ||
+        board.isMetaPressed ||
+        board.isControlPressed ||
+        board.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
+    final key = e.logicalKey;
+    final typing = FocusManager.instance.primaryFocus?.context
+            ?.findAncestorStateOfType<EditableTextState>() !=
+        null;
+    if (typing) {
+      final leaves = key == LogicalKeyboardKey.escape ||
+          key == LogicalKeyboardKey.arrowDown && _findFocus.hasFocus;
+      if (!leaves) return KeyEventResult.ignored;
+      if (key == LogicalKeyboardKey.escape && _findFocus.hasFocus) _clearFind();
+      _keys.requestFocus();
+      _showChosen();
+      return KeyEventResult.handled;
+    }
+    final items = _listed(_waiting(st));
+    final step = key == LogicalKeyboardKey.arrowDown
+        ? 1
+        : key == LogicalKeyboardKey.arrowUp
+            ? -1
+            : 0;
+    if (step != 0) {
+      final to = items.indexWhere((i) => i.seriesId == _id) + step;
+      if (to >= 0 && to < items.length) {
+        _choose(items[to]);
+        _say(items[to]);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape && _find.text.isNotEmpty) {
+      _clearFind();
+      _showChosen();
+      return KeyEventResult.handled;
+    }
+    final picker = _id == null ? null : _IdKey<MatchPickerState>(_id!).currentState;
+    if (picker == null || e is! KeyDownEvent) return KeyEventResult.ignored;
+    if (key == LogicalKeyboardKey.keyS && picker.widget.isCollection) {
+      picker.keepSeparate();
+      return KeyEventResult.handled;
+    }
+    final number = int.tryParse(e.character ?? '');
+    if (number == null) return KeyEventResult.ignored;
+    if (number == 0) {
+      picker.noMatch();
+    } else {
+      picker.pick(number);
+    }
+    return KeyEventResult.handled;
+  }
+
   void _reload() =>
       ref.read(reviewQueueProvider.notifier).reload().catchError((_) {});
 
@@ -58,6 +206,18 @@ class _MacInboxState extends ConsumerState<MacInbox> {
         ref.invalidate(matchedByItselfProvider);
         if (_matched) setState(() => _matched = false);
       }
+      if (next == NavDestination.review && prev != next) {
+        if (_find.text.isNotEmpty) _clearFind();
+        // Once the page shows.
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _keys.requestFocus();
+        });
+      }
+    });
+    ref.listen(reviewQueueProvider, (_, next) {
+      if (_decided.isNotEmpty && next.hasValue && !next.isLoading && !next.hasError) {
+        setState(_decided.clear);
+      }
     });
     final queue = ref.watch(reviewQueueProvider);
     final st = queue.value;
@@ -68,7 +228,11 @@ class _MacInboxState extends ConsumerState<MacInbox> {
       }
     });
     final likely = [...?st?.items.where((i) => i.likely && i.hasGuess)];
-    return ColoredBox(
+    return Focus(
+      focusNode: _keys,
+      includeSemantics: false,
+      onKeyEvent: _onKey,
+      child: ColoredBox(
       color: c.bg,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
@@ -140,11 +304,12 @@ class _MacInboxState extends ConsumerState<MacInbox> {
           ],
         ),
       ),
+      ),
     );
   }
 
   String _summary(ReviewQueueState st) {
-    final n = st.items.length;
+    final n = _waiting(st).length;
     final waiting = st.waiting == 0
         ? ''
         : ' ${_lookingUp(st.waiting)}';
@@ -180,8 +345,58 @@ class _MacInboxState extends ConsumerState<MacInbox> {
   }
 
   Widget _list(ReviewQueueState st, ShopColors c) {
-    final items = st.items;
-    if (items.isEmpty) return const SizedBox.shrink();
+    final waiting = _waiting(st);
+    if (waiting.isEmpty) return const SizedBox.shrink();
+    final items = _listed(waiting);
+    final quiet = TextStyle(fontSize: 12.5, height: 1.35, color: c.t2);
+    Widget side(Widget list) => SizedBox(
+          width: 236,
+          child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (waiting.length > 20 || _find.text.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 12, bottom: 8),
+                    child: SizedBox(
+                      height: 30,
+                      child: ShopField(
+                        controller: _find,
+                        focusNode: _findFocus,
+                        hint: 'Search the Inbox',
+                        semanticLabel: 'Search the Inbox',
+                        icon: Icons.search_rounded,
+                        onChanged: (_) => setState(() => _at = 0),
+                        onSubmitted: (_) => _keys.requestFocus(),
+                      ),
+                    ),
+                  ),
+                Expanded(child: list),
+                const SizedBox(height: 8),
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Text('Keys: ↑ ↓ to move, 1 to 9 to pick, 0 for No Match',
+                      semanticsLabel: 'Keys: up and down arrows to move, 1 to '
+                          '9 to pick, 0 for No Match',
+                      style: quiet),
+                ),
+              ]),
+        );
+    if (items.isEmpty) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: side(Padding(
+          padding: const EdgeInsets.only(right: 12),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('Nothing in the Inbox has that in its name.', style: quiet),
+            const SizedBox(height: 8),
+            ShopLink('Clear the search', onTap: () {
+              _clearFind();
+              _keys.requestFocus();
+            }),
+          ]),
+        )),
+      );
+    }
     var at = items.indexWhere((i) => i.seriesId == _id);
     if (at < 0) at = _at.clamp(0, items.length - 1);
     final item = items[at];
@@ -192,19 +407,17 @@ class _MacInboxState extends ConsumerState<MacInbox> {
         .where((s) => s.id == item.seriesId)
         .firstOrNull;
     return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-      SizedBox(
-        width: 236,
-        child: ListView.builder(
-          padding: const EdgeInsets.only(right: 12),
-          itemCount: items.length,
-          itemBuilder: (_, i) => _InboxRow(
-            key: ValueKey(items[i].seriesId),
-            item: items[i],
-            selected: i == at,
-            onTap: () => setState(() => _id = items[i].seriesId),
-          ),
+      side(ListView.builder(
+        controller: _scroll,
+        padding: const EdgeInsets.only(right: 12),
+        itemCount: items.length,
+        itemBuilder: (_, i) => _InboxRow(
+          key: _IdKey(items[i].seriesId),
+          item: items[i],
+          selected: i == at,
+          onTap: () => _choose(items[i]),
         ),
-      ),
+      )),
       const SizedBox(width: 12),
       Expanded(
         child: _OnCard(
@@ -254,7 +467,9 @@ class _MacInboxState extends ConsumerState<MacInbox> {
               const SizedBox(height: 14),
               Expanded(
                 child: MatchPicker(
-                  key: ValueKey(item.seriesId),
+                  key: _IdKey<MatchPickerState>(item.seriesId),
+                  keys: _keys,
+                  onChanged: () => _onDecided(item.seriesId),
                   seriesId: item.seriesId,
                   name: item.name,
                   issueCount: series?.issueCount,
@@ -269,6 +484,32 @@ class _MacInboxState extends ConsumerState<MacInbox> {
     ]);
   }
 }
+
+/// Finds what a series has on screen, by its id.
+class _IdKey<T extends State> extends GlobalKey<T> {
+  final String id;
+  const _IdKey(this.id) : super.constructor();
+
+  @override
+  bool operator ==(Object other) =>
+      other.runtimeType == runtimeType && (other as _IdKey).id == id;
+
+  @override
+  int get hashCode => Object.hash(runtimeType, id);
+}
+
+/// What the list says of a series under its name.
+String _rowLine(ReviewItem item) => item.parentName.isNotEmpty
+    ? 'Inside ${item.parentName}'
+    : item.isCollection
+        ? 'Separate books?'
+        : item.candidates.length > 1
+            ? '${item.candidates.length} possible'
+            : item.hasGuess
+                ? 'A guess to check'
+                : item.reason.isNotEmpty
+                    ? "Couldn't be looked up"
+                    : 'Nothing found';
 
 /// The first of a series' files by name, to tell what it is. A click shows the
 /// file in Finder.
@@ -456,18 +697,6 @@ class _InboxRow extends ConsumerWidget {
     final c = ShopColors.watch(ref, context);
     final source = ref.watch(activeSourceProvider);
     final covers = ref.watch(coversDirProvider);
-    final n = item.candidates.length;
-    final line = item.parentName.isNotEmpty
-        ? 'Inside ${item.parentName}'
-        : item.isCollection
-        ? 'Separate books?'
-        : n > 1
-            ? '$n possible'
-            : item.hasGuess
-                ? 'A guess to check'
-                : item.reason.isNotEmpty
-                    ? "Couldn't be looked up"
-                    : 'Nothing found';
     return Semantics(
       selected: selected,
       child: Padding(
@@ -508,7 +737,7 @@ class _InboxRow extends ConsumerWidget {
                                 fontWeight: FontWeight.w600,
                                 color: c.tx)),
                         const SizedBox(height: 2),
-                        Text(line,
+                        Text(_rowLine(item),
                             style: TextStyle(fontSize: 12, color: c.t2)),
                       ]),
                 ),

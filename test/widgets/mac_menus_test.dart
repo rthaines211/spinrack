@@ -82,7 +82,7 @@ void main() {
     isMac = true;
     addTearDown(() => isMac = false);
     expect(macMenus(_actions()).map((m) => m.label),
-        ['LCS', 'File', 'Edit', 'View', 'Go', 'Window', 'Help']);
+        ['LCS', 'File', 'Edit', 'View', 'Go', 'Series', 'Window', 'Help']);
   });
 
   test('every item of the Help menu opens something', () {
@@ -122,7 +122,8 @@ void main() {
     ];
     for (final item in [
       'Back', 'Forward', 'Server', 'Series', 'Toggle Sidebar', 'Add Folder…',
-      'Settings…', 'Close Window', 'Single Page', 'Two Pages', 'Continuous',
+      'Settings…', 'Close Window', 'Quick Open…', 'Scan for New Comics', 'Find',
+      'Single Page', 'Two Pages', 'Continuous',
       'Go to Page…', 'Zoom In', 'Zoom Out', 'Actual Size',
     ]) {
       expect(said, contains(keys(item)), reason: item);
@@ -171,7 +172,7 @@ void main() {
     expect(
         _all([go]).skip(1).where((i) => i is! PlatformMenuItemGroup).map((i) => i.label),
         [
-          'Back', 'Forward', 'Server', 'Inbox', 'Series', //
+          'Back', 'Forward', 'Quick Open…', 'Server', 'Inbox', 'Series', //
           'In Progress', 'Unread', 'Read'
         ]);
     _item('Read').onSelected!();

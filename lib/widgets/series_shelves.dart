@@ -20,6 +20,7 @@ import '../providers/series_selection.dart';
 import '../providers/smart_filter_provider.dart';
 import '../models/smart_filter.dart';
 import '../providers/source_provider.dart';
+import 'mac_actions.dart';
 import 'mac_filter_panel.dart';
 import 'mac_smart_list_editor.dart';
 import 'series_drag.dart';
@@ -45,6 +46,8 @@ class SeriesToolbar extends ConsumerWidget {
     final filters = ref.read(libraryFilterProvider.notifier);
     final active = filter.chipCount;
     final picked = ref.watch(pickedSeriesProvider);
+    final collection = ref.watch(activeCollectionProvider);
+    final own = ref.watch(inOwnOrderProvider);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 14),
       child: Row(children: [
@@ -92,19 +95,30 @@ class SeriesToolbar extends ConsumerWidget {
         const SizedBox(width: 10),
         ShopPopup<String>(
           semanticLabel: 'Sort by',
-          label: SortPickerSheet.options
-                  .where((o) => o.key == filter.sort)
-                  .firstOrNull
-                  ?.label ??
-              'Name',
-          checked: {filter.sort, filter.order},
+          label: own
+              ? 'Custom Order'
+              : SortPickerSheet.options
+                      .where((o) => o.key == filter.sort)
+                      .firstOrNull
+                      ?.label ??
+                  'Name',
+          checked: own ? {'own'} : {filter.sort, filter.order},
           items: [
-            for (final o in SortPickerSheet.options) ShopMenuItem(o.key, o.label),
-            const ShopMenuItem('asc', 'Ascending', divided: true),
-            const ShopMenuItem('desc', 'Descending'),
+            if (collection != null) const ShopMenuItem('own', 'Custom Order'),
+            for (final (i, o) in SortPickerSheet.options.indexed)
+              ShopMenuItem(o.key, o.label,
+                  divided: i == 0 && collection != null),
+            if (!own) ...const [
+              ShopMenuItem('asc', 'Ascending', divided: true),
+              ShopMenuItem('desc', 'Descending'),
+            ],
           ],
           onSelected: (v) {
             if (v == 'asc' || v == 'desc') return filters.setOrder(v);
+            if (collection != null) {
+              ref.read(ownOrderProvider.notifier).set(collection, v == 'own');
+            }
+            if (v == 'own') return;
             filters.setSort(v);
             filters.setOrder(SortPickerSheet.defaultOrderFor(v));
           },
@@ -179,6 +193,8 @@ SmartFilter? _smartListOf(WidgetRef ref, LibraryFilter f) {
           ?.where((l) => smart == 'smart:${l.id}')
           .firstOrNull;
   if (base == null && smart.startsWith('smart:')) return null;
+  // One more rule would add series to a list where any rule is enough.
+  if (base != null && base.any && base.conditions.length > 1) return null;
   final (from, to) = (f.yearMin, f.yearMax);
   FilterCondition rule(String field, String op, Object value) =>
       FilterCondition(field: field, op: op, value: '$value');
@@ -277,7 +293,7 @@ class SeriesEmpty extends ConsumerWidget {
       body = line;
       action = (
         'Add Folder…',
-        () => ref.read(macServerClientProvider).addFolder()
+        () => addComicsFolder(context)
       );
     } else if (filter.narrows) {
       final search = filter.query;
@@ -559,7 +575,11 @@ class SeriesOnShelf extends ConsumerWidget {
     );
     if (!selectable) return item;
     final container = ProviderScope.containerOf(context, listen: false);
-    return DraggableSeries(
+    final arranges = ref.watch(inOwnOrderProvider) &&
+        ref.watch(macServerUpProvider) &&
+        ref.watch(connectivityProvider);
+    final draggable = DraggableSeries(
+      onDragStarted: arranges ? () => scrollAtEdges(context) : null,
       drag: SeriesDrag(() {
         final picked = container.read(pickedSeriesProvider);
         return picked.any((s) => s.id == series.id) ? picked : [series];
@@ -567,6 +587,7 @@ class SeriesOnShelf extends ConsumerWidget {
       cover: cover,
       child: item,
     );
+    return arranges ? OrderTarget(id: series.id, child: draggable) : draggable;
   }
 }
 

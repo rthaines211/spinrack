@@ -21,7 +21,9 @@ class _Lcs extends ApiClient {
   /// Holds the first request back, as a busy server does.
   Completer<void>? hold;
 
+  int requests = 0;
   Future<void> _wait() async {
+    requests++;
     final h = hold;
     hold = null;
     await h?.future;
@@ -101,6 +103,34 @@ void main() {
     await t.pump();
     await t.pump(const Duration(milliseconds: 500));
   }
+
+  testWidgets('a thousand comics: one request, and the lists told once',
+      (t) async {
+    await pump(t);
+    await t.runAsync(() async {
+      final many = [for (var i = 0; i < 1000; i++) _issue('m$i', 'unread')];
+      var told = 0;
+      final sub =
+          db.select(db.progressRows).watch().listen((rows) => told++);
+      await pumpEventQueue();
+      expect(told, 1); // what is there
+      await markWithUndo(c, messenger.currentState, many,
+          read: true, name: 'Saga');
+      await pumpEventQueue();
+      expect(told, 2);
+      expect(lcs.requests, 1);
+      expect(lcs.pages.length, 1002);
+      await sub.cancel();
+    });
+    await undo(t);
+    for (var i = 0; i < 100 && lcs.requests < 2; i++) {
+      await t.runAsync(pumpEventQueue);
+      await t.pump();
+    }
+    expect(lcs.requests, 2);
+    expect(lcs.pages, {'c1': 20, 'c2': 4});
+    await t.pump(const Duration(seconds: 11));
+  });
 
   for (final read in [true, false]) {
     testWidgets('${read ? 'read' : 'unread'}, then Undo: every page is back',

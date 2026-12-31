@@ -25,6 +25,7 @@ import 'package:comic_reader_app/widgets/issue_list_view.dart';
 import 'package:comic_reader_app/widgets/issues_table.dart';
 import 'package:comic_reader_app/widgets/look_series.dart';
 import 'package:comic_reader_app/widgets/series_detail_panel.dart';
+import 'package:comic_reader_app/widgets/shop_parts.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -485,6 +486,12 @@ void main() {
       expect(find.text('Annual 1'), findsOneWidget);
       expect(find.text('#3'), findsNothing);
       await _tap(t, find.text('Change…'));
+      // In LCS's look, with its words and a way out.
+      expect(find.textContaining('Click one that'), findsOneWidget);
+      expect(find.byType(ListTile), findsNothing);
+      await _tap(t, find.widgetWithText(ShopButton, 'Cancel'));
+      expect(_client.asked, isEmpty);
+      await _tap(t, find.text('Change…'));
       await _tap(t, find.text('Batman Annual'));
       expect(_client.asked, ['ann in none']);
       // The message goes away by itself, and Undo works until then.
@@ -544,7 +551,8 @@ void main() {
     testWidgets('annuals by themselves', (t) async {
       await _pump(t, _loose(), size: window);
       expect(find.text('Put in Another Series…'), findsOneWidget);
-      await _tap(t, find.text('Put them in Batman'));
+      expect(find.textContaining('Tap'), findsNothing);
+      await _tap(t, find.widgetWithText(ShopButton, 'Put them in Batman'));
       expect(_client.asked, ['ann in bat']);
     });
   });
