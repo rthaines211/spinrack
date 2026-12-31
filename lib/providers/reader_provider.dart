@@ -240,7 +240,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
           AppLogger.instance.reader(
             level: LogLevel.warn,
             message: 'cloud comic failed to open',
-            context: {'comicId': comicId, 'error': e.toString()},
+            context: {'comicId': _logId, 'error': e.toString()},
           );
           throw ReaderOpenException(cloudProblemText(
               e is CloudException ? e.problem : CloudProblem.network,
@@ -265,7 +265,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         AppLogger.instance.reader(
           level: LogLevel.warn,
           message: 'comic file download failed',
-          context: {'comicId': comicId, 'error': e.toString()},
+          context: {'comicId': _logId, 'error': e.toString()},
         );
         throw ReaderOpenException(
             'Couldn\'t download this comic. ${e.toString().replaceFirst('Exception: ', '')}');
@@ -281,7 +281,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
         AppLogger.instance.reader(
           level: LogLevel.warn,
           message: 'getComicInfo failed',
-          context: {'comicId': comicId, 'error': e.toString()},
+          context: {'comicId': _logId, 'error': e.toString()},
         );
       }
     }
@@ -339,16 +339,15 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       level: pageCount == 0 ? LogLevel.warn : LogLevel.info,
       message: pageCount == 0 ? 'reader has no pages' : 'reader info loaded',
       context: {
-        'comicId': comicId,
+        'comicId': _logId,
         'pageCount': pageCount,
         'source': infoSource ?? 'none',
         'online': isOnline,
       },
     );
 
-    // The breadcrumbs land in the crash log: a private comic has no id there.
     ref.read(appBreadcrumbsProvider.notifier).readerOpened(
-      comicId: _privacy.covers(comicId) ? 'private' : comicId,
+      comicId: _logId,
       totalPages: pageCount,
       initialPage: 0,
     );
@@ -368,6 +367,10 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
       fromFile: fileComic,
     );
   }
+
+  /// What the log and the breadcrumbs, which land in it, call this comic: one
+  /// read privately has no id there.
+  String get _logId => _privacy.covers(comicId) ? 'private' : comicId;
 
   ReaderState get _current => state.value ??
       ReaderState(
@@ -391,7 +394,7 @@ class ReaderNotifier extends AsyncNotifier<ReaderState> {
     state = AsyncData(
         current.copyWith(currentPage: clamped, isOnLastPage: onLastPage));
     ref.read(appBreadcrumbsProvider.notifier).readerPageTurn(
-      comicId: _privacy.covers(comicId) ? 'private' : comicId,
+      comicId: _logId,
       page: clamped,
     );
     _scheduleSave();
