@@ -59,7 +59,7 @@ void main() {
     expect(find.text('87'), findsOneWidget); // issues finished
     expect(find.text('4321'), findsOneWidget); // pages all time
     expect(find.text('SpinRack'), findsOneWidget);
-    expect(find.text('getgutter.app'), findsOneWidget);
+    expect(find.text('getspinrack.app'), findsOneWidget);
     expect(find.textContaining('Secret'), findsNothing);
     expect(find.byType(Image), findsNothing);
   });
