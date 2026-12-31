@@ -328,7 +328,8 @@ void main() {
 
   testWidgets('nothing matches: the page says why, and one click clears it',
       (t) async {
-    await pumpLibrary(t, count: 0);
+    await pumpLibrary(t,
+        count: 0, extra: [macNoFoldersProvider.overrideWithValue(false)]);
     final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
     c.read(libraryFilterProvider.notifier)
       ..setSort('recent')
@@ -359,7 +360,8 @@ void main() {
   });
 
   testWidgets('an empty view says so, and goes to all series', (t) async {
-    await pumpLibrary(t, count: 0);
+    await pumpLibrary(t,
+        count: 0, extra: [macNoFoldersProvider.overrideWithValue(false)]);
     final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
     c.read(libraryFilterProvider.notifier).setStatus('in_progress');
     await t.pump();
