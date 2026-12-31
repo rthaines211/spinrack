@@ -17,6 +17,7 @@ import 'desktop_series_detail.dart' show openSeriesIssue;
 import 'focus_tap.dart';
 import 'import_sheet.dart';
 import 'look_controls.dart';
+import 'look_parts.dart';
 
 /// Opens the comic just imported as [fileName], when the Library is what shows
 /// (someone who went on to something else is left there) and its series isn't
@@ -59,11 +60,17 @@ class LocalImportButton extends ConsumerWidget {
   /// The one-step entry from onboarding, Servers and a server's Library: see
   /// [LocalImportNotifier.pickAndImport].
   final bool intoLocal;
+
+  /// The sample comic's end page: the page's main button, in either look. The
+  /// reader closes once something is imported, so it goes [intoLocal].
+  final bool main;
   const LocalImportButton(
       {super.key,
       this.compact = false,
       this.named = false,
-      this.intoLocal = false});
+      this.main = false,
+      bool intoLocal = false})
+      : intoLocal = intoLocal || main;
 
   Future<void> _import(BuildContext context, WidgetRef ref) async {
     HapticFeedback.selectionClick();
@@ -236,11 +243,18 @@ class LocalImportButton extends ConsumerWidget {
             : Icon(Icons.add, color: accent),
       );
     }
-    if (intoLocal && ref.watch(newLookProvider)) {
+    if (main && ref.watch(newLookProvider)) {
+      return LookButton(
+          label: label,
+          colors: const StripeColors(lookInk, Colors.white),
+          busy: busy,
+          onTap: onPressed);
+    }
+    if (intoLocal && !main && ref.watch(newLookProvider)) {
       return LookPlainButton(label,
           icon: Icons.folder_open_rounded, onTap: onPressed ?? () {});
     }
-    if (intoLocal) {
+    if (intoLocal && !main) {
       return OutlinedButton.icon(
         onPressed: onPressed,
         icon: Icon(Icons.folder_open, color: accent),

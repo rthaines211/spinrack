@@ -59,10 +59,12 @@ void main() {
       for (var i = 0; i < finishOfferAfter - 1; i++) {
         await finish();
       }
-      expect(takeFinishOffer(p, pro: false), isFalse);
+      expect(finishOfferDue(p, pro: false), isFalse);
       await finish();
-      expect(takeFinishOffer(p, pro: false), isTrue);
-      expect(takeFinishOffer(p, pro: false), isFalse);
+      expect(finishOfferDue(p, pro: false), isTrue);
+      expect(finishOfferDue(p, pro: false), isTrue, reason: 'not shown yet');
+      markFinishOffer(p);
+      expect(finishOfferDue(p, pro: false), isFalse);
     });
 
     test('never with Pro or in the personal build', () async {
@@ -70,9 +72,9 @@ void main() {
       for (var i = 0; i < finishOfferAfter; i++) {
         await finish();
       }
-      expect(takeFinishOffer(p, pro: true), isFalse);
+      expect(finishOfferDue(p, pro: true), isFalse);
       isStore = false;
-      expect(takeFinishOffer(p, pro: false), isFalse);
+      expect(finishOfferDue(p, pro: false), isFalse);
     });
   });
 
