@@ -12,7 +12,7 @@ const macFirstRunDonePref = 'mac_first_run_done';
 /// The step first run is on, kept until it's done.
 const macFirstRunStepPref = 'mac_first_run_step';
 
-enum MacFirstRunStep { folders, scan, ipad, metadata }
+enum MacFirstRunStep { folders, scan, ipad, metadata, ready }
 
 /// Whether the Mac shows first run: null until the server's first status,
 /// then true at a launch with no comics folders and no [macFirstRunDonePref],
@@ -59,10 +59,16 @@ class MacFirstRunNotifier extends Notifier<bool?> {
   void saveStep(MacFirstRunStep step) =>
       ref.read(sharedPrefsProvider).setString(macFirstRunStepPref, step.name);
 
-  void finish() {
+  /// Nothing is left to set up: quitting on the last page doesn't bring first
+  /// run back.
+  void markDone() {
     final prefs = ref.read(sharedPrefsProvider);
     prefs.setBool(macFirstRunDonePref, true);
     prefs.remove(macFirstRunStepPref);
+  }
+
+  void finish() {
+    markDone();
     state = false;
   }
 }
