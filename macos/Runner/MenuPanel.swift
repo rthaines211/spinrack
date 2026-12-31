@@ -35,6 +35,7 @@ struct MenuPanel: View {
             ScrollView(.vertical) {
                 card.padding(1) // the border isn't cut off
             }
+            .padding(.horizontal, -1) // as wide as the sign
             .frame(maxHeight: max(model.room - 290, 200))
             .fixedSize(horizontal: false, vertical: true)
             foot
@@ -274,7 +275,9 @@ private struct ShopTab: View {
         if let facts = model.facts {
             Rule(palette: p)
             Tiles(facts: facts, palette: p)
-            if !facts.just_in.isEmpty {
+            // Not while something needs doing, as in the drawings.
+            let shelf = model.status.isUp && model.status.offline.isEmpty && !facts.just_in.isEmpty
+            if shelf {
                 Rule(palette: p)
                 Heading("Just in", model: nil)
                 Shelf(series: facts.just_in, model: model)
@@ -288,7 +291,7 @@ private struct ShopTab: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .padding(.top, facts.just_in.isEmpty ? 12 : 8)
+                .padding(.top, shelf ? 8 : 12)
                 .accessibilityHint("Opens the Inbox")
             }
         }
@@ -409,7 +412,7 @@ private struct Shelf: View {
     var body: some View {
         let p = model.palette
         VStack(spacing: 0) {
-            HStack(alignment: .bottom, spacing: 9) {
+            HStack(alignment: .bottom, spacing: 8) {
                 ForEach(series, id: \.id) { s in
                     Button { model.go(.series(s.id)) } label: {
                         Cover(image: model.covers[MenuPanelModel.cover(series: s.id)], width: 46, palette: p)
@@ -419,9 +422,9 @@ private struct Shelf: View {
                     .accessibilityLabel(s.name)
                     .accessibilityHint("Opens it in LCS")
                 }
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
             VStack(spacing: 0) {
                 p.plank.color.frame(height: 8)
                 p.plankEdge.color.frame(height: 3)
@@ -628,7 +631,7 @@ private struct MoreMenu: View {
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
-        .foregroundColor(model.palette.t2.color)
+        .tint(model.palette.t2.color) // the menu's label takes no other colour
         .fixedSize()
         .accessibilityLabel("More")
     }
