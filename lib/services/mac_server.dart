@@ -248,7 +248,8 @@ class MacServer {
   final MethodChannel _channel;
   final _changes = StreamController<MacServerStatus>.broadcast();
 
-  late final _asked = StreamController<MacPlaceAsked>.broadcast(onListen: () {
+  late final StreamController<MacPlaceAsked> _asked =
+      StreamController<MacPlaceAsked>.broadcast(onListen: () {
     if (_early case final a?) _asked.add(a);
     _early = null;
   });
