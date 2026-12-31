@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/widgets.dart' show FocusNode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/platform.dart';
@@ -83,11 +85,8 @@ final libraryFilterProvider =
 /// Library straight from the on-device mirror — instant, online or offline.
 /// Filtering/sorting is local (services/mirror/library_view.dart); the
 /// SyncEngine keeps the mirror current in the background.
-final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) async* {
-  if (ref.watch(macNoFoldersProvider)) {
-    yield const [];
-    return;
-  }
+final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
+  if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
   final hidden = ref.watch(hiddenSeriesProvider);
   final filter = ref.watch(libraryFilterProvider);
   // Watched only for the "On iPad" view, so download progress doesn't
@@ -96,10 +95,22 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) async* {
       ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
       : null;
   final found = ref.watch(librarySearchProvider)?.seriesIds;
-  final all = await ref.watch(_libraryRowsProvider.future);
-  yield applyLibraryFilter(hidden.leaveOut(all), filter,
-      onDevice: onDevice, found: found);
+  final rows = ref.watch(_libraryRowsProvider);
+  if (rows.hasError && !rows.isLoading) {
+    return Stream.error(rows.error!, rows.stackTrace);
+  }
+  final all = _current(rows);
+  // Still loading. Not the provider's `future`: that throws, with nobody to
+  // catch it, when the app moves to another server before the first read.
+  if (all == null) return StreamController<List<Series>>().stream;
+  return Stream.value(applyLibraryFilter(hidden.leaveOut(all), filter,
+      onDevice: onDevice, found: found));
 });
+
+/// [read]'s value, but not the one it keeps while it loads again: after a
+/// change of server that is the other server's library.
+T? _current<T extends Object>(AsyncValue<T> read) =>
+    read.isLoading || read.hasError ? null : read.value;
 
 /// Every series with its reading state, locked ones too: only for the two
 /// providers here, which leave those out themselves. Apart from
@@ -134,7 +145,7 @@ final _issueIndexProvider = StreamProvider.autoDispose<IssueIndex>((ref) =>
 /// The series that may show, ready to search. Issues are found only through
 /// these, so a locked series' comics stay out with it.
 final _searchSeriesProvider = Provider.autoDispose<LibrarySearch?>((ref) {
-  final rows = ref.watch(_libraryRowsProvider).value;
+  final rows = _current(ref.watch(_libraryRowsProvider));
   if (rows == null) return null;
   final hidden = ref.watch(hiddenSeriesProvider);
   return LibrarySearch(
@@ -143,7 +154,7 @@ final _searchSeriesProvider = Provider.autoDispose<LibrarySearch?>((ref) {
 
 final _searchIndexProvider = Provider.autoDispose<LibrarySearch?>((ref) => ref
     .watch(_searchSeriesProvider)
-    ?.withIssues(ref.watch(_issueIndexProvider).value));
+    ?.withIssues(_current(ref.watch(_issueIndexProvider))));
 
 /// What the Library's search finds, series and issues; null when nothing is
 /// typed. Not on the Mac: LCS looks in the series names only.
