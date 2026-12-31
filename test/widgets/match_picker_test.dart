@@ -20,6 +20,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../fake_comicvine.dart';
+
 const _old = VolumeHit(
     source: 'comicvine', volumeId: '11', name: 'Night Courier', year: '1988',
     publisher: 'Old Press', issueCount: 4, coverUrl: '');
@@ -112,6 +114,8 @@ class _Status extends MacServerNotifier {
   MacServerStatus? build() => MacServerStatus.fromMap({'state': 'running'});
 }
 
+final _vine = FakeComicVine();
+
 typedef _World = ({_Server server, _Mac mac, ProviderContainer c});
 
 Future<_World> _pump(WidgetTester t, Widget Function(BuildContext) body,
@@ -129,6 +133,7 @@ Future<_World> _pump(WidgetTester t, Widget Function(BuildContext) body,
       apiClientProvider.overrideWithValue(s),
       macServerProvider.overrideWith(_Status.new),
       macServerClientProvider.overrideWithValue(mac),
+      _vine.override,
       libraryFeaturesProvider.overrideWithValue(true),
       syncEngineProvider.overrideWithValue(null),
       coversDirProvider.overrideWithValue(null),
@@ -323,14 +328,13 @@ void main() {
 
     testWidgets('a key ComicVine refuses is said so', (t) async {
       final w = await _panel(t, key: '');
-      w.server.fail = ApiException(
-          502, '{"error":"ComicVine didn\'t accept the API key."}');
       await t.enterText(find.byType(TextField), 'wrong');
       await t.pump();
       await t.tap(find.text('Save'));
       await t.pump(const Duration(seconds: 1));
       await t.pumpAndSettle();
-      expect(find.text("ComicVine didn't accept the API key."), findsOneWidget);
+      expect(find.textContaining("ComicVine doesn't know this key."), findsOneWidget);
+      expect(w.mac.key, isEmpty); // not saved
       expect(find.text('Save'), findsOneWidget); // to try another
     });
 
