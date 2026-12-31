@@ -379,6 +379,31 @@ void main() {
     expect(c.read(activeSourceProvider).authHeaders, {'X-API-Key': 'k1'});
   });
 
+  for (final type in [SourceType.komga, SourceType.custom]) {
+    testWidgets('adding a server never sends it the login of the ${type.label} '
+        'server in use', (t) async {
+      final sent = <Map<String, String>>[];
+      final c = await _pump(t, (_, h) async {
+        sent.add(h);
+        return null;
+      }, onConnected: (_) async {});
+      c.read(sourceListProvider.notifier).setDefaultServer(ServerSource(
+          id: 'mine',
+          name: 'Mine',
+          type: type,
+          baseUrl: 'https://mine.example.com',
+          authType: AuthType.basic,
+          username: 'reader',
+          password: 'made-up'));
+      expect(c.read(activeSourceProvider).authHeaders, isNotEmpty);
+      await t.enterText(_url, 'other.example.com');
+      await t.pump();
+      await t.tap(find.text('Connect'));
+      await t.pump();
+      expect(sent, [isEmpty, isEmpty], reason: 'https, then http');
+    });
+  }
+
   testWidgets('200 connects without asking for credentials', (t) async {
     await _pump(t, (_, _) async => 200);
     await t.enterText(find.byType(TextField), 'comics.example.com');
