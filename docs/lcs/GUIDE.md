@@ -55,6 +55,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [The reader: what happens around it](#the-reader-what-happens-around-it) | wheel, hidden window, quitting, failed pages |
 | [The reader: a layout per series](#the-reader-a-layout-per-series) | strips, Full zoom, speed |
 | [The reader: more that only the Mac has](#the-reader-more-that-only-the-mac-has) | the page menu, page width, what is left out |
+| [The clip and pictures of the Mac's reader](#the-clip-and-pictures-of-the-macs-reader) | `tools/lcs_clip/` |
 | [Claude](#claude) | the reading server, Connect… |
 | [What Claude may change](#what-claude-may-change) | queues and matches |
 | [Claude: the login](#claude-the-login) | environment, signing |
@@ -1084,6 +1085,14 @@ Needs the server of local-comic-server PR 124.
   server is back.
 - More → Read on iPad… and one line on the end page (unless `iPadLineProvider` is off) lead to
   SpinRack.
+
+## The clip and pictures of the Mac's reader
+
+- `python3 tools/lcs_clip/make_clip.py <folder>` makes the download page's ten second clip, its still
+  and two pictures, in about 30 seconds on Linux or a Mac. `clip_test.dart` beside it drives the real
+  `ReaderScreen` with the bundled Pepper&Carrot (CC BY 4.0: say so where they are shown).
+- The panels are typed in there (`_found`), because the model runs only on a Mac.
+- Make them again when the Mac's reader looks different, from the code of the release the page is about.
 
 ## Claude
 
