@@ -11,6 +11,9 @@ on:
       - macos/robot/**
       - macos/scripts/make-dmg.sh
       - macos/scripts/sign-app.sh
+      - macos/scripts/build-helper.sh
+      - macos/scripts/debug-files.sh
+      - macos/scripts/read_crash.py
       - macos/Runner/Update*.swift
       - macos/Runner/Keychain.swift
       - macos/server-version
@@ -65,6 +68,7 @@ jobs:
           [ -f macos/server-version ] || export GUTTER_SERVER_REF=origin/roadmap-next
           flutter build macos --release
           ditto build/macos/Build/Products/Release/LCS.app new/LCS.app
+          macos/scripts/debug-files.sh gather new/LCS.app build/macos/Build/Products/Release "$RUNNER_TEMP/debug"
       - name: Build the older LCS
         if: inputs.older_app
         env:
@@ -85,6 +89,8 @@ jobs:
         env:
           LCS_WHILE_UPDATING: macos/robot/stand-in.sh --trust "$RUNNER_TEMP/older" "$RUNNER_TEMP/newer"
         run: macos/robot/update.sh "$RUNNER_TEMP/older/LCS.dmg" "$RUNNER_TEMP/newer"
+      - name: A crash can be read
+        run: macos/robot/crash.sh "$RUNNER_TEMP/debug"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

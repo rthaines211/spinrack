@@ -360,6 +360,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - `lcs-rehearse` publishes and takes back on a made-up GitHub on the Mac (`rehearse.sh`; only
   `github.sh` says where GitHub is), and `lcs-take-back` takes a bad release down and starts the
   fixed one.
+- `debug-files.sh` keeps what `read_crash.py` needs to name the functions in a crash report;
+  `build-helper.sh` leaves the server's (`LCS Server.names`) beside the app. They stay on the Mac.
 - `macos/robot` walks LCS through its first start and an update on a clean Mac (`lcs-robot.yml`, and
   `lcs-after-release.yml` for a real release). It finds things by the words on screen: change a word of
   the first run and `start.sh` needs it too.

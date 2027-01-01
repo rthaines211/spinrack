@@ -69,6 +69,16 @@ if [ ! -s "$NOTES" ]; then
 elif grep -q TODO "$NOTES"; then
 	need "The release notes for $VERSION aren't finished." "Replace the TODO in $NOTES"
 fi
+# Asked now and not by publish.sh an hour later. GitHub answers with a draft of some notes only to
+# someone who may publish, and makes nothing. A trial is never published.
+if [ "$MODE" = --trial ]; then :
+elif ! command -v gh >/dev/null; then
+	need "GitHub's gh isn't installed, and make lcs-publish needs it." "brew install gh && gh auth login"
+elif ! gh api --hostname github.com "repos/$REPO" >/dev/null 2>&1; then
+	need "gh isn't signed in to GitHub (or GitHub can't be reached)." "gh auth login, or see: gh auth status"
+elif ! gh api --hostname github.com -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" -f target_commitish=main >/dev/null 2>&1; then
+	need "gh's GitHub account may not publish in $REPO." "gh auth status shows the account. Use the repo's owner: gh auth switch, or gh auth login"
+fi
 command -v go >/dev/null || need "Go isn't installed." "brew install go"
 
 IDS="$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"$/\1/p' | sort -u)"
@@ -150,6 +160,10 @@ xattr -cr "$APP"
 "$S/sign-app.sh" "$APP" "$ID"
 "$S/check-release.sh" "$APP" "$COMMIT"
 
+# Before Apple gets anything: without them nobody can read a crash of this LCS later.
+step "Gathering its debugging files"
+"$S/debug-files.sh" gather "$APP" build/macos/Build/Products/Release "$OUT/debug"
+
 step "Opening every kind of comic with the finished server"
 "$T/server/scripts/check-server.sh" "$APP"
 
@@ -176,10 +190,7 @@ xcrun stapler staple "$APP"
 
 step "Packing and notarizing LCS.dmg"
 DMG="$OUT/feed/LCS.dmg"
-mkdir "$OUT/work/dmg"
-ditto "$APP" "$OUT/work/dmg/LCS.app"
-ln -s /Applications "$OUT/work/dmg/Applications"
-hdiutil create -volname LCS -srcfolder "$OUT/work/dmg" -fs HFS+ -format UDZO -ov "$DMG"
+"$S/make-dmg.sh" "$APP" "$DMG"
 codesign --force --sign "$ID" --timestamp "$DMG"
 notarize "$DMG" dmg
 xcrun stapler staple "$DMG"
