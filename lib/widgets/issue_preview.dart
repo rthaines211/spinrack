@@ -6,7 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/shop_colors.dart';
 import '../models/series.dart';
 import '../providers/mirror_provider.dart';
-import 'issues_table.dart' show issuePages, issueStatusLabel;
+import 'issue_details.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
@@ -51,14 +51,6 @@ class _PreviewState extends ConsumerState<_Preview> {
 
   SeriesIssue get _issue => widget.issues[_at];
 
-  static String _title(SeriesIssue i) => i.enrichedDisplayTitle ?? i.displayName;
-
-  static List<String> _facts(SeriesIssue i) => [
-        if (issuePages(i) case final n?) n == 1 ? '1 page' : '$n pages',
-        issueStatusLabel(i),
-        if (i.coverDate?.isNotEmpty ?? false) i.coverDate!,
-      ];
-
   void _step(int by) {
     final to = _at + by;
     if (to < 0 || to >= widget.issues.length) return;
@@ -68,7 +60,7 @@ class _PreviewState extends ConsumerState<_Preview> {
     if (SemanticsBinding.instance.semanticsEnabled) {
       SemanticsService.sendAnnouncement(
           View.of(context),
-          [_title(_issue), ..._facts(_issue)].join(', '),
+          [issueHeading(_issue), ...issueFacts(_issue)].join(', '),
           Directionality.of(context));
     }
   }
@@ -85,7 +77,6 @@ class _PreviewState extends ConsumerState<_Preview> {
   Widget build(BuildContext context) {
     final c = ShopColors.watch(ref, context);
     final i = _issue;
-    final story = (i.summary ?? '').trim();
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.space): _close,
@@ -116,7 +107,7 @@ class _PreviewState extends ConsumerState<_Preview> {
                     flex: 6,
                     child: Semantics(
                       image: true,
-                      label: 'Cover of ${_title(i)}',
+                      label: 'Cover of ${issueHeading(i)}',
                       child: ShelfCover(
                           key: ValueKey('preview-${i.id}'),
                           upTo: 360,
@@ -129,40 +120,15 @@ class _PreviewState extends ConsumerState<_Preview> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        ShopHeading(_title(i), size: 20),
+                        ShopHeading(issueHeading(i), size: 20),
                         const SizedBox(height: 6),
-                        Text(_facts(i).join(' · '),
+                        Text(issueFacts(i).join(' · '),
                             style: TextStyle(fontSize: 13, color: c.t2)),
                         const SizedBox(height: 14),
                         Expanded(
                           child: SingleChildScrollView(
                             key: ValueKey('story-${i.id}'),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                    story.isEmpty
-                                        ? 'No story text for this one.'
-                                        : story,
-                                    style: TextStyle(
-                                        fontSize: 13.5,
-                                        height: 1.45,
-                                        color: story.isEmpty ? c.t2 : c.tx)),
-                                for (final (label, names) in [
-                                  ('Characters', i.characters),
-                                  ('Teams', i.teams),
-                                ])
-                                  if (names.isNotEmpty)
-                                    Padding(
-                                      padding: const EdgeInsets.only(top: 10),
-                                      child: Text('$label: ${names.join(', ')}',
-                                          style: TextStyle(
-                                              fontSize: 13,
-                                              height: 1.4,
-                                              color: c.t2)),
-                                    ),
-                              ],
-                            ),
+                            child: IssueStory(i),
                           ),
                         ),
                         const SizedBox(height: 14),

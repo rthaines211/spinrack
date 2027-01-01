@@ -378,4 +378,35 @@ void main() {
     final back = await api.renameComic(renamed['id']!, 'Bone 001.cbz');
     expect(back['id'], bone);
   });
+
+  test('a joined series shows in the other, keeps its place, and comes apart',
+      () async {
+    final place = (await api.getReadingList()).singleWhere((p) => p.comicId == bone);
+    await api.setJoinedTo('bone', 'akira');
+    expect((await api.fetchLibrary()).map((s) => s.id), isNot(contains('bone')));
+    final both = await api.fetchSeriesDetail('akira');
+    expect([for (final j in both.joined) (j.id, j.name)], [('bone', 'Bone')]);
+    final there = both.issues.singleWhere((i) => i.id == bone);
+    expect(there.joinedSeriesId, 'bone');
+    expect(there.currentPage, place.currentPage);
+    await api.setJoinedTo('bone', null);
+    expect((await api.fetchLibrary()).map((s) => s.id), contains('bone'));
+    expect((await api.fetchSeriesDetail('akira')).joined, isEmpty);
+    expect((await api.fetchSeriesDetail('bone'))
+            .issues
+            .singleWhere((i) => i.id == bone)
+            .currentPage,
+        place.currentPage);
+  });
+
+  test('another cover for a series, and the usual one again', () async {
+    Future<String?> chosen() async =>
+        (await api.fetchDetailSources('saga-2012')).coverComic;
+    expect(await api.setSeriesCover('saga-2012', saga2), isNull);
+    expect(await chosen(), saga2);
+    expect(await api.setSeriesCover('saga-2012', saga3), saga2);
+    expect((await bytes('/library/saga-2012/cover')).statusCode, 200);
+    expect(await api.setSeriesCover('saga-2012', null), saga3);
+    expect(await chosen(), isNull);
+  });
 }

@@ -7,8 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/shop_colors.dart';
+import '../providers/mac_sizes.dart';
 import '../providers/providers.dart';
 import '../services/mirror/cover_syncer.dart';
+
+/// [size] for what holds a line of words, as much larger as Settings' Text Size
+/// makes those.
+double grown(BuildContext context, double size) =>
+    MediaQuery.textScalerOf(context).scale(size);
 
 /// A heading in the wordmark's face, on the Mac's pages and cards.
 class ShopHeading extends ConsumerWidget {
@@ -122,8 +128,9 @@ class ShopBareButton extends StatelessWidget {
         child: TextButton(
           onPressed: onPressed,
           style: ButtonStyle(
-            minimumSize: WidgetStatePropertyAll(Size(0, height)),
-            maximumSize: WidgetStatePropertyAll(Size(double.infinity, height)),
+            minimumSize: WidgetStatePropertyAll(Size(0, grown(context, height))),
+            maximumSize: WidgetStatePropertyAll(
+                Size(double.infinity, grown(context, height))),
             padding:
                 const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -198,6 +205,35 @@ class _ShopLinkState extends ConsumerState<ShopLink> {
             waitDuration: const Duration(milliseconds: 700),
             excludeFromSemantics: true,
             child: link);
+  }
+}
+
+/// A small button with only a picture, named [name] for the mouse and VoiceOver.
+/// [onPressed] gets where a menu under it goes.
+class ShopIconButton extends ConsumerWidget {
+  final IconData icon;
+  final String name;
+  final void Function(Offset under)? onPressed;
+  const ShopIconButton(this.icon, this.name, {super.key, this.onPressed});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final press = onPressed;
+    return IconButton(
+      tooltip: name,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      icon: Icon(icon,
+          size: 17, color: press == null ? c.t2.withValues(alpha: 0.4) : c.t2),
+      onPressed: press == null
+          ? null
+          : () {
+              final box = context.findRenderObject()! as RenderBox;
+              press(box.localToGlobal(
+                  box.size.bottomLeft(const Offset(0, 4))));
+            },
+    );
   }
 }
 
@@ -410,7 +446,7 @@ class ShopPopup<T> extends ConsumerWidget {
             focusColor: c.accent.withValues(alpha: 0.25),
             onTap: () => menu.isOpen ? menu.close() : menu.open(),
             child: SizedBox(
-              height: 28,
+              height: grown(context, 28),
               child: Padding(
                 padding: const EdgeInsets.only(left: 12, right: 7),
                 child: Row(
@@ -450,7 +486,7 @@ Future<T?> showShopMenu<T>(
         if (i.divided && n > 0) const PopupMenuDivider(height: 9),
         PopupMenuItem(
           value: i.value,
-          height: 30,
+          height: grown(context, 30),
           child: Semantics(
             label: [
               i.label,
@@ -758,7 +794,7 @@ class ShelfCover extends ConsumerWidget {
   final double? width;
 
   /// Without a [width], the widest its slot gets: a shelf's covers stay under
-  /// this ([shelfFit]).
+  /// this at the middle [CoverSize] ([shelfFit]).
   final double upTo;
   final ImageProvider? file;
   final String url;
@@ -795,9 +831,11 @@ class ShelfCover extends ConsumerWidget {
         ),
       ),
     );
-    Widget image(ImageProvider provider, Widget fallback) => Image(
+    Widget image(ImageProvider provider, Widget fallback, [Key? key]) => Image(
+          key: key,
           image: ResizeImage.resizeIfNeeded(
-              coverPixels(this.width ?? upTo,
+              coverPixels(
+                  this.width ?? upTo * ref.watch(coverSizeProvider).scale,
                   MediaQuery.devicePixelRatioOf(context)),
               null,
               provider),
@@ -824,7 +862,15 @@ class ShelfCover extends ConsumerWidget {
         : image(
             CachedNetworkImageProvider(url, headers: imageHeadersOf(context, url)),
             blank);
-    final cover = file == null ? network : image(file!, network);
+    final cover = switch (file) {
+      null => network,
+      // Another picture can come under the same name.
+      FileImage(file: final f) && final shown => ListenableBuilder(
+          listenable: coverChanges,
+          builder: (_, _) =>
+              image(shown, network, ValueKey(coverChanges.of(f.path)))),
+      final shown => image(shown, network),
+    };
     return Align(
       alignment: Alignment.bottomCenter,
       child: dimmed ? Opacity(opacity: 0.35, child: cover) : cover,

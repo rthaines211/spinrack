@@ -96,6 +96,15 @@ void main() {
         missingFrom(series(_run),
             DetailSources.fromJson({'url': 'https://x', 'missing': [7]})),
         [7]);
+    // A series joined to this one has it.
+    const joined = SeriesIssue(
+        id: 'j', name: 'Saga (2012) 004.cbz', number: '4', coverUrl: '',
+        status: 'unread', joinedSeriesId: 'other');
+    expect(missingFrom(series([..._run, joined]), null), [7]);
+    expect(
+        missingFrom(series([..._run, joined]),
+            DetailSources.fromJson({'url': 'https://x', 'missing': [4, 7]})),
+        [7]);
   });
 
   testWidgets('read comics can be hidden, for one series, and stay so',
@@ -320,6 +329,9 @@ void main() {
 
     testWidgets('Space looks at the row the keys are on', (t) async {
       await files(t, [_i('1', summary: 'First.'), _i('2', summary: 'Second.')]);
+      // The details beside the files have the same words.
+      await t.tap(find.text('Hide Details'));
+      await t.pump();
       await t.tap(row('1'));
       await t.pump(const Duration(milliseconds: 400));
       await t.sendKeyEvent(LogicalKeyboardKey.space);

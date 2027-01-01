@@ -30,7 +30,7 @@ List<List<SeriesIssue>> sameNumbers(SeriesDetail d) {
       // "01" and "1" are one number.
       number.toLowerCase().replaceFirst(RegExp(r'^0+(?=\d)'), ''),
       i.annual ? i.displayName : '',
-      i.annualSeriesId ?? '',
+      i.annualSeriesId ?? i.joinedSeriesId ?? '',
       _book.hasMatch(format) ? format.toLowerCase() : '',
     ].join('\n')] ??= [])
         .add(i);

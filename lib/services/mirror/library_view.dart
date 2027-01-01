@@ -46,7 +46,7 @@ List<Creator> creditsFromComicInfo(ComicInfo? info) {
 
 bool _matchesStatus(Series s, String status, Set<String>? onDevice) {
   switch (status) {
-    case 'on_device':
+    case 'on_device' || 'new_issues':
       return onDevice?.contains(s.id) ?? true;
     case 'unread':
       return s.isUnread;
@@ -86,7 +86,8 @@ bool _matchesMeta(Series s, LibraryFilter f) {
 /// uses natural direction semantics (desc = newest/most first). This
 /// intentionally diverges from the legacy server comparators which were
 /// pre-inverted; the UI defaults these sorts to desc and expects newest-first.
-/// [onDevice] = series ids with a download, for the 'on_device' status.
+/// [onDevice] = series ids with a download, for the 'on_device' status, or with
+/// a new comic, for 'new_issues' (`listedByStatusProvider`).
 /// [found] = the series the search found (library_search.dart); without it the
 /// query is looked for in the names.
 List<Series> applyLibraryFilter(List<MirrorSeries> all, LibraryFilter f,

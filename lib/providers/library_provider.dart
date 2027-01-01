@@ -10,6 +10,7 @@ import '../services/mirror/library_view.dart';
 import 'annuals_provider.dart';
 import 'mac_server_provider.dart';
 import 'download_provider.dart';
+import 'mac_library_provider.dart' show newIssueSeriesProvider;
 import 'mirror_provider.dart';
 import 'providers.dart';
 
@@ -114,6 +115,16 @@ final libraryFilterProvider =
     NotifierProvider<LibraryFilterNotifier, LibraryFilter>(
         LibraryFilterNotifier.new);
 
+/// The series in a view that isn't about how far each is read: those with a
+/// download for "On iPad", those with a new comic for New Issues. Null in the
+/// other views, so that download progress doesn't run the library again there.
+final listedByStatusProvider = Provider.autoDispose<Set<String>?>((ref) =>
+    switch (ref.watch(libraryFilterProvider.select((f) => f.status))) {
+      'on_device' => ref.watch(onDeviceProvider).perSeries.keys.toSet(),
+      'new_issues' => ref.watch(newIssueSeriesProvider).value ?? const {},
+      _ => null,
+    });
+
 /// Library straight from the on-device mirror — instant, online or offline.
 /// Filtering/sorting is local (services/mirror/library_view.dart); the
 /// SyncEngine keeps the mirror current in the background.
@@ -121,11 +132,7 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
   if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
   final db = ref.watch(mirrorDbProvider);
   final filter = ref.watch(libraryFilterProvider);
-  // Watched only for the "On iPad" view, so download progress doesn't
-  // re-run the library query otherwise.
-  final onDevice = filter.status == 'on_device'
-      ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
-      : null;
+  final onDevice = ref.watch(listedByStatusProvider);
   final found = ref.watch(librarySearchProvider)?.has;
   // The library is read once for everyone. A query of its own would read it
   // again for every letter typed in the search.

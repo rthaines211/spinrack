@@ -104,7 +104,7 @@ class _LicensesState extends ConsumerState<_Licenses> {
                   width: 230,
                   child: ListView.builder(
                     padding: const EdgeInsets.all(8),
-                    itemExtent: 28,
+                    itemExtent: grown(context, 28),
                     itemCount: _names.length,
                     itemBuilder: (_, i) => _row(c, _names[i]),
                   ),
