@@ -23,6 +23,7 @@ import 'drawn_steps.dart';
 import 'get_spinrack.dart';
 import 'mac_actions.dart';
 import 'mac_devices.dart';
+import 'other_ways_in.dart';
 import 'server_problem.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -464,14 +465,16 @@ class _Networks extends ConsumerWidget {
     // Two with one name (two docks, say) are told apart by their address.
     String label(MacNetwork n) =>
         networks.where((o) => o.name == n.name).length > 1
-            ? '${n.name} ${Uri.parse(n.url).host}'
-            : n.name;
+            ? '${n.shownName} ${Uri.parse(n.url).host}'
+            : n.shownName;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(
           used.lasting
               ? "This Mac's name goes on working when your router gives the "
                   'Mac a new number. It suits a device that has never '
                   'connected to this Mac. $oldSpinRackWarning'
+              : used.tailscale
+              ? 'For a device that has Tailscale too, at home or away.'
               : used.vpn
               ? 'Only for a device on the same VPN.'
               : 'Pick the network your device is on:',
@@ -557,6 +560,15 @@ class _CheckConnectionState extends ConsumerState<_CheckConnection> {
           ShopLink("Can't connect?",
               onTap: () => showShopPanel<void>(context,
                   width: 440, child: const _CantConnect())),
+          if (widget.password.isNotEmpty)
+            ShopLink('No camera?',
+                tooltip: 'Six digits to type instead of the scan code',
+                onTap: () => showShopPanel<void>(context,
+                    width: 440, child: SixDigits(address: widget.shown))),
+          ShopLink('Away from Home',
+              tooltip: 'How to read over another network',
+              onTap: () => showShopPanel<void>(context,
+                  width: 480, child: const AwayFromHome())),
           ShopLink('Use Another App',
               tooltip: 'The address for KOReader and other reading apps',
               onTap: () => showShopPanel<void>(context,

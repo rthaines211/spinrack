@@ -68,6 +68,18 @@ if [ ! -s "$NOTES" ]; then
 	need "No release notes for $VERSION." "Write $NOTES"
 elif grep -q TODO "$NOTES"; then
 	need "The release notes for $VERSION aren't finished." "Replace the TODO in $NOTES"
+elif ! said="$("$S/check-promise.sh" --notes)"; then
+	need "${said#FAIL: }." "The finished app is compared with it."
+fi
+# Asked now and not by publish.sh an hour later. GitHub answers with a draft of some notes only to
+# someone who may publish, and makes nothing. A trial is never published.
+if [ "$MODE" = --trial ]; then :
+elif ! command -v gh >/dev/null; then
+	need "GitHub's gh isn't installed, and make lcs-publish needs it." "brew install gh && gh auth login"
+elif ! gh api --hostname github.com "repos/$REPO" >/dev/null 2>&1; then
+	need "gh isn't signed in to GitHub (or GitHub can't be reached)." "gh auth login, or see: gh auth status"
+elif ! gh api --hostname github.com -X POST "repos/$REPO/releases/generate-notes" -f tag_name="$TAG" -f target_commitish=main >/dev/null 2>&1; then
+	need "gh's GitHub account may not publish in $REPO." "gh auth status shows the account. Use the repo's owner: gh auth switch, or gh auth login"
 fi
 command -v go >/dev/null || need "Go isn't installed." "brew install go"
 
@@ -100,6 +112,22 @@ case "$(curl -sSL -o "$LIVE" -w '%{http_code}' "$FEED" || true)" in
 404) echo "Nothing is published yet: this is the first LCS." ;;
 *) need "Can't read the published feed." "$FEED" ;;
 esac
+
+# Other tools can be fine, but never by accident.
+TOOLS="$(mktemp -d)"; trap 'rm -rf "$LIVE" "$TOOLS"' EXIT
+[ -z "$COMMIT" ] || git -C "$SERVER_DIR" show "$COMMIT:go.mod" >"$TOOLS/go.mod" 2>/dev/null || rm -f "$TOOLS/go.mod"
+# Go fetches the version in the file by itself: with whatever is installed, a server that the
+# tests never saw, maybe with known holes, would go out.
+GO="$(sed -n 's/^Go //p' macos/tool-versions)"
+export GOTOOLCHAIN="go$GO"
+asks="$(sed -n 's/^go //p' "$TOOLS/go.mod" 2>/dev/null || true)"
+[ "$(printf '%s\n' "$GO" "$asks" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$GO" ] ||
+	need "The server needs Go $asks, and macos/tool-versions says $GO." "Change it there."
+MADE_WITH="$("$S/tool-versions.sh" "$TOOLS")"
+while read -r tool version; do
+	want="$(sed -n "s/^$tool //p" macos/tool-versions)"
+	[ "$version" = "$want" ] || echo "Note: this Mac has $tool $version, and macos/tool-versions says $want. Use that one, or change the file if you meant it."
+done <<<"$MADE_WITH"
 
 if [ "$problems" -gt 0 ]; then echo; echo "Not ready: $problems to fix."; exit 1; fi
 echo "Ready. Server $COMMIT, signed by \"$ID\"."
@@ -140,6 +168,9 @@ GUTTER_SERVER_DIR="$SERVER_DIR" GUTTER_SERVER_REF="$COMMIT" FLUTTER_XCODE_ARCHS=
 	flutter build macos --release
 [ -z "$(git status --porcelain)" ] || { git status --short; echo "The build changed files in the repo. Commit them and start again." >&2; exit 1; }
 
+inside="$(go version "build/macos/Build/Products/Release/LCS.app/Contents/MacOS/LCS Server" | sed 's/.*go//')"
+[ "$inside" = "$GO" ] || { echo "The server was built with Go ${inside:-unknown}, not $GO as macos/tool-versions says." >&2; exit 1; }
+
 step "Signing"
 mkdir -p "$OUT/work" "$OUT/feed"
 APP="$OUT/work/LCS.app"
@@ -149,6 +180,10 @@ xattr -cr "$APP"
 	{ echo "The app should offer itself for comic files as $RANK." >&2; exit 1; }
 "$S/sign-app.sh" "$APP" "$ID"
 "$S/check-release.sh" "$APP" "$COMMIT"
+
+# Before Apple gets anything: without them nobody can read a crash of this LCS later.
+step "Gathering its debugging files"
+"$S/debug-files.sh" gather "$APP" build/macos/Build/Products/Release "$OUT/debug"
 
 step "Opening every kind of comic with the finished server"
 "$T/server/scripts/check-server.sh" "$APP"
@@ -176,10 +211,7 @@ xcrun stapler staple "$APP"
 
 step "Packing and notarizing LCS.dmg"
 DMG="$OUT/feed/LCS.dmg"
-mkdir "$OUT/work/dmg"
-ditto "$APP" "$OUT/work/dmg/LCS.app"
-ln -s /Applications "$OUT/work/dmg/Applications"
-hdiutil create -volname LCS -srcfolder "$OUT/work/dmg" -fs HFS+ -format UDZO -ov "$DMG"
+"$S/make-dmg.sh" "$APP" "$DMG"
 codesign --force --sign "$ID" --timestamp "$DMG"
 notarize "$DMG" dmg
 xcrun stapler staple "$DMG"
@@ -210,7 +242,8 @@ mv "$DMG" "$OUT/feed/appcast.xml" "$OUT/"
 	echo "For Macs with Apple silicon, macOS $(plutil -extract LSMinimumSystemVersion raw -o - "$APP/Contents/Info.plist") or later."
 	echo
 	echo "Source: [LCS server](https://github.com/rthaines211/local-comic-server/tree/$COMMIT) (AGPL-3.0)," \
-		"[Mac app](https://github.com/$REPO/tree/$(git rev-parse HEAD)) (PolyForm Noncommercial)."
+		"[Mac app](https://github.com/$REPO/tree/$(git rev-parse HEAD)) (PolyForm Noncommercial)." \
+		"Made with $(paste -sd, - <<<"$MADE_WITH" | sed 's/,/, /g')."
 } >"$OUT/notes.md"
 cat >"$OUT/release.env" <<EOF
 MODE=${MODE#--}
@@ -222,6 +255,7 @@ FEED=$FEED
 APP_COMMIT=$(git rev-parse HEAD)
 SERVER_COMMIT=$COMMIT
 DMG_SHA256=$(shasum -a 256 "$OUT/LCS.dmg" | cut -d' ' -f1)
+$(sed 's/ /=/' <<<"$MADE_WITH" | tr '[:lower:]' '[:upper:]')
 APPCAST_SHA256=$(shasum -a 256 "$OUT/appcast.xml" | cut -d' ' -f1)
 EOF
 echo
