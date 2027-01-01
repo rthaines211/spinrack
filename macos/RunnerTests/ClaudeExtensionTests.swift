@@ -80,6 +80,8 @@ final class ClaudeExtensionTests: XCTestCase {
                 "entry_point": "server/launch.sh",
                 "mcp_config": ["command": "/bin/sh", "args": ["${__dirname}/server/launch.sh"]],
             ] as [String: Any],
+            "tools_generated": true,
+            "prompts_generated": true,
             "compatibility": ["platforms": ["darwin"]],
         ]
         XCTAssertEqual(json as? NSDictionary, expected as NSDictionary)
@@ -143,6 +145,40 @@ final class ClaudeExtensionTests: XCTestCase {
         XCTAssertEqual(r.status, 1)
         XCTAssertEqual(r.err, "LCS isn't where it was. Open LCS and click Connect again.\n")
         XCTAssertEqual(r.out, "")
+    }
+
+    /// A stand-in for LCS that answers what it's asked, line by line.
+    private func helper(_ answer: String) throws -> URL {
+        let file = tmp.appendingPathComponent("helper.sh")
+        try """
+        #!/bin/sh
+        while read -r line; do
+          case "$line" in
+            *'"lcs-test"'*) echo '{"jsonrpc":"2.0","id":1,"result":{}}' ;;
+            *reading_overview*) \(answer) ;;
+          esac
+        done
+        """.write(to: file, atomically: true, encoding: .utf8)
+        chmod(file.path, 0o755)
+        return file
+    }
+
+    func testTryAsksWhatClaudeAsks() throws {
+        let good = try helper("echo '{\"jsonrpc\":\"2.0\",\"method\":\"x\"}'; echo '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{}\"}]}}'")
+        let got = try XCTUnwrap(ClaudeTry.ask(good))
+        XCTAssertTrue(got.ok)
+        XCTAssertEqual(got.text, "{}")
+        let bad = try XCTUnwrap(ClaudeTry.ask(helper("echo '{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"isError\":true,\"content\":[{\"type\":\"text\",\"text\":\"Refused.\"}]}}'")))
+        XCTAssertFalse(bad.ok)
+        XCTAssertEqual(bad.text, "Refused.")
+    }
+
+    func testTryGivesUp() throws {
+        XCTAssertNil(ClaudeTry.ask(URL(fileURLWithPath: "/nowhere/LCS")))
+        XCTAssertNil(ClaudeTry.ask(URL(fileURLWithPath: "/usr/bin/true"), []), "ended without an answer")
+        let start = Date()
+        XCTAssertNil(ClaudeTry.ask(try helper(":"), limit: 1), "never answers")
+        XCTAssertLessThan(Date().timeIntervalSince(start), 10)
     }
 
     func testMoveProblem() {
