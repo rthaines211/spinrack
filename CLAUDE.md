@@ -224,6 +224,10 @@ Tests exist for PagePrefetcher, PanSequenceController (Matrix4-based), display_r
 
 `test/reader/` is the reader integration suite: it pumps the real `ReaderScreen` against an in-test HTTP server (`fake_comic_server.dart`) via `harness.dart` (`pumpReader`, `settleImages`, `disposeReader`, `useComicServer`). Never use `pumpAndSettle` there (repeating shimmer timers); real HTTP and image decode only progress inside `tester.runAsync` (use `settleImages`).
 
+- **On GitHub** every pull request runs all of it (`.github/workflows/tests.yml`; `mac.yml` builds LCS and runs the Swift tests when `macos/` changed).
+- **Pictures** (`test/pictures`, Linux only): LCS's main pages in both themes against `goldens/`. A page looks different on purpose? `flutter test --update-goldens test/pictures`, look at the changed ones, commit them. Two branches changed the same page: merge, then make them again; never pick one side.
+- **The real server** (`test/real_server`): `tools/real_server_tests.sh` builds LCS's server and asks it with the app's own code. A new request to LCS gets its test there.
+- A widget test that makes a `MirrorDatabase` closes SQLite's own database by hand, as `pumpReader` does: drift's close never gets its turn there, and the run can crash.
 - Reader tests run on an 800×600 surface, which counts as tablet (the rail is on). `fitScreen` zooms a portrait page there, so a tap advances a step, not the page: set `server.settings = {'page_fit': 'fitHeight'}` when testing page turns.
 - Don't `await settingsProvider.notifier.save()` in widget tests: its PUT is real HTTP and hangs outside `runAsync`. Call it, then `settleImages`.
 - To check position, assert on what's on screen (item rects), not the reader's reported page: a wrong estimate reports itself consistently.
