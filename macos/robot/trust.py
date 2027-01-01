@@ -25,6 +25,7 @@ while True:
         # What an item says of its readers is a property list, as hexadecimal digits.
         if len(named) < 2 or 'class: "genp"' not in item or all(h.encode().hex() in item.lower() for h in hashes):
             continue
+        if named["svce"] == "com.ryanhaines.spinrack.server" and not globals().get("seen"): seen = 1; print("DEBUG", hashes, item)
         r = run("security", "set-generic-password-partition-list", "-s", named["svce"], "-a", named["acct"],
                 "-S", ",".join(hashes), "-k", password, chain)
         print(time.strftime("%H:%M:%S"), named["svce"], "may be read by all" if r.returncode == 0 else r.stderr, flush=True)
