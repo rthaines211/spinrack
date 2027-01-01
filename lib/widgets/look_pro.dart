@@ -8,6 +8,7 @@ import '../config/scheme.dart';
 import '../providers/accent_provider.dart';
 import '../providers/pro_provider.dart';
 import '../services/device_lock.dart';
+import '../services/review_prompt.dart';
 import 'guided_zoom_preview.dart';
 import 'look_controls.dart';
 import 'look_parts.dart';
@@ -198,8 +199,16 @@ class LookProPage extends ConsumerWidget {
         : FittedBox(
             fit: BoxFit.scaleDown,
             child: GuidedZoomPreview(accent: ref.watch(highlightProvider)));
+    void decline() {
+      // Waiting for a parent's approval isn't a no.
+      if (!pro && !ref.read(proWaitingProvider)) {
+        ReviewPrompt.proDeclined().ignore();
+      }
+      Navigator.of(context).pop();
+    }
+
     return LookWallPage(
-      onClose: () => Navigator.of(context).pop(),
+      onClose: decline,
       footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -263,7 +272,7 @@ class LookProPage extends ConsumerWidget {
             alignment: WrapAlignment.center,
             children: [
               LookWord('Restore purchases', onTap: onRestore),
-              LookWord('Not now', onTap: () => Navigator.of(context).pop()),
+              LookWord('Not now', onTap: decline),
             ],
           ),
         ],

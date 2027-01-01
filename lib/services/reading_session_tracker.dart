@@ -97,6 +97,10 @@ class ReadingSessionTracker {
     _sessionStartPage = to;
   }
 
+  /// Pages read in this session, with the reader on [currentPage].
+  int pagesReadTo(int currentPage) =>
+      _pagesBeforeJump + (currentPage - _sessionStartPage).abs();
+
   void endSessionWithPage(int currentPage) {
     if (private) {
       _sessionStart = null;
@@ -107,8 +111,7 @@ class ReadingSessionTracker {
     final durationS = (_before + _time.elapsed).inSeconds;
     if (durationS < 5) return;
 
-    final pagesRead =
-        _pagesBeforeJump + (currentPage - _sessionStartPage).abs();
+    final pagesRead = pagesReadTo(currentPage);
     final seriesId = deriveSeriesId();
 
     final saved = client!.postReadingSession(

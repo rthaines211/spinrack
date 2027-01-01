@@ -29,7 +29,8 @@ void main() {
   useComicServer(
     () => FakeComicServer()
       ..comics['c1'] = List.filled(3, portraitPage)
-      ..comics['c2'] = List.filled(3, portraitPage),
+      ..comics['c2'] = List.filled(3, portraitPage)
+      ..comics['long'] = List.filled(20, portraitPage),
     (s) => server = s,
     () => server,
   );
@@ -187,5 +188,57 @@ void main() {
     expect(find.byType(ReaderScreen), findsNothing);
     expect(find.byType(ProSheet), findsNothing);
     await disposeReader(tester);
+  });
+
+  group('a long book closed part way', () {
+    Future<void> read(WidgetTester tester,
+        {required int pages, bool private = false}) async {
+      server.settings = {'page_fit': 'fitHeight'};
+      final h = await pumpReader(tester,
+          server: server,
+          tempDir: env,
+          comicId: 'long',
+          overRoute: true,
+          private: private,
+          extraPrefs: {
+            'review_reading_days': ['2020-1-1', '2020-1-2', '2020-1-3', '2020-1-4'],
+            'zoom_trial_comics': ['x', 'y', 'z'],
+            'zoom_trial_offer_shown': true,
+          },
+          extraOverrides: [proStoreProvider.overrideWithValue(FakeProStore())]);
+      await settlePage(tester);
+      for (var i = 0; i < pages; i++) {
+        await swipeOn(tester);
+      }
+      expect(h.stateOf(tester).currentPage, pages);
+      expect(asks, 0);
+      await tester.dragFrom(const Offset(4, 300), const Offset(200, 0));
+      await settleImages(tester);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(ReaderScreen), findsNothing);
+    }
+
+    testWidgets('asks on the fifth day', (tester) async {
+      await read(tester, pages: 5);
+      expect(asks, 1);
+      expect(await count(), 0);
+      await disposeReader(tester);
+    });
+
+    testWidgets('a peek is no reading day', (tester) async {
+      await read(tester, pages: 2);
+      expect(asks, 0);
+      await disposeReader(tester);
+    });
+
+    testWidgets('nor is private reading', (tester) async {
+      await read(tester, pages: 5, private: true);
+      expect(asks, 0);
+      expect(
+          (await SharedPreferences.getInstance())
+              .getStringList('review_reading_days'),
+          hasLength(4));
+      await disposeReader(tester);
+    });
   });
 }

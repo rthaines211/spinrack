@@ -783,6 +783,8 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     // screen while inactive, and Control Center or a notification only
     // makes it inactive. Only a real pause ends the session.
     if (state == AppLifecycleState.paused) {
+      // Long books are often left open: the day counts here too.
+      if (_readSome(currentPage)) ReviewPrompt.recordReadingDay().ignore();
       _sessionTracker.pause(currentPage);
       _sessionPausedByLifecycle = true;
     } else if (state == AppLifecycleState.resumed) {
@@ -3009,6 +3011,11 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (await ReviewPrompt.maybeAsk()) _ratingAsked = true;
   }
 
+  /// Enough of this sitting was read, not in private, for the day to count
+  /// toward the rating ask for long books.
+  bool _readSome(int page) =>
+      isStore && !_private && _sessionTracker.pagesReadTo(page) >= 5;
+
   /// Leaves a finished issue, then offers Pro once, unless the rating ask
   /// showed on its end page: first when this was the last free guided-zoom
   /// issue, then the free curl issue, else after the 3rd finished issue. In
@@ -3510,7 +3517,17 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         pageCount > 0 &&
         state.currentPage == pageCount - 1;
     final issueKey = '${ref.read(activeSourceProvider).id}/$_comicId';
+    // Part way through: a long book may never show an end page.
+    final partWay = state != null &&
+        state.currentPage < pageCount - 1 &&
+        !_ratingAsked &&
+        _endOffer == null &&
+        _readSome(state.currentPage);
     Navigator.of(context).pop();
+    if (partWay) {
+      await ReviewPrompt.recordReadingDay();
+      await ReviewPrompt.maybeAsk(steady: true);
+    }
     if (!finished) return;
     await ReviewPrompt.recordFinish(issueKey);
     await ReviewPrompt.maybeAsk();

@@ -8,6 +8,7 @@ import '../config/flavor.dart';
 import '../config/platform.dart';
 import '../services/local_import.dart' show sampleComicId;
 import '../services/pro_store.dart';
+import '../services/review_prompt.dart';
 import 'providers.dart';
 
 const _unlockedKey = 'pro_unlocked';
@@ -245,7 +246,10 @@ class ProNotifier extends Notifier<bool> {
           // shared by family. When StoreKit can't say, Pro stays.
           if (!await store.owned().catchError((_) => true)) await _set(false);
         } else if (bought) {
+          // Not a restore, and not one StoreKit tells us about again.
+          final fresh = !state && p.status == PurchaseStatus.purchased;
           await _set(true);
+          if (fresh) await ReviewPrompt.proBought();
         }
         ref
             .read(proWaitingProvider.notifier)
