@@ -229,6 +229,7 @@ class _Api extends ApiClient {
   bool fail = false;
   String? badFile;
   String? quiet = ''; // null: a server without quiet hours
+  String? language = ''; // null: a server that can't look for editions
   Map<String, dynamic>? storage = {
     'covers': 3 << 20,
     'pages': 800 << 20,
@@ -250,6 +251,17 @@ class _Api extends ApiClient {
     if (path == '/enrichment/status') return lookups;
     if (path == '/admin/match/data') {
       return {'path': '/x', if (badFile != null) 'text': badFile};
+    }
+    if (path == '/admin/language') {
+      if (language == null) throw ApiException(404, 'not found');
+      if (body is Map) language = body['language'] as String;
+      return {
+        'language': language,
+        'languages': [
+          {'code': 'fr', 'name': 'French'},
+          {'code': 'de', 'name': 'German'},
+        ],
+      };
     }
     if (path == '/library/storage') {
       if (storage == null) throw ApiException(404, 'not found');
@@ -851,6 +863,25 @@ void main() {
     expect(find.textContaining("macOS doesn't show them."), findsOneWidget);
     await t.tap(find.text('Open Settings'));
     expect(mac.calls, ['settings notifications']);
+  });
+
+  testWidgets('the language of editions reads and writes the server',
+      (t) async {
+    final (_, api, _) = await pump(t, section: SettingsSection.metadata);
+    expect(find.text('Original language'), findsOneWidget);
+    await choose(t, 'Editions in', 'German');
+    expect(api.requests, contains('PUT /admin/language {language: de}'));
+    expect(find.text('German'), findsOneWidget);
+    expect(find.textContaining('already stay'), findsOneWidget);
+    await choose(t, 'Editions in', 'Original language');
+    expect(api.requests, contains('PUT /admin/language {language: }'));
+  });
+
+  testWidgets('an older server has no language to choose', (t) async {
+    final api = _Api()..language = null;
+    await pump(t, section: SettingsSection.metadata, api: api);
+    expect(find.text('Editions in:'), findsNothing);
+    expect(find.text('Every hour'), findsOneWidget);
   });
 
   testWidgets('scan schedule reads and writes the server', (t) async {
