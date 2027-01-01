@@ -1,0 +1,75 @@
+# After a release of LCS: three clean Macs download it, ask macOS whether it would open it, and
+# walk through its first start; one installs the LCS before it and lets it update itself
+# (macos/robot). A picture of every step is kept for 30 days. The comics are made up.
+name: LCS after a release
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A published LCS, such as lcs-v1.3.0. Empty for the newest
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lcs-after-release-${{ inputs.tag || github.event.release.tag_name }}
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  TAG: ${{ inputs.tag || github.event.release.tag_name }}
+  PICTURES: ${{ github.workspace }}/pictures
+
+jobs:
+  start:
+    name: First start on ${{ matrix.mac }}
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'lcs-v')
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-15, macos-26, xcode-27] # the last one is macOS 27
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download it, as a person would
+        run: |
+          [ -n "$TAG" ] && at="download/$TAG" || at=latest/download
+          curl -fsSL --retry 3 -o LCS.dmg "https://github.com/$GITHUB_REPOSITORY/releases/$at/LCS.dmg"
+      - run: LCS_JUDGE=1 macos/robot/start.sh LCS.dmg
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: first-start-${{ matrix.mac }}
+          path: pictures
+          retention-days: 30
+
+  update:
+    name: The LCS before it updates itself
+    if: github.event_name != 'release' || startsWith(github.event.release.tag_name, 'lcs-v')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: The one before it
+        id: before
+        run: |
+          releases="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            -q '[.[] | select(.draft or .prerelease | not) | .tag_name | select(startswith("lcs-v"))] | .[]' | sort -rV)"
+          tag="${TAG:-$(head -1 <<<"$releases")}"
+          before="$(awk -v t="$tag" 'found { print; exit } $0 == t { found = 1 }' <<<"$releases")"
+          [ -n "$before" ] || { echo "$tag is the first LCS: nothing to update from."; exit 0; }
+          [ "$tag" = "$(head -1 <<<"$releases")" ] || { echo "$tag isn't the newest: LCS would update past it."; exit 0; }
+          curl -fsSL --retry 3 -o before.dmg "https://github.com/$GITHUB_REPOSITORY/releases/download/$before/LCS.dmg"
+          echo "tag=$before" >>"$GITHUB_OUTPUT"
+      - if: steps.before.outputs.tag
+        run: macos/robot/update.sh before.dmg
+      - uses: actions/upload-artifact@v4
+        if: always() && steps.before.outputs.tag
+        with:
+          name: update
+          path: pictures
+          retention-days: 30
