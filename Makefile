@@ -154,10 +154,11 @@ mac-debug:
 ## publishing them.
 lcs-release-check:
 	macos/scripts/release.sh --check
+## REACH=urgent for a safety fix nobody can skip, REACH=gradual to offer it over 7 days.
 lcs-trial:
-	macos/scripts/release.sh --trial
+	macos/scripts/release.sh --trial $(if $(REACH),--$(REACH))
 lcs-release:
-	macos/scripts/release.sh
+	macos/scripts/release.sh $(if $(REACH),--$(REACH))
 lcs-publish:
 	macos/scripts/publish.sh
 ## Publishing and taking back, tried on this Mac with the last trial or release.

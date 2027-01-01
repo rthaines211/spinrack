@@ -18,7 +18,11 @@ fi
 
 if [ -z "${LCS_REHEARSAL:-}" ]; then
 	echo "This publishes LCS $VERSION ($BUILD) at $HUB for anyone to download,"
-	echo "and offers it to every installed LCS. It can't be taken back from people who got it."
+	case "$(value REACH)" in
+	urgent) echo "and offers it to every installed LCS as urgent: nobody can skip it. It can't be taken back from people who got it." ;;
+	gradual) echo "and offers it to every installed LCS over 7 days. It can't be taken back from people who got it." ;;
+	*) echo "and offers it to every installed LCS. It can't be taken back from people who got it." ;;
+	esac
 fi
 printf 'Type the version to publish: '
 read -r answer
