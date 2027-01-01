@@ -55,6 +55,18 @@ class RunnerTests: XCTestCase {
     // No comic open: no ticks.
     MainFlutterWindow.tick([], in: bar)
     XCTAssertEqual([single, two, guided].map(\.state), [.off, .off, .off])
+    // A menu in the menu: two of them can have an item of the same name.
+    let choices = ["Cover Size", "Text Size"].map { title -> NSMenuItem in
+      let sizes = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      sizes.submenu = NSMenu(title: title)
+      view.submenu?.addItem(sizes)
+      let large = NSMenuItem(title: "Large", action: nil, keyEquivalent: "")
+      sizes.submenu?.addItem(large)
+      return large
+    }
+    MainFlutterWindow.tick(["Two Pages", "Text Size/Large"], in: bar)
+    XCTAssertEqual([single, two, guided].map(\.state), [.off, .on, .off])
+    XCTAssertEqual(choices.map(\.state), [.off, .on])
   }
 
   @MainActor func testWindowOpensWhereItWas() {

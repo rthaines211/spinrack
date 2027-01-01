@@ -348,6 +348,9 @@ class MacReadingServer {
   /// Whether Claude may save matches on it.
   final bool matchesAllowed;
 
+  /// Whether Claude may be shown comic pages, which then go to Anthropic.
+  final bool pagesAllowed;
+
   /// It is this Mac's own server. The Mac then keeps the saved address and
   /// password right when they change.
   final bool own;
@@ -357,8 +360,12 @@ class MacReadingServer {
 
   /// LCS isn't where it was then, so Claude can't start it.
   final bool moved;
+
+  /// What Claude has of LCS is from before an update, and a newer one is ready.
+  final bool outdated;
   const MacReadingServer(
       {this.own = false,
+      this.outdated = false,
       this.connectedAt,
       this.moved = false,
       this.url,
@@ -366,7 +373,8 @@ class MacReadingServer {
       this.lastUsed,
       this.passwordReadable = true,
       this.queuesAllowed = false,
-      this.matchesAllowed = false});
+      this.matchesAllowed = false,
+      this.pagesAllowed = false});
 
   factory MacReadingServer.fromMap(Map map) => MacReadingServer(
         url: map['url'] as String?,
@@ -377,11 +385,13 @@ class MacReadingServer {
         passwordReadable: map['passwordReadable'] as bool? ?? true,
         queuesAllowed: map['queuesAllowed'] as bool? ?? false,
         matchesAllowed: map['matchesAllowed'] as bool? ?? false,
+        pagesAllowed: map['pagesAllowed'] as bool? ?? false,
         own: map['own'] as bool? ?? false,
         connectedAt: map['connectedAt'] == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch(map['connectedAt'] as int),
         moved: map['moved'] as bool? ?? false,
+        outdated: map['outdated'] as bool? ?? false,
       );
 }
 
@@ -393,6 +403,9 @@ typedef MacPlaceAsked = ({String place, String? id});
 /// Something dragged from Finder: [over] the window now, or, with [folders] or
 /// [files], dropped on it.
 typedef MacDrag = ({bool over, List<String> folders, List<String> files});
+
+/// What [MacServer.chooseFile] asks for.
+enum MacFileFor { cover, places, list }
 
 /// The `app.spinrack/server` channel to `ServerChannel.swift`.
 class MacServer {
@@ -412,6 +425,13 @@ class MacServer {
             [for (final p in m[key] as List? ?? const []) p as String];
         _drags.add(
             (over: false, folders: paths('folders'), files: paths('files')));
+      } else if (call.method == 'pictureOver') {
+        final m = call.arguments as Map?;
+        return pictureOver?.call(m == null ? null : _spot(m)) ?? false;
+      } else if (call.method == 'pictureDropped') {
+        final m = call.arguments as Map;
+        pictureDropped?.call(_spot(m),
+            path: m['path'] as String?, bytes: m['bytes'] as Uint8List?);
       } else if (call.method == 'unpacked') {
         final m = call.arguments as Map;
         _unpacked.add((m['done'] as int) / (m['total'] as int));
@@ -420,6 +440,23 @@ class MacServer {
   }
 
   final MethodChannel _channel;
+
+  static Offset _spot(Map m) => Offset(m['x'] as double, m['y'] as double);
+
+  /// A picture is dragged over the window, here; null: it left. Answers
+  /// whether something here takes it.
+  bool Function(Offset? at)? pictureOver;
+
+  /// A picture was dropped: a file, or the picture itself from a browser.
+  void Function(Offset at, {String? path, Uint8List? bytes})? pictureDropped;
+
+  /// Whether the page in front has covers that take a dropped picture.
+  Future<void> takePictures(bool on) =>
+      _channel.invokeMethod('takePictures', {'on': on});
+
+  /// Opens a file picker; the path, null when it's cancelled.
+  Future<String?> chooseFile(MacFileFor what) =>
+      _channel.invokeMethod<String>('chooseFile', {'for': what.name});
   final _changes = StreamController<MacServerStatus>.broadcast();
 
   late final StreamController<MacPlaceAsked> _asked =
@@ -636,9 +673,21 @@ class MacServer {
   Future<void> setMatchesAllowed(bool on) =>
       _channel.invokeMethod('setMatchesAllowed', {'on': on});
 
+  /// Like [setQueuesAllowed], for looking at comic pages. Off until someone who
+  /// was told where the pages go turns it on.
+  Future<void> setPagesAllowed(bool on) =>
+      _channel.invokeMethod('setPagesAllowed', {'on': on});
+
   /// Has Claude open the extension that lets it ask LCS. Throws a [PlatformException] if Claude
   /// can't be set up (codes `noClaude`, `moveLCS`, `extension`).
   Future<void> connectClaude() => _channel.invokeMethod('connectClaude');
+
+  /// Starts LCS as Claude does and asks it what Claude asks first: the answer, as
+  /// JSON, or when not `ok` the sentence Claude would get. Null when none came.
+  Future<({bool ok, String text})?> tryClaude() async {
+    final m = await _channel.invokeMethod('tryClaude') as Map?;
+    return m == null ? null : (ok: m['ok'] as bool, text: m['text'] as String);
+  }
 
   /// Checks for a newer LCS, or shows the update already found.
   Future<void> checkForUpdates() => _channel.invokeMethod('checkForUpdates');

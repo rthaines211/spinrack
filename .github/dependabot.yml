@@ -1,0 +1,30 @@
+# Once a month GitHub proposes newer libraries, all in one pull request into
+# roadmap-next. The tests run on it like on any other; nothing is merged by itself.
+# GitHub reads this file on main only.
+#
+# Not here, so look at them by hand before a release: Flutter (FLUTTER_VERSION in the
+# workflows), Sparkle and the pods (macos/, ios/), which GitHub can't update here.
+version: 2
+
+multi-ecosystem-groups:
+  monthly-updates:
+    schedule:
+      interval: monthly
+      time: "09:00"
+    target-branch: roadmap-next
+    commit-message:
+      prefix: Monthly updates
+
+updates:
+  - package-ecosystem: pub
+    directory: /
+    patterns: ["*"]
+    multi-ecosystem-group: monthly-updates
+    ignore:
+      # Opening CBR uses koni_rar's inner parts, so its version is fixed (pubspec.yaml).
+      - dependency-name: koni_rar
+      - dependency-name: koni_archive
+  - package-ecosystem: github-actions
+    directories: [/, /.github/actions/flutter]
+    patterns: ["*"]
+    multi-ecosystem-group: monthly-updates

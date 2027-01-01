@@ -192,6 +192,51 @@ check, tests) is in [#165](https://github.com/rthaines211/spinrack/pull/165).
 build over it can ask for the keychain password once, or need the server's password saved again.
 Replace it only after the test account passes, and with Ryan's yes.
 
+## The robot
+
+`macos/robot` does most of "Try it" by itself and keeps a picture of every step. It uses LCS's real settings
+and keychain item, so it runs only in a Mac account that never had LCS, and stops in any other.
+
+| Command | What it does |
+|---|---|
+| `make lcs-robot-start` | Installs the made `LCS.dmg`, chooses a folder of made-up comics, waits for the covers, sees the code, opens a comic |
+| `make lcs-robot-update OLD=<older LCS.dmg>` | The same with the older LCS, then uses it, lets it update itself to `build/lcs-release` and compares: comics, places, bookmarks, collections, queues, matches, typed details, password, port. Needs a trial (`make lcs-trial`), whose feed is on this Mac |
+
+Terminal must be allowed under System Settings > Privacy & Security > Accessibility and Screen Recording.
+
+On GitHub's Macs nothing needs to be allowed: **Actions > LCS robot > Run workflow**, from any branch. It runs by
+itself when a pull request changes what it walks through. For an update from an older LCS, give it that LCS's
+commit and its server's (1.3.0: `8308bbe` and `559d58d`; on January 1, 2027 its update to `roadmap-next` lost nothing). Both get a certificate and an update key made on the spot (`stand-in.sh`), so two things
+are only seen with a real release: macOS's own verdict, and that no keychain question comes.
+
+## Watch it
+
+Three jobs on GitHub, free for a public repo. The first two run only once they are on `main`:
+
+- **LCS after a release** (`lcs-after-release.yml`): three clean Macs (macOS 15, 26 and 27) download the new LCS, ask
+  macOS whether it would open it, and walk through the first start. One more installs the LCS before it and lets it
+  update itself. The pictures are at the bottom of the run.
+- **LCS download watch** (`lcs-watch.yml`), every day: the download page's links, the file and the update feed
+  answer with the newest version. When they don't, it looks again after five minutes and then opens the issue "LCS can't
+  be downloaded or updated", which anyone can see and GitHub mails to Ryan. It closes the issue once all is well.
+- The same job writes down how often each version was downloaded and looked for updates, in `lcs-downloads.csv` on the
+  branch `lcs-numbers`. `make lcs-downloads` shows it. These are GitHub's own public counts of files: LCS tells
+  nobody anything, and nobody can see who it was. Downloads made by these jobs are taken off.
+
+If the alarm comes: run `python3 macos/scripts/check_download.py` on the Mac. BAD at the site only: the site. BAD at
+GitHub: see githubstatus.com first, then the release's page. Before anything was ever published they say so and
+stay calm. GitHub stops a daily job after 60 days without a change in the repo, and mails about it.
+## The two cover extensions
+
+`LCS.app/Contents/PlugIns` holds LCS Cover Thumbnail and LCS Cover Preview, which show a comic's first page in Finder and
+Quick Look. `sign-app.sh` signs both with the same Developer ID as the rest and `macos/Covers/Covers.entitlements` (a sandbox:
+macOS runs no extension without one), before the app around them, and `check-release.sh` refuses a release without it. They
+need no provisioning profile, App ID, app group or other change in the Apple account. Seen working on macOS 15 and 26 in an app
+signed for this Mac only; a build signed with the Developer ID and notarized hasn't been tried. In the next `make lcs-trial`:
+open LCS once, look at a folder of CBZs as icons, and press Space on one.
+
+A test copy needs none of this: take `Contents/PlugIns` and `NSServices` out before signing it, or it competes with the real LCS.
+
 ## Choices made here
 
 - **Signed by the scripts, not by Xcode.** Everyday builds stay as they are and need no team.
@@ -205,8 +250,13 @@ Replace it only after the test account passes, and with Ryan's yes.
   people an update.
 - **LCS asks before it checks for updates by itself.** That's Sparkle's own question, on the second
   launch. It fits the privacy text.
-- **Apple silicon only at first.** Flutter 3.41 can't build for both kinds of Mac with Xcode 27
-  (`CLAUDE.md`). Set `LCS_ARCHS="arm64 x86_64"` once it can.
+- **Apple silicon only at first.** Flutter 3.41 can't build for both kinds of Mac with Xcode 27 (`GUIDE.md`,
+  "Build it"). **Flutter 3.50.4 can** (tried January 1, 2027, on GitHub's Macs with Xcode 27.1): every program in LCS has
+  both halves, LCS.app grows from 147 to 189 MB before packing, and the same app went through the first start on an
+  Intel Mac (macOS 15) and on macOS 27. macOS 27 itself needs Apple silicon, so this is for older Intel Macs. To switch:
+  SpinRack shares the Flutter version, so decide it with SpinRack, not before its 1.3 is out; go through the app
+  tests that fail with 3.50 (14 of about 3,470 in one run on Linux); then set `LCS_ARCHS="arm64 x86_64"`, and change "For Macs with Apple silicon" in `release.sh`
+  and on the site.
 - **Sparkle comes from its own repo through Swift Package Manager**, at one exact version
   (`Runner.xcodeproj` and `Package.resolved` in `Runner.xcworkspace`; the one Xcode also writes in the project is ignored). CocoaPods takes no new versions since December 2, 2026, and Sparkle
   2.10 isn't there. The other Mac plugins still come through CocoaPods, one of them (OrderedSet) from its frozen

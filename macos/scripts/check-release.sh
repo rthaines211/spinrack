@@ -29,6 +29,14 @@ while IFS= read -r -d '' f; do
 done < <(find "$APP/Contents" -type f -print0)
 [ "$n" -ge 6 ] || fail "found only $n programs in the app"
 
+for name in Thumbnail Preview; do
+	x="$APP/Contents/PlugIns/LCS Cover $name.appex"
+	case "$(codesign -d --entitlements - --xml "$x" 2>/dev/null || true)" in
+	*com.apple.security.app-sandbox*) ;;
+	*) fail "LCS Cover $name has no sandbox: Finder would show no covers" ;;
+	esac
+done
+
 plist() { plutil -extract "$1" raw -o - "$APP/Contents/Info.plist" 2>/dev/null || true; }
 [ -z "$(plist LCSTestCopy)" ] || fail "this is a test copy, $(plist LCSTestCopy)"
 [ "$(plist CFBundleIdentifier)" = com.ryanhaines.spinrack ] || fail "bundle id is $(plist CFBundleIdentifier)"

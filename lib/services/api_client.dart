@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Size;
 import 'package:http/http.dart' as http;
+import '../models/other_apps.dart';
 import '../models/comic_file.dart';
 import '../models/series.dart';
 import '../models/comic_info.dart';
@@ -13,6 +14,7 @@ import '../models/chapter.dart';
 import '../models/reader_settings.dart';
 import '../models/collection.dart';
 import '../models/facet_value.dart';
+import '../models/lending.dart';
 import '../models/smart_filter.dart';
 import '../models/reading_session.dart';
 import '../models/stats_summary.dart';
@@ -559,6 +561,56 @@ class ApiClient {
     }
   }
 
+  /// A guest code for one collection, for a week. Its [key] goes in a scan code
+  /// like a device's own. Null from an LCS that can't lend yet.
+  Future<({String id, String key, DateTime endsAt})?> lend(
+      int collectionId) async {
+    try {
+      final data = await requestJson('POST', '/lending',
+          body: {'collection_id': collectionId},
+          timeout: const Duration(seconds: 10)) as Map<String, dynamic>;
+      return (
+        id: data['id'] as String,
+        key: data['key'] as String,
+        endsAt: DateTime.parse(data['ends_at'] as String).toLocal()
+      );
+    } on ApiException catch (e) {
+      // An older LCS has no such address; this one says 404 for a collection
+      // that is gone, with a sentence.
+      if (e.statusCode == 405 ||
+          e.statusCode == 404 && !e.message.startsWith('{')) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  /// What is lent now. Asked every few seconds while a panel shows it.
+  Future<List<Lending>> fetchLendings() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/lending',
+        timeout: const Duration(seconds: 10),
+        quiet: true);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return [
+      for (final l in data['lendings'] as List? ?? const [])
+        Lending.fromJson(l as Map<String, dynamic>),
+    ];
+  }
+
+  Future<void> endLending(String id) async {
+    try {
+      await requestJson('DELETE', '/lending/${Uri.encodeComponent(id)}',
+          timeout: const Duration(seconds: 10));
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow; // ended already
+    }
+  }
+
   Future<List<SeenDevice>> _devices(String path) async {
     final response = await _request(
         method: 'GET',
@@ -1029,6 +1081,85 @@ class ApiClient {
     return response.bodyBytes;
   }
 
+  /// The whole reading history as a table, and how many comics of hidden
+  /// series it leaves out.
+  Future<({Uint8List bytes, int leftOut})> fetchHistoryTable() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/stats/table',
+        timeout: const Duration(seconds: 90));
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    return (
+      bytes: response.bodyBytes,
+      leftOut: int.tryParse(response.headers['x-left-out'] ?? '') ?? 0,
+    );
+  }
+
+  /// Sends a file as it is, and the JSON of the answer.
+  Future<Map<String, dynamic>> sendFile(
+      String method, String path, Uint8List file) async {
+    final response = await http.Response.fromStream(await _httpClient
+            .send(http.Request(method, Uri.parse('$baseUrl$path'))
+              ..headers.addAll(_headers)
+              ..headers['Content-Type'] = 'application/octet-stream'
+              ..bodyBytes = file)
+            .timeout(const Duration(minutes: 3)))
+        .timeout(const Duration(minutes: 3));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  /// What was brought from other apps before, and the comics folders that have
+  /// a YACReader library in them. LCS only, as all below.
+  Future<BroughtPlaces> fetchBroughtPlaces() async => BroughtPlaces.fromJson(
+      await requestJson('GET', '/imports/places') as Map<String, dynamic>);
+
+  /// What the places in another app's [file], or in the YACReader library of a
+  /// comics [folder], would change. Nothing is changed yet.
+  Future<PlacesFound> readOtherPlaces({Uint8List? file, String? folder}) async =>
+      PlacesFound.fromJson(await sendFile(
+          'POST',
+          '/imports/places${folder == null ? '' : '?folder=${Uri.encodeQueryComponent(folder)}'}',
+          file ?? Uint8List(0)));
+
+  /// Brings in what [readOtherPlaces] found: how many, and the id for
+  /// [unbringPlaces].
+  Future<({int id, int brought})> bringPlaces(String id) async {
+    final m = await requestJson(
+        'POST', '/imports/places/${Uri.encodeComponent(id)}',
+        timeout: const Duration(minutes: 3)) as Map;
+    return (id: m['id'] as int, brought: m['brought'] as int);
+  }
+
+  /// Puts the places back as they were. The ones read on since stay.
+  Future<({int back, int left})> unbringPlaces(int id) async {
+    final m = await requestJson('DELETE', '/imports/places/$id') as Map;
+    return (back: m['back'] as int? ?? 0, left: m['left'] as int? ?? 0);
+  }
+
+  /// Which comics of a ComicRack reading list are in the library.
+  Future<ComicList> readComicList(String name, Uint8List file) async =>
+      ComicList.fromJson(await sendFile(
+          'POST', '/lists/read?name=${Uri.encodeQueryComponent(name)}', file));
+
+  /// Gives a comic, or with [series] a series, [picture] as its cover; null
+  /// takes it away. Answers the picture it had before.
+  Future<Uint8List?> setCoverPicture(String id, Uint8List? picture,
+      {required bool series}) async {
+    final path = series
+        ? '/library/${Uri.encodeComponent(id)}/cover/picture'
+        : '/comics/${Uri.encodeComponent(id)}/cover';
+    final answer = picture == null
+        ? await requestJson('DELETE', path)
+        : await sendFile('PUT', path, picture);
+    final was = (answer as Map?)?['was'] as String? ?? '';
+    return was.isEmpty ? null : base64Decode(was);
+  }
+
   /// Who made a comic, by the server's names for the fields.
   Future<Map<String, String>> fetchPeople(String comicId) async => {
         for (final MapEntry(:key, :value) in (await requestJson(
@@ -1210,6 +1341,26 @@ class ApiClient {
   Future<void> setAnnualOf(String annualId, String? seriesId) =>
       _putNoContent('/library/${Uri.encodeComponent(annualId)}/annual-of',
           {'series_id': seriesId});
+
+  /// Shows the series [seriesId] as part of [into], or by itself again when
+  /// null. No file moves, and both keep their match. LCS only.
+  Future<void> setJoinedTo(String seriesId, String? into) {
+    final path = '/library/${Uri.encodeComponent(seriesId)}/joined-to';
+    return into == null
+        ? requestJson('DELETE', path)
+        : requestJson('PUT', path, body: {'series_id': into});
+  }
+
+  /// Makes the cover of [comicId] the series' own, or has LCS pick it again when
+  /// null. Answers the comic chosen before, or null. LCS only.
+  Future<String?> setSeriesCover(String seriesId, String? comicId) async {
+    final path = '/library/${Uri.encodeComponent(seriesId)}/cover';
+    final answer = comicId == null
+        ? await requestJson('DELETE', path)
+        : await requestJson('PUT', path, body: {'comic_id': comicId});
+    final was = answer is Map ? answer['was'] as String? : null;
+    return (was ?? '').isEmpty ? null : was;
+  }
 
   /// Puts an annual after another issue in the reading order: that issue's
   /// id, [SeriesIssue.atEnd], or '' to go by when it came out. LCS only.

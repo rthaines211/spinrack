@@ -29,8 +29,11 @@ import '../services/mirror/library_view.dart' show splitCreators;
 import 'annual_sheets.dart';
 import 'connect_device.dart';
 import 'cover_flight_route.dart';
+import 'cover_picture.dart';
+import 'issue_details.dart';
 import 'issue_preview.dart';
 import 'issues_table.dart';
+import 'joined_series.dart';
 import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
@@ -189,6 +192,10 @@ class DesktopSeriesDetail extends ConsumerWidget {
                   const SizedBox(width: 10),
                   SizedBox(width: 170, child: _Find(seriesId)),
                   const SizedBox(width: 10),
+                  if (!files) ...[
+                    const CoverSizeButton(),
+                    const SizedBox(width: 4),
+                  ],
                   _ViewSwitch(files: files),
                 ]),
               ),
@@ -284,7 +291,7 @@ class _FindState extends ConsumerState<_Find> {
     final found = ref.watch(seriesDetailProvider(widget.seriesId).select(
         (d) => d.value == null ? null : findIssues(d.value!.issues, words).length));
     return SizedBox(
-      height: 28,
+      height: grown(context, 28),
       child: Row(children: [
         Expanded(
           child: ShopField(
@@ -377,7 +384,9 @@ class _PillSide extends ConsumerWidget {
           borderRadius: BorderRadius.circular(6),
           focusColor: c.accent.withValues(alpha: 0.25),
           onTap: onTap,
-          child: SizedBox(height: 24, child: Center(widthFactor: 1, child: child)),
+          child: SizedBox(
+              height: grown(context, 24),
+              child: Center(widthFactor: 1, child: child)),
         ),
       ),
     );
@@ -447,13 +456,22 @@ class _Page extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(24, 0, 24, 14),
           onMoved: ref.read(desktopSeriesProvider.notifier).close),
       Expanded(
-        child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SizedBox(width: 184 + 24 + 22, child: _About(detail: d)),
-          const SizedBox(width: 22),
-          Expanded(
-            child: _Issues(key: ValueKey(d.id), detail: d, files: files),
-          ),
-        ]),
+        child: LayoutBuilder(builder: (context, box) {
+          // Asked for in a narrow window, a file's details take the place of
+          // the series' own.
+          final about = !files ||
+              ref.watch(detailsPanelProvider) != true ||
+              box.maxWidth >= grown(context, IssueDetailsPanel.width) + 620;
+          return Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            SizedBox(
+                width: about ? 184 + 24 + 22 : 0,
+                child: about ? _About(detail: d) : null),
+            SizedBox(width: about ? 22 : 24),
+            Expanded(
+              child: _Issues(key: ValueKey(d.id), detail: d, files: files),
+            ),
+          ]);
+        }),
       ),
     ]);
   }
@@ -550,13 +568,15 @@ class _About extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ShelfCover(
+          CoverDrop(
+            of: (id: d.id, name: d.name, series: true),
+            child: ShelfCover(
             width: 184,
             file: covers == null
                 ? null
                 : FileImage(File(p.join(covers, '${d.id}.jpg'))),
             url: d.coverUrl.isEmpty ? '' : '${source.baseUrl}${d.coverUrl}',
-          ),
+          )),
           const SizedBox(height: 16),
           ShopHeading(d.name, size: 21),
           if (publisher.isNotEmpty || years.isNotEmpty) ...[
@@ -626,6 +646,17 @@ class _About extends ConsumerWidget {
                     onTap: () =>
                         ref.read(desktopSeriesProvider.notifier).open(s.id)),
             ]),
+          ],
+          if (d.joined.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            Text('With the comics of ${d.joined.map((j) => j.name).join(', ')}',
+                style: quiet),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: ShopLink('Take apart…',
+                  tooltip: 'Make one of them its own series again',
+                  onTap: () => chooseApart(context, d)),
+            ),
           ],
           const SizedBox(height: 14),
           Row(children: [
@@ -805,6 +836,7 @@ class _More extends ConsumerWidget {
       issueCount: d.issueCount,
       enrichmentStatus: d.enrichmentStatus,
       folderPath: d.folderPath,
+      detail: d,
       completed: d.issueCount > 0 && d.readCount >= d.issueCount,
       unread: d.readCount == 0 && !d.issues.any((i) => i.status == 'in_progress'),
     );
@@ -834,7 +866,7 @@ class _More extends ConsumerWidget {
             onTap: () => _open(context, ref),
             child: SizedBox(
                 width: 34,
-                height: 30,
+                height: grown(context, 30),
                 child: Icon(Icons.more_horiz_rounded, size: 17, color: c.tx)),
           ),
         ),
@@ -1034,6 +1066,7 @@ class _IssueShelvesState extends State<_IssueShelves> {
           sliver: ShelfGrid(
             key: _grid,
             target: 98,
+            sized: true,
             gap: 20,
             rowGap: 18,
             itemCount: widget.entries.length,
@@ -1133,21 +1166,40 @@ class _IssueOnShelf extends ConsumerWidget {
         comicId: issue.id,
         imageUrl: cover,
         radius: 2,
-        child: ShelfCover(url: cover, dimmed: away),
+        child: CoverDrop(
+          of: (id: issue.id, name: title, series: false),
+          child: ShelfCover(url: cover, dimmed: away),
+        ),
       ),
     );
   }
 }
 
-/// Where the series lives on disk, and each issue's file.
-class _Files extends ConsumerWidget {
+/// Where the series lives on disk, and each issue's file, with the details of
+/// the chosen one beside them.
+class _Files extends ConsumerStatefulWidget {
   final SeriesDetail detail;
   final List<SeriesIssue> issues;
   const _Files({super.key, required this.detail, required this.issues});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Files> createState() => _FilesState();
+}
+
+class _FilesState extends ConsumerState<_Files> {
+  String? _chosen;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+        final beside = grown(context, IssueDetailsPanel.width) + 16;
+        final open = ref.watch(detailsPanelProvider) ??
+            box.maxWidth - 24 - beside >= 420;
+        return _page(context, open, beside - 16);
+      });
+
+  Widget _page(BuildContext context, bool open, double panel) {
     final c = ShopColors.watch(ref, context);
+    final detail = widget.detail;
     final path = detail.folderPath;
     return Padding(
       padding: const EdgeInsets.fromLTRB(0, 0, 24, 0),
@@ -1169,16 +1221,36 @@ class _Files extends ConsumerWidget {
               ShopButton('Copy',
                   onPressed: () => Clipboard.setData(ClipboardData(text: path))),
             ],
+            const SizedBox(width: 8),
+            ShopButton(open ? 'Hide Details' : 'Show Details',
+                onPressed: () =>
+                    ref.read(detailsPanelProvider.notifier).show(!open)),
           ]),
           const SizedBox(height: 8),
           Expanded(
-            child: IssuesTable(
-              seriesId: detail.id,
-              issues: issues,
-              folderPath: path,
-              detail: detail,
-              onOpen: (i) => openSeriesIssue(context, detail, i),
-            ),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Expanded(
+                child: IssuesTable(
+                  seriesId: detail.id,
+                  issues: widget.issues,
+                  folderPath: path,
+                  detail: detail,
+                  onOpen: (i) => openSeriesIssue(context, detail, i),
+                  onChosen: (i) => setState(() => _chosen = i?.id),
+                ),
+              ),
+              if (open)
+                Padding(
+                  padding: const EdgeInsets.only(left: 16, bottom: 24),
+                  child: SizedBox(
+                    width: panel,
+                    // As it is by now, read since or with new details.
+                    child: IssueDetailsPanel(widget.issues
+                        .where((i) => i.id == _chosen)
+                        .firstOrNull),
+                  ),
+                ),
+            ]),
           ),
         ],
       ),

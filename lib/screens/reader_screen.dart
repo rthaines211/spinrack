@@ -3158,7 +3158,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
         settings: const RouteSettings(name: '/reader'),
         transitionDuration: const Duration(milliseconds: 250),
         reverseTransitionDuration: const Duration(milliseconds: 250),
-        pageBuilder: (_, _, _) => ReaderScreen(
+        pageBuilder: (_, _, _) => readerSized(ReaderScreen(
           comicId: next.id,
           comicPath: next.name,
           initialPage: startPage,
@@ -3167,7 +3167,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
           seriesId: _seriesId,
           seriesName: _seriesName,
           private: _private,
-        ),
+        )),
         transitionsBuilder: (_, animation, _, child) => FadeTransition(
           opacity: CurvedAnimation(parent: animation, curve: Curves.easeInOut),
           child: child,

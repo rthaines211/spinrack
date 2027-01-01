@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart' show Navigator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:rxdart/rxdart.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/sort_title.dart';
 import '../models/library_filter.dart';
@@ -9,7 +10,9 @@ import '../models/series.dart';
 import '../services/mirror/mirror_database.dart' show NewIssue;
 import '../widgets/series_over_reader.dart';
 import 'collection_provider.dart';
+import 'connected_devices_provider.dart';
 import 'library_provider.dart';
+import 'mac_first_run_provider.dart';
 import 'mac_server_provider.dart';
 import 'mirror_provider.dart';
 import 'navigation_provider.dart';
@@ -80,6 +83,59 @@ class KeyCardNotifier extends Notifier<bool> {
 
 final keyCardProvider =
     NotifierProvider<KeyCardNotifier, bool>(KeyCardNotifier.new);
+
+const _readyKey = 'mac_ready_card';
+
+/// Whether Series says that the comics are ready for the iPad: once, after the
+/// scan that first filled the library. Never for a library that was here before.
+class ReadyCardNotifier extends Notifier<bool> {
+  String? get _said => ref.read(sharedPrefsProvider).getString(_readyKey);
+
+  /// Setup begins: the library it fills is a new one.
+  static void expect(SharedPreferences prefs) {
+    if (!prefs.containsKey(_readyKey)) prefs.setString(_readyKey, 'waiting');
+  }
+
+  void _say(String word) =>
+      ref.read(sharedPrefsProvider).setString(_readyKey, word);
+
+  @override
+  bool build() {
+    if (_said == 'done') return false;
+    ref
+      ..listen(mirrorLibraryProvider, (_, _) => _look())
+      ..listen(scanStatusProvider.select((s) => s.phase), (_, _) => _look())
+      ..listen(macFirstRunProvider, (_, _) => _look());
+    Future.microtask(() {
+      if (ref.mounted) _look();
+    });
+    return false;
+  }
+
+  void _look() {
+    final all = ref.read(mirrorLibraryProvider).value;
+    if (state || _said == 'done' || all == null) return;
+    if (all.isEmpty) return expect(ref.read(sharedPrefsProvider));
+    if (_said == null ||
+        ref.read(connectFoldedProvider) ||
+        (ref.read(connectedDevicesProvider) ?? const []).isNotEmpty) {
+      return _say('done');
+    }
+    state = ref.read(scanStatusProvider).phase != ScanPhase.scanning &&
+        ref.read(macFirstRunProvider) == false;
+  }
+
+  /// It is on screen: not again after this.
+  void seen() => _say('done');
+
+  void close() {
+    _say('done');
+    state = false;
+  }
+}
+
+final readyCardProvider =
+    NotifierProvider<ReadyCardNotifier, bool>(ReadyCardNotifier.new);
 
 const _sameNumberKey = 'mac_same_number_ok';
 
@@ -169,6 +225,44 @@ List<JustIn> justIn(
     return c != 0 ? c : compareTitles(a.it.series.name, b.it.series.name);
   });
   return [for (final o in out) o.it];
+}
+
+/// How long an unread comic counts as new.
+const _newFor = Duration(days: 90);
+
+/// The series someone is reading that got a comic they haven't opened: one that
+/// came after they began, or after the rest of the series.
+final newIssueSeriesProvider = StreamProvider<Set<String>>((ref) {
+  final since = DateTime.now().subtract(_newFor);
+  final fresh = <String, List<NewIssue>>{};
+  for (final MapEntry(key: id, value: issues)
+      in (ref.watch(newIssuesProvider).value ?? const {}).entries) {
+    if (issues.any((i) => i.at.isAfter(since))) fresh[id] = issues;
+  }
+  if (fresh.isEmpty) return Stream.value(const {});
+  return ref.watch(mirrorDbProvider).watchReadIn(fresh.keys).map((known) {
+    return {
+      for (final MapEntry(key: id, value: issues) in fresh.entries)
+        if (known[id] case final k?)
+          if (_hasNews(issues, k.issues, k.read, since)) id,
+    };
+  });
+});
+
+bool _hasNews(List<NewIssue> dated, int issues, Map<String, DateTime> read,
+    DateTime since) {
+  if (read.isEmpty) return false;
+  DateTime first(Iterable<DateTime> all) =>
+      all.reduce((a, b) => a.isBefore(b) ? a : b);
+  final began = first(read.values);
+  // What the first scan found has no day: it was there before all others.
+  final came = issues > dated.length ? null : first(dated.map((i) => i.at));
+  return dated.any((i) =>
+      !read.containsKey(i.id) &&
+      i.at.isAfter(since) &&
+      (i.at.isAfter(began) ||
+          came == null ||
+          i.at.difference(came) > const Duration(days: 1)));
 }
 
 /// Opens Series on one of its views, closing an open series: all of it, a

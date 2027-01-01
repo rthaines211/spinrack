@@ -25,7 +25,7 @@ DART_DEFINES = --dart-define=FLAVOR=personal $(CLOUD_DEFINES) \
 	$(if $(PUSH_API_KEY),--dart-define=PUSH_API_KEY=$(PUSH_API_KEY)) \
 	$(if $(BACKEND_URL),--dart-define=DEFAULT_SERVER_URL=$(BACKEND_URL))
 
-.PHONY: ipad ipad-release ipad-debug iphone iphone-release iphone-debug store-ipad store-ipa dropbox-key mac mac-debug lcs-release-check lcs-trial lcs-release lcs-publish lcs-rehearse lcs-take-back lcs-test-copy lcs-test-copy-remove clean devices backend-check backend-deploy unlock check
+.PHONY: ipad ipad-release ipad-debug iphone iphone-release iphone-debug store-ipad store-ipa dropbox-key mac mac-debug lcs-release-check lcs-trial lcs-release lcs-publish lcs-rehearse lcs-take-back lcs-test-copy lcs-test-copy-remove lcs-robot-start lcs-robot-update lcs-downloads clean devices backend-check backend-deploy unlock check
 
 ## Install over the existing app instead of `flutter install`, which uninstalls
 ## first and wipes the app's data (server URL, mirror DB, downloads) every time.
@@ -172,6 +172,17 @@ lcs-test-copy:
 	macos/scripts/test-copy.sh open
 lcs-test-copy-remove:
 	macos/scripts/test-copy.sh remove
+
+## In a Mac account without LCS only (docs/lcs/shipping.md, "The robot"): the first start of
+## build/lcs-release/LCS.dmg, or an update to it from OLD=<older LCS.dmg>.
+lcs-robot-start:
+	macos/robot/start.sh build/lcs-release/LCS.dmg
+lcs-robot-update:
+	macos/robot/update.sh "$(OLD)" build/lcs-release
+
+## How often LCS was downloaded and looked for an update, per version and per day
+lcs-downloads:
+	@python3 macos/scripts/watch_download.py count
 
 ## List connected devices
 devices:

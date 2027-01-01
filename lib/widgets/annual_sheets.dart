@@ -90,6 +90,26 @@ Future<void> chooseReadAfter(
 /// once it has: the page of [annual] has nothing left to show.
 Future<void> chooseAnnualParent(BuildContext context, SeriesDetail annual,
     {VoidCallback? onMoved}) async {
+  final to = await pickSeries(context,
+      title: 'Put it in a series',
+      line: '${annual.name} then shows as annuals on that series’ page.',
+      but: annual.id,
+      like: annual.name,
+      likely: {?annual.annualSuggestion?.id});
+  if (to == null || !context.mounted) return;
+  await putAnnualIn(context, (id: annual.id, name: annual.name),
+      (id: to.id, name: to.name),
+      onMoved: onMoved);
+}
+
+/// Asks for a series of the library [but] one: those named [like] it and the
+/// [likely] ones come first.
+Future<Series?> pickSeries(BuildContext context,
+    {required String title,
+    required String line,
+    required String but,
+    required String like,
+    Set<String> likely = const {}}) async {
   final container = ProviderScope.containerOf(context, listen: false);
   // Held while it loads: a stream nobody listens to is paused.
   final held = container.listen(mirrorLibraryProvider, (_, _) {});
@@ -97,33 +117,29 @@ Future<void> chooseAnnualParent(BuildContext context, SeriesDetail annual,
   try {
     library = await container.read(mirrorLibraryProvider.future);
   } catch (_) {
-    return;
+    return null;
   } finally {
     held.close();
   }
-  if (!context.mounted) return;
+  if (!context.mounted) return null;
   final all = [
     for (final m in library)
-      if (m.series.id != annual.id) m.series,
+      if (m.series.id != but) m.series,
   ];
-  final base = _baseName(annual.name);
-  bool likely(Series s) {
-    final name = _baseName(s.name);
-    return base.isNotEmpty && name == base ||
-        s.id == annual.annualSuggestion?.id;
-  }
-
+  final base = _baseName(like);
+  bool first(Series s) =>
+      base.isNotEmpty && _baseName(s.name) == base || likely.contains(s.id);
   int byName(Series a, Series b) =>
       a.name.toLowerCase().compareTo(b.name.toLowerCase());
   final options = [
-    ...all.where(likely).toList()..sort(byName),
-    ...all.where((s) => !likely(s)).toList()..sort(byName),
+    ...all.where(first).toList()..sort(byName),
+    ...all.where((s) => !first(s)).toList()..sort(byName),
   ];
-  final to = await _show<Series>(
+  return _show<Series>(
     context,
     (context) => _PickList<Series>(
-      title: 'Put it in a series',
-      line: '${annual.name} then shows as annuals on that series’ page.',
+      title: title,
+      line: line,
       search: options.length > 12,
       options: [
         for (final s in options)
@@ -139,10 +155,6 @@ Future<void> chooseAnnualParent(BuildContext context, SeriesDetail annual,
       ],
     ),
   );
-  if (to == null || !context.mounted) return;
-  await putAnnualIn(context, (id: annual.id, name: annual.name),
-      (id: to.id, name: to.name),
-      onMoved: onMoved);
 }
 
 /// "batman" for "Batman (2016)", "Batman Annual (2017)" and "Batman Annuals".
@@ -272,22 +284,25 @@ class AnnualSuggestion extends ConsumerWidget {
 
 /// The annual series shown in [detail], each of which can be taken out.
 Future<void> showAnnualSeries(BuildContext context, SeriesDetail detail) async {
-  final out = await _show<SeriesRef>(
-    context,
-    (context) => _PickList<SeriesRef>(
+  final out = await pickOneOf(context, detail.annualSeries,
       title: 'Annuals in ${detail.name}',
       line: '${isMac ? 'Click' : 'Tap'} one that doesn’t belong here to show '
           'it as its own series.',
-      options: [
-        for (final a in detail.annualSeries)
-          (value: a, name: a.name, line: 'Show as its own series', on: false),
-      ],
-    ),
-  );
+      each: 'Show as its own series');
   if (out != null && context.mounted) {
     await takeAnnualOut(context, out, detail);
   }
 }
+
+/// Asks for one of [series], each with [each] under its name.
+Future<SeriesRef?> pickOneOf(BuildContext context, List<SeriesRef> series,
+        {required String title, required String line, required String each}) =>
+    _show<SeriesRef>(
+      context,
+      (context) => _PickList<SeriesRef>(title: title, line: line, options: [
+        for (final s in series) (value: s, name: s.name, line: each, on: false),
+      ]),
+    );
 
 Future<T?> _show<T>(BuildContext context, WidgetBuilder builder) => isMac
     ? showShopPanel<T>(context, child: Builder(builder: builder))
@@ -368,7 +383,7 @@ class _PickListState<T> extends State<_PickList<T>> {
             const SizedBox(height: 12),
             if (widget.search) ...[
               SizedBox(
-                height: 30,
+                height: grown(context, 30),
                 child: ShopField(
                   controller: _query,
                   hint: 'Find a series',

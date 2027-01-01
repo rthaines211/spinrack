@@ -19,6 +19,7 @@ import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_series_page.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/mac_sizes.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
 import '../providers/source_provider.dart';
@@ -31,7 +32,10 @@ import 'desktop_series_detail.dart' show openSeriesIssue, resumeIssueOf;
 import 'desktop_sidebar.dart';
 import 'mac_actions.dart';
 import 'mac_changes.dart';
+import 'mac_comic_list.dart';
 import 'mac_hidden.dart';
+import 'mac_places.dart';
+import 'mac_queues.dart';
 import 'mac_missing.dart';
 import 'mac_details_editor.dart';
 import 'mac_smart_list_editor.dart';
@@ -40,6 +44,7 @@ import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'open_comic.dart';
 import 'quick_open.dart';
+import 'series_shelves.dart' show seriesSort, seriesSorts, sortSeriesBy;
 import 'swipe_back.dart';
 
 /// The Series menu: what can be done to the series that is open. Null dims an
@@ -66,6 +71,36 @@ const SeriesActions _noSeries = (
   matchLabel: 'Find a Match…',
 );
 
+/// What the View menu changes about the page in front, and what is on now.
+class MacLook {
+  /// How the shelves can be sorted; [sort] are the ones that are on. Null
+  /// [sortBy] dims them: the shelves aren't in front.
+  final List<(String key, String label, bool divided)> sorts;
+  final Set<String> sort;
+  final void Function(String key)? sortBy;
+
+  /// Covers or files, in the series that is open; null without one.
+  final bool files;
+  final void Function(bool files)? showFiles;
+
+  final CoverSize covers;
+  final void Function(CoverSize)? setCovers;
+  final TextSize text;
+  final void Function(TextSize)? setText;
+
+  const MacLook({
+    this.sorts = const [],
+    this.sort = const {},
+    this.sortBy,
+    this.files = false,
+    this.showFiles,
+    this.covers = CoverSize.medium,
+    this.setCovers,
+    this.text = TextSize.normal,
+    this.setText,
+  });
+}
+
 /// What the Mac menus do; [macMenus] only lays them out.
 class MacMenuActions {
   final VoidCallback about, checkForUpdates, settings, privacy, licenses, scanCode;
@@ -84,6 +119,9 @@ class MacMenuActions {
   /// Null dims it: the server is off.
   final VoidCallback? hiddenSeries, missingDetails, changes, saveTable;
 
+  /// Null dims them: the server is off.
+  final VoidCallback? saveHistory, bringPlaces, comicList;
+
   /// Null dims it: nowhere to go.
   final VoidCallback? back, forward;
 
@@ -92,6 +130,10 @@ class MacMenuActions {
   final VoidCallback? scan, find, quickOpen;
 
   final SeriesActions series;
+  final MacLook look;
+
+  /// Null dims it, as the rest of the pages' own.
+  final VoidCallback? queues;
 
   /// The comic in front; null dims all that is about one.
   final ReaderMenu? reader;
@@ -127,12 +169,17 @@ class MacMenuActions {
     this.missingDetails,
     this.changes,
     this.saveTable,
+    this.saveHistory,
+    this.bringPlaces,
+    this.comicList,
     this.back,
     this.forward,
     this.scan,
     this.find,
     this.quickOpen,
     this.series = _noSeries,
+    this.look = const MacLook(),
+    this.queues,
     this.reader,
     this.edit = const {},
     this.covered = false,
@@ -158,8 +205,15 @@ const _layoutLabels = {
 };
 
 /// The items of the View menu that have a tick now. Flutter's menus have none:
-/// `MainFlutterWindow.swift` puts them there as the menu bar opens.
-List<String> menuTicks(ReaderMenu? reader) => [
+/// `MainFlutterWindow.swift` puts them there as the menu bar opens. An item of
+/// a menu in that menu has both names: "Sort By/Name".
+List<String> menuTicks(ReaderMenu? reader, [MacLook look = const MacLook()]) => [
+      if (look.sortBy != null)
+        for (final (key, label, _) in look.sorts)
+          if (look.sort.contains(key)) 'Sort By/$label',
+      if (look.showFiles != null) look.files ? 'Files' : 'Covers',
+      if (look.setCovers != null) 'Cover Size/${look.covers.label}',
+      if (look.setText != null) 'Text Size/${look.text.label}',
       if (reader != null) ...[
         _layoutLabels[reader.layout]!,
         if (reader.guided) 'Guided View',
@@ -178,6 +232,7 @@ const _goViews = [
   (status: 'in_progress', label: 'In Progress', key: LogicalKeyboardKey.digit4),
   (status: 'unread', label: 'Unread', key: LogicalKeyboardKey.digit5),
   (status: 'completed', label: 'Read', key: LogicalKeyboardKey.digit6),
+  (status: 'new_issues', label: 'New Issues', key: LogicalKeyboardKey.digit7),
 ];
 
 /// The Mac menu bar: LCS (the app menu), File, Edit, View, Go, Series, Comic,
@@ -193,6 +248,19 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
   final rtl = comic?.rtl ?? false;
   // The end page has no zoom, and nothing to bookmark.
   final onPage = comic?.onPage ?? false;
+  final look = a.look;
+  // Groups of them, with a line between.
+  List<PlatformMenuItem> sorts() {
+    final out = <List<PlatformMenuItem>>[[]];
+    for (final (key, label, divided) in look.sorts) {
+      if (divided) out.add([]);
+      out.last.add(PlatformMenuItem(
+          label: label,
+          onSelected: look.sortBy == null ? null : () => look.sortBy!(key)));
+    }
+    return [for (final g in out) ...group(g)];
+  }
+
   Intent? edit(EditItem i) => a.edit.contains(i) ? _editIntents[i] : null;
 
   return [
@@ -235,6 +303,11 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
       ),
       PlatformMenuItem(
           label: 'Save Library as a Table…', onSelected: a.saveTable),
+      PlatformMenuItem(
+          label: 'Save Reading History as a Table…', onSelected: a.saveHistory),
+      PlatformMenuItem(
+          label: 'Bring Places From Another App…', onSelected: a.bringPlaces),
+      PlatformMenuItem(label: 'Open Reading List…', onSelected: a.comicList),
       PlatformMenuItem(
         label: a.covered ? 'Close' : 'Close Window',
         shortcut: const SingleActivator(LogicalKeyboardKey.keyW, meta: true),
@@ -291,6 +364,30 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
         shortcut: const SingleActivator(LogicalKeyboardKey.keyS, meta: true, control: true),
         onSelected: a.toggleSidebar,
       ),
+      PlatformMenuItemGroup(members: [
+        PlatformMenu(label: 'Sort By', menus: sorts()),
+        for (final (label, files) in const [('Covers', false), ('Files', true)])
+          PlatformMenuItem(
+              label: label,
+              onSelected: look.showFiles == null
+                  ? null
+                  : () => look.showFiles!(files)),
+        PlatformMenu(label: 'Cover Size', menus: [
+          for (final s in CoverSize.values)
+            PlatformMenuItem(
+                label: s.label,
+                onSelected:
+                    look.setCovers == null ? null : () => look.setCovers!(s)),
+        ]),
+        PlatformMenu(label: 'Text Size', menus: [
+          for (final s in TextSize.values)
+            PlatformMenuItem(
+                label: s.label,
+                onSelected:
+                    look.setText == null ? null : () => look.setText!(s)),
+        ]),
+      ]),
+      PlatformMenuItem(label: 'Reading Queues…', onSelected: a.queues),
       PlatformMenuItem(label: 'Hidden Series…', onSelected: a.hiddenSeries),
       PlatformMenuItem(label: 'Missing Details…', onSelected: a.missingDetails),
       PlatformMenuItem(label: 'Recent Changes…', onSelected: a.changes),
@@ -547,6 +644,25 @@ void _goTo(WidgetRef ref, NavDestination d) {
   ref.read(navigationProvider.notifier).go(d);
 }
 
+/// What View changes about the page in front.
+MacLook _look(WidgetRef ref, {required bool pages}) {
+  final series = ref.watch(navigationProvider) == NavDestination.library;
+  final open = ref.watch(desktopSeriesProvider) != null;
+  final here = pages && series && LayoutBreakpoint.isDesktop(ref.context);
+  return MacLook(
+    sorts: seriesSorts(ref),
+    sort: seriesSort(ref),
+    sortBy: here && !open ? (key) => sortSeriesBy(ref, key) : null,
+    files: ref.watch(seriesFilesProvider),
+    showFiles:
+        here && open ? ref.read(seriesFilesProvider.notifier).show : null,
+    covers: ref.watch(coverSizeProvider),
+    setCovers: pages ? ref.read(coverSizeProvider.notifier).set : null,
+    text: ref.watch(textSizeProvider),
+    setText: ref.read(textSizeProvider.notifier).set,
+  );
+}
+
 /// The menus' real actions.
 MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
   final organizes =
@@ -574,6 +690,9 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
       missingDetails: organizes && pages ? () => _inFront(openMacMissing) : null,
       changes: organizes && pages ? () => _inFront(openMacChanges) : null,
       saveTable: organizes && pages ? () => _inFront(saveLibraryTable) : null,
+      saveHistory: organizes && pages ? () => _inFront(saveHistoryTable) : null,
+      bringPlaces: organizes && pages ? () => _inFront(openMacPlaces) : null,
+      comicList: organizes && pages ? () => _inFront(openMacComicList) : null,
       back: pages && canGoBack
           ? () => _atRoot() ? ref.read(macHistoryProvider.notifier).back() : null
           : null,
@@ -589,6 +708,8 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
             }
           : null,
       series: _seriesActions(ref, serverUp: organizes),
+      look: _look(ref, pages: pages),
+      queues: pages ? () => _inFront(openMacQueues) : null,
       reader: atRootRoute.value ? null : ref.read(readerMenuProvider).value,
       edit: edit,
       covered: !atRootRoute.value,
@@ -695,7 +816,11 @@ class _MacMenusState extends ConsumerState<MacMenus> {
 
   void _onReader() {
     setState(() {});
-    final ticks = menuTicks(_reader.value);
+    _sendTicks();
+  }
+
+  void _sendTicks() {
+    final ticks = menuTicks(_reader.value, _actions.look);
     if (!widget.useMenuBar || listEquals(ticks, _ticks)) return;
     _ticks = ticks;
     const MethodChannel('app.spinrack/window')
@@ -743,6 +868,7 @@ class _MacMenusState extends ConsumerState<MacMenus> {
           _onShelves(context, ref))
         EditItem.selectAll,
     });
+    _sendTicks();
 
     final shortcuts = CallbackShortcuts(
       bindings: {

@@ -75,6 +75,12 @@ class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
   /// The numbered steps are the ones between the welcome and the last page.
   static final _steps = MacFirstRunStep.ready.index - 1;
 
+  @override
+  void initState() {
+    super.initState();
+    ReadyCardNotifier.expect(ref.read(sharedPrefsProvider));
+  }
+
   void _go(int by) {
     // The button that was pressed is gone, or does something else now.
     FocusManager.instance.primaryFocus?.unfocus();
