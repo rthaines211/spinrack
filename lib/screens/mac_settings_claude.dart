@@ -316,7 +316,7 @@ class _ClaudeRowsState extends ConsumerState<_ClaudeRows> {
         _Row(label: 'Ask Claude', trailing: [
           for (final q in [
             ...claudeQuestions,
-            if (server!.pagesAllowed) claudePageQuestion,
+            if (server.pagesAllowed) claudePageQuestion,
           ])
             _Question(q, onCopy: () {
               Clipboard.setData(ClipboardData(text: q));
