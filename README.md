@@ -1,7 +1,7 @@
 # SpinRack and LCS
 
 Two apps from one code: **LCS** shares the comics on your Mac, and **SpinRack** reads
-them on your iPad and iPhone. Both are free, with no account, and nothing is uploaded.
+them on your iPad and iPhone. Both are free to download, with no account, and nothing is uploaded.
 
 ## LCS: Local Comic Server, for your Mac
 
