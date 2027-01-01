@@ -1,5 +1,7 @@
 // Walks LCS's pages as VoiceOver and someone with large text would: every
 // button has a name, and nothing is cut off in the smallest window.
+import 'dart:io';
+
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/review_item.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
@@ -12,6 +14,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'other_apps_fakes.dart';
 import 'window_fakes.dart';
 
 class _Inbox extends ReviewQueueNotifier {
@@ -128,6 +131,34 @@ void main() {
     await settle(t);
     expect(find.byType(MacQueues), findsOneWidget);
     on('Reading Queues');
+    await t.tap(find.text('Close'));
+    await settle(t);
+    w.lcs.answers['GET /imports/places'] = broughtJson;
+    w.lcs.answers['POST /imports/places?folder=%2FUsers%2Fme%2FComics'] =
+        placesJson;
+    w.menus().bringPlaces!();
+    await settle(t);
+    on('Bring Places');
+    await t.tap(find.text('Look'));
+    await settle(t);
+    expect(find.text('Bring In 3 places'), findsOneWidget);
+    on('Bring Places, what would change');
+    await t.tap(find.text('Back'));
+    await settle(t);
+    await t.tap(find.text('Close'));
+    await settle(t);
+    final file = File('${Directory.systemTemp.createTempSync('lists').path}/a.cbl')
+      ..writeAsStringSync('x');
+    addTearDown(() => file.parent.deleteSync(recursive: true));
+    w.mac.nextFile = file.path;
+    w.lcs.answers['POST /lists/read?name=a'] = comicListJson;
+    w.menus().comicList!();
+    // The file is read in its own time.
+    for (var i = 0; i < 20 && find.text('Copy Missing').evaluate().isEmpty; i++) {
+      await settle(t);
+    }
+    expect(find.text('You have 1 of 3.'), findsOneWidget);
+    on('a reading list');
     await t.tap(find.text('Close'));
     await settle(t);
   }

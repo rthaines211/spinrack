@@ -23,6 +23,7 @@ import '../providers/series_selection.dart';
 import '../providers/smart_filter_provider.dart';
 import '../models/smart_filter.dart';
 import '../providers/source_provider.dart';
+import 'cover_picture.dart';
 import 'mac_actions.dart';
 import 'mac_filter_panel.dart';
 import 'mac_smart_list_editor.dart';
@@ -609,13 +610,16 @@ class SeriesOnShelf extends ConsumerWidget {
         labelled && ref.watch(newSeriesProvider).contains(series.id);
     final cover = _stickered(
       news ?? (fresh ? 'New' : null),
-      ShelfCover(
+      CoverDrop(
+        of: (id: series.id, name: series.name, series: true),
+        child: ShelfCover(
           dimmed: offline,
           file: covers == null
               ? null
               : FileImage(File(p.join(covers, '${series.id}.jpg'))),
           url: series.coverUrl.isEmpty ? '' : '$server${series.coverUrl}',
         ),
+      ),
       );
     final item = ShelfItem(
       focusNode: focusNode,

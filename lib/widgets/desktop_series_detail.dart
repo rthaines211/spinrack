@@ -29,6 +29,7 @@ import '../services/mirror/library_view.dart' show splitCreators;
 import 'annual_sheets.dart';
 import 'connect_device.dart';
 import 'cover_flight_route.dart';
+import 'cover_picture.dart';
 import 'issue_details.dart';
 import 'issue_preview.dart';
 import 'issues_table.dart';
@@ -567,13 +568,15 @@ class _About extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ShelfCover(
+          CoverDrop(
+            of: (id: d.id, name: d.name, series: true),
+            child: ShelfCover(
             width: 184,
             file: covers == null
                 ? null
                 : FileImage(File(p.join(covers, '${d.id}.jpg'))),
             url: d.coverUrl.isEmpty ? '' : '${source.baseUrl}${d.coverUrl}',
-          ),
+          )),
           const SizedBox(height: 16),
           ShopHeading(d.name, size: 21),
           if (publisher.isNotEmpty || years.isNotEmpty) ...[
@@ -1163,7 +1166,10 @@ class _IssueOnShelf extends ConsumerWidget {
         comicId: issue.id,
         imageUrl: cover,
         radius: 2,
-        child: ShelfCover(url: cover, dimmed: away),
+        child: CoverDrop(
+          of: (id: issue.id, name: title, series: false),
+          child: ShelfCover(url: cover, dimmed: away),
+        ),
       ),
     );
   }
