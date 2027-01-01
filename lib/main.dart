@@ -21,6 +21,7 @@ import 'services/bundled_licenses.dart';
 import 'services/crash_detector.dart';
 import 'services/error_capture.dart';
 import 'services/heartbeat_writer.dart';
+import 'services/mac_launch.dart';
 import 'services/mac_memory.dart';
 import 'services/memory_pressure_watcher.dart';
 import 'providers/widget_sync.dart';
@@ -35,6 +36,7 @@ import 'services/push_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  if (isMac) sayMacLaunched();
   // The bundled sample comic is CC BY: credit it in the licenses list.
   LicenseRegistry.addLicense(() => Stream.value(const LicenseEntryWithLineBreaks(
       ['Pepper&Carrot (sample comic)'],
@@ -135,8 +137,10 @@ void main() async {
   );
 
   if (isMac) {
-    WidgetsBinding.instance.addPostFrameCallback((_) => deleteOldPageCopies(
-        prefs, CachedNetworkImageProvider.defaultCacheManager));
+    whenMacUsable(container, () {
+      deleteOldPageCopies(
+          prefs, CachedNetworkImageProvider.defaultCacheManager);
+    });
   }
 
   // Instantiate connectivity so launch sync + queue draining run even before

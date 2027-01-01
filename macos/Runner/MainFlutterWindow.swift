@@ -101,6 +101,14 @@ class MainFlutterWindow: NSWindow {
         self?.menuTicks = call.arguments as? [String] ?? []
         return result(nil)
       }
+      if call.method == "launched" {
+        LaunchClock.mark("page code")
+        return result(nil)
+      }
+      if call.method == "usable" {
+        if let line = LaunchClock.finish() { ServerSupervisor.shared.note(line) }
+        return result(nil)
+      }
       if call.method == "title" {
         self?.say(comic: call.arguments as? String)
         return result(nil)

@@ -4,22 +4,44 @@ on:
     branches: [claude/project-thread-oglpyq]
 permissions:
   contents: read
+concurrency: { group: try, cancel-in-progress: true }
+env:
+  FLUTTER_VERSION: 3.41.9
+  GUTTER_SERVER_DIR: ${{ github.workspace }}/lcs-server
+  GUTTER_SERVER_REF: origin/roadmap-next
+  FLUTTER_XCODE_ARCHS: arm64
 jobs:
-  look:
-    strategy:
-      fail-fast: false
-      matrix: { os: [macos-15, macos-26] }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+  tests:
+    runs-on: macos-26
+    timeout-minutes: 60
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: rthaines211/local-comic-server, ref: roadmap-next, fetch-depth: 0, path: lcs-server }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: lcs-server/go.mod, cache-dependency-path: lcs-server/go.sum }
+      - uses: ./.github/actions/flutter
+      - run: flutter build macos --debug
       - run: |
-          sw_vers; ls -d /Applications/Xcode*; xcodebuild -version; id; stat -f %Su /dev/console
-          launchctl managername; pgrep -lf "Finder|Dock" || true
-          ls "$(xcode-select -p)/../Applications" || true
-          find "$(xcode-select -p)/../Applications/Icon Composer.app" -name "ictool" || true
-          printf 'PK' > a.cbz; mdls -name kMDItemContentType -name kMDItemContentTypeTree a.cbz || true
-          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -iE "cbz|comicbook" | head
-          mkdir -p out; screencapture -x out/screen.png && ls -la out || true
-          sudo -n true && echo sudo ok
+          set -o pipefail
+          xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination 'platform=macOS,arch=arm64' \
+            > "$RUNNER_TEMP/mac.log" 2>&1 || true
+          grep -E "^Test (Suite|Case).*failed|error:|\*\* TEST|Executed|PANEL" "$RUNNER_TEMP/mac.log" | sort -u | tail -80
+  app:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: rthaines211/local-comic-server, ref: roadmap-next, fetch-depth: 0, path: lcs-server }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: lcs-server/go.mod, cache-dependency-path: lcs-server/go.sum }
+      - uses: ./.github/actions/flutter
+      - run: FLUTTER_XCODE_LCS_COMIC_RANK=Alternate flutter build macos --release
+      - run: |
+          A=build/macos/Build/Products/Release/LCS.app
+          find $A/Contents -maxdepth 3 | grep -v Frameworks/ ; plutil -p $A/Contents/Info.plist | grep -A12 -i "icon\|NSServices"
+          for p in $A/Contents/PlugIns/*; do plutil -p "$p/Contents/Info.plist"; codesign -d --entitlements - "$p"; otool -L "$p"/Contents/MacOS/*; done
+          mkdir -p out; ditto -c -k --keepParent $A out/LCS.zip
       - uses: actions/upload-artifact@v4
-        with: { name: "look-${{ matrix.os }}", path: out }
+        with: { name: app, path: out, compression-level: 0 }

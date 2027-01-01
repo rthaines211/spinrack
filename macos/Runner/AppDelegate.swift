@@ -6,7 +6,11 @@ class AppDelegate: FlutterAppDelegate {
   /// server, its support dir or keychain item.
   static let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
+  /// Everything has started, and nothing is being asked (ShortcutActions).
+  private(set) static var isReady = false
+
   private var statusMenu: StatusMenu?
+  private var folderService: FolderService?
   private var notifier: Notifier?
   @MainActor private lazy var closedTip = WindowClosedTip()
   /// Folders opened with the app arrive before didFinishLaunching; held until the
@@ -19,6 +23,7 @@ class AppDelegate: FlutterAppDelegate {
   // calling super raises an exception AppKit swallows, silently skipping the rest.
   override func applicationDidFinishLaunching(_ notification: Notification) {
     if Self.underTest { return }
+    LaunchClock.mark("app")
     // Before anything that runs its own loop: the event is only there now.
     let atLogin = Self.isLoginStart(NSAppleEventManager.shared().currentAppleEvent)
     // Back after a crash: as it was, and never over someone's work.
@@ -26,11 +31,16 @@ class AppDelegate: FlutterAppDelegate {
     if reopened { Reopening.count(.standard) }
     let quiet = atLogin || (reopened && !Reopening.windowWasOpen(.standard))
     if quiet {
+      LaunchClock.skip()
       // No window over someone's work, no Dock icon. macOS may have brought the window back.
       if !UserDefaults.standard.bool(forKey: ServerSupervisor.dockKey) { NSApp.setActivationPolicy(.accessory) }
       mainFlutterWindow?.orderOut(nil)
       (mainFlutterWindow as? MainFlutterWindow)?.seen(false)
     }
+    // Early: macOS opens LCS for it, and asks as soon as it can. The folders wait as all do.
+    let service = FolderService { [weak self] in self?.addFromFinder($0) }
+    folderService = service
+    NSApp.servicesProvider = service
     if !reopened, ApplicationMover.offer() { return NSApp.terminate(nil) }
     if OneCopy.handOver(quietly: atLogin || reopened) { return NSApp.terminate(nil) }
     // Not before the question: the xib doesn't show the window by itself.
@@ -59,6 +69,7 @@ class AppDelegate: FlutterAppDelegate {
     // Started here, not from Dart, so the server runs before Flutter asks.
     ServerSupervisor.shared.boot()
     Updater.shared.start()
+    Self.isReady = true
   }
 
   /// macOS says so in the event that starts the app.
@@ -171,6 +182,13 @@ class AppDelegate: FlutterAppDelegate {
       if launchFolders != nil { launchComic = comic } else { openComic(comic) }
     }
     if launchFolders != nil { launchFolders! += dirs } else { addFolders(dirs) }
+  }
+
+  /// From Finder's menu, maybe with LCS nowhere on screen: the Server page shows that it worked.
+  private func addFromFinder(_ folders: [URL]) {
+    showMainWindow()
+    (mainFlutterWindow as? MainFlutterWindow)?.serverChannel?.open(.server)
+    if launchFolders != nil { launchFolders! += folders } else { addFolders(folders) }
   }
 
   @MainActor private func openComic(_ file: URL) {
