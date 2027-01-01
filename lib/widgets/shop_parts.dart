@@ -624,6 +624,9 @@ const shelfInset = 18.0;
 class ShelfItem extends ConsumerStatefulWidget {
   final Widget cover;
   final String? title, line;
+
+  /// Before [line]; [semanticLabel] has to say them.
+  final int stars;
   final String semanticLabel;
   final VoidCallback onOpen;
   final void Function(Offset at)? onMenu;
@@ -648,6 +651,7 @@ class ShelfItem extends ConsumerStatefulWidget {
     required this.onOpen,
     this.title,
     this.line,
+    this.stars = 0,
     this.onMenu,
   });
 
@@ -737,7 +741,21 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
                         height: ShelfItem._lineHeight,
                         fontWeight: FontWeight.w600,
                         color: c.tx)),
-                Text(w.line ?? '',
+                Text.rich(
+                    TextSpan(children: [
+                      // "4★", as all five leave no room for the rest.
+                      if (w.stars > 0) ...[
+                        TextSpan(text: '${w.stars}'),
+                        TextSpan(
+                            text: String.fromCharCode(
+                                Icons.star_rounded.codePoint),
+                            style: TextStyle(
+                                fontFamily: Icons.star_rounded.fontFamily,
+                                color: c.accent)),
+                        const TextSpan(text: ' · '),
+                      ],
+                      TextSpan(text: w.line ?? ''),
+                    ]),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(

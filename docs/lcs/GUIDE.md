@@ -48,12 +48,14 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [Shelves that suit the reader](#shelves-that-suit-the-reader) | text and cover size, joined series, New Issues, queues |
 | [Collections and smart lists](#collections-and-smart-lists) | the editors, dragging, own order |
 | [Hidden series](#hidden-series) | not SpinRack's locked series |
+| [Stars, and what LCS keeps of a series](#stars-and-what-lcs-keeps-of-a-series) | stars, right to left, how a new iPad starts |
 | [The reader: pages](#the-reader-pages) | layouts, pairs, fit |
 | [The reader: its own look](#the-reader-its-own-look) | the bar, side panel, Rotate Page, sharp PDFs |
 | [The reader: keys, mouse and bars](#the-reader-keys-mouse-and-bars) | keys, clicks, right to left |
 | [The reader: what happens around it](#the-reader-what-happens-around-it) | wheel, hidden window, quitting, failed pages |
 | [The reader: a layout per series](#the-reader-a-layout-per-series) | strips, Full zoom, speed |
 | [The reader: more that only the Mac has](#the-reader-more-that-only-the-mac-has) | the page menu, page width, what is left out |
+| [The clip and pictures of the Mac's reader](#the-clip-and-pictures-of-the-macs-reader) | `tools/lcs_clip/` |
 | [Claude](#claude) | the reading server, Connect… |
 | [What Claude may change](#what-claude-may-change) | queues and matches |
 | [Claude: the login](#claude-the-login) | environment, signing |
@@ -496,7 +498,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   changes): General (login item, theme, accent, updates),
   - Server (password, guest password, port; the dialog warns that every device needs the new value,
     and `showScanCode(changed:)` opens after it, as after Use port under Needs attention),
-  - Metadata (ComicVine key, scan schedule and quiet hours via `/admin/scan/schedule`, `''` = by
+  - Metadata (ComicVine key, "Editions in" via `/admin/language`, which an older server lacks and
+    then isn't shown, scan schedule and quiet hours via `/admin/scan/schedule`, `''` = by
     hand and sent as `off`, only while the server is up; "Save details in the comics", below),
   - Claude (reading server, Connect; see Claude), Reader (layout, direction),
   - Advanced (backup, matching data, disk space via `/library/storage`, logs, diagnostics).
@@ -943,6 +946,23 @@ Needs the server of local-comic-server PR 124.
 - Copies already downloaded on an iPad stay there.
 - The server's "Why isn't a comic here?" names the Hidden row: rename both together.
 
+## Stars, and what LCS keeps of a series
+
+- `series_reading_provider.dart` (needs the server of local-comic-server PR 134): the stars and the
+  direction of a series live in LCS. Mac only until `keepsSeriesReadingProvider` says otherwise:
+  that is the one switch for SpinRack.
+- They come with `/sync` (`with=reading`; `reading_since=0` the first time), sit as one JSON value in
+  the mirror's `sync_state` (no table, so no new schema), and go out through `setSeriesReading`, or
+  the outbox (`series_reading`) with the time they were chosen. A series with one waiting there isn't
+  overwritten by a sync.
+- `seriesDirectionProvider` is still what the reader asks: LCS's word goes before the Mac's own.
+  `picked: false` is for what a book says about itself, which isn't sent. Directions from before go
+  up once (`carryDirectionsUp`), dated 2000 so that any choice made since wins.
+- Stars: `SeriesStars` on the series' page, Stars in a cover's menu (several at once too), before the
+  line under a cover, and a sort, where a series without any comes last both ways.
+- Settings → Reader → New iPads and iPhones is `/settings/starting`: only what is free in SpinRack.
+- Tests run without it (`seriesReadingInLcs`); `test/mac/series_reading_test.dart` turns it on.
+
 ## The reader: pages
 
 - **Mac reader** (all behind `isMac`, except that a sideways iPad has the two-page layout too, see
@@ -1073,6 +1093,14 @@ Needs the server of local-comic-server PR 124.
   server is back.
 - More → Read on iPad… and one line on the end page (unless `iPadLineProvider` is off) lead to
   SpinRack.
+
+## The clip and pictures of the Mac's reader
+
+- `python3 tools/lcs_clip/make_clip.py <folder>` makes the download page's ten second clip, its still
+  and two pictures, in about 30 seconds on Linux or a Mac. `clip_test.dart` beside it drives the real
+  `ReaderScreen` with the bundled Pepper&Carrot (CC BY 4.0: say so where they are shown).
+- The panels are typed in there (`_found`), because the model runs only on a Mac.
+- Make them again when the Mac's reader looks different, from the code of the release the page is about.
 
 ## Claude
 

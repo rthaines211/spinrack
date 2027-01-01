@@ -14,6 +14,7 @@ import 'mac_server_provider.dart';
 import 'cache_providers.dart';
 import 'lock_provider.dart';
 import 'providers.dart';
+import 'series_reading_provider.dart';
 import 'source_provider.dart';
 
 /// One mirror database per server source. Kept alive for the app's lifetime
@@ -71,6 +72,13 @@ final syncEngineProvider = Provider<SyncEngine?>((ref) {
       _ => const Duration(minutes: 10),
     },
     onProgress: _progressSink(ref),
+    onSeriesReading: !ref.watch(keepsSeriesReadingProvider)
+        ? null
+        : () async {
+            if (ref.mounted && identical(ref.read(apiClientProvider), client)) {
+              await carryDirectionsUp(ref);
+            }
+          },
     onServerId: (id) {
       // A sync that outlived a switch of servers: not this source's id.
       if (!ref.mounted || !identical(ref.read(apiClientProvider), client)) {

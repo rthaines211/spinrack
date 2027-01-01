@@ -13,6 +13,7 @@ import 'download_provider.dart';
 import 'mac_library_provider.dart' show newIssueSeriesProvider;
 import 'mirror_provider.dart';
 import 'providers.dart';
+import 'series_reading_provider.dart';
 
 /// The Library search field's focus, so ⌘F can focus it from the menus.
 final librarySearchFocusProvider = Provider<FocusNode>((ref) {
@@ -134,6 +135,7 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
   final filter = ref.watch(libraryFilterProvider);
   final onDevice = ref.watch(listedByStatusProvider);
   final found = ref.watch(librarySearchProvider)?.has;
+  final stars = ref.watch(seriesStarsProvider);
   // The library is read once for everyone. A query of its own would read it
   // again for every letter typed in the search.
   return switch (ref.watch(mirrorLibraryProvider)) {
@@ -146,7 +148,7 @@ final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
           return;
         }
         yield applyLibraryFilter(all, filter,
-            onDevice: onDevice, found: found);
+            onDevice: onDevice, found: found, stars: stars);
       }(),
     AsyncValue(:final error?, :final stackTrace) =>
       Stream.error(error, stackTrace),
