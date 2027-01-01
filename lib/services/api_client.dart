@@ -14,6 +14,7 @@ import '../models/chapter.dart';
 import '../models/reader_settings.dart';
 import '../models/collection.dart';
 import '../models/facet_value.dart';
+import '../models/lending.dart';
 import '../models/smart_filter.dart';
 import '../models/reading_session.dart';
 import '../models/stats_summary.dart';
@@ -557,6 +558,56 @@ class ApiClient {
           timeout: const Duration(seconds: 10));
     } on ApiException catch (e) {
       if (e.statusCode != 404) rethrow; // gone already
+    }
+  }
+
+  /// A guest code for one collection, for a week. Its [key] goes in a scan code
+  /// like a device's own. Null from an LCS that can't lend yet.
+  Future<({String id, String key, DateTime endsAt})?> lend(
+      int collectionId) async {
+    try {
+      final data = await requestJson('POST', '/lending',
+          body: {'collection_id': collectionId},
+          timeout: const Duration(seconds: 10)) as Map<String, dynamic>;
+      return (
+        id: data['id'] as String,
+        key: data['key'] as String,
+        endsAt: DateTime.parse(data['ends_at'] as String).toLocal()
+      );
+    } on ApiException catch (e) {
+      // An older LCS has no such address; this one says 404 for a collection
+      // that is gone, with a sentence.
+      if (e.statusCode == 405 ||
+          e.statusCode == 404 && !e.message.startsWith('{')) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  /// What is lent now. Asked every few seconds while a panel shows it.
+  Future<List<Lending>> fetchLendings() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/lending',
+        timeout: const Duration(seconds: 10),
+        quiet: true);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return [
+      for (final l in data['lendings'] as List? ?? const [])
+        Lending.fromJson(l as Map<String, dynamic>),
+    ];
+  }
+
+  Future<void> endLending(String id) async {
+    try {
+      await requestJson('DELETE', '/lending/${Uri.encodeComponent(id)}',
+          timeout: const Duration(seconds: 10));
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow; // ended already
     }
   }
 
