@@ -794,12 +794,10 @@ void main() {
       expect(row, findsOneWidget);
       expect(find.textContaining('In Battery → Options'), findsOneWidget);
       await t.tap(find.text('Open Settings'));
-      expect(mac.calls, contains('settings battery'));
+      expect(mac.calls, contains('settings energy'));
       mac.sleepSays = 'AC Power:\n sleep                15\n';
       await comeBack(t);
       expect(find.textContaining('In Energy, turn on'), findsOneWidget);
-      await t.tap(find.text('Open Settings'));
-      expect(mac.calls, contains('settings energy'));
       mac.sleepSays = sleepy.replaceAll('10 (', '0 (');
       await comeBack(t);
       expect(row, findsNothing);

@@ -121,9 +121,9 @@ DateTime? _at(Object? ms) =>
     ms is num ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()) : null;
 
 /// The pages of System Settings that LCS sends people to: Login Items, Files &
-/// Folders, the firewall, LCS's own under Notifications, and where a laptop
-/// ([battery]) or another Mac ([energy]) is told not to sleep.
-enum MacSettingsPane { login, folders, firewall, notifications, battery, energy }
+/// Folders, the firewall, LCS's own under Notifications, and Battery or
+/// Energy, where a Mac is told not to sleep.
+enum MacSettingsPane { login, folders, firewall, notifications, energy }
 
 /// What LCS sends a notification about.
 enum MacNotice { problems, newComics, newDevices }

@@ -373,9 +373,7 @@ class _AwayFromHomeState extends ConsumerState<AwayFromHome> {
         Align(
           alignment: Alignment.centerLeft,
           child: ShopButton('Open Settings',
-              onPressed: () => mac.openSettings(sleep.laptop
-                  ? MacSettingsPane.battery
-                  : MacSettingsPane.energy)),
+              onPressed: () => mac.openSettings(MacSettingsPane.energy)),
         ),
       ],
     ]);

@@ -63,9 +63,6 @@ class ServerProblem {
   /// When it happened, said after [line].
   final DateTime? at;
 
-  /// This Mac has a battery: [ServerProblemKind.sleep]'s setting is there.
-  final bool laptop;
-
   /// A restart can help too.
   final bool restart;
   const ServerProblem(this.kind, this.title,
@@ -75,7 +72,6 @@ class ServerProblem {
       this.path,
       this.folder,
       this.at,
-      this.laptop = false,
       this.restart = false});
 }
 
@@ -195,8 +191,7 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
       ServerProblem(ServerProblemKind.sleep,
           'This Mac goes to sleep while plugged in',
           line: "Your iPad and iPhone can't reach your comics then. "
-              '${stayAwakeAdvice(sleep)}',
-          laptop: sleep.laptop),
+              '${stayAwakeAdvice(sleep)}'),
     if (s.settingsAside case final name?)
       ServerProblem(ServerProblemKind.settings,
           "LCS couldn't read its settings file",
@@ -427,8 +422,7 @@ class ServerProblemRow extends ConsumerWidget {
         ),
       ServerProblemKind.sleep => (
           'Open Settings',
-          () => mac.openSettings(
-              p.laptop ? MacSettingsPane.battery : MacSettingsPane.energy)
+          () => mac.openSettings(MacSettingsPane.energy)
         ),
       ServerProblemKind.password => (
           'New Password…',

@@ -1,8 +1,8 @@
 /// What macOS's `pmset -g custom` says about going to sleep on power.
 ///
 /// [sleeps]: this Mac goes to sleep by itself while plugged in, and then no
-/// device reaches it. [laptop]: it has a battery, so the setting is somewhere
-/// else. Words it doesn't know mean that it doesn't sleep: a fault that isn't
+/// device reaches it. [laptop]: it has a battery, so the setting has another
+/// name. Words it doesn't know mean that it doesn't sleep: a fault that isn't
 /// there must never be named.
 typedef MacSleep = ({bool sleeps, bool laptop});
 

@@ -267,8 +267,8 @@ final class ServerChannel {
         case "firewall": open("com.apple.Network-Settings.extension?Firewall")
         case "notifications":
             open("com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")
-        case "battery": open("com.apple.Battery-Settings.extension")
-        case "energy": open("com.apple.Energy-Saver-Settings.extension")
+        // One page with two names: Energy on a Mac without a battery.
+        case "energy": open("com.apple.Battery-Settings.extension")
         default: break
         }
         func open(_ page: String) {
