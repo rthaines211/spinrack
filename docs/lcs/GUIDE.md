@@ -523,7 +523,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
     rule says the same. The server answers a smart list's rules; on the Mac
     `shownSmartFilterProvider` then applies Sort, Filter and Search to it, and `_followReading` asks
     again after `progressSavedProvider` or a sync),
-  - then Collections (right-click: Edit…, Delete…) and Smart Lists (right-click: Edit…, Delete…),
+  - then Collections (right-click: Edit…, Lend for a Week…, Delete…) and Smart Lists (right-click: Edit…, Delete…),
     both always there with a + (dimmed while the server is off), then a foot that never scrolls
     (`_foot`: iPad and iPhone, Settings, About LCS, Quit LCS…).
 - The menu bar has those too and both call `mac_actions.dart`, so put a new one there.
@@ -646,6 +646,11 @@ Needs the server of local-comic-server PR 124.
 - `showDevices` (`mac_devices.dart`, from All Devices… and Settings → Devices) lists all devices;
   `SeenDevice.keyId` is there only for one with a key, and only those have Remove….
 - Never log a key or put one in a picture.
+- **Lend for a Week…** (`LendCollection`, `lend_collection.dart`) makes a guest code: a key from
+  `POST /lending` that opens one collection for seven days and changes nothing. The panel keeps one
+  code until a device has it, and lists who has the collection, with End Now. What a visitor may
+  ask is the server's business (`lentReads` in its `lending.go`), so no SpinRack needs to know.
+  `SeenDevice.guestOf` names the collection in All Devices….
 - **Links that open SpinRack** (`spinRackLinks`, `--dart-define=SPINRACK_LINKS=true`, off): AirDrop…
   on the connect card (`lcs://connect`, only through `NSSharingService`'s AirDrop, never the share
   menu) and Open on iPad… in a series' menu (`series_code.dart`: server id, series id and name
