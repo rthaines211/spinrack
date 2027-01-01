@@ -21,7 +21,8 @@ class Watch(site.CheckDownload):
         self.site["/api/git/matching-refs/tags/lcs-v"] = '[{"ref": "refs/tags/lcs-v1.3.0"}]'
         self.site["/api/releases/latest"] = self.release()
         # The names GitHub uses: what is fetched is counted by them.
-        self.site["/latest/appcast.xml"] = self.site.pop("/feed") + "<sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>"
+        self.site["/v1/LCS-update.dmg"] = self.site["/v1/LCS.dmg"]
+        self.site["/latest/appcast.xml"] = self.site.pop("/feed").replace("LCS.dmg", "LCS-update.dmg") + "<sparkle:shortVersionString>1.3.0</sparkle:shortVersionString>"
 
     def watch(self):
         good, said, ours = w.check(f"{self.at}/api", [f"{self.at}/a/lcs"], f"{self.at}/latest/appcast.xml", lambda _: None)
@@ -31,7 +32,7 @@ class Watch(site.CheckDownload):
         good, said, ours = self.watch()
         self.assertTrue(good, said)
         self.assertIn("offered 1.3.0", said)
-        self.assertEqual(ours, {"LCS.dmg": 2, "appcast.xml": 2})
+        self.assertEqual(ours, {"LCS.dmg": 1, "LCS-update.dmg": 1, "appcast.xml": 2})
         self.assertEqual(cd.fetch.__name__, "fetch")
 
     def test_before_the_first_release_all_is_calm(self):
@@ -45,6 +46,8 @@ class Watch(site.CheckDownload):
         faults = {
             "the download is gone": {"/v1/LCS.dmg": None},
             "another file": {"/v1/LCS.dmg": b"something else"},
+            "another file for updates": {"/v1/LCS-update.dmg": b"something else"},
+            "no file for updates": {"/v1/LCS-update.dmg": None},
             "no update feed": {"/latest/appcast.xml": None},
             "the feed offers an older one": {"/latest/appcast.xml": whole["/latest/appcast.xml"].replace("1.3.0<", "1.2.9<")},
             "another app's release is the newest": {"/api/releases/latest": self.release("v9.9")},
@@ -92,18 +95,22 @@ class Alarm(unittest.TestCase):
 
 class Count(unittest.TestCase):
     def test_per_version_and_day_without_our_own(self):
-        none = {"LCS.dmg": 0, "appcast.xml": 0}
-        daily = {"LCS.dmg": 2, "appcast.xml": 1}
-        rows = w.note([], {"1.3.0": (3, 0)}, none, "1.3.0", "2027-01-10")
-        rows = w.note(rows, {"1.3.0": (25, 11)}, daily, "1.3.0", "2027-01-11")
-        rows = w.note(rows, {"1.3.0": (26, 11)}, none, "1.3.0", "2027-01-11")  # twice on one day
-        rows = w.note(rows, {"1.3.1": (11, 31), "1.3.0": (27, 11)}, daily, "1.3.1", "2027-01-12")
+        none = dict.fromkeys(w.NAMES, 0)
+        daily = {"LCS.dmg": 2, "LCS-update.dmg": 1, "appcast.xml": 1}
+        rows = w.note([], {"1.3.0": (3, 0, 0)}, none, "1.3.0", "2027-01-10")
+        rows = w.note(rows, {"1.3.0": (25, 1, 11)}, daily, "1.3.0", "2027-01-11")
+        rows = w.note(rows, {"1.3.0": (26, 1, 11)}, none, "1.3.0", "2027-01-11")  # twice on one day
+        rows = w.note(rows, {"1.3.1": (11, 22, 31), "1.3.0": (27, 1, 11)}, daily, "1.3.1", "2027-01-12")
         self.assertEqual(rows, w.read("\n".join([",".join(w.FIELDS)] + [",".join(str(r[f]) for f in w.FIELDS) for r in rows])))
-        out = "\n".join(w.table(rows, {"1.3.1": (11, 31), "1.3.0": (27, 11)}))
-        for line in ("1.3.1              5             30", "1.3.0             21             10",
-                     "2027-01-12  1.3.1              5             30", "2027-01-12  1.3.0              0              0",
-                     "2027-01-11  1.3.0             21             10", "2027-01-10  1.3.0              0              0"):
+        out = "\n".join(w.table(rows, {"1.3.1": (11, 22, 31), "1.3.0": (27, 1, 11)}))
+        for line in ("  1.3.1              6        20             30", "  1.3.0             21         0             10",
+                     "2027-01-12  1.3.1              6        20             30", "2027-01-12  1.3.0              0         0              0",
+                     "2027-01-11  1.3.0             21         0             10", "2027-01-10  1.3.0              0         0              0"):
             self.assertIn(line, out)
+
+    def test_a_line_from_before_updates_were_counted(self):
+        row, = w.read("day,version,downloads,update_checks,our_downloads,our_checks\n2027-01-10,1.3.0,9,2,3,1")
+        self.assertEqual((row["downloads"], row["updates"], row["our_updates"]), (9, 0, 0))
 
     def test_before_the_first_release(self):
         self.assertIn("isn't published yet", w.table([], {})[0])

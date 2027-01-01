@@ -24,7 +24,7 @@ HOSTS = {"api.github.localhost", "github.localhost"}
 class Hub:
     def __init__(self, folder):
         self.folder, self.releases, self.latest, self.n = Path(folder), [], None, 0
-        self.lock = threading.Lock()  # gh uploads both files at once
+        self.lock = threading.Lock()  # gh uploads the files at once
         self.folder.mkdir(parents=True, exist_ok=True)
 
     def next(self):

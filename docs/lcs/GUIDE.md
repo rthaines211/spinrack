@@ -57,6 +57,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [The reader: what happens around it](#the-reader-what-happens-around-it) | wheel, hidden window, quitting, failed pages |
 | [The reader: a layout per series](#the-reader-a-layout-per-series) | strips, Full zoom, speed |
 | [The reader: more that only the Mac has](#the-reader-more-that-only-the-mac-has) | the page menu, page width, what is left out |
+| [GitHub's pictures](#githubs-pictures) | `tools/lcs_pictures/` |
 | [The clip and pictures of the Mac's reader](#the-clip-and-pictures-of-the-macs-reader) | `tools/lcs_clip/` |
 | [Claude](#claude) | the reading server, Connect… |
 | [What Claude may change](#what-claude-may-change) | queues and matches |
@@ -1152,6 +1153,15 @@ Needs the server of local-comic-server PR 124.
   server is back.
 - More → Read on iPad… and one line on the end page (unless `iPadLineProvider` is off) lead to
   SpinRack.
+
+## GitHub's pictures
+
+- `python3 tools/lcs_pictures/make_pictures.py <folder>` makes them in half a minute, on Linux too: LCS's window,
+  SpinRack on an iPad, the moving picture (`lcs-moving.gif`), and a share picture of 1280 by 640 for each repository.
+- `draw_test.dart` draws them with the real apps. Every comic is made up: the covers are the widgets' example, and
+  `comic.dart` draws the pages of "Zephyr Kid". Keep it so, and the pictures can go anywhere.
+- The server's README shows `lcs-moving.gif` and `spinrack-ipad.png` from its own `docs/images`. A page looks
+  different now? Make them again and copy them there.
 
 ## The clip and pictures of the Mac's reader
 
