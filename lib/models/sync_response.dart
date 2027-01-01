@@ -26,6 +26,9 @@ class SyncResponse {
   /// because an older SpinRack locks by that.
   final Map<String, String> publisherNames;
 
+  /// The directions and stars that changed, when they were asked for.
+  final List<Map<String, dynamic>> seriesReading;
+
   const SyncResponse({
     required this.serverTime,
     required this.series,
@@ -40,6 +43,7 @@ class SyncResponse {
     this.complete = true,
     this.serverId,
     this.publisherNames = const {},
+    this.seriesReading = const [],
   });
 
   factory SyncResponse.fromJson(Map<String, dynamic> json) {
@@ -48,6 +52,8 @@ class SyncResponse {
       publisherNames:
           (json['publisher_names'] as Map<String, dynamic>? ?? const {})
               .cast<String, String>(),
+      seriesReading: (json['series_reading'] as List<dynamic>? ?? [])
+          .cast<Map<String, dynamic>>(),
       serverTime: json['server_time'] as int? ?? 0,
       series: (json['series'] as List<dynamic>? ?? [])
           .cast<Map<String, dynamic>>(),

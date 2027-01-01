@@ -12,6 +12,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
+import '../providers/series_reading_provider.dart';
 import '../providers/series_selection.dart';
 import '../providers/source_provider.dart';
 import 'cover_picture.dart';
@@ -55,6 +56,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
     if (!unread) ShopMenuItem(() => shelf.mark(false), 'Mark as Unread'),
     if (onSelect != null) ShopMenuItem(() async => onSelect(), 'Select'),
     ...lists,
+    ...shelf.stars(),
     if (onSelect != null) ...shelf.order(),
     if (serverUp)
       ShopMenuItem(() async {
@@ -125,6 +127,7 @@ Future<void> showSelectionMenu(
     if (!series.every((s) => s.isUnread))
       ShopMenuItem(() => shelf.mark(false), 'Mark as Unread'),
     ...lists,
+    ...shelf.stars(),
     ...shelf.order(),
     if (shelf.serverUp)
       ShopMenuItem(() async {
@@ -211,6 +214,26 @@ class _Shelving {
           : ShopMenuItem(_queuesMenu, 'Queues',
               divided: !serverUp, submenu: true),
     ];
+  }
+
+  /// The line that opens the stars, where LCS keeps them.
+  List<ShopMenuItem<_Act>> stars() => [
+        if (container.read(keepsSeriesReadingProvider))
+          ShopMenuItem(_starsMenu, 'Stars', submenu: true),
+      ];
+
+  Future<void> _starsMenu() async {
+    if (!context.mounted) return;
+    final has = container.read(seriesStarsProvider);
+    final choice = await showShopMenu<_Act>(context, at, [
+      for (var n = 5; n >= 0; n--)
+        ShopMenuItem(
+            () => setSeriesReading(container, ids, stars: n),
+            n == 0 ? 'None' : '★' * n,
+            divided: n == 0,
+            checked: ids.every((id) => (has[id] ?? 0) == n)),
+    ]);
+    await choice?.call();
   }
 
   /// Takes them off the shelves here and on every device; the files stay.

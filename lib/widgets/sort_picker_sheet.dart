@@ -22,11 +22,15 @@ class SortPickerSheet extends ConsumerWidget {
     SortOption(key: 'progress', label: 'Progress'),
   ];
 
+  /// On the Mac too, where series have stars.
+  static const stars = SortOption(key: 'stars', label: 'Stars');
+
   static const _descDefaultSorts = {
     'recent',
     'recently_read',
     'unread_count',
     'progress',
+    'stars',
   };
 
   static String defaultOrderFor(String sortKey) {

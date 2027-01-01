@@ -12,6 +12,7 @@ import '../../models/bookmark.dart';
 import '../../models/reading_progress.dart';
 import '../../models/reading_queue.dart';
 import '../../models/series.dart';
+import '../../models/series_reading.dart';
 import '../../models/sync_response.dart';
 import '../library_search.dart' show IssueTexts;
 import '../reading_order.dart';
@@ -809,6 +810,35 @@ class MirrorDatabase extends _$MirrorDatabase {
   Future<void> markCoverSynced(String seriesId, String updatedAt) =>
       (update(seriesRows)..where((t) => t.id.equals(seriesId)))
           .write(SeriesRowsCompanion(coverSyncedAt: Value(updatedAt)));
+
+  /// The directions and stars of series, by id. One small value: a library has
+  /// thousands of series and few of these.
+  static const _readingKey = 'series_reading';
+
+  Stream<Map<String, SeriesReading>> watchSeriesReading() =>
+      (select(syncState)..where((t) => t.key.equals(_readingKey)))
+          .watchSingleOrNull()
+          .map((row) => row?.value)
+          .distinct()
+          .map(_readingOf);
+
+  Future<Map<String, SeriesReading>> seriesReading() async =>
+      _readingOf(await getSyncState(_readingKey));
+
+  /// Puts [changed] over what is there.
+  Future<void> saveSeriesReading(Map<String, SeriesReading> changed) async {
+    if (changed.isEmpty) return;
+    await transaction(() async {
+      final all = {...await seriesReading(), ...changed}
+        ..removeWhere((_, r) => r == const SeriesReading());
+      await setSyncState(_readingKey, jsonEncode(all));
+    });
+  }
+
+  static Map<String, SeriesReading> _readingOf(String? json) => json == null
+      ? const {}
+      : (jsonDecode(json) as Map<String, dynamic>).map((id, r) =>
+          MapEntry(id, SeriesReading.fromJson(r as Map<String, dynamic>)));
 
   Future<String?> getSyncState(String key) async {
     final row = await (select(syncState)..where((t) => t.key.equals(key)))
