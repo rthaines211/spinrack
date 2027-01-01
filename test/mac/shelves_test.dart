@@ -6,11 +6,13 @@ import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_sizes.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
+import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/queue_provider.dart';
 import 'package:comic_reader_app/providers/scan_status_provider.dart';
 import 'package:comic_reader_app/providers/series_selection.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
+import 'package:comic_reader_app/services/mirror/cover_syncer.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/cover_flight_route.dart';
@@ -313,15 +315,21 @@ void main() {
 
   testWidgets('another cover for a series, and back to the one before', (t) async {
     await fill(db, [seriesJson('s1', 'Saga', run('s1', 'Saga', 3))]);
-    final w = await pumpWindow(t, db, saved: {'mac_ready_card': 'done'});
+    final covers = _Covers();
+    final w = await pumpWindow(t, db,
+        saved: {'mac_ready_card': 'done'},
+        extra: [coverSyncerProvider.overrideWithValue(covers)]);
     w.lcs.cover = 's1-3';
     go(w);
     await settle(t);
     chooseSeriesCover(t.element(find.byType(Scaffold).last), 's1', 's1-2');
     await settle(t);
     expect(find.text('The series has a new cover.'), findsOneWidget);
+    // At once, not with the next regular sync.
+    expect(covers.fetched, 1);
     await tap(t, find.text('Undo'));
     expect(w.lcs.asked, ['cover s1 s1-2', 'cover s1 s1-3']);
+    expect(covers.fetched, 2);
     await closeWindow(t);
   });
 
@@ -488,4 +496,10 @@ void main() {
     expect(w.menus().look.sortBy, isNull);
     await closeWindow(t);
   });
+}
+
+class _Covers extends Fake implements CoverSyncer {
+  int fetched = 0;
+  @override
+  Future<void> syncCovers() async => fetched++;
 }

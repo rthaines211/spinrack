@@ -35,10 +35,10 @@ Future<void> chooseJoin(
   if (container.read(desktopSeriesProvider) == id) open.open(into.id);
   sayDone(messenger, '$name is now part of ${into.name}.', undo: () async {
     if (await _join(container, messenger, id, name, null)) {
-      await _sync(container);
+      await syncNow(container);
     }
   });
-  await _sync(container);
+  await syncNow(container);
 }
 
 /// Takes one of the series joined to [detail] out again.
@@ -53,10 +53,10 @@ Future<void> chooseApart(BuildContext context, SeriesDetail detail) async {
   if (!await _join(container, messenger, out.id, out.name, null)) return;
   sayDone(messenger, '${out.name} is its own series again.', undo: () async {
     if (await _join(container, messenger, out.id, out.name, detail.id)) {
-      await _sync(container);
+      await syncNow(container);
     }
   });
-  await _sync(container);
+  await syncNow(container);
 }
 
 Future<bool> _join(ProviderContainer container,
@@ -100,9 +100,9 @@ Future<void> chooseSeriesCover(
       comicId == null
           ? 'The series has its usual cover again.'
           : 'The series has a new cover.', undo: () async {
-    if ((await set(was)).$1) await _sync(container);
+    if ((await set(was)).$1) await syncNow(container);
   });
-  await _sync(container);
+  await syncNow(container);
 }
 
 /// An older LCS doesn't know the question.
@@ -110,9 +110,12 @@ String _why(Object e) => e is ApiException && (e.statusCode == 405 || e.message.
     ? 'This needs a newer LCS.'
     : apiErrorText(e);
 
-Future<void> _sync(ProviderContainer container) async {
+/// Gets what was just changed, its cover too: a sync alone leaves that for the
+/// next regular one.
+Future<void> syncNow(ProviderContainer container) async {
   try {
     await container.read(syncEngineProvider)?.sync();
+    await container.read(coverSyncerProvider)?.syncCovers();
   } catch (_) {
     // It comes with the next one.
   }

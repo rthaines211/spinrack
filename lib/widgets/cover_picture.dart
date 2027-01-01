@@ -7,9 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/shop_colors.dart';
 import '../providers/mac_server_provider.dart';
-import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../services/mac_server.dart';
+import 'joined_series.dart' show syncNow;
 import 'mac_places.dart' show otherAppsError;
 import 'mark_with_undo.dart';
 
@@ -36,14 +36,6 @@ Future<void> setOwnCover(ProviderContainer container,
     }
   }
 
-  Future<void> sync() async {
-    try {
-      await container.read(syncEngineProvider)?.sync();
-    } catch (_) {
-      // It comes with the next one.
-    }
-  }
-
   final (done, was) = await set(picture);
   if (!done) return;
   sayDone(
@@ -51,9 +43,9 @@ Future<void> setOwnCover(ProviderContainer container,
       picture == null
           ? '${of.name} has its usual cover again.'
           : '${of.name} has a new cover.', undo: () async {
-    if ((await set(was)).$1) await sync();
+    if ((await set(was)).$1) await syncNow(container);
   });
-  await sync();
+  await syncNow(container);
 }
 
 /// Asks for a picture on this Mac and makes it the cover.
