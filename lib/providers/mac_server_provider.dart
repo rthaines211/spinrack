@@ -184,10 +184,12 @@ final macFirewallBlocksProvider = FutureProvider<bool>((ref) async {
 }, retry: (_, _) => null);
 
 /// Whether this Mac goes to sleep while plugged in, looked at as the firewall is.
+/// Not while LCS keeps it awake.
 final macSleepProvider = FutureProvider<MacSleep>((ref) async {
   const fine = (sleeps: false, laptop: false);
   final up = ref.watch(macServerProvider.select((s) => s?.isUp ?? false));
-  if (!up) return fine;
+  final kept = ref.watch(macServerProvider.select((s) => s?.keepAwake ?? false));
+  if (!up || kept) return fine;
   final back = AppLifecycleListener(onResume: ref.invalidateSelf);
   ref.onDispose(back.dispose);
   try {

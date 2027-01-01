@@ -25,6 +25,9 @@ class SortPickerSheet extends ConsumerWidget {
   /// On the Mac too, where series have stars.
   static const stars = SortOption(key: 'stars', label: 'Stars');
 
+  /// On the Mac too, whose list of series shows their folders.
+  static const folder = SortOption(key: 'folder', label: 'Folder');
+
   static const _descDefaultSorts = {
     'recent',
     'recently_read',

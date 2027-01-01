@@ -64,6 +64,7 @@ MacServerStatus _status({
   String? slowStart,
   String macName = '',
   DateTime? lastScan,
+  bool keepAwake = false,
 }) =>
     MacServerStatus(
       state: state,
@@ -76,6 +77,7 @@ MacServerStatus _status({
       scanned: scanned,
       total: total,
       launchAtLogin: false,
+      keepAwake: keepAwake,
       suggestedPort: suggestedPort,
       problem: problem,
       gaveUp: gaveUp,
@@ -134,6 +136,8 @@ class _Mac extends MacServer {
   Future<String> firewall() async => firewallSays;
   String sleepSays = '';
   @override
+  Future<void> setKeepAwake(bool on) async => calls.add('awake $on');
+  @override
   Future<String> sleepSettings() async => sleepSays;
   @override
   Future<void> useNetwork(String id) async => calls.add('network $id');
@@ -158,7 +162,7 @@ class _Mac extends MacServer {
   @override
   Future<void> checkForUpdates() async => calls.add('update');
   @override
-  Future<void> copyDiagnostics({int? series, int? issues}) async => calls.add('diagnostics');
+  Future<void> copyDiagnostics({int? series, int? issues, List<String> window = const []}) async => calls.add('diagnostics');
   @override
   Future<String?> restoreBackup({required bool keepPlaces}) async {
     calls.add('restore $keepPlaces');
@@ -831,15 +835,23 @@ void main() {
       mac.sleepSays = sleepy;
       await comeBack(t);
       expect(row, findsOneWidget);
-      expect(find.textContaining('In Battery → Options'), findsOneWidget);
-      await t.tap(find.text('Open Settings'));
-      expect(mac.calls, contains('settings energy'));
+      expect(find.textContaining('closing the lid still'), findsOneWidget);
+      await t.tap(find.text('Keep It Awake'));
+      expect(mac.calls, contains('awake true'));
       mac.sleepSays = 'AC Power:\n sleep                15\n';
       await comeBack(t);
-      expect(find.textContaining('In Energy, turn on'), findsOneWidget);
+      expect(row, findsOneWidget);
+      expect(find.textContaining('closing the lid still'), findsNothing);
       mac.sleepSays = sleepy.replaceAll('10 (', '0 (');
       await comeBack(t);
       expect(row, findsNothing);
+    });
+
+    testWidgets('a Mac that LCS keeps awake needs no word', (t) async {
+      final (mac, _) = await _pump(t, _status(keepAwake: true));
+      mac.sleepSays = sleepy;
+      await comeBack(t);
+      expect(find.text('This Mac goes to sleep while plugged in'), findsNothing);
     });
 
     testWidgets('someone who wants it to sleep is asked once', (t) async {
@@ -1799,7 +1811,7 @@ void main() {
       final panel = find.byType(AwayFromHome);
       Finder inPanel(Finder f) => find.descendant(of: panel, matching: f);
       expect(inPanel(find.text(tail.url)), findsOneWidget);
-      expect(inPanel(find.textContaining('In Energy, turn on')), findsOneWidget);
+      expect(inPanel(find.text('Keep It Awake')), findsOneWidget);
       expect(codes(mac), isEmpty);
       await t.tap(inPanel(find.text('Show Code')));
       await t.pumpAndSettle();

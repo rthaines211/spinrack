@@ -640,12 +640,16 @@ class ShelfItem extends ConsumerStatefulWidget {
 
   /// Space: a look at it without opening it. Null: Space opens it too.
   final VoidCallback? onPreview;
+
+  /// Shown instead of the cover and its label, as a row of a list.
+  final Widget? row;
   const ShelfItem({
     super.key,
     this.focusNode,
     this.selected = false,
     this.onSelect,
     this.onPreview,
+    this.row,
     required this.cover,
     required this.semanticLabel,
     required this.onOpen,
@@ -688,7 +692,17 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
     final c = ShopColors.watch(ref, context);
     final w = widget;
     final ring = _focused || w.selected ? c.accent : null;
-    final body = Column(
+    final row = w.row;
+    final body = row != null
+        ? DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: BoxDecoration(
+              border: _focused ? Border.all(color: c.accent, width: 2) : null,
+              borderRadius: BorderRadius.circular(3),
+            ),
+            child: row,
+          )
+        : Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(

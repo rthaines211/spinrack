@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart';
 
@@ -202,6 +203,54 @@ class AppLogger {
           key: value is String ? withoutSecrets(value) : value,
       },
     ));
+  }
+
+  /// The newest warnings and errors in words, for a problem report: also those
+  /// from before the app was last opened, because people often restart first.
+  List<String> trouble({int count = 30}) {
+    final saved = <LogEvent>[];
+    if (_logDir != null) {
+      try {
+        if (_mainFile.existsSync()) {
+          for (final line
+              in const LineSplitter().convert(_mainFile.readAsStringSync())) {
+            try {
+              saved.add(LogEvent.fromJson(jsonDecode(line) as Map<String, Object?>));
+            } catch (_) {
+              // Cut off, when the app ended while it wrote.
+            }
+          }
+        }
+      } on FileSystemException {
+        // What is in memory has to do.
+      }
+    }
+    // What isn't written yet.
+    final last = saved.isEmpty ? null : saved.last.timestamp;
+    final all = [
+      ...saved,
+      ..._buffer.where((e) => last == null || e.timestamp.isAfter(last)),
+    ].where((e) => e.level.index >= LogLevel.warn.index).toList();
+    return [
+      for (final e in all.skip(max(0, all.length - count))) ..._words(e),
+    ];
+  }
+
+  static List<String> _words(LogEvent e) {
+    String short(String s) => s.length > 400 ? '${s.substring(0, 400)}…' : s;
+    final stack = '${e.context['stack'] ?? ''}'.trim();
+    final rest = {
+      for (final c in e.context.entries)
+        if (c.key != 'stack' && '${c.value}'.isNotEmpty) c.key: c.value,
+    };
+    final at = e.timestamp.toIso8601String().replaceAll('-', '/');
+    return [
+      short('${at.substring(0, 10)} ${at.substring(11, 19)} '
+          '${e.message.replaceAll(RegExp(r'\s*\n\s*'), ' ')}'
+          '${rest.isEmpty ? '' : ' $rest'}'),
+      if (stack.isNotEmpty)
+        for (final line in stack.split('\n').take(6)) '    ${short(line.trim())}',
+    ];
   }
 
   List<LogEvent> snapshot({LogCategory? category, LogLevel? minLevel}) {

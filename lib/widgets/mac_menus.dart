@@ -84,6 +84,10 @@ class MacLook {
   final bool files;
   final void Function(bool files)? showFiles;
 
+  /// Series as a list instead of covers.
+  final bool list;
+  final void Function(bool list)? setList;
+
   final CoverSize covers;
   final void Function(CoverSize)? setCovers;
   final TextSize text;
@@ -95,6 +99,8 @@ class MacLook {
     this.sortBy,
     this.files = false,
     this.showFiles,
+    this.list = false,
+    this.setList,
     this.covers = CoverSize.medium,
     this.setCovers,
     this.text = TextSize.normal,
@@ -213,6 +219,7 @@ List<String> menuTicks(ReaderMenu? reader, [MacLook look = const MacLook()]) => 
         for (final (key, label, _) in look.sorts)
           if (look.sort.contains(key)) 'Sort By/$label',
       if (look.showFiles != null) look.files ? 'Files' : 'Covers',
+      if (look.setList != null && look.list) 'Series as a List',
       if (look.setCovers != null) 'Cover Size/${look.covers.label}',
       if (look.setText != null) 'Text Size/${look.text.label}',
       if (reader != null) ...[
@@ -373,6 +380,10 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
               onSelected: look.showFiles == null
                   ? null
                   : () => look.showFiles!(files)),
+        PlatformMenuItem(
+            label: 'Series as a List',
+            onSelected:
+                look.setList == null ? null : () => look.setList!(!look.list)),
         PlatformMenu(label: 'Cover Size', menus: [
           for (final s in CoverSize.values)
             PlatformMenuItem(
@@ -664,6 +675,8 @@ MacLook _look(WidgetRef ref, {required bool pages}) {
     files: ref.watch(seriesFilesProvider),
     showFiles:
         here && open ? ref.read(seriesFilesProvider.notifier).show : null,
+    list: ref.watch(seriesAsListProvider),
+    setList: here && !open ? ref.read(seriesAsListProvider.notifier).set : null,
     covers: ref.watch(coverSizeProvider),
     setCovers: pages ? ref.read(coverSizeProvider.notifier).set : null,
     text: ref.watch(textSizeProvider),

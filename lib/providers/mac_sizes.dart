@@ -64,6 +64,22 @@ class CoverSizeNotifier extends Notifier<CoverSize> {
 final coverSizeProvider =
     NotifierProvider<CoverSizeNotifier, CoverSize>(CoverSizeNotifier.new);
 
+/// Series as a list instead of covers.
+class SeriesAsListNotifier extends Notifier<bool> {
+  static const _key = 'mac_series_list';
+
+  @override
+  bool build() => ref.watch(sharedPrefsProvider).getBool(_key) ?? false;
+
+  void set(bool on) {
+    state = on;
+    ref.read(sharedPrefsProvider).setBool(_key, on);
+  }
+}
+
+final seriesAsListProvider =
+    NotifierProvider<SeriesAsListNotifier, bool>(SeriesAsListNotifier.new);
+
 /// Settings' Text Size for everything in the window. What holds a line of words
 /// asks `grown` for its height, so that it grows with them. The reader has its
 /// own sizes (`readerRoute`).

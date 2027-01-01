@@ -1,5 +1,6 @@
 import dnssd
 import Foundation
+import IOKit.ps
 
 /// What goes on for as long as the helper runs: watching its comics folders, and keeping
 /// macOS from slowing LCS down once its window is closed. `stop` ends it.
@@ -8,6 +9,7 @@ final class BesideServer {
     private var watch: FolderWatch
     private let request: URLRequest
     private let awake: NSObjectProtocol
+    private var macAwake: NSObjectProtocol?
     private var name: AnnouncedName?
     private let port: Int
 
@@ -18,7 +20,7 @@ final class BesideServer {
         self.request = request
         watch = Self.watch(folders, request)
         // Without this an app that shows no window can be put to sleep (App Nap), and with it
-        // the timers that look after the server. The Mac itself may still go to sleep.
+        // the timers that look after the server. The Mac itself may still go to sleep (keepMacAwake).
         awake = ProcessInfo.processInfo.beginActivity(
             options: .userInitiatedAllowingIdleSystemSleep, reason: "Serving comics to your devices")
         self.announce(announce)
@@ -35,6 +37,26 @@ final class BesideServer {
         FolderWatch(folders) { URLSession.shared.dataTask(with: request).resume() }
     }
 
+    /// While `on`, this Mac doesn't go to sleep by itself. Its screen still turns off, and a
+    /// closed lid still puts it to sleep.
+    func keepMacAwake(_ on: Bool) {
+        guard on != (macAwake != nil) else { return }
+        if let activity = macAwake {
+            ProcessInfo.processInfo.endActivity(activity)
+            macAwake = nil
+        } else {
+            macAwake = ProcessInfo.processInfo.beginActivity(
+                options: .idleSystemSleepDisabled, reason: "Serving comics to your devices")
+        }
+    }
+
+    /// Plugged in, or a Mac without a battery.
+    nonisolated static func onPower() -> Bool {
+        guard let info = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
+              let source = IOPSGetProvidingPowerSourceType(info)?.takeUnretainedValue() else { return true }
+        return source as String != kIOPSBatteryPowerValue
+    }
+
     func announce(_ on: Bool) {
         name?.stop()
         name = on ? AnnouncedName(port: port) : nil
@@ -44,6 +66,7 @@ final class BesideServer {
         watch.stop()
         name?.stop()
         name = nil
+        keepMacAwake(false)
         ProcessInfo.processInfo.endActivity(awake)
     }
 

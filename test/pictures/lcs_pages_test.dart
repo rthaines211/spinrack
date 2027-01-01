@@ -589,6 +589,7 @@ void main() {
     await t.tap(find.text('Lend for a Week…'));
   });
 
+  page('series_list', (t, c) => go(c, NavDestination.library), saved: {'mac_series_list': true});
   page('one_series', openSeries);
   page('one_series_files', openSeries, saved: {'mac_series_files': true});
 

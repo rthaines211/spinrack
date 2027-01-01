@@ -154,6 +154,7 @@ final class ServerChannel {
                 }
             }
         case "stopUnpacking": unpacker.stop(); result(nil)
+        case "setKeepAwake": supervisor.setKeepAwake(args["on"] as? Bool ?? false); result(nil)
         case "setKeepDockIcon": supervisor.setKeepDockIcon(args["on"] as? Bool ?? false); result(nil)
         case "setNotify":
             let key = switch args["about"] as? String {
@@ -167,7 +168,10 @@ final class ServerChannel {
             do { try supervisor.setMatchingData(nil); result(nil) } catch { result(Self.matchingError(error)) }
         case "copyDiagnostics":
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(supervisor.diagnostics(series: args["series"] as? Int, issues: args["issues"] as? Int), forType: .string)
+            NSPasteboard.general.setString(
+                supervisor.diagnostics(series: args["series"] as? Int, issues: args["issues"] as? Int,
+                                       window: args["window"] as? [String] ?? []),
+                forType: .string)
             result(nil)
         case "showLogs": NSWorkspace.shared.open(supervisor.logURL); result(nil)
         case "qrCode":
@@ -289,7 +293,6 @@ final class ServerChannel {
         case "notifications":
             open("com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")
         // One page with two names: Energy on a Mac without a battery.
-        case "energy": open("com.apple.Battery-Settings.extension")
         default: break
         }
         func open(_ page: String) {

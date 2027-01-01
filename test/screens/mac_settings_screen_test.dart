@@ -68,6 +68,8 @@ class _Mac extends MacServer {
   @override
   Future<void> setKeepDockIcon(bool on) => _call('dock $on');
   @override
+  Future<void> setKeepAwake(bool on) => _call('awake $on');
+  @override
   Future<void> setNotify(MacNotice about, bool on) =>
       _call('notify ${about.name} $on');
 
@@ -86,7 +88,7 @@ class _Mac extends MacServer {
   @override
   Future<void> showLogs() => _call('logs');
   @override
-  Future<void> copyDiagnostics({int? series, int? issues}) => _call('diagnostics');
+  Future<void> copyDiagnostics({int? series, int? issues, List<String> window = const []}) => _call('diagnostics');
   @override
   Future<void> startOver() => _call('startOver');
   @override
@@ -758,6 +760,13 @@ void main() {
     expect(find.byType(ConnectDevice), findsOneWidget);
     await t.tap(find.text('Close'));
     await t.pumpAndSettle();
+  });
+
+  testWidgets('the Mac can be kept awake', (t) async {
+    final (mac, _, _) = await pump(t);
+    await t.tap(find.text('Keep this Mac awake while LCS is open'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['awake true']);
   });
 
   testWidgets('the same port, or Cancel, restarts nothing', (t) async {

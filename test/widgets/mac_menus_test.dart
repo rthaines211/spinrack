@@ -27,7 +27,7 @@ class _Mac extends FakeMacServer {
   final did = <String>[];
   int cancelled = 0;
   @override
-  Future<void> copyDiagnostics({int? series, int? issues}) async => did.add('diagnostics');
+  Future<void> copyDiagnostics({int? series, int? issues, List<String> window = const []}) async => did.add('diagnostics');
   @override
   Future<void> openUrl(String url) async => did.add(url);
   @override

@@ -121,9 +121,8 @@ DateTime? _at(Object? ms) =>
     ms is num ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()) : null;
 
 /// The pages of System Settings that LCS sends people to: Login Items, Files &
-/// Folders, the firewall, Storage, LCS's own under Notifications, and Battery
-/// or Energy, where a Mac is told not to sleep.
-enum MacSettingsPane { login, folders, firewall, storage, notifications, energy }
+/// Folders, the firewall, Storage and LCS's own under Notifications.
+enum MacSettingsPane { login, folders, firewall, storage, notifications }
 
 /// What LCS sends a notification about.
 enum MacNotice { problems, newComics, newDevices }
@@ -148,6 +147,9 @@ class MacServerStatus {
 
   /// Whether other devices can find this Mac's LCS by name on the network.
   final bool announced;
+
+  /// LCS keeps this Mac awake while it serves and is plugged in.
+  final bool keepAwake;
 
   /// Whether LCS stays in the Dock when its window is closed.
   final bool keepDockIcon;
@@ -234,6 +236,7 @@ class MacServerStatus {
     required this.total,
     required this.launchAtLogin,
     this.announced = false,
+    this.keepAwake = false,
     this.keepDockIcon = false,
     this.notifyProblems = true,
     this.notifyNewComics = true,
@@ -300,6 +303,7 @@ class MacServerStatus {
         total: m['total'] as int? ?? 0,
         launchAtLogin: m['launchAtLogin'] as bool? ?? false,
         announced: m['announced'] as bool? ?? false,
+        keepAwake: m['keepAwake'] as bool? ?? false,
         keepDockIcon: m['keepDockIcon'] as bool? ?? false,
         notifyProblems: m['notifyProblems'] as bool? ?? true,
         notifyNewComics: m['notifyNewComics'] as bool? ?? true,
@@ -647,6 +651,8 @@ class MacServer {
   /// Lets other devices find LCS by name on the network. macOS may ask.
   Future<void> setAnnounced(bool on) =>
       _channel.invokeMethod('setAnnounced', {'on': on});
+  Future<void> setKeepAwake(bool on) =>
+      _channel.invokeMethod('setKeepAwake', {'on': on});
   Future<void> showLogs() => _channel.invokeMethod('showLogs');
 
   /// Opens a file picker for the matching data; cancelling changes nothing.
@@ -657,9 +663,12 @@ class MacServer {
 
   /// Puts a report on the clipboard, without the password or ComicVine key.
   /// [series] and [issues]: how many the library has, which the Mac's side
-  /// can't tell while the server is down. Use `copyReport`, which fills them in.
-  Future<void> copyDiagnostics({int? series, int? issues}) => _channel
-      .invokeMethod('copyDiagnostics', {'series': series, 'issues': issues});
+  /// can't tell while the server is down. [window]: what went wrong in the
+  /// window. Use `copyReport`, which fills them in.
+  Future<void> copyDiagnostics(
+          {int? series, int? issues, List<String> window = const []}) =>
+      _channel.invokeMethod('copyDiagnostics',
+          {'series': series, 'issues': issues, 'window': window});
 
   /// Clears LCS's library and settings, keeps a copy of them, and opens LCS
   /// again.

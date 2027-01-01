@@ -1201,6 +1201,36 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(s.status()["keepDockIcon"] as? Bool, false)
         s.setKeepDockIcon(true)
         XCTAssertEqual(s.status()["keepDockIcon"] as? Bool, true)
+        XCTAssertEqual(s.status()["keepAwake"] as? Bool, false)
+        s.setKeepAwake(true)
+        XCTAssertEqual(s.status()["keepAwake"] as? Bool, true)
+    }
+
+    /// As `pmset -g assertions` tells it: on only when asked, and gone with the server.
+    func testKeepsTheMacAwakeOnlyWhenAsked() throws {
+        func held() throws -> Int {
+            let p = Process(), out = Pipe()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
+            p.arguments = ["-g", "assertions"]
+            p.standardOutput = out
+            try p.run()
+            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            p.waitUntilExit()
+            return text.split(separator: "\n").filter {
+                $0.contains("pid \(ProcessInfo.processInfo.processIdentifier)(")
+                    && $0.contains("PreventUserIdleSystemSleep") && $0.contains("Serving comics")
+            }.count
+        }
+        let beside = BesideServer(port: 18099, password: "x", folders: [], announce: false)
+        XCTAssertEqual(try held(), 0)
+        beside.keepMacAwake(true)
+        beside.keepMacAwake(true)
+        XCTAssertEqual(try held(), 1)
+        beside.keepMacAwake(false)
+        XCTAssertEqual(try held(), 0)
+        beside.keepMacAwake(true)
+        beside.stop()
+        XCTAssertEqual(try held(), 0)
     }
 
     func testAServerThatWontTakeThemIsStartedAgain() async throws {
@@ -1745,6 +1775,8 @@ final class ServerSupervisorTests: XCTestCase {
         let s = make()
         try Data(count: 5_000_000).write(to: tmp.appendingPathComponent("support/gutter.db"))
         defaults.set(1_798_747_501_000, forKey: "flutter.mac_last_scan")
+        XCTAssertFalse(s.diagnostics().contains("Errors in the window:"))
+        XCTAssertTrue(s.diagnostics(window: ["a page broke"]).contains("Errors in the window:\na page broke\nLog:"))
         let lines = s.diagnostics(series: 12, issues: 340).components(separatedBy: "\n")
         XCTAssertTrue(lines.contains("Series: 12"))
         XCTAssertTrue(lines.contains("Library size: 340 issues, library file 5 MB"))
