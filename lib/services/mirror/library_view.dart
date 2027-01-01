@@ -175,6 +175,10 @@ List<MirrorSeries> _sorted(
         c = (a.series.publisher ?? '')
             .toLowerCase()
             .compareTo((b.series.publisher ?? '').toLowerCase());
+      case 'folder':
+        c = a.series.folderPath
+            .toLowerCase()
+            .compareTo(b.series.folderPath.toLowerCase());
       case 'year':
         final last = missingLast(
             (a.series.year ?? 0) == 0, (b.series.year ?? 0) == 0);

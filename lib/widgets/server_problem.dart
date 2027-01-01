@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/flavor.dart';
 import '../config/app_theme.dart';
 import '../config/scheme.dart';
 import '../models/scan_status.dart';
@@ -236,13 +237,10 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
   ];
 }
 
-/// The switch that keeps this Mac awake, by its name in System Settings.
-String stayAwakeAdvice(MacSleep sleep) => sleep.laptop
-    ? 'In Battery → Options, turn on “Prevent automatic sleeping on power '
-        'adapter when the display is off”. Closing the lid still puts it to '
-        'sleep.'
-    : 'In Energy, turn on “Prevent automatic sleeping when the display is '
-        'off”.';
+/// What Keep It Awake does.
+String stayAwakeAdvice(MacSleep sleep) =>
+    "$appName can keep it awake while it's plugged in. The screen still turns "
+    "off${sleep.laptop ? ', and closing the lid still puts it to sleep' : ''}.";
 
 /// "at 2:10 AM", or "on Dec 28 at 2:10 AM" when that isn't today.
 String _when(BuildContext context, DateTime at,
@@ -443,8 +441,8 @@ class ServerProblemRow extends ConsumerWidget {
           () => mac.openSettings(MacSettingsPane.firewall)
         ),
       ServerProblemKind.sleep => (
-          'Open Settings',
-          () => mac.openSettings(MacSettingsPane.energy)
+          'Keep It Awake',
+          () => mac.setKeepAwake(true)
         ),
       ServerProblemKind.password => (
           'New Password…',

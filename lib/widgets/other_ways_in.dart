@@ -372,8 +372,8 @@ class _AwayFromHomeState extends ConsumerState<AwayFromHome> {
         const SizedBox(height: 6),
         Align(
           alignment: Alignment.centerLeft,
-          child: ShopButton('Open Settings',
-              onPressed: () => mac.openSettings(MacSettingsPane.energy)),
+          child: ShopButton('Keep It Awake',
+              onPressed: () => mac.setKeepAwake(true)),
         ),
       ],
     ]);

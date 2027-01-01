@@ -13,6 +13,7 @@ import '../providers/connectivity_provider.dart';
 import '../providers/library_provider.dart';
 import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_sizes.dart';
 import '../providers/mac_offline.dart';
 import '../providers/mac_series_page.dart';
 import '../providers/mac_server_provider.dart';
@@ -30,6 +31,7 @@ import 'mac_filter_panel.dart';
 import 'mac_smart_list_editor.dart';
 import 'say_found.dart';
 import 'series_drag.dart';
+import 'series_list.dart';
 import 'series_menu.dart';
 import 'series_stars.dart';
 import 'shelf_grid.dart';
@@ -107,7 +109,11 @@ class SeriesToolbar extends ConsumerWidget {
           semanticLabel: 'Sort by',
           label: own
               ? 'Custom Order'
-              : [...SortPickerSheet.options, SortPickerSheet.stars]
+              : [
+                  ...SortPickerSheet.options,
+                  SortPickerSheet.stars,
+                  SortPickerSheet.folder,
+                ]
                       .where((o) => o.key == filter.sort)
                       .firstOrNull
                       ?.label ??
@@ -120,7 +126,8 @@ class SeriesToolbar extends ConsumerWidget {
           onSelected: (v) => sortSeriesBy(ref, v),
         ),
         const SizedBox(width: 6),
-        const CoverSizeButton(),
+        const SeriesListButton(),
+        if (!ref.watch(seriesAsListProvider)) const CoverSizeButton(),
         ],
         const SizedBox(width: 10),
         SizedBox(width: 190, child: _Search(controller: search)),
@@ -138,6 +145,7 @@ List<(String key, String label, bool divided)> seriesSorts(WidgetRef ref) {
     for (final (i, o) in SortPickerSheet.options.indexed)
       (o.key, o.label, i == 0 && inCollection),
     (SortPickerSheet.stars.key, SortPickerSheet.stars.label, false),
+    (SortPickerSheet.folder.key, SortPickerSheet.folder.label, false),
     if (!ref.watch(inOwnOrderProvider)) ...const [
       ('asc', 'Ascending', true),
       ('desc', 'Descending', false),
@@ -565,6 +573,9 @@ class SeriesOnShelf extends ConsumerWidget {
 
   /// What came into the series, on a sticker on its cover: "#12", "3 new".
   final String? news;
+
+  /// A row of a [SeriesList] instead of a cover.
+  final ({Set<SeriesColumn> columns, bool striped})? row;
   final FocusNode? focusNode;
   const SeriesOnShelf({
     super.key,
@@ -573,6 +584,7 @@ class SeriesOnShelf extends ConsumerWidget {
     this.labelled = true,
     this.selectable = false,
     this.news,
+    this.row,
   });
 
   @override
@@ -630,6 +642,18 @@ class SeriesOnShelf extends ConsumerWidget {
     final item = ShelfItem(
       focusNode: focusNode,
       selected: selected,
+      row: switch (row) {
+        final row? => SeriesLine(
+            series: series,
+            columns: row.columns,
+            striped: row.striped,
+            selected: selected,
+            offline: offline,
+            fresh: fresh,
+            stars: stars,
+            found: comic),
+        null => null,
+      },
       onSelect: selectable ? select : null,
       title: labelled ? series.name : null,
       line: line,
@@ -637,6 +661,7 @@ class SeriesOnShelf extends ConsumerWidget {
       semanticLabel: labelled || offline
           ? '${series.name}, ${fresh ? 'new, ' : ''}$line'
               '${stars == 0 ? '' : ', ${starsName(stars)}'}'
+              '${row == null ? '' : _rowSays(series)}'
           : news == null
               ? series.name
               : '${series.name}, new: $news',
@@ -677,6 +702,13 @@ class SeriesOnShelf extends ConsumerWidget {
     return arranges ? OrderTarget(id: series.id, child: draggable) : draggable;
   }
 }
+
+/// What a row shows that a cover's label doesn't.
+String _rowSays(Series s) => [
+      '',
+      if ((s.publisher ?? '').isNotEmpty) s.publisher!,
+      if (s.startYear ?? s.year case final year?) '$year',
+    ].join(', ');
 
 Widget _stickered(String? news, Widget cover) => news == null
     ? cover

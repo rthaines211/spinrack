@@ -6,6 +6,7 @@ import 'package:comic_reader_app/config/mac_window.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/review_item.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
+import 'package:comic_reader_app/providers/mac_sizes.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/review_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
@@ -110,6 +111,11 @@ void main() {
       if (name == 'Inbox') expect(find.text('Use This'), findsOneWidget);
       on(name);
     }
+    w.c.read(seriesAsListProvider.notifier).set(true);
+    await settle(t);
+    on('Series as a list');
+    w.c.read(seriesAsListProvider.notifier).set(false);
+    await settle(t);
     w.c.read(desktopSeriesProvider.notifier).open('s1');
     await settle(t);
     on('a series, covers');

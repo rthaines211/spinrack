@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../config/flavor.dart';
+import '../services/app_logger.dart';
 import '../config/list_colors.dart';
 import '../config/shop_colors.dart';
 import '../providers/collection_provider.dart';
@@ -153,7 +154,9 @@ const diagnosticsHold =
 Future<void> copyReport(WidgetRef ref) {
   final all = ref.read(allSeriesProvider);
   return ref.read(macServerClientProvider).copyDiagnostics(
-      series: all.length, issues: all.fold<int>(0, (n, s) => n + s.issueCount));
+      series: all.length,
+      issues: all.fold<int>(0, (n, s) => n + s.issueCount),
+      window: AppLogger.instanceOrNull?.trouble() ?? const []);
 }
 
 bool _aboutOpen = false;

@@ -345,6 +345,7 @@ final class ServerSupervisor {
             "macName": macName,
             "slowStart": slowStart.map { $0 as Any } ?? NSNull(),
             "announced": announced,
+            "keepAwake": keepAwake,
             "keepDockIcon": defaults.bool(forKey: Self.dockKey),
             "notifyProblems": Notifier.isOn(Notifier.problemsKey, defaults),
             "notifyNewComics": Notifier.isOn(Notifier.newComicsKey, defaults),
@@ -534,6 +535,18 @@ final class ServerSupervisor {
         beside?.announce(on)
         changed()
     }
+
+    /// Whether this Mac stays awake while it serves and is plugged in. Off until switched on.
+    private var keepAwake: Bool { defaults.bool(forKey: "keepAwake") }
+
+    func setKeepAwake(_ on: Bool) {
+        defaults.set(on, forKey: "keepAwake")
+        stayAwake()
+        changed()
+    }
+
+    /// Asked with every poll: a Mac that is unplugged goes back to saving its battery.
+    private func stayAwake() { beside?.keepMacAwake(keepAwake && BesideServer.onPower()) }
 
     /// Joining or leaving a network changes the address without a restart.
     private func checkNetworks() {
@@ -783,7 +796,7 @@ final class ServerSupervisor {
     /// the person's name and where their folders are (ReportNames).
     ///
     /// `series` and `issues` come from the window, which knows them with the server down too.
-    func diagnostics(series: Int? = nil, issues: Int? = nil) -> String {
+    func diagnostics(series: Int? = nil, issues: Int? = nil, window: [String] = []) -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
         let build = info["CFBundleVersion"] as? String ?? "?"
@@ -813,6 +826,10 @@ final class ServerSupervisor {
             lines.append("  \(f.path) (\(flags.joined(separator: ", ")))")
         }
         lines.append(Self.tuckedAnnualsLine(tuckedAnnuals))
+        if !window.isEmpty {
+            lines.append("Errors in the window:")
+            lines += window
+        }
         lines.append("Log:")
         lines += ProblemReport.lastLines(200, of: logURL, older: oldLogURL)
         let config = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
@@ -1089,6 +1106,7 @@ final class ServerSupervisor {
             detail = ""
             beside?.stop()
             beside = BesideServer(port: p, password: password ?? "", folders: folderURLs.map(\.path), announce: announced)
+            stayAwake()
             startPolling()
         } catch {
             releaseScope()
@@ -1721,6 +1739,7 @@ final class ServerSupervisor {
         polling = true
         defer { polling = false }
         checkNetworks()
+        stayAwake()
         guard let req = localRequest("library/refresh/status", port: p, timeout: 4) else { return }
         let answer = try? await URLSession.shared.data(for: req)
         guard proc === mine, !asleep else { return }

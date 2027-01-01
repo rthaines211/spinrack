@@ -81,10 +81,14 @@ void main() {
     expect(far, [0.25]);
     await mac.setNotify(MacNotice.newComics, false);
     await mac.setKeepDockIcon(true);
+    await mac.setKeepAwake(true);
+    await mac.copyDiagnostics(series: 1, issues: 2, window: ['oh']);
     expect([for (final c in calls) (c.method, '${c.arguments}')], [
       ('unpackComic', '{path: /a.cbz, dir: /out}'),
       ('setNotify', '{about: newComics, on: false}'),
       ('setKeepDockIcon', '{on: true}'),
+      ('setKeepAwake', '{on: true}'),
+      ('copyDiagnostics', '{series: 1, issues: 2, window: [oh]}'),
     ]);
     mac.dispose();
   });
@@ -195,6 +199,7 @@ void main() {
     final s = MacServerStatus.fromMap({
       ...statusMap(),
       'announced': true,
+      'keepAwake': true,
       'lastScan': '2026-12-31T17:00:00Z',
       'networks': [
         {'id': 'en0', 'name': 'Wi-Fi', 'url': 'http://192.168.1.5:1'},
@@ -204,7 +209,7 @@ void main() {
         },
       ],
     });
-    expect(s.announced, isTrue);
+    expect((s.announced, s.keepAwake), (true, true));
     expect(s.lastScan, DateTime.utc(2026, 12, 31, 17));
     expect(s.address!.url, 'http://mini.local:1');
     expect(s.numericAddress!.url, 'http://192.168.1.5:1');

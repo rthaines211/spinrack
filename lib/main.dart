@@ -91,7 +91,7 @@ void main() async {
 
   await CrashDetector.runOnce(heartbeatFile: heartbeatFile);
 
-  installErrorCapture();
+  installErrorCapture(printed: isMac);
 
   MemoryPressureWatcher().init();
 

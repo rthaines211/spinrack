@@ -206,6 +206,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - `macSleepProvider` reads `pmset -g custom` at the same moments (`macSleepOf`): a Mac that sleeps
   while plugged in is a row under Needs attention, until the setting changes or the user says Let It
   Sleep (pref `mac_sleep_is_fine`, forgotten once the setting is right).
+- Keep It Awake there, and Settings, General, Sleep (`setKeepAwake`, off by default): an activity
+  that stops idle sleep, only while the helper runs and the Mac is plugged in (`BesideServer`).
 - The questions macOS asks take their reasons from `Info.plist` (`NS…UsageDescription`).
 - **Why the helper stopped**: gutter-server ends its log with `stopped because: <sentence>`
   (`stopreason.go`), and `StopReason.swift` reads that, or knows the older words; give a new
@@ -236,7 +238,9 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 
 - **Reports** (`ProblemReport.swift`, Foundation only; `tools/check_problem_tools.sh` runs its tests
   and Start Over's without Xcode): chip, memory, free space, counts and at least 200 log lines, from
-  `helper.log.1` too. Use `copyReport(ref)`, never `copyDiagnostics` itself. LCS's own log lines
+  `helper.log.1` too. Use `copyReport(ref)`, never `copyDiagnostics` itself: it
+  adds the window's last errors (`AppLogger.trouble`; on the Mac `debugPrint` is logged too, so
+  a `catch` that says something on screen must print why). LCS's own log lines
   carry the server's clock (`ProblemReport.stamp`).
 - **A full disk** is asked about every minute (`lowSpace`, `DiskSpace`).
 - **The keychain**: items get a name people can read (`Keychain.label`; lookups don't use it). A
@@ -961,6 +965,9 @@ Needs the server of local-comic-server PR 124.
 - **The walk**: `test/mac/whole_window_test.dart` goes through Server, Inbox, Series, a series,
   Settings and Reading Queues. It fails on a button without a name, and on anything cut off at
   960×640 with the largest text. Add a new page to its `walk`.
+- **A list** instead of covers (`series_list.dart`, `seriesAsListProvider`): `SeriesLine` in the same
+  `SeriesOnShelf`, so a click, a drag and the menus are one piece of code. A column is a key of
+  `sortSeriesBy`.
 - **Joined series** (`joined_series.dart`, local-comic-server PR 121): only a link for who reads, as
   with annuals: files, matches and places keep their own series. An issue from a joined one has
   `joinedSeriesId` and `libraryFolder`; editing or matching it goes to that series.

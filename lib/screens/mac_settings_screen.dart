@@ -525,6 +525,16 @@ class _Section extends ConsumerWidget {
                   ShopButton('Open Login Items',
                       onPressed: () => mac.openSettings(MacSettingsPane.login)),
               ]),
+          _Row(
+              label: 'While plugged in',
+              sub: 'The screen still turns off.',
+              trailing: [
+                _Check(
+                  label: 'Keep this Mac awake while LCS is open',
+                  value: s?.keepAwake ?? false,
+                  onChanged: (on) => _run(context, () => mac.setKeepAwake(on)),
+                ),
+              ]),
           _Row(label: 'Dock', trailing: [
             _Check(
               label: 'Keep $appName in the Dock when its window is closed',

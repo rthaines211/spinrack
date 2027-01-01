@@ -28,6 +28,7 @@ import '../providers/lock_provider.dart';
 import '../providers/grid_density_provider.dart';
 import '../providers/mac_history_provider.dart';
 import '../providers/mac_library_provider.dart';
+import '../providers/mac_sizes.dart';
 import '../providers/mac_offline.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/navigation_provider.dart';
@@ -45,6 +46,7 @@ import '../widgets/shelf_grid.dart';
 import '../widgets/library_search_bar.dart';
 import '../widgets/views_pill_row.dart';
 import '../widgets/facet_picker_sheet.dart';
+import '../widgets/series_list.dart';
 import '../widgets/series_grid_tile.dart';
 import '../widgets/series_list_tile.dart';
 import '../widgets/shimmer_box.dart';
@@ -267,6 +269,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   }
 
   final _shelfGrid = GlobalKey<ShelfGridState>();
+  final _seriesList = GlobalKey<SeriesListState>();
 
   /// What was typed to jump to a series, forgotten after a second.
   String _typed = '';
@@ -357,6 +360,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   void _showCover(String id, int index) {
     _returnTo = null;
     _shelfGrid.currentState?.reveal(index);
+    _seriesList.currentState?.reveal(index);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final cover = mounted ? _coverFocus[id] : null;
       if (cover?.context != null) cover!.requestFocus();
@@ -561,6 +565,10 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       WidgetsBinding.instance.addPostFrameCallback((_) => _scrollBack());
     }
     // The Mac's arrows and links change the search too.
+    // A row is lower than a shelf: the same place would be another series.
+    ref.listen(seriesAsListProvider, (_, _) {
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    });
     ref.listen(libraryFilterProvider.select((f) => f.query), (_, query) {
       if (_searchController.text != query) _searchController.text = query;
     });
@@ -794,6 +802,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                   padding: EdgeInsets.fromLTRB(24, 0, 24, 10),
                   child: SyncIndicator.strip(),
                 ),
+              if (ref.watch(seriesAsListProvider) &&
+                  (_shownCount(libraryAsync, activeCollection,
+                              collectionsAsync) ??
+                          0) >
+                      0)
+                const SeriesListHeader(),
             ])
           : _look
           ? LookLibraryHeader(
@@ -1268,6 +1282,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       List<Series> seriesList, bool tablet, int columns, String serverUrl,
       {double? end, double right = 0}) {
     if (LayoutBreakpoint.isDesktop(context)) {
+      if (ref.watch(seriesAsListProvider)) {
+        return SeriesList(
+            key: _seriesList,
+            series: seriesList,
+            focusNodeFor: _coverFocusFor);
+      }
       return SeriesShelves(
           series: seriesList,
           focusNodeFor: _coverFocusFor,
