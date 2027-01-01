@@ -27,7 +27,7 @@ jobs:
           set -o pipefail
           xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination 'platform=macOS,arch=arm64' \
             > "$RUNNER_TEMP/mac.log" 2>&1 || true
-          grep -E "^Test (Suite|Case).*failed|error:|\*\* TEST|Executed|PANEL" "$RUNNER_TEMP/mac.log" | sort -u | tail -80
+          grep -E "^Test (Suite|Case).*failed|error:|\*\* TEST|Executed|PANEL" "$RUNNER_TEMP/mac.log" | sort -u | tail -80; grep -n "rror\|rash\|ailed\|ailure" "$RUNNER_TEMP/mac.log" | grep -v "warning:\|^.*-o /" | cut -c1-400 | tail -40; tail -30 "$RUNNER_TEMP/mac.log" | cut -c1-400
   app:
     if: contains(github.event.head_commit.message, '[app]')
     strategy: { fail-fast: false, matrix: { kind: [new, old] } }
@@ -50,7 +50,18 @@ jobs:
           mkdir -p out; ditto -c -k --keepParent $A out/LCS.zip
       - uses: actions/upload-artifact@v4
         with: { name: 'app-${{ matrix.kind }}', path: out, compression-level: 0 }
+  icon:
+    if: contains(github.event.head_commit.message, '[look]')
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          mkdir out; xcrun actool --compile out --platform macosx --minimum-deployment-target 13.0 --app-icon AppIcon \
+            --output-partial-info-plist /tmp/p.plist macos/Runner/Assets.xcassets macos/Runner/AppIcon.icon; ls -l out
+      - uses: actions/upload-artifact@v4
+        with: { name: icon, path: out }
   look:
+    needs: icon
     if: contains(github.event.head_commit.message, '[look]')
     strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15] } }
     runs-on: ${{ matrix.os }}
@@ -60,6 +71,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { name: app-new, path: new, run-id: '53065666690', github-token: '${{ github.token }}' }
+      - uses: actions/download-artifact@v4
+        with: { name: icon, path: icon }
       - run: ditto -x -k new/LCS.zip new && .github/try/look.sh new/LCS.app
       - uses: actions/upload-artifact@v4
         if: always()

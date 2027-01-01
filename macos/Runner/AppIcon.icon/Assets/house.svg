@@ -1,7 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <g transform="translate(51.2 51.2) scale(7.68)">
-<polyline points="18 56 60 20 102 56" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-<polyline points="28 48 28 102 92 102 92 48" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<rect transform="translate(18 56) rotate(-40.6013)" x="-3" y="-3" width="61.3173" height="6" rx="3" fill="#FFFFFF"/>
+<rect transform="translate(60 20) rotate(40.6013)" x="-3" y="-3" width="61.3173" height="6" rx="3" fill="#FFFFFF"/>
+<rect transform="translate(28 48) rotate(90)" x="-3" y="-3" width="60" height="6" rx="3" fill="#FFFFFF"/>
+<rect transform="translate(28 102) rotate(0)" x="-3" y="-3" width="70" height="6" rx="3" fill="#FFFFFF"/>
+<rect transform="translate(92 102) rotate(-90)" x="-3" y="-3" width="60" height="6" rx="3" fill="#FFFFFF"/>
 <circle cx="60" cy="42" r="4.5" fill="#FFFFFF"/>
 </g>
 </svg>

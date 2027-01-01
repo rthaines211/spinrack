@@ -205,9 +205,13 @@ def write_layers(folder):
                 f'<g transform="translate({at:g} {at:g}) scale({k:g})">\n' + '\n'.join(parts) + '\n</g>\n</svg>\n')
 
     def line(pts, width):
-        p = ' '.join(f'{x} {y}' for x, y in pts)
-        return (f'<polyline points="{p}" fill="none" stroke="#FFFFFF" stroke-width="{width}" '
-                'stroke-linecap="round" stroke-linejoin="round"/>')
+        # Xcode fills every shape and knows no strokes: a line is a bar with round ends.
+        out = []
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            n = math.hypot(x1 - x0, y1 - y0)
+            out.append(f'<rect transform="translate({x0:g} {y0:g}) rotate({math.degrees(math.atan2(y1 - y0, x1 - x0)):g})" '
+                       f'x="{-width / 2:g}" y="{-width / 2:g}" width="{n + width:g}" height="{width:g}" rx="{width / 2:g}" fill="#FFFFFF"/>')
+        return '\n'.join(out)
 
     def box(x, y, w, h, r):
         return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="{r}" fill="#FFFFFF"/>'
@@ -223,10 +227,13 @@ def write_layers(folder):
             out.append({'appearance': 'tinted', 'value': tinted})
         return out
 
+    half = math.asin(8 / ARC_R)
+    glow = [(round(60 + ARC_R * math.sin(half * i / 6), 2), round(ARC_CY - ARC_R * math.cos(half * i / 6), 2))
+            for i in range(-6, 7)]
     files = {
         'comic.svg': [box(*DOOR_COMIC)],
         'house.svg': [line(ROOF, 6), line(WALLS, 6), f'<circle cx="{LIGHT[0]}" cy="{LIGHT[1]}" r="4.5" fill="#FFFFFF"/>'],
-        'shelf.svg': [box(*b) for b in SIDE_COMICS],
+        'shelf.svg': [box(*b) for b in SIDE_COMICS] + [line(FLOOR, 3), line(glow, 3)],
     }
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(f'{folder}/Assets')
