@@ -792,6 +792,20 @@ void main() {
       await t.pumpWidget(const SizedBox());
     });
 
+    testWidgets('also on screen, when both views list the same series',
+        (t) async {
+      final c = await pump(t);
+      // Where the covers are, not where the list says it is.
+      expect(find.text('Saga').hitTestable(), findsNothing);
+      showSeries(ref, status: 'unread');
+      await t.pumpAndSettle();
+      expect(find.text('Saga').hitTestable(), findsOneWidget);
+      c.read(macHistoryProvider.notifier).back();
+      await t.pumpAndSettle();
+      expect(find.text('Saga').hitTestable(), findsNothing);
+      await t.pumpWidget(const SizedBox());
+    });
+
     testWidgets('leaving a series, or another page, keeps the place', (t) async {
       final c = await pump(t);
       final left = offset(t);
