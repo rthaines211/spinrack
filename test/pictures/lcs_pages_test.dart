@@ -242,6 +242,13 @@ class _Server {
     '/library/hidden': {'series': <Object>[]},
     '/admin/scan/schedule': {'interval': '1h0m0s', 'quiet_hours': '22:00-07:00'},
     '/admin/match/data': <String, Object>{},
+    '/admin/writeback': {
+      'enabled': false, 'writable': true, 'keep_originals': true, //
+      'counts': <String, int>{}, 'waiting': {'comics': 0, 'series': 0},
+    },
+    '/admin/writeback/originals': {
+      'comics': 0, 'bytes': 0, 'folders': <String>[], //
+    },
     '/devices/seen': {'devices': <Object>[]},
     '/lending': {
       'lendings': [

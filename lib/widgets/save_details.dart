@@ -57,6 +57,14 @@ class SavingState {
   }
 }
 
+Future<SavingState> fetchSaving(ApiClient api) async {
+  final (now, originals) = await (
+    api.requestJson('GET', '/admin/writeback'),
+    api.requestJson('GET', '/admin/writeback/originals'),
+  ).wait;
+  return SavingState.fromJson(now as Map, originals as Map);
+}
+
 final savingStateProvider =
     AsyncNotifierProvider.autoDispose<SavingStateNotifier, SavingState>(
         SavingStateNotifier.new,
@@ -81,11 +89,7 @@ class SavingStateNotifier extends AsyncNotifier<SavingState> {
 
     final before = state.value;
     try {
-      final (now, originals) = await (
-        api.requestJson('GET', '/admin/writeback'),
-        api.requestJson('GET', '/admin/writeback/originals'),
-      ).wait;
-      final s = SavingState.fromJson(now as Map, originals as Map);
+      final s = await fetchSaving(api);
       if (s.writing) askAgain();
       return s;
     } catch (_) {

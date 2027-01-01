@@ -26,6 +26,7 @@ import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/mirror/sync_engine.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
+import 'package:comic_reader_app/widgets/save_details.dart';
 
 import 'lcs.dart';
 
@@ -511,5 +512,41 @@ void main() {
     expect(await visitor.probeStatus(), 401);
     await expectLater(api.lend(99999), throwsA(isA<ApiException>()));
     await api.deleteCollection(id);
+  });
+
+  // Last, because it changes the comics themselves.
+  test('details go into the comics only once that is on, each comic kept first',
+      () async {
+    final comic = File('${lcs.dir.path}/comics/Bone/Bone 001.cbz');
+    final before = comic.readAsBytesSync();
+    var saving = await fetchSaving(api);
+    expect((saving.on, saving.writable, saving.originals), (false, true, 0));
+
+    await api.patchComicMetadata(bone, {'title': 'Out from Boneville'});
+    saving = await fetchSaving(api);
+    expect((saving.on, saving.writing), (false, false));
+    expect(saving.waiting, greaterThan(0));
+    expect(
+        await api.requestJson('GET', '/admin/writeback/preview/$bone'),
+        containsPair('changes', contains(containsPair('new', 'Out from Boneville'))));
+    expect(comic.readAsBytesSync(), before);
+
+    await setSaving(api, true);
+    for (var i = 0; i < 300; i++) {
+      saving = await fetchSaving(api);
+      if (!saving.writing) break;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect((saving.on, saving.waiting, saving.failed, saving.keepsOriginals),
+        (true, 0, 0, true));
+    expect(saving.originals, greaterThan(0));
+    expect(comic.readAsBytesSync(), isNot(before));
+    expect(
+        File('${saving.originalFolders.single}/Bone/Bone 001.cbz')
+            .readAsBytesSync(),
+        before);
+
+    await setSaving(api, false);
+    expect((await fetchSaving(api)).on, isFalse);
   });
 }
