@@ -64,7 +64,7 @@ picture series
 lcs press "Robot Patrol"
 sleep 2
 picture one-series
-lcs press "Read #1|Read"
+lcs press "^Read #1"
 sleep 5
 lcs key right
 sleep 2
