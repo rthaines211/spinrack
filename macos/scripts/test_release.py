@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Tests for release.sh, sign-app.sh, check-release.sh and publish.sh with stand-ins for
-Apple's, Sparkle's, Flutter's and GitHub's tools, so they run anywhere:
+"""Tests for release.sh, sign-app.sh, check-release.sh, publish.sh, take-back.sh, rehearse.sh
+and test-copy.sh with stand-ins for Apple's, Sparkle's, Flutter's and GitHub's tools, so they
+run anywhere (the rehearsal with the real gh, where there is one):
 
     python3 macos/scripts/test_release.py
 
@@ -11,13 +12,17 @@ import base64
 import os
 import plistlib
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# Git wants a name for the commits the scripts make, and a test machine has none.
+os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 KEY = base64.b64encode(b"k" * 32).decode()
 
 # One stand-in for every tool: logs its call, then acts by name. State is in $FAKE.
@@ -43,7 +48,8 @@ def app():
     h.write_text("#!/bin/sh\n# MACHO\necho ' -bookmark x'; echo ' -offline x'; echo ' -mcp'; echo ' -unpack'\n"); h.chmod(0o755)
     info = plistlib.loads(Path("macos/Runner/Info.plist").read_bytes())
     if not flag("no-rank"): info["CFBundleDocumentTypes"][1]["LSHandlerRank"] = os.environ["FLUTTER_XCODE_LCS_COMIC_RANK"]
-    info.update(CFBundleIdentifier="com.ryanhaines.spinrack", LSMinimumSystemVersion="13.0")
+    info.update(CFBundleIdentifier="com.ryanhaines.spinrack", CFBundleExecutable="LCS",
+                LCSTestCopy="LCS Dev Test" if flag("test-copy") else "", LSMinimumSystemVersion="13.0")
     (b / "Info.plist").write_bytes(plistlib.dumps(info))
     (b / "Resources").mkdir(exist_ok=True)
     (b / "Resources/bundled-licenses.txt").write_text(
@@ -51,7 +57,11 @@ def app():
     if flag("bad-byte"):
         with open(b / "Resources/bundled-licenses.txt", "ab") as f: f.write(b"\xa9 FreeType\n")
 if name == "uname": print("Darwin")
-elif name == "flutter": app()
+elif name == "flutter":
+    if a[:3] == ["build", "macos", "--release"]: app()
+    elif flag("bad-" + a[0]): sys.exit(1)
+elif name == "go": sys.exit(1 if a[0] == "test" and flag("bad-server") else 0)
+elif name == "xcodebuild": sys.exit(1 if flag("bad-mac") else 0)
 elif name == "ditto":
     if a[0] == "-c": Path(a[-1]).write_text("zip")
     else: shutil.copytree(a[0], a[1], symlinks=True)
@@ -66,7 +76,7 @@ elif name == "plutil":
     print({True: "true", False: "false"}.get(v, v) if isinstance(v, bool) else v)
 elif name == "security":
     if not flag("no-cert"): print('  1) ABC "Developer ID Application: Test (TEAM123456)"\n     1 valid identities found')
-elif name == "lipo": print("x86_64 arm64")
+elif name == "lipo": print("arm64 x86_64" if flag("two-halves") and a[-1].endswith("LCS Server") else "arm64")
 elif name == "file": print("Mach-O 64-bit" if "MACHO" in Path(a[-1]).read_text(errors="ignore") else "ASCII text")
 elif name == "codesign":
     if "--sign" in a:
@@ -101,11 +111,11 @@ elif name == "curl":
     if "-w" in a: print(200 if live.exists() else 404, end="")
     elif not live.exists(): sys.exit(22)
 elif name == "gh":
-    if a[:2] == ["release", "view"]: sys.exit(0 if flag("published") else 1)
+    if a[0] == "api": sys.exit(0 if flag("published") else 1)
     if a[:2] == ["release", "create"]: shutil.copy(a[-1], fake / "live.xml")
 ''' % (sys.executable, KEY)
 
-TOOLS = ("uname flutter ditto xattr plutil security lipo file codesign xcrun hdiutil spctl curl gh").split()
+TOOLS = ("uname flutter ditto xattr plutil security lipo file codesign xcrun hdiutil spctl curl gh go xcodebuild").split()
 
 
 def git(cwd, *args):
@@ -136,14 +146,26 @@ class Release(unittest.TestCase):
         (self.repo / "docs/lcs/releases").mkdir(parents=True)
         (self.repo / "docs/lcs/releases/1.1.1.md").write_text("First release.\n")
         (self.repo / ".gitignore").write_text("/build/\n")
-        (self.server / "f").write_text("x")
-        for r in (self.repo, self.server):
+        (self.server / "scripts").mkdir()
+        (self.server / "scripts/check-server.sh").write_text('#!/bin/sh\n[ ! -e "$FAKE/bad-comic" ] && echo "All passed."\n')
+        (self.server / "scripts/check-server.sh").chmod(0o755)
+        for r in (self.server, self.repo):
+            if r is self.repo:
+                self.pin("HEAD")
             git(r, "init", "-q", "-b", "main")
             self.commit(r)
             git(self.tmp, "init", "-q", "--bare", r.name + ".git")
             git(r, "remote", "add", "origin", str(self.tmp / (r.name + ".git")))
             git(r, "push", "-q", "origin", "main")
         self.out = self.repo / "build/lcs-release"
+
+    def head(self, r):
+        return subprocess.run(["git", "-C", str(r), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+
+    def pin(self, ref):
+        r = subprocess.run([str(self.repo / "macos/scripts/server-version.sh"), ref], text=True, capture_output=True,
+                           env={**os.environ, "GUTTER_SERVER_DIR": str(self.server)})
+        return r.returncode, r.stdout + r.stderr
 
     def commit(self, r):
         git(r, "add", "-A")
@@ -154,10 +176,10 @@ class Release(unittest.TestCase):
         info["SUPublicEDKey"] = key
         (self.repo / "macos/Runner/Info.plist").write_bytes(plistlib.dumps(info))
 
-    def run_script(self, name, *args, stdin=""):
+    def run_script(self, name, *args, stdin="", ref=False, **more):
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE": str(self.fake),
-               "GUTTER_SERVER_DIR": str(self.server), "SPARKLE_BIN": str(self.bin)}
-        for k in ("GUTTER_SERVER_REF", "LCS_SIGN_IDENTITY", "LCS_ARCHS", "NOTARY_PROFILE"):
+               "GUTTER_SERVER_DIR": str(self.server), "SPARKLE_BIN": str(self.bin), **more}
+        for k in (() if ref else ("GUTTER_SERVER_REF",)) + ("LCS_SKIP_TESTS", "LCS_SIGN_IDENTITY", "LCS_ARCHS", "NOTARY_PROFILE"):
             env.pop(k, None)
         r = subprocess.run([str(self.repo / "macos/scripts" / name), *args], env=env, input=stdin,
                            text=True, capture_output=True)
@@ -274,6 +296,59 @@ class Release(unittest.TestCase):
         self.assertIn("no Helper.entitlements", out)
         self.assertFalse(self.calls("xcrun notarytool submit"))
 
+    def test_a_failing_test_stops_it_before_anything_is_made(self):
+        for flag, said in (("bad-server", "The server's tests failed."), ("bad-test", "The app's tests failed."),
+                           ("bad-mac", "The Mac tests failed.")):
+            (self.fake / flag).touch()
+            code, out = self.run_script("release.sh")
+            self.assertEqual(code, 1, out)
+            self.assertIn(said, out)
+            self.assertFalse(self.calls("flutter build macos --release"))
+            self.assertFalse(self.out.exists())
+            (self.fake / flag).unlink()
+
+    def test_the_finished_server_opens_every_kind_of_comic(self):
+        (self.fake / "bad-comic").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertFalse(self.calls("xcrun notarytool submit"))
+
+    def test_the_server_is_the_one_in_the_file(self):
+        old = self.head(self.server)
+        (self.server / "new").write_text("x")
+        self.commit(self.server)
+        code, out = self.pin("HEAD")
+        self.assertEqual(code, 1, out)
+        self.assertIn("isn't on GitHub", out)
+        git(self.server, "push", "-q", "origin", "main:side")
+        git(self.server, "fetch", "-q", "origin")
+        code, out = self.run_script("release.sh", "--check")
+        self.assertEqual(code, 0, out)
+        self.assertIn(f"Server {old}", out)  # a newer one changes nothing by itself
+        self.assertEqual(self.pin("HEAD")[0], 0)
+        self.commit(self.repo)
+        git(self.repo, "push", "-q", "origin", "main")
+        self.assertIn("isn't on the server's main", self.run_script("release.sh", "--check")[1])
+        self.assertEqual(self.run_script("release.sh", "--trial")[0], 0)
+        git(self.server, "push", "-q", "origin", "main")
+        os.environ["GUTTER_SERVER_REF"] = old
+        self.addCleanup(os.environ.pop, "GUTTER_SERVER_REF", None)
+        self.assertIn("and macos/server-version says", self.run_script("release.sh", "--check", ref=True)[1])
+
+    def test_unused_halves_and_test_copies_are_refused(self):
+        for flag, said in (("two-halves", "the server is for arm64 x86_64, the app for arm64"), ("test-copy", "this is a test copy")):
+            (self.fake / flag).touch()
+            code, out = self.run_script("release.sh")
+            self.assertEqual(code, 1, out)
+            self.assertIn(said, out)
+            (self.fake / flag).unlink()
+
+    def test_unfinished_notes_are_refused(self):
+        (self.repo / "docs/lcs/releases/1.1.1.md").write_text("TODO: say what\n")
+        self.commit(self.repo)
+        git(self.repo, "push", "-q", "origin", "main")
+        self.assertIn("aren't finished", self.run_script("release.sh", "--check")[1])
+
     def test_an_unsigned_program_stops_it_before_apple(self):
         (self.fake / "skip").write_text("Autoupdate")
         code, out = self.run_script("release.sh")
@@ -315,7 +390,7 @@ class Release(unittest.TestCase):
         code, out = self.run_script("publish.sh", stdin="1.1.1\n")
         self.assertEqual(code, 0, out)
         c, = self.calls("gh release create")
-        self.assertIn("lcs-v1.1.1 --repo rthaines211/spinrack", c)
+        self.assertIn("lcs-v1.1.1 --repo github.com/rthaines211/spinrack", c)
         self.assertIn("--latest", c)
 
     def test_publish_refuses_a_changed_or_published_one(self):
@@ -329,6 +404,182 @@ class Release(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("changed since", out)
         self.assertFalse(self.calls("gh release create"))
+
+
+class TestCopy(unittest.TestCase):
+    """test-copy.sh in a made-up home, with a stand-in for everything of the Mac."""
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp)
+        self.bin, self.home, self.repo = self.tmp / "bin", self.tmp / "home", self.tmp / "app"
+        for d in (self.bin, self.home / "Library", self.repo):
+            d.mkdir(parents=True)
+        fake = self.bin / "fake"
+        fake.write_text("#!" + sys.executable + r'''
+import os, plistlib, re, sys
+from pathlib import Path
+name, a = Path(sys.argv[0]).name, sys.argv[1:]
+with open(os.environ["HOME"] + "/calls", "a") as f: f.write(" ".join([name] + a) + "\\n")
+if name == "uname": print("Darwin")
+elif name == "pgrep" or name == "security" or name == "osascript": sys.exit(1)
+elif name == "lipo": print("arm64")
+elif name == "codesign" and "--entitlements" in a: print("allow-unsigned-executable-memory")
+elif name == "plutil": print(plistlib.loads(Path(a[-1]).read_bytes()).get(a[1], ""))
+elif name == "flutter":
+    v = dict(re.findall(r"^\\s*(\\w+) = (.*)$", Path("macos/Runner/Configs/TestCopy.xcconfig").read_text(), re.M))
+    if os.environ.get("IGNORE"): v["PRODUCT_BUNDLE_IDENTIFIER"] = "com.ryanhaines.spinrack"
+    c = Path("build/macos/Build/Products/Release") / (v["PRODUCT_NAME"] + ".app") / "Contents"
+    (c / "MacOS").mkdir(parents=True)
+    h = c / "MacOS/LCS Server"; h.write_text("#!/bin/sh\\necho ' -bookmark'; echo ' -offline'; echo ' -mcp'; echo ' -unpack'\\n"); h.chmod(0o755)
+    (c / "MacOS" / v["PRODUCT_NAME"]).write_text("x")
+    (c / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": v["PRODUCT_BUNDLE_IDENTIFIER"], "CFBundleExecutable": v["PRODUCT_NAME"],
+        "LCSTestCopy": v["LCS_TEST_COPY"], "LCSTestPort": v["LCS_TEST_PORT"]}))
+'''.replace("\\\\", "\\"))
+        fake.chmod(0o755)
+        for t in "uname pgrep security osascript lipo codesign plutil flutter open defaults tccutil".split():
+            (self.bin / t).symlink_to(fake)
+        # The app's real source, so its own names are looked at too.
+        for d in ("macos/scripts", "macos/Runner", "lib"):
+            shutil.copytree(ROOT / d, self.repo / d, ignore=shutil.ignore_patterns("__pycache__", "*.xcassets"))
+        git(self.repo, "init", "-q", "-b", "main")
+        git(self.repo, "add", "-A")
+        git(self.repo, "commit", "-qm", "c")
+        self.comics = self.tmp / "My Comics"
+        self.comics.mkdir()
+        # The real LCS's, and what the copy leaves behind.
+        self.lib = self.home / "Library"
+        self.mine = [self.lib / "Application Support/SpinRack/gutter.db", self.lib / "Preferences/com.ryanhaines.spinrack.plist",
+                     self.lib / "Caches/com.ryanhaines.spinrack/x", self.lib / "Application Support/LCS Test/gutter.db",
+                     self.lib / "Preferences/com.ryanhaines.lcsmactest.plist", self.lib / "Developer/LCSTestCopies/other/test-copy"]
+        self.its = [self.lib / "Application Support/LCS Dev Test/gutter.db", self.lib / "Preferences/com.ryanhaines.lcscopy.devtest.plist",
+                    self.lib / "Caches/com.ryanhaines.lcscopy.devtest/x"]
+        for f in self.mine + self.its:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text("x")
+
+    def run_it(self, *args, **env):
+        r = subprocess.run([str(self.repo / "macos/scripts/test-copy.sh"), *args], text=True, capture_output=True,
+                           env={**os.environ, "HOME": str(self.home), "PATH": f"{self.bin}:{os.environ['PATH']}", **env})
+        return r.returncode, r.stdout + r.stderr
+
+    def calls(self, start=""):
+        f = self.home / "calls"
+        return [c for c in f.read_text().splitlines() if c.startswith(start)] if f.exists() else []
+
+    def test_opens_under_its_own_name_and_leaves_nothing(self):
+        code, out = self.run_it("open", str(self.comics))
+        self.assertEqual(code, 0, out)
+        opened, = self.calls("open ")
+        self.assertIn("LCSTestCopies/devtest/app/build/macos/Build/Products/Release/LCS Dev Test.app", opened)
+        self.assertTrue(opened.endswith("/My Comics"))
+        self.assertEqual(self.run_it("open")[0], 0)  # again, over the last one
+        for c in self.calls("security"):
+            self.assertRegex(c, r"-s com\.ryanhaines\.lcscopy\.devtest(\.server)?$")
+        code, out = self.run_it("remove")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([f for f in self.its if f.exists()], [])
+        self.assertEqual([f for f in self.mine if not f.exists()], [])
+        self.assertFalse((self.lib / "Developer/LCSTestCopies/devtest").exists())
+        self.assertTrue(self.comics.exists())
+        self.assertEqual(self.run_it("remove")[0], 0)  # nothing there is fine
+        self.assertFalse([c for c in self.calls("defaults") if not c.endswith("lcscopy.devtest")])
+
+    def test_never_opens_what_isnt_the_copy(self):
+        code, out = self.run_it("open", IGNORE="1")
+        self.assertEqual(code, 1, out)
+        self.assertIn("isn't opened", out)
+        self.assertFalse(self.calls("open"))
+
+    def test_refuses_the_real_ones(self):
+        for env in ({"LCS_TEST_NAME": "LCS"}, {"LCS_TEST_NAME": "LCS Test"}, {"LCS_TEST_NAME": "LCS ../x"}, {"LCS_TEST_PORT": "8081"}):
+            for what in ("open", "remove"):
+                self.assertEqual(self.run_it(what, **env)[0], 1, env)
+        self.assertFalse(self.calls("open") + self.calls("flutter"))
+        with open(self.repo / "macos/Runner/Keychain.swift", "a") as f:
+            f.write('let other = "com.ryanhaines.spinrack.server"\n')
+        code, out = self.run_it("open")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Keychain.swift", out)
+
+
+GH = shutil.which("gh")
+
+
+@unittest.skipUnless(GH, "needs the real gh")
+class Rehearsal(Release):
+    """The real gh against rehearsal_github.py, with a release made by the stand-ins."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.run_script("release.sh")[0], 0)
+        for t in ("gh", "curl"):
+            (self.bin / t).unlink()
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        self.port = str(s.getsockname()[1])
+        s.close()
+
+    def test_all_of_it(self):
+        before = self.head(self.repo)
+        # The stand-in feed has no length and points at the real GitHub: neither may be asked there.
+        code, out = self.run_script("rehearse.sh", LCS_REHEARSAL_PORT=self.port)
+        self.assertEqual(code, 0, out)
+        for want in ("GOOD  Newest release: lcs-v1.1.1", "GOOD: new downloads and update checks get LCS 0.0.1.",
+                     "GOOD  Newest release: lcs-v0.0.1", "LCS 1.1.2 (17) is started", "The rehearsal went well."):
+            self.assertIn(want, out)
+        asked = (self.repo / "build/lcs-rehearsal/files/asked.txt").read_text()
+        self.assertNotIn("github.com", asked)
+        # Nothing is left of the made-up fix.
+        self.assertEqual(self.head(self.repo), before)
+        self.assertNotIn("1.1.2", subprocess.run(["git", "-C", str(self.repo), "branch", "-a"], capture_output=True, text=True).stdout)
+
+    def hub(self):
+        p = subprocess.Popen([sys.executable, str(ROOT / "macos/scripts/rehearsal_github.py"), self.port, str(self.tmp / "hub")],
+                             stderr=subprocess.DEVNULL)
+        self.addCleanup(p.wait)
+        self.addCleanup(p.kill)
+        for _ in range(100):
+            try:
+                socket.create_connection(("127.0.0.1", int(self.port))).close()
+                break
+            except OSError:
+                time.sleep(0.05)
+        return {"LCS_REHEARSAL": f"http://127.0.0.1:{self.port}", "LCS_FIX_DIR": str(self.tmp / "fixes")}
+
+    def test_taking_back_the_only_release(self):
+        env = self.hub()
+        self.assertIn("no published LCS", self.run_script("take-back.sh", **env)[1])
+        self.assertEqual(self.run_script("publish.sh", stdin="1.1.1\n", **env)[0], 0)
+        code, out = self.run_script("take-back.sh", "--check", **env)
+        self.assertEqual(code, 0, out)
+        self.assertIn("Stop all downloads", out)
+        code, out = self.run_script("take-back.sh", stdin="yes\n", **env)
+        self.assertEqual(code, 1, out)
+        self.assertIn("Nothing changed.", out)
+        self.assertIn("is already published", self.run_script("publish.sh", stdin="1.1.1\n", **env)[1])
+        code, out = self.run_script("take-back.sh", stdin="1.1.1\n", **env)
+        self.assertEqual(code, 0, out)
+        self.assertIn("GOOD: nobody can download LCS now.", out)
+        fix = self.tmp / "fixes/lcs-1.1.2"
+        self.assertIn("version: 1.1.2+17\n", (fix / "pubspec.yaml").read_text())
+        self.assertIn("TODO", (fix / "docs/lcs/releases/1.1.2.md").read_text())
+        self.assertEqual(self.run_script("take-back.sh", **env)[0], 1)  # nothing is published any more
+
+    def test_a_rehearsal_reaches_only_this_mac(self):
+        for bad in ("https://github.com", "http://127.0.0.1:1@github.com:80", "http://example.com:8765"):
+            code, out = self.run_script("publish.sh", stdin="1.1.1\n", LCS_REHEARSAL=bad)
+            self.assertEqual(code, 1, out)
+            self.assertIn("LCS_REHEARSAL must be", out)
+        # With nobody listening, nothing is published anywhere.
+        code, out = self.run_script("publish.sh", stdin="1.1.1\n", LCS_REHEARSAL=f"http://127.0.0.1:{self.port}")
+        self.assertNotEqual(code, 0, out)
+        self.assertNotIn("Published", out)
+
+
+# Only its own tests, not Release's once more.
+for name in [n for n in dir(Release) if n.startswith("test_")]:
+    setattr(Rehearsal, name, None)
 
 
 class BundledLicenses(unittest.TestCase):
@@ -398,7 +649,7 @@ class BuildHelper(unittest.TestCase):
             git("commit", "-qm", "x")
             return subprocess.run(["sh", str(tmp / "build-helper.sh")], text=True, capture_output=True, env={
                 **os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}", "GUTTER_SERVER_DIR": str(tmp / "server"),
-                "GUTTER_SERVER_REF": "HEAD", "DERIVED_FILE_DIR": str(tmp / "derived"), "MACOSX_DEPLOYMENT_TARGET": "13.0"})
+                "GUTTER_SERVER_REF": "HEAD", "SRCROOT": str(ROOT / "macos"), "DERIVED_FILE_DIR": str(tmp / "derived"), "MACOSX_DEPLOYMENT_TARGET": "13.0"})
 
         r = build("package config // writeback_disabled\n")
         self.assertEqual(r.returncode, 1, r.stderr)

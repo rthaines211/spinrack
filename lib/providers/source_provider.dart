@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
+import '../config/flavor.dart';
 import '../config/platform.dart';
 import '../models/server_source.dart';
 import '../services/cloud/cloud_drive.dart' show CloudTokenStore;
@@ -15,7 +16,8 @@ const _credentialPrefix = 'source_cred_';
 // The Mac app is unsandboxed with no keychain-access-groups entitlement, so
 // the data protection keychain (the plugin's macOS default) fails with -34018.
 const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
-    mOptions: MacOsOptions(useDataProtectionKeyChain: false));
+    mOptions: MacOsOptions(
+        accountName: macKeychainAccount, useDataProtectionKeyChain: false));
 
 /// The push-registration key baked in by `make ipad` (read from the server's
 /// register_secret on the build Mac), so a reinstall needs no typing. Seeds a

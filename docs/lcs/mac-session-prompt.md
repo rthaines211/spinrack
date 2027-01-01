@@ -1,5 +1,7 @@
 # Prompt for a Claude Code session on the Mac mini
 
+Done on Dec 29, 2026, and kept as a record. Sparkle's tools have moved since: see `shipping.md`.
+
 Start it in `~/Projects/gutter` and paste everything below the line.
 
 ---

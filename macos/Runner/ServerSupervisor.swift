@@ -8,7 +8,7 @@ import SystemConfiguration
 @MainActor
 final class ServerSupervisor {
     nonisolated static let appSupport = FileManager.default
-        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("SpinRack")
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(TestCopy.supportFolder)
     /// What macOS calls the server, in Activity Monitor and in the firewall's question.
     nonisolated static let helperName = "LCS Server"
     /// Its name in LCS 1.3 and before: one of those can still be there after an update.
@@ -229,7 +229,7 @@ final class ServerSupervisor {
     }
 
     /// The port saved in settings; takes effect on the next start.
-    private var port: Int { let p = defaults.integer(forKey: "port"); return Self.validPort(p) ? p : 8081 }
+    private var port: Int { let p = defaults.integer(forKey: "port"); return Self.validPort(p) ? p : TestCopy.defaultPort }
     nonisolated static func validPort(_ p: Int) -> Bool { (1...65535).contains(p) }
     private var bookmarks: [Data] {
         get { defaults.array(forKey: Self.bookmarksKey) as? [Data] ?? [] }
@@ -570,6 +570,7 @@ final class ServerSupervisor {
     func setLaunchAtLogin(_ on: Bool) throws {
         defer { changed() }
         loginRefused = false
+        if TestCopy.isOne { return note("a test copy doesn't start at login") }
         do {
             try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
         } catch {
@@ -707,8 +708,9 @@ final class ServerSupervisor {
 
     // MARK: diagnostics
 
-    /// A report to paste into a bug report. Secrets the app or config.yaml holds,
-    /// and anything that looks like one in a URL, are blanked out.
+    /// A report to paste into a bug report, on a page anyone can read. Secrets the app or
+    /// config.yaml holds, and anything that looks like one in a URL, are blanked out; so are
+    /// the person's name and where their folders are (ReportNames).
     func diagnostics() -> String {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "?"
@@ -723,8 +725,9 @@ final class ServerSupervisor {
             "Port: \(proc == nil ? port : activePort ?? port)",
             "Comics folders:",
         ]
+        let names = reportNames()
         for f in folders {
-            var flags = [f.online ? "online" : "offline"]
+            var flags = [f.online ? "online" : "offline", names.place(of: f.path)]
             if f.found.network || f.found.share != nil { flags.append("network share") }
             if !f.online, let why = why(f) { flags.append(why) }
             if let c = checks[f.path] {
@@ -739,7 +742,22 @@ final class ServerSupervisor {
         let config = (try? String(contentsOf: configURL, encoding: .utf8)) ?? ""
         let reading = Keychain.readSilently(service: keychainService, account: Keychain.readingAccount).password
         let secrets = [password, guestPassword, comicVineKey(), reading].compactMap { $0 } + Self.configSecrets(config)
-        return Self.redact(lines.joined(separator: "\n"), secrets: secrets)
+        return names.hide(Self.redact(lines.joined(separator: "\n"), secrets: secrets))
+    }
+
+    /// Asks no drive and no network, so a drive that hangs can't hold the report up.
+    private func reportNames() -> ReportNames {
+        var mounts: UnsafeMutablePointer<statfs>?
+        let n = getmntinfo_r_np(&mounts, MNT_NOWAIT)
+        defer { free(mounts) }
+        let drives = (0..<max(0, Int(n))).compactMap { i -> String? in
+            let path = withUnsafeBytes(of: mounts![i].f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            return path.hasPrefix("/Volumes/") ? (path as NSString).lastPathComponent : nil
+        }
+        return ReportNames(
+            home: NSHomeDirectory(), user: NSUserName(), fullName: NSFullUserName(),
+            computer: [SCDynamicStoreCopyComputerName(nil, nil), SCDynamicStoreCopyLocalHostName(nil)].compactMap { $0 as String? },
+            folders: folders.map(\.path), drives: drives)
     }
 
     /// Why the library has fewer series than folders. nil: the server hasn't said.

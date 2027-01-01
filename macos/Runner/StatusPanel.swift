@@ -20,7 +20,7 @@ final class StatusPanel: NSPanel {
         self.model = model
         super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 400),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
-        title = "LCS" // VoiceOver says it as the panel opens
+        title = TestCopy.name ?? "LCS" // VoiceOver says it as the panel opens
         level = .popUpMenu
         isOpaque = false
         backgroundColor = .clear

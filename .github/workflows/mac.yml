@@ -32,7 +32,6 @@ jobs:
     timeout-minutes: 60
     env:
       GUTTER_SERVER_DIR: ${{ github.workspace }}/lcs-server
-      GUTTER_SERVER_REF: origin/roadmap-next
       FLUTTER_XCODE_ARCHS: arm64
     steps:
       - uses: actions/checkout@v4

@@ -849,7 +849,7 @@ void main() {
 
   testWidgets('diagnostics say what they hold before the copy', (t) async {
     await pump(t, section: SettingsSection.advanced);
-    expect(find.textContaining('names of your folders'), findsOneWidget);
+    expect(find.textContaining('where your folders are'), findsOneWidget);
     expect(find.textContaining('public'), findsOneWidget);
   });
 

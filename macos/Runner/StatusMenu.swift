@@ -43,14 +43,15 @@ final class StatusMenu: NSObject {
     }
 
     static func accessibilityLabel(_ problem: String?) -> String {
+        let lcs = TestCopy.name ?? "LCS"
         switch problem {
-        case nil: return "LCS: Local Comic Server"
-        case "offline": return "LCS: a comics folder is offline"
-        case "port": return "LCS: the port is in use by another app"
-        case "password": return "LCS: the keychain won't give the server's password"
-        case "crash": return "LCS: the server stopped unexpectedly"
-        case "missing": return "LCS: a part of LCS is missing"
-        default: return "LCS: the server can't start"
+        case nil: return TestCopy.name ?? "LCS: Local Comic Server"
+        case "offline": return "\(lcs): a comics folder is offline"
+        case "port": return "\(lcs): the port is in use by another app"
+        case "password": return "\(lcs): the keychain won't give the server's password"
+        case "crash": return "\(lcs): the server stopped unexpectedly"
+        case "missing": return "\(lcs): a part of LCS is missing"
+        default: return "\(lcs): the server can't start"
         }
     }
 

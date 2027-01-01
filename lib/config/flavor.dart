@@ -1,3 +1,6 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart'
+    show AppleOptions;
+
 import 'platform.dart';
 
 /// Which app this build is: the App Store app (the default) or the owner's
@@ -20,10 +23,22 @@ bool newLook = true;
 /// The iOS and Android app is SpinRack in both builds (the personal build was
 /// Longbox until 1.0.9). The Mac app is LCS, short for [macAppFullName]
 /// (Ryan, Dec 16 2026). Bundle ids, IAP ids and data keys keep their old names.
-String get appName => isMac ? 'LCS' : 'SpinRack';
+String get appName =>
+    isMac ? (macTestCopy.isEmpty ? 'LCS' : macTestCopy) : 'SpinRack';
 
 /// The Mac app's full name: window title and anywhere the name stands alone.
-const macAppFullName = 'LCS: Local Comic Server';
+const macAppFullName =
+    macTestCopy == '' ? 'LCS: Local Comic Server' : macTestCopy;
+
+/// The name of a test copy of LCS (`macos/scripts/test-copy.sh`), which runs
+/// beside someone's own LCS; empty in the app people get.
+const macTestCopy = String.fromEnvironment('LCS_TEST_COPY');
+
+/// Where the Mac keeps saved logins in the keychain. The plugin's own name for
+/// it, except in a test copy: there the bundle id, or the two would share them.
+const String macKeychainAccount = macTestCopy == ''
+    ? AppleOptions.defaultAccountName
+    : String.fromEnvironment('LCS_TEST_ID');
 
 /// The name as the wordmark beside the mark, written as is (SpinRack with
 /// capital S and R, never all caps; LCS on the Mac).

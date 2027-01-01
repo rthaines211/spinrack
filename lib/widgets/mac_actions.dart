@@ -142,8 +142,8 @@ String macProblemMail(String version) {
 /// What the diagnostics hold, said before they're copied: a report on GitHub
 /// is public.
 const diagnosticsHold =
-    'It has the names of your folders and can have those of your comics, but '
-    'not your password or ComicVine key. Reports on GitHub are public.';
+    'LCS leaves out your name, where your folders are, your passwords and your '
+    'ComicVine key. It can name your comics. Reports on GitHub are public.';
 
 bool _aboutOpen = false;
 

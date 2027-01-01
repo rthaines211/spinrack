@@ -1,13 +1,15 @@
 #!/bin/sh
-# Usage: check-helper.sh <LCS.app>. Fails unless the bundled helper is
-# universal, validly signed, allowed to draw PDFs quickly and has the flags the app passes
+# Usage: check-helper.sh <LCS.app>. Fails unless the bundled helper is for the
+# same kinds of Mac as the app, no more and no fewer, validly signed, allowed to draw PDFs quickly and has the flags the app passes
 # (-bookmark, -offline, -mcp, -unpack); an older helper exits on a flag it doesn't know.
 set -u
 H="${1:?usage: check-helper.sh <app>}/Contents/MacOS/LCS Server"
 [ -x "$H" ] || { echo "FAIL: no helper at $H"; exit 1; }
 A=$(lipo -archs "$H") || exit 1
-case "$A" in *arm64*) ;; *) echo "FAIL: no arm64 ($A)"; exit 1;; esac
-case "$A" in *x86_64*) ;; *) echo "FAIL: no x86_64 ($A)"; exit 1;; esac
+NAME=$(plutil -extract CFBundleExecutable raw -o - "$1/Contents/Info.plist") || exit 1
+WANT=$(lipo -archs "$1/Contents/MacOS/$NAME") || exit 1
+sorted() { echo "$1" | tr ' ' '\n' | grep . | sort | tr '\n' ' '; }
+[ "$(sorted "$A")" = "$(sorted "$WANT")" ] || { echo "FAIL: the server is for $A, the app for $WANT"; exit 1; }
 codesign --verify --strict "$H" || { echo "FAIL: signature"; exit 1; }
 codesign -d --entitlements - --xml "$H" 2>/dev/null | grep -q allow-unsigned-executable-memory ||
 	{ echo "FAIL: no Helper.entitlements, so PDF pages would take 3 to 40 seconds"; exit 1; }

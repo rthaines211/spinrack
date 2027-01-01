@@ -41,7 +41,7 @@ class AppDelegate: FlutterAppDelegate {
     let service = FolderService { [weak self] in self?.addFromFinder($0) }
     folderService = service
     NSApp.servicesProvider = service
-    if !reopened, ApplicationMover.offer() { return NSApp.terminate(nil) }
+    if !TestCopy.isOne, !reopened, ApplicationMover.offer() { return NSApp.terminate(nil) }
     if OneCopy.handOver(quietly: atLogin || reopened) { return NSApp.terminate(nil) }
     // Not before the question: the xib doesn't show the window by itself.
     if !quiet {
@@ -58,9 +58,11 @@ class AppDelegate: FlutterAppDelegate {
     statusMenu = StatusMenu(supervisor: .shared, openWindow: openWindow)
     notifier = Notifier(supervisor: .shared, openWindow: openWindow)
     // Once, before the first start: folder, port and password from the old LCS app.
-    LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
-                     oldPassword: { Keychain.password(service: LCSMigration.oldKeychainService) },
-                     confirmQuitLCS: LCSMigration.askToQuitLCS)
+    if !TestCopy.isOne {
+      LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
+                       oldPassword: { Keychain.password(service: LCSMigration.oldKeychainService) },
+                       confirmQuitLCS: LCSMigration.askToQuitLCS)
+    }
     let pending = launchFolders ?? []
     launchFolders = nil
     addFolders(pending)
