@@ -743,7 +743,7 @@ void main() {
       'diagnostics',
       macProblemMail('9.8.7'),
       'diagnostics',
-      'https://github.com/rthaines211/spinrack/issues/new',
+      macProblemUrl,
       'quit',
     ]);
   });

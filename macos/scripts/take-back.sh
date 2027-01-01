@@ -70,8 +70,9 @@ right() {
 	fi
 	[ "$(api "repos/$REPO/releases/latest" --jq .tag_name)" = "$GOOD" ] || return 1
 	local f want
-	for f in LCS.dmg appcast.xml; do
+	for f in LCS.dmg LCS-update.dmg appcast.xml; do
 		want="$(api "repos/$REPO/releases/tags/$GOOD" --jq ".assets[] | select(.name == \"$f\") | .digest")"
+		[ -n "$want" ] || [ "$f" != LCS-update.dmg ] || continue # 1.3.0 has only LCS.dmg, and its feed names that
 		curl -fsSL -o "$TMP/$f" "$WEB/releases/latest/download/$f" || return 1
 		[ "sha256:$(sum "$TMP/$f")" = "$want" ] || return 1
 	done

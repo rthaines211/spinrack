@@ -34,7 +34,8 @@ On the Mac mini, in `~/Projects/gutter`, with `~/Projects/gutter-server` beside 
 
    It changes nothing and lists everything that is missing at once. A line that starts with "Note:" is no refusal: read it.
 4. **Make it**, on Ryan's yes: `make lcs-release`. It tests, builds, signs, has Apple look twice and writes
-   `build/lcs-release/LCS.dmg` with its update feed. Nothing is public yet.
+   `build/lcs-release/LCS.dmg` with its update feed, and the text for GitHub (`notes.md`): your notes, then the file's
+   fingerprint and how anyone can compare it. Nothing is public yet.
 5. **Rehearse it**: `make lcs-rehearse` publishes that file to a made-up GitHub on this Mac and takes it back.
 6. **Publish it**, on Ryan's yes: `make lcs-publish` asks for the version, then it's out for everyone.
 7. **Look at it from outside**:
@@ -92,6 +93,11 @@ from `~/Library/Logs/DiagnosticReports`:
 ```sh
 python3 macos/scripts/read_crash.py LCS-2027-01-20.ips   # where it crashed, with names of functions
 ```
+
+**One file under two names.** A release has `LCS.dmg`, which the website and people use, and `LCS-update.dmg`, the same
+file byte for byte, which the update feed names. GitHub counts each name by itself, so the count of `LCS.dmg` is new
+people. 1.3.0 is made with older scripts: it has only `LCS.dmg`, its feed names that one, and both keep working. The
+feed's own address never changes.
 
 **The window of LCS.dmg** (arrow, two large icons) is `macos/dmg`, drawn by `tools/make_dmg_window.py` and
 packed by `macos/scripts/make-dmg.sh`.
@@ -156,7 +162,7 @@ make lcs-take-back                   # asks for the version, then does it
 |---|---|---|
 | 1 | The release before it is "latest" again | Downloads and update checks both go to "latest". It's done first, so there is always something to download |
 | 2 | The bad release becomes a draft | Only you see a draft. Its files and notes stay, to find out what was wrong |
-| 3 | LCS.dmg and the update feed are downloaded, and must be the older ones, byte for byte | GitHub can take a minute, so it looks five times. BAD means look at the releases page |
+| 3 | LCS.dmg, LCS-update.dmg and the update feed are downloaded, and must be the older ones, byte for byte | GitHub can take a minute, so it looks five times. BAD means look at the releases page |
 | 4 | The fixed release starts in a new folder beside this one: branch `lcs-<next version>`, from the bad one's code, with a higher build number and a note that says TODO | Newer unfinished work stays out of the fix. A release with TODO in its note stops |
 
 Then fix it, write the note, bring the branch into `main`, `make lcs-release`, `make lcs-publish`.
@@ -191,7 +197,7 @@ port 8081. With the real LCS running, the test also shows what a taken port look
    `defaults write com.ryanhaines.spinrack SUFeedURL <that address>`, then Check for Updates. It
    installs, comes back, serves comics, and doesn't ask for the keychain.
    (Sparkle documents that saved address as an old way to set the feed. Sparkle 2.9.6 still read it; 2.10 is untried.)
-7. Change one byte of the served LCS.dmg (in `build/lcs-rehearsal/files`) and try again: Sparkle must refuse it. Do this before the
+7. Change one byte of the served LCS-update.dmg (in `build/lcs-rehearsal/files`) and try again: Sparkle must refuse it. Do this before the
    good update in step 6: once that is installed, nothing newer is offered.
 
 **Tried so far:** all of it on Dec 29, 2026, by hand in a separate account on the Mac mini, builds 16 and 17, a comic on an iPad
@@ -237,7 +243,7 @@ Three jobs on GitHub, free for a public repo. The first two run only once they a
 - **LCS download watch** (`lcs-watch.yml`), every day: the download page's links, the file and the update feed
   answer with the newest version. When they don't, it looks again after five minutes and then opens the issue "LCS can't
   be downloaded or updated", which anyone can see and GitHub mails to Ryan. It closes the issue once all is well.
-- The same job writes down how often each version was downloaded and looked for updates, in `lcs-downloads.csv` on the
+- The same job writes down how often each version was downloaded, taken as an update, and looked for updates, in `lcs-downloads.csv` on the
   branch `lcs-numbers`. `make lcs-downloads` shows it. These are GitHub's own public counts of files: LCS tells
   nobody anything, and nobody can see who it was. Downloads made by these jobs are taken off.
 

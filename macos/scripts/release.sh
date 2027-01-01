@@ -4,9 +4,9 @@
 # docs/lcs/shipping.md.
 #
 #   release.sh --check   only say what is missing
-#   release.sh           make build/lcs-release/{LCS.dmg,appcast.xml,release.env}
+#   release.sh           make build/lcs-release/{LCS.dmg,LCS-update.dmg,appcast.xml,release.env}
 #   release.sh --trial   the same from any branch, for trying out; publish.sh refuses it.
-#                        Its feed says that LCS.dmg is where rehearse.sh serves it, or at
+#                        Its feed says that LCS-update.dmg is where rehearse.sh serves it, or at
 #                        LCS_DOWNLOAD_PREFIX. LCS_SKIP_TESTS=1 leaves the tests out.
 #
 # The tests run first: the server's, the app's and the Mac's own. One that fails stops it
@@ -210,7 +210,7 @@ notarize "$OUT/work/LCS.zip" app
 xcrun stapler staple "$APP"
 
 step "Packing and notarizing LCS.dmg"
-DMG="$OUT/feed/LCS.dmg"
+DMG="$OUT/work/LCS.dmg"
 "$S/make-dmg.sh" "$APP" "$DMG"
 codesign --force --sign "$ID" --timestamp "$DMG"
 notarize "$DMG" dmg
@@ -224,22 +224,44 @@ grep -q 'source=Notarized Developer ID' "$OUT/work/spctl-dmg.txt" || { echo "mac
 
 # --- Update feed ---------------------------------------------------------------------
 
-# One release in the feed: every copy updates straight to the newest.
+# One release in the feed: every copy updates straight to the newest. Updates have a name of
+# their own, LCS-update.dmg, for the same file: GitHub counts each name by itself, so LCS.dmg's
+# count is of people who download it.
 step "Writing the signed update feed (allow it to use the key if macOS asks)"
-cp "$NOTES" "$OUT/feed/LCS.md"
+cp "$DMG" "$OUT/feed/LCS-update.dmg"
+cp "$NOTES" "$OUT/feed/LCS-update.md"
 "$SPARKLE_BIN/generate_appcast" --maximum-deltas 0 --embed-release-notes \
 	--download-url-prefix "$PREFIX" \
 	--link "https://github.com/$REPO/releases/tag/$TAG" \
 	-o "$OUT/feed/appcast.xml" "$OUT/feed"
-for want in 'sparkle:edSignature="' "<sparkle:version>$BUILD<" "${PREFIX}LCS.dmg\""; do
+for want in 'sparkle:edSignature="' "<sparkle:version>$BUILD<" "${PREFIX}LCS-update.dmg\""; do
 	grep -qF "$want" "$OUT/feed/appcast.xml" || { echo "appcast.xml has no $want" >&2; exit 1; }
 done
 
-mv "$DMG" "$OUT/feed/appcast.xml" "$OUT/"
+mv "$DMG" "$OUT/feed/LCS-update.dmg" "$OUT/feed/appcast.xml" "$OUT/"
+DMG_SHA256="$(shasum -a 256 "$OUT/LCS.dmg" | cut -d' ' -f1)"
 {
 	cat "$NOTES"
 	echo
 	echo "For Macs with Apple silicon, macOS $(plutil -extract LSMinimumSystemVersion raw -o - "$APP/Contents/Info.plist") or later."
+	echo
+	cat <<EOF
+## Check your download
+
+You don't have to: macOS checks LCS itself before it opens. To be sure that you have exactly this file, paste this in Terminal:
+
+\`\`\`sh
+shasum -a 256 ~/Downloads/LCS.dmg
+\`\`\`
+
+It must answer with this fingerprint (SHA-256). GitHub shows the same one beside **LCS.dmg** under Assets, below.
+
+\`\`\`
+$DMG_SHA256
+\`\`\`
+
+If it's another one, delete the file and download it again. LCS-update.dmg is the same file under a second name, for LCS's own updates.
+EOF
 	echo
 	echo "Source: [LCS server](https://github.com/rthaines211/local-comic-server/tree/$COMMIT) (AGPL-3.0)," \
 		"[Mac app](https://github.com/$REPO/tree/$(git rev-parse HEAD)) (PolyForm Noncommercial)." \
@@ -254,7 +276,7 @@ REPO=$REPO
 FEED=$FEED
 APP_COMMIT=$(git rev-parse HEAD)
 SERVER_COMMIT=$COMMIT
-DMG_SHA256=$(shasum -a 256 "$OUT/LCS.dmg" | cut -d' ' -f1)
+DMG_SHA256=$DMG_SHA256
 $(sed 's/ /=/' <<<"$MADE_WITH" | tr '[:lower:]' '[:upper:]')
 APPCAST_SHA256=$(shasum -a 256 "$OUT/appcast.xml" | cut -d' ' -f1)
 EOF

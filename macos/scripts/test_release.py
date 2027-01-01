@@ -10,6 +10,7 @@ Sparkle accept the result: only a real run on a Mac does.
 """
 import json
 import base64
+import hashlib
 import os
 import plistlib
 import re
@@ -131,7 +132,7 @@ elif name == "generate_keys":
 elif name == "generate_appcast":
     pre = a[a.index("--download-url-prefix") + 1]
     build = Path("pubspec.yaml").read_text().split("+")[1].split()[0]
-    Path(a[a.index("-o") + 1]).write_text('<item><sparkle:version>%%s</sparkle:version><enclosure url="%%sLCS.dmg" %%s/></item>' %% (build, pre, "" if flag("no-signature") else 'sparkle:edSignature="x"'))
+    Path(a[a.index("-o") + 1]).write_text('<item><sparkle:version>%%s</sparkle:version><enclosure url="%%sLCS-update.dmg" %%s/></item>' %% (build, pre, "" if flag("no-signature") else 'sparkle:edSignature="x"'))
 elif name == "curl":
     out = a[a.index("-o") + 1]; live = fake / "live.xml"
     if live.exists(): shutil.copy(live, out)
@@ -261,7 +262,7 @@ class Release(unittest.TestCase):
         self.addCleanup(os.environ.pop, "LCS_DOWNLOAD_PREFIX")
         code, out = self.run_script("release.sh", "--trial")
         self.assertEqual(code, 0, out)
-        self.assertIn('"http://127.0.0.1:8765/LCS.dmg"', (self.out / "appcast.xml").read_text())
+        self.assertIn('"http://127.0.0.1:8765/LCS-update.dmg"', (self.out / "appcast.xml").read_text())
         code, out = self.run_script("publish.sh", stdin="1.1.1\n")
         self.assertEqual(code, 1, out)
         self.assertIn("trial build", out)
@@ -278,8 +279,15 @@ class Release(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("PASS: 11 programs, team TEAM123456", out)
         self.assertTrue((self.out / "LCS.dmg").exists())
-        self.assertIn("releases/download/lcs-v1.1.1/LCS.dmg", (self.out / "appcast.xml").read_text())
-        self.assertIn("local-comic-server/tree/", (self.out / "notes.md").read_text())
+        self.assertIn("releases/download/lcs-v1.1.1/LCS-update.dmg", (self.out / "appcast.xml").read_text())
+        self.assertEqual((self.out / "LCS-update.dmg").read_bytes(), (self.out / "LCS.dmg").read_bytes())
+        notes = (self.out / "notes.md").read_text()
+        self.assertIn("local-comic-server/tree/", notes)
+        # The fingerprint of this very file, and how to compare it. Not in the update window.
+        sha = hashlib.sha256((self.out / "LCS.dmg").read_bytes()).hexdigest()
+        self.assertIn(f"```\n{sha}\n```", notes)
+        self.assertIn("shasum -a 256 ~/Downloads/LCS.dmg", notes)
+        self.assertNotIn(sha, (self.out / "feed/LCS-update.md").read_text())
         self.assertEqual({c.split()[1] for c in self.calls("gh")}, {"api"})
         order = [c.split()[0] + " " + c.split()[1] for c in self.calls("xcrun") if "history" not in c]
         self.assertEqual(order, ["xcrun notarytool", "xcrun stapler"] * 2)
@@ -578,7 +586,7 @@ class Release(unittest.TestCase):
         self.assertEqual(code, 0, out)
         c, = self.calls("gh release create")
         self.assertIn("lcs-v1.1.1 --repo github.com/rthaines211/spinrack", c)
-        self.assertIn("--latest", c)
+        self.assertEqual([Path(f).name for f in c.split("--latest ")[1].split()], ["LCS.dmg", "LCS-update.dmg", "appcast.xml"])
 
     def test_publish_refuses_a_changed_or_published_one(self):
         self.assertEqual(self.run_script("publish.sh", stdin="1.1.1\n")[0], 1)  # nothing made
@@ -586,10 +594,13 @@ class Release(unittest.TestCase):
         (self.fake / "published").touch()
         self.assertIn("already published", self.run_script("publish.sh", stdin="1.1.1\n")[1])
         (self.fake / "published").unlink()
-        (self.out / "LCS.dmg").write_text("other")
-        code, out = self.run_script("publish.sh", stdin="1.1.1\n")
-        self.assertEqual(code, 1, out)
-        self.assertIn("changed since", out)
+        for f in ("LCS.dmg", "LCS-update.dmg", "appcast.xml"):
+            made = (self.out / f).read_bytes()
+            (self.out / f).write_text("other")
+            code, out = self.run_script("publish.sh", stdin="1.1.1\n")
+            self.assertEqual(code, 1, out)
+            self.assertIn("changed since", out)
+            (self.out / f).write_bytes(made)
         self.assertFalse(self.calls("gh release create"))
 
 
@@ -717,6 +728,7 @@ class Rehearsal(Release):
             self.assertIn(want, out)
         asked = (self.repo / "build/lcs-rehearsal/files/asked.txt").read_text()
         self.assertNotIn("github.com", asked)
+        self.assertIn("/download/lcs-v1.1.1/LCS-update.dmg", asked)  # the feed leads there
         # Nothing is left of the made-up fix.
         self.assertEqual(self.head(self.repo), before)
         self.assertNotIn("1.1.2", subprocess.run(["git", "-C", str(self.repo), "branch", "-a"], capture_output=True, text=True).stdout)

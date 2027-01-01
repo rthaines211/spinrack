@@ -1,0 +1,70 @@
+# LCS opens this form from Report a Problem (macProblemUrl in lib/widgets/mac_actions.dart),
+# with its diagnostics already on the clipboard. test/lcs_problem_form_test.dart looks after it.
+name: A problem with LCS
+description: LCS, the Mac app that serves your comics, doesn't do what it should.
+title: "LCS: "
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Two minutes here often save days of asking back.
+
+        **Everyone can read this page.** Leave out passwords and anything private. Found a way to get at someone's comics or password? [Tell it privately](https://github.com/rthaines211/spinrack/security/advisories/new) instead.
+  - type: textarea
+    id: what
+    attributes:
+      label: What went wrong?
+      description: What you did, what you expected, and what happened. A picture helps, you can drop it here.
+      placeholder: I chose my comics folder, and LCS still says "No comics yet" an hour later.
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Diagnostics from LCS
+      description: |
+        If LCS opened this page, they are copied already: click in the box and press ⌘V. If not, open **LCS → About LCS → Report on GitHub…**. They name no person, folder or drive. Can't LCS open at all? Write "LCS doesn't open".
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: mac
+    attributes:
+      label: Which Mac and which macOS?
+      description: In the Apple menu, **About This Mac**.
+      placeholder: MacBook Air M2, macOS 26.1
+    validations:
+      required: true
+  - type: dropdown
+    id: folder
+    attributes:
+      label: Where are your comics?
+      description: More than one is fine.
+      multiple: true
+      options:
+        - On this Mac
+        - On an external drive or stick
+        - On a network drive or NAS
+        - In iCloud Drive
+        - In Dropbox, OneDrive, Google Drive or another cloud folder
+        - I haven't chosen a folder yet
+        - I don't know
+    validations:
+      required: true
+  - type: dropdown
+    id: reader
+    attributes:
+      label: Where do you see the problem?
+      multiple: true
+      options:
+        - In LCS on the Mac
+        - In SpinRack on an iPad
+        - In SpinRack on an iPhone
+        - In another reading app or an e-reader
+        - In a web browser
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else?
+      description: Since when it happens, whether it happens every time, or which comic it is about. Please don't attach a comic you bought.

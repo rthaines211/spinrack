@@ -2,7 +2,7 @@
 # Makes a stand-in release out of any built LCS, for trying updates on GitHub's Macs, where
 # there is no Developer ID, no notary and not the real update key:
 #
-#   stand-in.sh <LCS.app> <version> <build> <folder>      LCS.app, LCS.dmg and appcast.xml
+#   stand-in.sh <LCS.app> <version> <build> <folder>      LCS.app, LCS.dmg, LCS-update.dmg and appcast.xml
 #   stand-in.sh --trust <folder> <folder>...              as LCS updates, until stopped (LCS_WHILE_UPDATING of update.sh)
 #
 # The apps get a certificate and an update key made on the spot. With Apple's certificate
@@ -67,7 +67,8 @@ sed -i '' 's/^set -euo pipefail$/&; shopt -s nullglob/' "$W/sign-app.sh"
 bash "$W/sign-app.sh" "$OUT/LCS.app" "LCS Stand-in"
 "$ROOT/macos/scripts/make-dmg.sh" "$OUT/LCS.app" "$OUT/LCS.dmg"
 mkdir -p "$W/feed"; rm -f "$W/feed"/*
-cp "$OUT/LCS.dmg" "$W/feed/"
+cp "$OUT/LCS.dmg" "$OUT/LCS-update.dmg" # as release.sh does
+cp "$OUT/LCS-update.dmg" "$W/feed/"
 "$SPARKLE/generate_appcast" --ed-key-file "$W/key" --maximum-deltas 0 \
 	--download-url-prefix "http://127.0.0.1:8765/rthaines211/spinrack/releases/download/lcs-v$VERSION/" -o "$OUT/appcast.xml" "$W/feed"
 grep -q 'sparkle:edSignature="' "$OUT/appcast.xml"

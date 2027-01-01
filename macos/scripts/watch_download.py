@@ -29,15 +29,15 @@ import check_download as cd
 REPO = "rthaines211/spinrack"
 API = f"https://api.github.com/repos/{REPO}"
 NUMBERS = f"https://raw.githubusercontent.com/{REPO}/lcs-numbers/lcs-downloads.csv"
-FIELDS = ["day", "version", "downloads", "update_checks", "our_downloads", "our_checks"]
+FIELDS = ["day", "version", "downloads", "updates", "update_checks", "our_downloads", "our_updates", "our_checks"]
+NAMES = ["LCS.dmg", "LCS-update.dmg", "appcast.xml"]  # downloads, updates, looking for one
 ISSUE = "LCS can't be downloaded or updated"
 
 
 def after_release(first):
     """What lcs-after-release.yml fetches of a new release: LCS.dmg on each of its three Macs, and
-    once more by the LCS before it that updates itself."""
-    return 3 if first else 4
-
+    LCS-update.dmg by the LCS before it that updates itself."""
+    return {"our_downloads": 3, "our_updates": 0 if first else 1, "our_checks": 0}
 
 
 def get(url):
@@ -55,7 +55,7 @@ def published(api=API):
 
 def check(api=API, pages=cd.PAGES, feed=cd.FEED, say=print):
     """(all well, what was said, how often this fetched each file)"""
-    said, ours = [], {"LCS.dmg": 0, "appcast.xml": 0}
+    said, ours = [], dict.fromkeys(NAMES, 0)
 
     def tell(line):
         said.append(line)
@@ -114,17 +114,17 @@ def alarm(good, said):
 
 
 def totals(api=API):
-    """{version: (downloads, update checks)} since each one came out, newest first."""
+    """{version: (downloads, updates, update checks)} since each one came out, newest first."""
     out = {}
     for r in json.loads(get(f"{api}/releases?per_page=100")):
         if r["tag_name"].startswith("lcs-v"):
             n = {a["name"]: a["download_count"] for a in r["assets"]}
-            out[r["tag_name"][5:]] = n.get("LCS.dmg", 0), n.get("appcast.xml", 0)
+            out[r["tag_name"][5:]] = tuple(n.get(name, 0) for name in NAMES)
     return out
 
 
 def read(text):
-    return [{k: v if k in ("day", "version") else int(v) for k, v in r.items()} for r in csv.DictReader(text.splitlines())]
+    return [{k: r[k] if k in ("day", "version") else int(r.get(k) or 0) for k in FIELDS} for r in csv.DictReader(text.splitlines())]
 
 
 def note(rows, now, ours, newest, day):
@@ -132,13 +132,15 @@ def note(rows, now, ours, newest, day):
     before = {r["version"]: r for r in rows}  # the last line of each version
     rows = [r for r in rows if r["day"] != day]
     older = list(now)[1:]
-    for v, (downloads, checks) in now.items():
-        b = before.get(v)
+    for v, (downloads, updates, checks) in now.items():
+        b = before.get(v) or after_release(v == list(now)[-1])
+        own = ours if v == newest else dict.fromkeys(NAMES, 0)
         # The LCS before a new one was fetched once more then, to be updated.
         again = 1 if newest not in before and older and v == older[0] else 0
-        rows.append({"day": day, "version": v, "downloads": downloads, "update_checks": checks,
-                     "our_downloads": (b["our_downloads"] if b else after_release(v == list(now)[-1])) + again + (ours["LCS.dmg"] if v == newest else 0),
-                     "our_checks": (b["our_checks"] if b else 0) + (ours["appcast.xml"] if v == newest else 0)})
+        rows.append({"day": day, "version": v, "downloads": downloads, "updates": updates, "update_checks": checks,
+                     "our_downloads": b["our_downloads"] + again + own["LCS.dmg"],
+                     "our_updates": b["our_updates"] + own["LCS-update.dmg"],
+                     "our_checks": b["our_checks"] + own["appcast.xml"]})
     return rows
 
 
@@ -146,25 +148,27 @@ def table(rows, now):
     """The lines `count` prints."""
     if not now and not rows:
         return ["LCS isn't published yet: nobody can have downloaded it."]
-    people = lambda r: (max(0, r["downloads"] - r["our_downloads"]), max(0, r["update_checks"] - r["our_checks"]))
+    people = lambda r: [max(0, r[k] - r[o]) for k, o in (("downloads", "our_downloads"), ("updates", "our_updates"), ("update_checks", "our_checks"))]
+    line = lambda first, numbers: f"  {first}{numbers[0]:>10}{numbers[1]:>10}{numbers[2]:>15}"
+    heads = ["downloads", "updates", "update checks"]
     last = {r["version"]: r for r in rows}
-    out = ["Since each version came out:", f"  {'version':<10}{'downloads':>10}{'update checks':>15}"]
-    for v, (d, c) in now.items():
-        b = last.get(v, {"our_downloads": after_release(v == list(now)[-1]), "our_checks": 0})
-        d, c = people({**b, "downloads": d, "update_checks": c})
-        out.append(f"  {v:<10}{d:>10}{c:>15}")
+    out = ["Since each version came out:", line(f"{'version':<10}", heads)]
+    for v, n in now.items():
+        b = last.get(v) or after_release(v == list(now)[-1])
+        out.append(line(f"{v:<10}", people({**b, **dict(zip(["downloads", "updates", "update_checks"], n))})))
     days, seen = {}, {}
     for r in rows:
-        new, old = people(r), seen.get(r["version"], (0, 0))
+        new, old = people(r), seen.get(r["version"], (0, 0, 0))
         seen[r["version"]] = new
-        days.setdefault(r["day"], []).append((r["version"], max(0, new[0] - old[0]), max(0, new[1] - old[1])))
+        days.setdefault(r["day"], []).append((r["version"], [max(0, a - b) for a, b in zip(new, old)]))
     if days:
-        out += ["", "In the day before each count:", f"  {'day':<12}{'version':<10}{'downloads':>10}{'update checks':>15}"]
-        out += [f"  {day:<12}{v:<10}{d:>10}{c:>15}" for day in sorted(days, reverse=True) for v, d, c in days[day]]
+        out += ["", "In the day before each count:", line(f"{'day':<12}{'version':<10}", heads)]
+        out += [line(f"{day:<12}{v:<10}", n) for day in sorted(days, reverse=True) for v, n in days[day]]
     else:
         out += ["", "No days yet: the daily count hasn't run."]
-    return out + ["", "GitHub counts files, not people, and the checks are only those of copies that were",
-                  "allowed to look for updates. Our own checks are taken off."]
+    return out + ["", "Downloads are new ones (LCS.dmg), updates are copies that updated themselves (LCS-update.dmg;",
+                  "1.3.0 has only LCS.dmg). GitHub counts files, not people, and the checks are only those of",
+                  "copies that were allowed to look for updates. Our own are taken off."]
 
 
 def main():
@@ -198,7 +202,7 @@ def main():
         now = totals()
         if not now:
             return print("LCS isn't published yet: nothing to count.")
-        ours = json.loads(a.ours.read_text()) if a.ours and a.ours.exists() else {"LCS.dmg": 0, "appcast.xml": 0}
+        ours = json.loads(a.ours.read_text()) if a.ours and a.ours.exists() else dict.fromkeys(NAMES, 0)
         newest = json.loads(get(f"{API}/releases/latest"))["tag_name"][5:]
         rows = note(read(a.file.read_text()) if a.file.exists() else [], now, ours, newest,
                     datetime.datetime.now(datetime.timezone.utc).date().isoformat())
