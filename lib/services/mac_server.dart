@@ -790,6 +790,9 @@ class MacServer {
   /// Closes the window; the server keeps running.
   Future<void> closeWindow() => _channel.invokeMethod('closeWindow');
 
+  /// Brings the window back, and LCS to the front.
+  Future<void> showWindow() => _channel.invokeMethod('showWindow');
+
   /// Quits LCS, which stops the server. While it serves, the Mac asks first.
   Future<void> quit() => _channel.invokeMethod('quit');
 

@@ -406,6 +406,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   release marked latest, and the address can't change once people have LCS.
 - Sparkle compares the build number (after `+` in `pubspec.yaml`, shared with SpinRack).
 - A waiting update shows in the menu bar item.
+- Sparkle's "Check for updates automatically?" waits until first run is done (`mayAskToCheck`).
 - **An update waits** (`UpdateHold.swift`): Sparkle asks before it restarts LCS, and `hold` lets it
   go on only once `GET /now` says it isn't `busy` (a page went to another device in the last 3
   minutes, or a scan runs), asked every 15 s.
@@ -492,6 +493,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - **Menus of a cover, a file or a row** go through `ShopMenuTarget`, never `onSecondaryTap`:
   right-click, Control-click (Flutter sends that as a plain click), ⌃Return or ⇧F10, and a "Menu for
   …" button only VoiceOver sees.
+- Nor does it pass on tooltips: `MacWidgetsBinding` (`mac_semantics.dart`) names a button that is only
+  an icon by its tooltip.
 - On the Mac Flutter 3.41 tells VoiceOver of taps only: hints, custom actions and long presses never
   reach it, so what matters goes in a label or a button.
 - **Resizing**: covers on shelves are a `ShelfGrid` (`lib/widgets/shelf_grid.dart`, a sliver): a
@@ -749,6 +752,8 @@ Needs the server of local-comic-server PR 124.
     `macShortcutGroups` too);
   - ⌘F opens Series and focuses `librarySearchFocusProvider` (closing an open detail).
 - ⌘1–⌘3 are the reader's layouts (see Mac reader).
+- LCS can stay in the Dock with no window: a new item opens its page through `_inFront`, which brings
+  the window back.
 - ⌘K is Quick Open (`quick_open.dart`; what fits best is `quickPlaces` in
   `lib/services/quick_open.dart`, pure): any series, collection, smart list or page.
 - ⌘R scans (File).
@@ -873,7 +878,7 @@ Needs the server of local-comic-server PR 124.
   (`ShopMenuItem.submenu`, `checked`), and each change says how it went through `sayDone`, with
   Undo.
 - ⌘A and Esc are handled in `MacMenus`, because after a click in the sidebar nothing on the page has
-  focus.
+  focus. A text field lets an action around it win: `_ShelfSelectAll` hands ⌘A back to it.
 - **Typing** a name goes to that series: `LibraryScreen._onKey`, an early key handler, because the
   shelves often have no focus either; new text fields are left alone by themselves.
 - **Save as Smart List…** beside the filter chips opens the editor with a `draft`.

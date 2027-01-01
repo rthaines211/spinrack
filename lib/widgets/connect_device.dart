@@ -513,6 +513,7 @@ class _CheckConnection extends ConsumerStatefulWidget {
 class _CheckConnectionState extends ConsumerState<_CheckConnection> {
   bool _busy = false, _done = false;
   ConnectionFault? _fault;
+  final _answer = GlobalKey();
 
   Future<void> _check() async {
     setState(() {
@@ -531,6 +532,16 @@ class _CheckConnectionState extends ConsumerState<_CheckConnection> {
       _busy = false;
       _done = true;
       _fault = fault;
+    });
+    // It comes under the button, which is often the last thing in the window.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final answer = _answer.currentContext;
+      if (answer == null || !answer.mounted) return;
+      Scrollable.ensureVisible(answer,
+          alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+          duration: MediaQuery.disableAnimationsOf(answer)
+              ? Duration.zero
+              : const Duration(milliseconds: 200));
     });
   }
 
@@ -567,7 +578,8 @@ class _CheckConnectionState extends ConsumerState<_CheckConnection> {
       ),
       if (_done)
         Padding(
-          padding: const EdgeInsets.only(top: 10),
+          key: _answer,
+          padding: const EdgeInsets.only(top: 10, bottom: 10),
           child: Semantics(
             liveRegion: true,
             child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

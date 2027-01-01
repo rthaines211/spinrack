@@ -413,7 +413,7 @@ class _EndCardState extends State<EndCard> with SingleTickerProviderStateMixin {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    next.name,
+                    next.enrichedDisplayTitle ?? next.displayName,
                     style: TextStyle(
                       fontSize: 24,
                       fontWeight: FontWeight.w600,

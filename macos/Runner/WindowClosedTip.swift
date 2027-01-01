@@ -20,21 +20,10 @@ final class WindowClosedTip: NSObject {
     }
 
     func show(under button: NSStatusBarButton, defaults: UserDefaults = .standard) {
-        let title = NSTextField(labelWithString: Self.title)
-        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
-        let text = NSTextField(wrappingLabelWithString: Self.text)
-        text.preferredMaxLayoutWidth = 260
-        let ok = NSButton(title: "OK", target: self, action: #selector(done))
-        ok.keyEquivalent = "\r"
-        let stack = NSStackView(views: [title, text, ok])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
         let page = NSViewController()
-        page.view = stack
+        page.view = Self.page(ok: NSButton(title: "OK", target: self, action: #selector(done)))
         popover.contentViewController = page
-        popover.contentSize = stack.fittingSize
+        popover.contentSize = page.view.fittingSize
         // Not .transient: LCS stops being the front app just now, which would close it unread.
         popover.behavior = .applicationDefined
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
@@ -42,6 +31,23 @@ final class WindowClosedTip: NSObject {
         NSAccessibility.post(element: button, notification: .announcementRequested,
                              userInfo: [.announcement: "\(Self.title). \(Self.text)", .priority: NSAccessibilityPriorityLevel.high.rawValue])
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { [weak self] in self?.done() }
+    }
+
+    static func page(ok: NSButton) -> NSView {
+        let title = NSTextField(labelWithString: Self.title)
+        title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
+        let text = NSTextField(wrappingLabelWithString: Self.text)
+        text.preferredMaxLayoutWidth = 260
+        ok.keyEquivalent = "\r"
+        let stack = NSStackView(views: [title, text, ok])
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        // Without widths of its own the fitting size squeezes it, and the words are cut off.
+        NSLayoutConstraint.activate([text.widthAnchor.constraint(equalToConstant: 260),
+                                     stack.widthAnchor.constraint(equalToConstant: 292)])
+        return stack
     }
 
     @objc private func done() { popover.close() }

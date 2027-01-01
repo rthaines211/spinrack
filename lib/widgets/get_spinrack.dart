@@ -247,6 +247,7 @@ class CodeBox extends ConsumerWidget {
           excludeFromSemantics: true,
           child: Semantics(
             button: true,
+            label: 'Show it larger',
             child: InkWell(
                 onTap: onLarger,
                 borderRadius: BorderRadius.circular(6),

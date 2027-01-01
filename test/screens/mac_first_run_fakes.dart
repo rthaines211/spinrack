@@ -171,6 +171,9 @@ class FakeMacServer extends MacServer {
   Future<void> closeWindow() async => calls.add('close');
 
   @override
+  Future<void> showWindow() async => calls.add('show');
+
+  @override
   Future<Uint8List> qrCode(String text) async => Uint8List.fromList(_png);
 
   @override

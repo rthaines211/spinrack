@@ -6,11 +6,13 @@ import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_sizes.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
+import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/queue_provider.dart';
 import 'package:comic_reader_app/providers/scan_status_provider.dart';
 import 'package:comic_reader_app/providers/series_selection.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
+import 'package:comic_reader_app/services/mirror/cover_syncer.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
 import 'package:comic_reader_app/widgets/cover_flight_route.dart';
@@ -18,7 +20,9 @@ import 'package:comic_reader_app/widgets/issue_details.dart';
 import 'package:comic_reader_app/widgets/joined_series.dart';
 import 'package:comic_reader_app/widgets/mac_menus.dart';
 import 'package:comic_reader_app/widgets/shop_parts.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'window_fakes.dart';
@@ -313,17 +317,46 @@ void main() {
 
   testWidgets('another cover for a series, and back to the one before', (t) async {
     await fill(db, [seriesJson('s1', 'Saga', run('s1', 'Saga', 3))]);
-    final w = await pumpWindow(t, db, saved: {'mac_ready_card': 'done'});
+    final covers = _Covers();
+    final w = await pumpWindow(t, db,
+        saved: {'mac_ready_card': 'done'},
+        extra: [coverSyncerProvider.overrideWithValue(covers)]);
     w.lcs.cover = 's1-3';
     go(w);
     await settle(t);
     chooseSeriesCover(t.element(find.byType(Scaffold).last), 's1', 's1-2');
     await settle(t);
     expect(find.text('The series has a new cover.'), findsOneWidget);
+    // At once, not with the next regular sync.
+    expect(covers.fetched, 1);
     await tap(t, find.text('Undo'));
     expect(w.lcs.asked, ['cover s1 s1-2', 'cover s1 s1-3']);
+    expect(covers.fetched, 2);
     await closeWindow(t);
   });
+
+  testWidgets('⌘A in the search field takes its words, not the series', (t) async {
+    await fill(db, [seriesJson('s1', 'Saga', run('s1', 'Saga', 3))]);
+    final w = await pumpWindow(t, db, saved: {'mac_ready_card': 'done'});
+    go(w);
+    await settle(t);
+    Future<void> all() async {
+      await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await settle(t);
+    }
+
+    final field = find.byType(EditableText).first;
+    await t.tap(field);
+    await t.enterText(field, 'sag');
+    await settle(t);
+    await all();
+    final words = t.widget<EditableText>(field).controller;
+    expect(words.selection.textInside(words.text), 'sag');
+    expect(w.c.read(seriesSelectionProvider), isEmpty);
+    await closeWindow(t);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   group('reading queues', () {
     Future<Window> open(WidgetTester t) async {
@@ -488,4 +521,10 @@ void main() {
     expect(w.menus().look.sortBy, isNull);
     await closeWindow(t);
   });
+}
+
+class _Covers extends Fake implements CoverSyncer {
+  int fetched = 0;
+  @override
+  Future<void> syncCovers() async => fetched++;
 }

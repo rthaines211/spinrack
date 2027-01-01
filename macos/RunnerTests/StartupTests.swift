@@ -123,6 +123,20 @@ final class StartupTests: XCTestCase {
         XCTAssertFalse(WindowClosedTip.isDue(.running, defaults: defaults))
     }
 
+    /// Wide enough for its title and high enough for every line (they were cut off).
+    @MainActor func testTipShowsAllItsWords() {
+        let page = WindowClosedTip.page(ok: NSButton(title: "OK", target: nil, action: nil))
+        page.setFrameSize(page.fittingSize)
+        page.layoutSubtreeIfNeeded()
+        XCTAssertEqual(page.frame.width, 292)
+        for case let label as NSTextField in page.subviews {
+            let needs = label.cell!.cellSize(forBounds: NSRect(x: 0, y: 0, width: 260, height: 1000))
+            XCTAssertGreaterThanOrEqual(label.frame.width + 1, needs.width)
+            XCTAssertGreaterThanOrEqual(label.frame.height + 1, needs.height)
+            XCTAssertTrue(page.bounds.contains(label.frame))
+        }
+    }
+
     /// Each folder macOS guards has LCS's reason under its question.
     func testEveryFolderQuestionHasAReason() {
         for place in ["DocumentsFolder", "DesktopFolder", "DownloadsFolder", "RemovableVolumes", "NetworkVolumes", "FileProviderDomain"] {

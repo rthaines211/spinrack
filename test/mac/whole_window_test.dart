@@ -2,6 +2,7 @@
 // button has a name, and nothing is cut off in the smallest window.
 import 'dart:io';
 
+import 'package:comic_reader_app/config/mac_window.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/review_item.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
@@ -174,6 +175,32 @@ void main() {
     expect(found.toSet(), isEmpty);
     await closeWindow(t);
     h.dispose();
+  });
+
+  testWidgets('a menu brings a closed window back', (t) async {
+    final w = await pumpWindow(t, db);
+    addTearDown(() => macWindowSeen.value = true);
+    Future<void> shows(void Function() item) async {
+      w.mac.calls.clear();
+      macWindowSeen.value = false;
+      item();
+      macWindowSeen.value = true;
+      await settle(t);
+      expect(w.mac.calls.where((c) => c == 'show'), hasLength(1));
+    }
+
+    await shows(w.menus().settings);
+    w.menus().closeWindow(); // Settings
+    await settle(t);
+    await shows(() => w.menus().go!(NavDestination.library));
+    await shows(() => w.menus().view!('unread'));
+    await shows(w.menus().find!);
+    // With the window in front nothing has to come back.
+    w.mac.calls.clear();
+    w.menus().go!(NavDestination.server);
+    await settle(t);
+    expect(w.mac.calls, isNot(contains('show')));
+    await closeWindow(t);
   });
 
   testWidgets('a button without a name is found', (t) async {

@@ -105,4 +105,9 @@ extension Updater: SPUUpdaterDelegate {
         MainActor.assumeIsolated { UpdateHold.shared.hold(installHandler) }
         return true
     }
+
+    @objc(updaterShouldPromptForPermissionToCheckForUpdates:)
+    nonisolated func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool {
+        Updater.mayAskToCheck(.standard)
+    }
 }

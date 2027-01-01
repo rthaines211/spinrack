@@ -8,7 +8,8 @@ import 'package:comic_reader_app/widgets/end_card.dart';
 
 SeriesIssue _next() => SeriesIssue(
       id: 'next-id',
-      name: 'Next Issue',
+      name: 'Batman 004.cbz',
+      title: 'The Long Night',
       number: '4',
       coverUrl: 'http://example.com/cover.jpg',
       status: 'unread',
@@ -76,7 +77,7 @@ void main() {
       expect(find.text('Batman (2012)'), findsNWidgets(2));
       expect(find.textContaining('3 / 52'), findsOneWidget);
       expect(find.textContaining('Up next'), findsOneWidget);
-      expect(find.text('Next Issue'), findsOneWidget);
+      expect(find.text('#4 · The Long Night'), findsOneWidget);
 
       await tester.tap(find.byKey(const Key('endcard.next')));
       await tester.tap(find.byKey(const Key('endcard.backToSeries')));

@@ -23,6 +23,7 @@ import 'services/error_capture.dart';
 import 'services/heartbeat_writer.dart';
 import 'services/mac_launch.dart';
 import 'services/mac_memory.dart';
+import 'services/mac_semantics.dart';
 import 'services/memory_pressure_watcher.dart';
 import 'providers/widget_sync.dart';
 import 'services/widgets/widget_links.dart';
@@ -35,7 +36,7 @@ import 'widgets/reduce_motion.dart';
 import 'services/push_service.dart';
 
 void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
+  isMac ? MacWidgetsBinding() : WidgetsFlutterBinding.ensureInitialized();
   if (isMac) sayMacLaunched();
   // Asked now and waited for below, while the rest gets ready.
   final display = isMac ? followMacDisplay() : Future<void>.value();

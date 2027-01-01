@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/layout_breakpoint.dart';
+import '../config/mac_window.dart';
 import '../models/series.dart';
 import '../providers/series_selection.dart';
 
@@ -553,13 +554,21 @@ bool _onShelves(BuildContext context, WidgetRef ref) =>
 /// Runs [open] on whatever is in front.
 void _inFront(void Function(BuildContext) open) {
   final context = navigatorKey.currentContext;
-  if (context != null) open(context);
+  if (context == null) return;
+  _showWindow(ProviderScope.containerOf(context, listen: false));
+  open(context);
+}
+
+/// LCS can stay in the Dock with its window closed or put away. Its menus work
+/// then too, so what they open needs the window back.
+void _showWindow(ProviderContainer container) {
+  if (macWindowSeen.value) return;
+  unawaited(container.read(macServerClientProvider).showWindow());
 }
 
 /// Opens the editor for a new smart list.
 void _newSmartList() {
-  final context = navigatorKey.currentContext;
-  if (context != null && _atRoot()) editSmartList(context);
+  if (_atRoot()) _inFront(editSmartList);
 }
 
 /// What the Series menu does to the series that is open, with nothing over it.
@@ -619,6 +628,7 @@ SeriesActions _seriesActions(WidgetRef ref, {required bool serverUp}) {
 /// in its search.
 void _find(WidgetRef ref) {
   if (!_atRoot()) return;
+  _showWindow(ProviderScope.containerOf(ref.context, listen: false));
   if (ref.read(navigationProvider) == NavDestination.library &&
       ref.read(desktopSeriesProvider) != null &&
       LayoutBreakpoint.isDesktop(ref.context)) {
@@ -637,10 +647,8 @@ void _find(WidgetRef ref) {
 /// Opens page [d], unless something is over the pages.
 void _goTo(WidgetRef ref, NavDestination d) {
   if (!_atRoot()) return;
-  // Series itself, not the series left open in it.
-  if (d == NavDestination.library) {
-    ref.read(desktopSeriesProvider.notifier).close();
-  }
+  // Every series, as in the sidebar: not the series, list or search left open.
+  if (d == NavDestination.library) return showSeries(ref);
   ref.read(navigationProvider.notifier).go(d);
 }
 
@@ -734,9 +742,9 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
       toggleSidebar: pages
           ? () => ref.read(sidebarVisibleProvider.notifier).toggle()
           : null,
-      go: pages ? (d) => _goTo(ref, d) : null,
+      go: pages ? (d) => _inFront((_) => _goTo(ref, d)) : null,
       view: !pages ? null : (status) {
-        if (_atRoot()) showSeries(ref, status: status);
+        if (_atRoot()) _inFront((_) => showSeries(ref, status: status));
       },
       hidden: ref.watch(hiddenDestinationsProvider),
     );
@@ -789,6 +797,20 @@ class MacMenus extends ConsumerStatefulWidget {
   ConsumerState<MacMenus> createState() => _MacMenusState();
 }
 
+/// A text field lets whatever is around it answer ⌘A in its place, so this hands
+/// it back: in the search field ⌘A is for the words in it.
+class _ShelfSelectAll extends Action<SelectAllTextIntent> {
+  _ShelfSelectAll(this.onShelves);
+  final VoidCallback onShelves;
+
+  @override
+  Object? invoke(SelectAllTextIntent intent) {
+    if (callingAction case final text?) return text.invoke(intent);
+    onShelves();
+    return null;
+  }
+}
+
 class _MacMenusState extends ConsumerState<MacMenus> {
   late final StreamSubscription<MacPlaceAsked> _asked;
   late MacMenuActions _actions;
@@ -799,13 +821,12 @@ class _MacMenusState extends ConsumerState<MacMenus> {
   /// ⌘A on the shelves. Here, not on them: right after a click in the sidebar
   /// nothing on the page has focus. A text field and a list of files have
   /// their own.
-  late final _selectAll = CallbackAction<SelectAllTextIntent>(onInvoke: (_) {
+  late final _selectAll = _ShelfSelectAll(() {
     if (_onShelves(context, ref)) {
       ref.read(seriesSelectionProvider.notifier).all([
         for (final s in ref.read(shelfSeriesProvider) ?? const <Series>[]) s.id,
       ]);
     }
-    return null;
   });
 
   @override

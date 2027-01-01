@@ -231,7 +231,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
       });
     }
     if (!_scrollController.hasClients) return;
-    _shelfOffsets[last] = _returnTo ?? _scrollController.offset;
+    final left = _scrollController.offset;
+    _shelfOffsets[last] = _returnTo ?? left;
     final back =
         ref.read(macHistoryProvider.notifier).returnedTo == place;
     final to = back ? _shelfOffsets[next] ?? 0.0 : 0.0;
@@ -242,7 +243,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     _scrollController.position.correctPixels(to);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) return;
-      if (to == 0) _scrollController.jumpTo(0);
+      if (to != 0) return;
+      // The same series in both views are not laid out again: say it moved, or
+      // they stay where they were on screen.
+      if (_scrollController.offset == 0) {
+        _scrollController.position.correctPixels(left);
+      }
+      _scrollController.jumpTo(0);
     });
   }
 
@@ -252,6 +259,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
     final position = _scrollController.position;
     if (position.maxScrollExtent >= to) {
       _returnTo = null;
+      if (position.pixels == to) position.correctPixels(0); // as in _onPlace
       _scrollController.jumpTo(to);
     } else if (DateTime.now().isAfter(_returnBy)) {
       _returnTo = null;
