@@ -41,12 +41,17 @@ def server_names(file, arch, base, addresses):
     (SQLite) is a "?" to Go, and gets the nearest name before it from nm."""
     start = 0x100000000  # where every 64-bit program says it begins
     with tempfile.TemporaryDirectory() as t:
-        if len(subprocess.run(["lipo", "-archs", file], capture_output=True, text=True, check=True).stdout.split()) > 1:
+        with open(file, "rb") as f:
+            universal = f.read(4) == b"\xca\xfe\xba\xbe"  # also with one kind of Mac in it; Go reads no such file
+        if universal:
             one = f"{t}/server"
             subprocess.run(["lipo", file, "-thin", arch, "-output", one], check=True)
             file = one
-        out = subprocess.run(["go", "tool", "addr2line", file], capture_output=True, text=True, check=True,
-                             input="".join(f"{a - base + start:#x}\n" for a in addresses)).stdout.splitlines()
+        go = subprocess.run(["go", "tool", "addr2line", file], capture_output=True, text=True,
+                            input="".join(f"{a - base + start:#x}\n" for a in addresses))
+        if go.returncode:
+            sys.exit(f"Go couldn't read {file}: {go.stderr.strip()}")
+        out = go.stdout.splitlines()
         said = {a: f"{name} ({line.rsplit('/', 1)[-1]})" for a, name, line in zip(addresses, out[::2], out[1::2]) if name != "?"}
         if len(said) < len(addresses):
             table = re.findall(r"^([0-9a-f]+) [tT] (\S+)$", subprocess.run(

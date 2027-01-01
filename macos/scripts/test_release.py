@@ -59,7 +59,7 @@ def app():
         with open(b / "Resources/bundled-licenses.txt", "ab") as f: f.write(b"\xa9 FreeType\n")
     built = Path("build/macos/Build/Products/Release")
     for p in ("LCS.app.dSYM", "App.framework.dSYM"): (built / p).mkdir(exist_ok=True)
-    (built / "LCS Server.names").write_text("names")
+    (built / "LCS Server.names").write_bytes(b"\xca\xfe\xba\xbe names")
     if flag("no-names"): (built / "LCS Server.names").unlink()
 if name == "uname": print("Darwin")
 elif name == "dwarfdump":
@@ -70,6 +70,7 @@ elif name == "flutter":
     if a[:3] == ["build", "macos", "--release"]: app()
     elif flag("bad-" + a[0]): sys.exit(1)
 elif name == "go" and a[:2] == ["tool", "addr2line"]:
+    if Path(a[2]).read_bytes()[:4] == b"\xca\xfe\xba\xbe": sys.exit("unrecognized object file")
     for x in sys.stdin.read().split(): print("?\n?:0" if x == "0x100000020" else f"main.at_{x}\n/src/main.go:7")
 elif name == "nm": print("0000000100000000 T __mh_execute_header\n0000000100000018 t _sqlite3_step\n0000000100000030 t _other")
 elif name == "go": sys.exit(1 if a[0] == "test" and flag("bad-server") else 0)
@@ -88,6 +89,7 @@ elif name == "plutil":
     print({True: "true", False: "false"}.get(v, v) if isinstance(v, bool) else v)
 elif name == "security":
     if not flag("no-cert"): print('  1) ABC "Developer ID Application: Test (TEAM123456)"\n     1 valid identities found')
+elif name == "lipo" and "-thin" in a: Path(a[-1]).write_text("one half")
 elif name == "lipo": print("arm64 x86_64" if flag("two-halves") and a[-1].endswith("LCS Server") else "arm64")
 elif name == "file": print("Mach-O 64-bit" if "MACHO" in Path(a[-1]).read_text(errors="ignore") else "ASCII text")
 elif name == "codesign":
