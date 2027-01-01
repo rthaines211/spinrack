@@ -40,6 +40,8 @@ class MainFlutterWindow: NSWindow {
       return event
     }
 
+    handoff = Handoff(messenger: flutterViewController.engine.binaryMessenger)
+
     // Swipes between pages (Dart's `SwipeBack`): Flutter hears two fingers itself and asks
     // here whether they may; three fingers come as one event that Flutter doesn't know.
     let swipeChannel = FlutterMethodChannel(
@@ -338,6 +340,7 @@ class MainFlutterWindow: NSWindow {
   }
 
   private var smartMagnifyMonitor: Any?
+  private var handoff: Handoff?
   private var swipeMonitor: Any?
 
   deinit {

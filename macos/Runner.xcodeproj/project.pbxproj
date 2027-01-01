@@ -53,6 +53,7 @@
 		5A1E0000000000000000D402 /* BroadFolder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000D401 /* BroadFolder.swift */; };
 		5A1E0000000000000000D502 /* FolderDrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000D501 /* FolderDrop.swift */; };
 		5A1E0000000000000000D302 /* OneCopy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000D301 /* OneCopy.swift */; };
+		5A1E0000000000000000D9F2 /* Handoff.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000D9F1 /* Handoff.swift */; };
 		5A1E0000000000000000D202 /* Ports.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000D201 /* Ports.swift */; };
 		5A1E0000000000000000C002 /* FolderWatch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000C001 /* FolderWatch.swift */; };
 		5A1E00000000000000000016 /* ReadingServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000015 /* ReadingServer.swift */; };
@@ -74,6 +75,7 @@
 		5A1E0000000000000000E102 /* UpdateHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000E101 /* UpdateHold.swift */; };
 		5A1E00000000000000000022 /* UpdaterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000021 /* UpdaterTests.swift */; };
 		5A1E0000000000000000E202 /* UpdateHoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000E201 /* UpdateHoldTests.swift */; };
+		5A1E0000000000000000D9F4 /* HandoffTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000D9F3 /* HandoffTests.swift */; };
 		5A1E00000000000000000024 /* ShopPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000023 /* ShopPalette.swift */; };
 		5A1E00000000000000000026 /* PanelFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000025 /* PanelFacts.swift */; };
 		5A1E00000000000000000028 /* MenuPanelModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000027 /* MenuPanelModel.swift */; };
@@ -188,6 +190,7 @@
 		5A1E0000000000000000D401 /* BroadFolder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BroadFolder.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000D501 /* FolderDrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderDrop.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000D301 /* OneCopy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneCopy.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000D9F1 /* Handoff.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Handoff.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000D201 /* Ports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Ports.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000C001 /* FolderWatch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderWatch.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000015 /* ReadingServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadingServer.swift; sourceTree = "<group>"; };
@@ -206,6 +209,7 @@
 		5A1E0000000000000000E101 /* UpdateHold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateHold.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000021 /* UpdaterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdaterTests.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000E201 /* UpdateHoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateHoldTests.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000D9F3 /* HandoffTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HandoffTests.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000023 /* ShopPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopPalette.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000025 /* PanelFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFacts.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000027 /* MenuPanelModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelModel.swift; sourceTree = "<group>"; };
@@ -285,6 +289,7 @@
 				5A1E0000000000000000E901 /* NeighborTests.swift */,
 				5A1E00000000000000000021 /* UpdaterTests.swift */,
 				5A1E0000000000000000E201 /* UpdateHoldTests.swift */,
+				5A1E0000000000000000D9F3 /* HandoffTests.swift */,
 				5A1E0000000000000000002D /* MenuPanelTests.swift */,
 				5A1E0000000000000000000F /* PanelBridgeTests.swift */,
 			);
@@ -373,6 +378,7 @@
 				5A1E0000000000000000D401 /* BroadFolder.swift */,
 				5A1E0000000000000000D501 /* FolderDrop.swift */,
 				5A1E0000000000000000D301 /* OneCopy.swift */,
+				5A1E0000000000000000D9F1 /* Handoff.swift */,
 				5A1E0000000000000000D201 /* Ports.swift */,
 				5A1E0000000000000000C001 /* FolderWatch.swift */,
 				5A1E0000000000000000E041 /* OutOfBackups.swift */,
@@ -745,6 +751,7 @@
 				5A1E0000000000000000E902 /* NeighborTests.swift in Sources */,
 				5A1E00000000000000000022 /* UpdaterTests.swift in Sources */,
 				5A1E0000000000000000E202 /* UpdateHoldTests.swift in Sources */,
+				5A1E0000000000000000D9F4 /* HandoffTests.swift in Sources */,
 				5A1E0000000000000000002E /* MenuPanelTests.swift in Sources */,
 				5A1E00000000000000000010 /* PanelBridgeTests.swift in Sources */,
 			);
@@ -776,6 +783,7 @@
 				5A1E0000000000000000D402 /* BroadFolder.swift in Sources */,
 				5A1E0000000000000000D502 /* FolderDrop.swift in Sources */,
 				5A1E0000000000000000D302 /* OneCopy.swift in Sources */,
+				5A1E0000000000000000D9F2 /* Handoff.swift in Sources */,
 				5A1E0000000000000000D202 /* Ports.swift in Sources */,
 				5A1E0000000000000000C002 /* FolderWatch.swift in Sources */,
 				5A1E0000000000000000E042 /* OutOfBackups.swift in Sources */,
