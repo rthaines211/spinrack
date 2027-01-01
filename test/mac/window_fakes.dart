@@ -34,6 +34,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart' as sql;
 
 import '../screens/mac_first_run_fakes.dart';
 
@@ -241,7 +242,15 @@ Future<void> settle(WidgetTester t) async {
   }
 }
 
-MirrorDatabase memory() => MirrorDatabase(NativeDatabase.memory());
+/// Closed by hand as well: in a widget test drift's own close never gets its
+/// turn, and the run can crash.
+MirrorDatabase memory() {
+  final file = sql.sqlite3.openInMemory();
+  addTearDown(file.close);
+  final db = MirrorDatabase(NativeDatabase.opened(file));
+  addTearDown(db.close);
+  return db;
+}
 
 Future<void> closeWindow(WidgetTester t) async {
   await t.pumpWidget(const SizedBox());

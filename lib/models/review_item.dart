@@ -355,8 +355,7 @@ class DetailSources {
   /// A comic's exact issue can be picked by hand.
   final bool canPick;
 
-  /// The comic someone chose the series' cover from; empty while LCS picks it,
-  /// null from an older LCS, which can't be told.
+  /// The comic someone chose the series' cover from; null while LCS picks it.
   final String? coverComic;
 
   DetailSources.fromJson(Map<String, dynamic> j)

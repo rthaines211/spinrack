@@ -93,7 +93,6 @@ void main() {
           run('s3', 'Adventures', 12)),
     ], read: {'s1-1': '2026-01-02T00:00:00Z'});
   });
-  tearDown(() => db.close());
 
   /// Every page of the window, in turn.
   Future<void> walk(WidgetTester t, Window w, void Function(String) on) async {

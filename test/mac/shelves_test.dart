@@ -36,7 +36,6 @@ void main() {
 
   late MirrorDatabase db;
   setUp(() => db = memory());
-  tearDown(() => db.close());
 
   void go(Window w, [NavDestination to = NavDestination.library]) =>
       w.c.read(navigationProvider.notifier).go(to);
