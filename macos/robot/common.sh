@@ -74,5 +74,5 @@ closed() { # quits LCS as macOS does when the Mac shuts down: no question
 	return 1
 }
 password() { # the one its server got, without asking the keychain
-	ps eww -o command= -p "$(pgrep -f "^$APP/Contents/MacOS/LCS Server" | head -1)" | tr ' ' '\n' | sed -n 's/^GUTTER_PASSWORD=//p'
+	ps eww -o command= -p "$(pgrep -f "^$APP/Contents/MacOS/(LCS Server|gutter-server)" | head -1)" | tr ' ' '\n' | sed -n 's/^GUTTER_PASSWORD=//p'
 }

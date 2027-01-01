@@ -61,6 +61,8 @@ plutil -replace SUPublicEDKey -string "$(cat "$W/key.pub")" "$P"
 # only frameworks of Apple's own teams.
 sed -e 's/ --options runtime --timestamp / /' "$ROOT/macos/scripts/sign-app.sh" >"$W/sign-app.sh"
 sed -i '' "s|^RUNNER=.*|RUNNER=\"$ROOT/macos/Runner\"|" "$W/sign-app.sh"
+# The server's name in LCS 1.3.0.
+[ ! -f "$OUT/LCS.app/Contents/MacOS/gutter-server" ] || sed -i '' 's/MacOS\/LCS Server/MacOS\/gutter-server/' "$W/sign-app.sh"
 bash "$W/sign-app.sh" "$OUT/LCS.app" "LCS Stand-in"
 "$ROOT/macos/scripts/make-dmg.sh" "$OUT/LCS.app" "$OUT/LCS.dmg"
 mkdir -p "$W/feed"; rm -f "$W/feed"/*
