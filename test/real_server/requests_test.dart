@@ -9,6 +9,7 @@ import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' show Size;
 
+import 'package:comic_reader_app/services/api_error.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -79,6 +80,48 @@ void main() {
     expect(await device('ipad-with-key').probeStatus(), 401);
     expect(await api.probeStatus(), 200);
     await api.removeDeviceKey(made.id); // gone already: fine
+  });
+
+  test('six digits let one device in, once, and stop when they are put away',
+      () async {
+    Future<http.Response> type(String digits) =>
+        http.post(Uri.parse('${lcs.url}/connect'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'code': digits}));
+    final made = (await api.makeConnectCode())!;
+    expect(made.code, matches(r'^\d{6}$'));
+    expect(made.until.isAfter(DateTime.now()), isTrue);
+    expect(await api.connectCodeState(), 'waiting');
+    final key = jsonDecode((await type(made.code)).body)['key'] as String;
+    final device = ApiClient(
+        baseUrl: lcs.url, deviceId: 'typed-in', authHeaders: lcs.login(key));
+    expect(await device.probeStatus(), 200);
+    expect(await api.connectCodeState(), 'used');
+    expect((await type(made.code)).statusCode, 403);
+
+    final next = (await api.makeConnectCode())!;
+    await api.dropConnectCode();
+    expect(await api.connectCodeState(), 'none');
+    expect((await type(next.code)).statusCode, 403);
+  });
+
+  test('nightly copies go to a folder someone picks, and no longer', () async {
+    final disk = Directory.systemTemp.createTempSync('copies');
+    addTearDown(() => disk.deleteSync(recursive: true));
+    Future<Map<String, dynamic>> put(String dir) async =>
+        await api.requestJson('PUT', '/library/copies', body: {'dir': dir})
+            as Map<String, dynamic>;
+    final on = await put(disk.path);
+    expect(on['dir'], disk.path);
+    expect(on['problem'], isNull);
+    expect(DateTime.tryParse(on['last'] as String), isNotNull);
+    expect(Directory('${disk.path}/${on['folder']}').listSync(), hasLength(1));
+    await expectLater(
+        put('/no/such/folder'),
+        throwsA(isA<ApiException>()
+            .having((e) => apiErrorText(e), 'words', contains('There is no'))));
+    expect((await put(''))['dir'], '');
+    expect((await api.requestJson('GET', '/library/copies') as Map)['dir'], '');
   });
 
   test('places from ComicRack: a look, then in, then undone', () async {

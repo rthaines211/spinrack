@@ -125,6 +125,18 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(ServerSupervisor.usualOrder(mixed, known: ["en0", "en7"], main: "utun4").map(\.id), ["en7", "en0", "bridge100", "utun4"])
     }
 
+    /// The two things the window asks of this Mac about sleep: what pmset says, in the words
+    /// `macSleepOf` knows, and the page of System Settings that can change it.
+    func testSleepSettings() {
+        let report = ServerSupervisor.sleepReport()
+        XCTAssertTrue(report.contains("AC Power:"), report)
+        XCTAssertNotNil(report.range(of: #"(?m)^\s*sleep\s+\d+"#, options: .regularExpression), report)
+        let folder = "/System/Library/ExtensionKit/Extensions"
+        let ids = ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
+            .compactMap { Bundle(path: "\(folder)/\($0)")?.bundleIdentifier }
+        XCTAssertTrue(ids.contains("com.apple.Battery-Settings.extension"), ids.sorted().joined(separator: "\n"))
+    }
+
     func testCarrierRange() {
         XCTAssertTrue(ServerSupervisor.carrierRange("100.101.2.3"))
         for ip in ["192.168.1.5", "10.0.0.4", "172.16.0.2", "100.20.1.1", "100.128.0.1"] {
