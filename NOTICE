@@ -1,5 +1,74 @@
-Third-party material in this repository is not covered by LICENSE:
+LICENSE covers what was made for LCS and SpinRack. This is everything else in this
+repository, and what was made for it, so that nothing is left out.
+test/notice_test.dart fails when a font, picture, sound, comic or model is not
+named here. Each license below was read at its source on January 1, 2027.
 
-- assets/fonts/Bangers-Regular.ttf: Bangers, Copyright 2010 The Bangers Project
-  Authors, SIL Open Font
-  License 1.1 (assets/fonts/OFL.txt).
+MADE BY OTHERS
+
+- assets/fonts/Bangers-Regular.ttf: Bangers, by Vernon Adams.
+  Copyright 2010 The Bangers Project Authors
+  (https://github.com/googlefonts/bangers).
+  SIL Open Font License 1.1, in assets/fonts/OFL.txt.
+
+- assets/fonts/Sora-SemiBold.ttf: Sora, by Jonathan Barnbrook and Julián Moncada.
+  Copyright 2019 The Sora Project Authors
+  (https://github.com/sora-xor/sora-font).
+  SIL Open Font License 1.1, in assets/fonts/Sora-OFL.txt.
+
+- assets/sample/pepper_carrot_001.cbz: Pepper&Carrot, episode 1, "Potion of
+  Flight", with the front artwork of the printed book as its cover. Art, story and
+  English text by David Revoy (https://www.peppercarrot.com).
+  Creative Commons Attribution 4.0
+  (https://creativecommons.org/licenses/by/4.0/).
+  Changed: the pages and the cover were made smaller and packed as a CBZ.
+
+- assets/lcs/spinrack-read.jpg: a picture of SpinRack that shows the cover of the
+  same Pepper&Carrot comic. That art is by David Revoy, Creative Commons
+  Attribution 4.0. Changed: cut to fit, with SpinRack's own words under it.
+
+- ios/Runner/PanelDetector.mlpackage/: the panel finder, a YOLOX-S model.
+  Copyright (c) 2021-2022 Megvii Inc.
+  (https://github.com/Megvii-BaseDetection/YOLOX).
+  Apache License 2.0, in assets/licenses.txt.
+  Changed: trained further on comic pages for SpinRack, and made into Core ML.
+
+- web/favicon.png, web/icons/: Flutter's own pictures for a new app. In the
+  repository only, not in LCS or SpinRack.
+  Copyright 2014 The Flutter Authors (https://github.com/flutter/flutter).
+  BSD 3-Clause License.
+
+Not in this repository, but built into the apps from packages:
+
+- MaterialIcons-Regular.otf: Google's Material Icons, which come with Flutter.
+  Google gives them under the Apache License 2.0
+  (https://github.com/google/material-design-icons); the copy in Flutter has the
+  text of Creative Commons Attribution 4.0 beside it. Both allow this use.
+- CupertinoIcons.ttf: from the package cupertino_icons.
+  Copyright (c) 2016 Vladimir Kharlampidi. MIT License.
+- Code libraries: each one's license is in the app, under LCS > Licenses on the
+  Mac and Settings > Licenses in SpinRack. The Mac's list also has the server, its
+  libraries and Sparkle (macos/scripts/bundled-licenses.sh writes it).
+
+MADE FOR LCS AND SPINRACK
+
+- assets/brand/lcs-icon.svg, assets/brand/lcs-menubar.svg,
+  macos/Runner/AppIcon.icon/, macos/Runner/Assets.xcassets/AppIcon.appiconset/,
+  macos/Runner/Assets.xcassets/MenuBarIcon.imageset/:
+  the comic house, drawn by tools/make_lcs_icons.py.
+- assets/brand/spinrack-mark-1024.png, assets/brand/spinrack-mark.svg,
+  ios/Runner/Assets.xcassets/AppIcon.appiconset/,
+  android/app/src/main/res/: the spinner rack, drawn by
+  tools/make_spinrack_icons.py.
+- macos/dmg/DS_Store, macos/dmg/window.tiff: the disk image's window, made by
+  tools/make_dmg_window.py.
+- shaders/page_curl.frag, shaders/sharpen.frag: written for the reader.
+- assets/free_shelf/free-classics.json: a list of old comics, no comics or covers.
+- ios/SpinRackWidgets/Example/: covers of invented comics.
+- ios/Runner/Assets.xcassets/LaunchImage.imageset/: empty pictures.
+
+NOT CONFIRMED
+
+- assets/sounds/page_turn.wav: the sound of a page turn. The project's notes call it
+  made for SpinRack. Its first plan named "bookFlip1" from Kenney's "RPG Audio"
+  (public domain, CC0) instead, and nothing kept says which one this is. SpinRack
+  plays it; LCS carries the file and never plays it.
