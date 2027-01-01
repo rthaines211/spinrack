@@ -8,7 +8,18 @@ import XCTest
 /// lib/services/panel_detector.dart, which has its own tests for what follows (reading order).
 final class PanelFinderTests: XCTestCase {
     /// Left, top, right, bottom in thousandths of the page.
-    private let known: [Int: [[Int]]] = [:]
+    /// Looked at on the pages: the cover and the last page are one picture each, so nothing.
+    private let known: [Int: [[Int]]] = [
+        1: [[49, 0, 946, 317], [42, 333, 950, 634], [45, 662, 948, 960]],
+        2: [[49, 0, 944, 307], [44, 323, 949, 614], [46, 658, 945, 979]],
+    ]
+
+    func testAPanelThatMovedIsNoticed() {
+        let panel = CGRect(x: 0.045, y: 0.33, width: 0.9, height: 0.3)
+        XCTAssertGreaterThan(Self.overlap(panel, panel.offsetBy(dx: 0.002, dy: 0.002)), 0.95)
+        XCTAssertLessThan(Self.overlap(panel, panel.offsetBy(dx: 0, dy: 0.02)), 0.95)
+        XCTAssertLessThan(Self.overlap(panel, panel.insetBy(dx: 0.03, dy: 0)), 0.95)
+    }
 
     func testThePanelsOfTheSampleComic() throws {
         let file = try FileHandle(forReadingFrom: FinderTests.sample())
