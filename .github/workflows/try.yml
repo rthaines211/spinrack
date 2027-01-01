@@ -1,0 +1,25 @@
+name: try
+on:
+  push:
+    branches: [claude/project-thread-oglpyq]
+permissions:
+  contents: read
+jobs:
+  look:
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-15, macos-26] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - run: |
+          sw_vers; ls -d /Applications/Xcode*; xcodebuild -version; id; stat -f %Su /dev/console
+          launchctl managername; pgrep -lf "Finder|Dock" || true
+          ls "$(xcode-select -p)/../Applications" || true
+          find "$(xcode-select -p)/../Applications/Icon Composer.app" -name "ictool" || true
+          printf 'PK' > a.cbz; mdls -name kMDItemContentType -name kMDItemContentTypeTree a.cbz || true
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -dump | grep -iE "cbz|comicbook" | head
+          mkdir -p out; screencapture -x out/screen.png && ls -la out || true
+          sudo -n true && echo sudo ok
+      - uses: actions/upload-artifact@v4
+        with: { name: "look-${{ matrix.os }}", path: out }
