@@ -44,16 +44,19 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [Memory and disk](#memory-and-disk) | what LCS keeps, and for how long |
 | [Selecting, typing and sorting](#selecting-typing-and-sorting) | ⌘-click, actions on several |
 | [Many series, missing details](#many-series-missing-details) | editing several, the library table, last changes |
+| [From other apps, and covers of your own](#from-other-apps-and-covers-of-your-own) | YACReader, ComicRack, reading lists, a dropped picture |
 | [A series' page](#a-series-page) | what it remembers, swipes, New stickers |
 | [Shelves that suit the reader](#shelves-that-suit-the-reader) | text and cover size, joined series, New Issues, queues |
 | [Collections and smart lists](#collections-and-smart-lists) | the editors, dragging, own order |
 | [Hidden series](#hidden-series) | not SpinRack's locked series |
+| [Stars, and what LCS keeps of a series](#stars-and-what-lcs-keeps-of-a-series) | stars, right to left, how a new iPad starts |
 | [The reader: pages](#the-reader-pages) | layouts, pairs, fit |
 | [The reader: its own look](#the-reader-its-own-look) | the bar, side panel, Rotate Page, sharp PDFs |
 | [The reader: keys, mouse and bars](#the-reader-keys-mouse-and-bars) | keys, clicks, right to left |
 | [The reader: what happens around it](#the-reader-what-happens-around-it) | wheel, hidden window, quitting, failed pages |
 | [The reader: a layout per series](#the-reader-a-layout-per-series) | strips, Full zoom, speed |
 | [The reader: more that only the Mac has](#the-reader-more-that-only-the-mac-has) | the page menu, page width, what is left out |
+| [The clip and pictures of the Mac's reader](#the-clip-and-pictures-of-the-macs-reader) | `tools/lcs_clip/` |
 | [Claude](#claude) | the reading server, Connect… |
 | [What Claude may change](#what-claude-may-change) | queues and matches |
 | [Claude: the login](#claude-the-login) | environment, signing |
@@ -152,8 +155,11 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   - the supervisor never kills anything but the helper it spawned (the one other kill is the LCS
     migration's user-confirmed `terminate()` of a running LCS app) (SIGTERM, SIGKILL after 3 s,
     synchronous on quit).
-- It writes only `port`, `db_path`, `writeback_disabled: true` into `config.yaml` (other keys kept),
-  passes plain bookmark files as `-bookmark`, `GUTTER_PASSWORD` in the env, restarts a crashed
+- It writes only `port` and `db_path` into `config.yaml` (other keys kept). `writeback_disabled` is
+  the server's own, off unless Settings turned it on; the first start of an LCS with that switch
+  writes `true` once (`savingAskedKey`). `build-helper.sh` refuses a server without
+  `writeback_originals`.
+- It passes plain bookmark files as `-bookmark`, `GUTTER_PASSWORD` in the env, restarts a crashed
   helper with backoff (2^n s, max 60), at most five times in a row (then `gaveUp` in `status()`: the
   page offers Restore a Backup… and Copy Diagnostics, and only a restart, a changed setting or a
   drive that comes back tries again), polls `/library/refresh/status` every 5 s;
@@ -321,7 +327,9 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   (keychain `com.ryanhaines.gutter.server`), not the DB (the server rescans), then sets
   `migratedFromLCS`;
   - it never mounts, so an offline old folder sets `lcsFolderPending` and later launches retry just
-    the folder.
+    the folder;
+  - it stays (looked at Jan 1, 2027): no release ever had that older app, but its code is on the
+    server repo's public `main`, so somebody could have built it, and nobody can show that none did.
 
 ## Icons and the menu bar item
 
@@ -352,6 +360,10 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - **LCS for download** (`docs/lcs/shipping.md`): `make lcs-release-check`, `lcs-trial`,
   `lcs-release`, `lcs-publish` run `macos/scripts/release.sh` and `publish.sh`; `python3
   macos/scripts/test_release.py` tests them with stand-in tools on any OS.
+- `macos/robot` walks LCS through its first start and an update on a clean Mac (`lcs-robot.yml`, and
+  `lcs-after-release.yml` for a real release). It finds things by the words on screen: change a word of
+  the first run and `start.sh` needs it too.
+- `watch_download.py` checks the public download every day and counts it (`lcs-watch.yml`).
 - Everyday builds aren't affected.
 - **Updates**: `Updater.swift` (Sparkle, a pod) starts only when `SUPublicEDKey` in `Info.plist`
   holds a key; the private half is Ryan's, in his keychain.
@@ -368,6 +380,9 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   (`bundled_licenses.dart`); a module without a license file stops the build, and so does a license
   that isn't UTF-8 (`check-release.sh` looks again): one Latin-1 "©" once left that page with only
   an error.
+- **A new font, picture, sound, comic or model** goes in `NOTICE` with who made it and its license,
+  read at its source (`test/notice_test.dart` fails until then); someone else's also in the app's
+  own list (`assets/licenses.txt`, or `main.dart`).
 - `bundledLicenses` never throws, because Flutter's page shows an error instead of the whole list.
 - **Privacy**: LCS has its own text, `macPrivacyPolicyText`, also in `PRIVACY.md`; a new thing that
   goes online belongs in it.
@@ -490,10 +505,16 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   changes): General (login item, theme, accent, updates),
   - Server (password, guest password, port; the dialog warns that every device needs the new value,
     and `showScanCode(changed:)` opens after it, as after Use port under Needs attention),
-  - Metadata (ComicVine key, scan schedule and quiet hours via `/admin/scan/schedule`, `''` = by
-    hand and sent as `off`, only while the server is up),
+  - Metadata (ComicVine key, "Editions in" via `/admin/language`, which an older server lacks and
+    then isn't shown, scan schedule and quiet hours via `/admin/scan/schedule`, `''` = by
+    hand and sent as `off`, only while the server is up; "Save details in the comics", below),
   - Claude (reading server, Connect; see Claude), Reader (layout, direction),
   - Advanced (backup, matching data, disk space via `/library/storage`, logs, diagnostics).
+- "Save details in the comics" (`save_details.dart`) is off until `askSaving` said what it does, how
+  many comics wait and what changes in one. Turning it on always sends `keep_originals`, so each
+  comic is first kept in `.lcs-originals` in its library folder. `savingStateProvider` asks again
+  by itself while comics are being written. A line that promises the files stay as they are goes
+  through `matchLeavesAlone`.
 
 ## Series and its Filter panel
 
@@ -520,7 +541,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
     rule says the same. The server answers a smart list's rules; on the Mac
     `shownSmartFilterProvider` then applies Sort, Filter and Search to it, and `_followReading` asks
     again after `progressSavedProvider` or a sync),
-  - then Collections (right-click: Edit…, Delete…) and Smart Lists (right-click: Edit…, Delete…),
+  - then Collections (right-click: Edit…, Lend for a Week…, Delete…) and Smart Lists (right-click: Edit…, Delete…),
     both always there with a + (dimmed while the server is off), then a foot that never scrolls
     (`_foot`: iPad and iPhone, Settings, About LCS, Quit LCS…).
 - The menu bar has those too and both call `mac_actions.dart`, so put a new one there.
@@ -661,6 +682,11 @@ Needs the server of local-comic-server PR 124.
 - `showDevices` (`mac_devices.dart`, from All Devices… and Settings → Devices) lists all devices;
   `SeenDevice.keyId` is there only for one with a key, and only those have Remove….
 - Never log a key or put one in a picture.
+- **Lend for a Week…** (`LendCollection`, `lend_collection.dart`) makes a guest code: a key from
+  `POST /lending` that opens one collection for seven days and changes nothing. The panel keeps one
+  code until a device has it, and lists who has the collection, with End Now. What a visitor may
+  ask is the server's business (`lentReads` in its `lending.go`), so no SpinRack needs to know.
+  `SeenDevice.guestOf` names the collection in All Devices….
 - **Links that open SpinRack** (`spinRackLinks`, `--dart-define=SPINRACK_LINKS=true`, off): AirDrop…
   on the connect card (`lcs://connect`, only through `NSSharingService`'s AirDrop, never the share
   menu) and Open on iPad… in a series' menu (`series_code.dart`: server id, series id and name
@@ -674,7 +700,7 @@ Needs the server of local-comic-server PR 124.
   Problem by Email… and Report on GitHub…, which copy the diagnostics and open a mail draft
   (`macProblemEmail`) or GitHub; Check for Updates…, Privacy…, Licenses…, Show Scan Code…, Settings…
   ⌘,),
-  - File (Add Folder… ⇧⌘O, New Collection…, New Smart List…, Scan for New Comics, Close Window: the
+  - File (Add Folder… ⇧⌘O, New Collection…, New Smart List…, Scan for New Comics, the two tables, Bring Places…, Open Reading List…, Close Window: the
     server keeps running),
   - Edit (Undo/Redo/Cut/Copy/Paste/Select All as intents to the focused widget: a Flutter menu bar
     replaces the default one; Find ⌘F),
@@ -838,6 +864,31 @@ Needs the server of local-comic-server PR 124.
 - File → Save Library as a Table… saves the server's .xlsx with the reader channel's `savePage`,
   which takes any file.
 
+## From other apps, and covers of your own
+
+- Needs the server of local-comic-server PR 128 and the one after it. An older one answers 404 or
+  405, and `otherAppsError` says "This needs a newer LCS." Tests: `test/mac/other_apps_test.dart`,
+  and the requests in `test/real_server`.
+- File → Save Reading History as a Table… is `saveHistoryTable`. Comics of hidden series are left
+  out, and the note says how many (`X-Left-Out`).
+- File → Bring Places From Another App… (`mac_places.dart`): YACReader's `library.ydb` or
+  ComicRack's `ComicDb.xml`. The server reads the file and answers what would change; nothing is
+  changed before Bring In, and each time can be undone from the same panel. The rules (a newer or
+  further place in LCS stays, one comic that fits or none) are the server's `otherapps/`.
+- YACReader's library is in a hidden folder inside the comics folder, so a folder can be picked too.
+  The server lists the comics folders that have one.
+- A place whose day the other app doesn't know is dated 1970: show no date before 2000.
+- File → Open Reading List… (`mac_comic_list.dart`): a ComicRack `.cbl`, with what is there and what
+  is missing. Nothing is saved: story arcs, where it could go, show in no public app yet.
+- **A cover of someone's own** (`cover_picture.dart`): `CoverDrop` round a cover takes a picture
+  dropped on it; Choose a Cover… and Take My Cover Away are in a comic's menu
+  and the series page's (… beside its buttons). It is in the server's
+  library, never in the comic, and `own_cover` says there is one.
+- A dragged picture: `FolderDrop.swift` tells Dart where it is (`pictureOver`), Dart answers whether
+  a cover is under it, by a real hit test, so a cover behind a box or a header isn't one. It is on
+  only while a page with covers is in front (`takePictures`). Browsers and Photos only promise a
+  file; it is asked for, read and removed.
+
 ## A series' page
 
 - **A series' page on the Mac** (`mac_series_page.dart`, `test/mac/series_page_test.dart`): what
@@ -919,6 +970,23 @@ Needs the server of local-comic-server PR 124.
 - Not SpinRack's locked series (`hiddenSeriesProvider`), which are about one device.
 - Copies already downloaded on an iPad stay there.
 - The server's "Why isn't a comic here?" names the Hidden row: rename both together.
+
+## Stars, and what LCS keeps of a series
+
+- `series_reading_provider.dart` (needs the server of local-comic-server PR 134): the stars and the
+  direction of a series live in LCS. Mac only until `keepsSeriesReadingProvider` says otherwise:
+  that is the one switch for SpinRack.
+- They come with `/sync` (`with=reading`; `reading_since=0` the first time), sit as one JSON value in
+  the mirror's `sync_state` (no table, so no new schema), and go out through `setSeriesReading`, or
+  the outbox (`series_reading`) with the time they were chosen. A series with one waiting there isn't
+  overwritten by a sync.
+- `seriesDirectionProvider` is still what the reader asks: LCS's word goes before the Mac's own.
+  `picked: false` is for what a book says about itself, which isn't sent. Directions from before go
+  up once (`carryDirectionsUp`), dated 2000 so that any choice made since wins.
+- Stars: `SeriesStars` on the series' page, Stars in a cover's menu (several at once too), before the
+  line under a cover, and a sort, where a series without any comes last both ways.
+- Settings → Reader → New iPads and iPhones is `/settings/starting`: only what is free in SpinRack.
+- Tests run without it (`seriesReadingInLcs`); `test/mac/series_reading_test.dart` turns it on.
 
 ## The reader: pages
 
@@ -1051,6 +1119,14 @@ Needs the server of local-comic-server PR 124.
 - More → Read on iPad… and one line on the end page (unless `iPadLineProvider` is off) lead to
   SpinRack.
 
+## The clip and pictures of the Mac's reader
+
+- `python3 tools/lcs_clip/make_clip.py <folder>` makes the download page's ten second clip, its still
+  and two pictures, in about 30 seconds on Linux or a Mac. `clip_test.dart` beside it drives the real
+  `ReaderScreen` with the bundled Pepper&Carrot (CC BY 4.0: say so where they are shown).
+- The panels are typed in there (`_found`), because the model runs only on a Mac.
+- Make them again when the Mac's reader looks different, from the code of the release the page is about.
+
 ## Claude
 
 - **Claude** (Mac only; design in
@@ -1142,7 +1218,8 @@ Needs the server of local-comic-server PR 124.
 - With Xcode 27 and Flutter 3.41 a universal release fails in `release_unpack_macos` ("does not
   contain architectures"): Flutter runs `lipo <f> -verify_arch arm64 x86_64` and Xcode 27's lipo
   takes one arch.
-- Until Flutter fixes it, `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (the helper
+- Flutter 3.50.4 builds both halves (tried Jan 1, 2027; shipping.md, "Choices made here"). Until we use it,
+  `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (the helper
   stays universal).
 - Swift tests: `xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination
   'platform=macOS'`.

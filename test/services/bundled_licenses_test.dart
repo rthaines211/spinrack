@@ -62,6 +62,7 @@ void main() {
       'Bangers (font)',
       'koni_rar (reading CBR)',
       'YOLOX (panel finder)',
+      'Material Icons (font)',
     ]);
     // koni_rar's NOTICE has to ship with the app, and Flutter's own list only
     // takes a package's LICENSE. Copy it again when the package changes.

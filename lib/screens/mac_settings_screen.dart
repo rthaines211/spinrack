@@ -21,6 +21,7 @@ import '../providers/mac_data_file_provider.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mac_sizes.dart';
+import '../providers/series_reading_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
@@ -33,6 +34,7 @@ import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/mac_devices.dart';
 import '../widgets/mac_actions.dart' show diagnosticsHold;
+import '../widgets/save_details.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
@@ -650,6 +652,12 @@ class _Section extends ConsumerWidget {
             const _Row(
                 label: _ScheduleRow.label,
                 sub: 'Available while the server is running.'),
+          if (s?.isUp ?? false)
+            const _SavingRow()
+          else
+            const _Row(
+                label: _SavingRow.label,
+                sub: 'Available while the server is running.'),
         ],
       SettingsSection.claude => const [_ClaudeRows()],
       SettingsSection.reader => [
@@ -687,7 +695,8 @@ class _Section extends ConsumerWidget {
             ),
             _Choice(
               label: 'Reading direction',
-              sub: 'A series you set in the reader keeps its own.',
+              sub: 'A series you set in the reader keeps its own, on your '
+                  'other devices too.',
               value: reader.readingDirection,
               options: const {
                 'ltr': 'Left to right',
@@ -744,6 +753,7 @@ class _Section extends ConsumerWidget {
                   saveReader((r) => r.copyWith(pageAnimation: v)),
             ),
           ],
+          const _StartingRow(),
         ],
       SettingsSection.advanced => [
           const BackupRow(),
@@ -934,6 +944,69 @@ class _LanguageRow extends ConsumerWidget {
   }
 }
 
+/// How an iPad or iPhone begins the first time it connects.
+class _StartingRow extends ConsumerWidget {
+  const _StartingRow();
+
+  static const _choices = {
+    'reading_direction': (
+      'Reading direction',
+      {'ltr': 'Left to right', 'rtl': 'Right to left'}
+    ),
+    'page_fit': (
+      'Page fit',
+      {
+        'fitScreen': 'Whole page',
+        'fitWidth': 'Fit width',
+        'fitHeight': 'Fit height',
+      }
+    ),
+    'reading_mode': (
+      'Page layout',
+      {'page': 'Page by page', 'scroll': 'Continuous'}
+    ),
+    'page_animation': (
+      'Page turn',
+      {'slide': 'Slide', 'fade': 'Fade', 'none': 'No animation'}
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Nothing to choose in an LCS that is off, or has no such thing.
+    if (!ref.watch(keepsSeriesReadingProvider) ||
+        !ref.watch(macServerUpProvider)) {
+      return const SizedBox.shrink();
+    }
+    final now = ref.watch(startingSettingsProvider).value;
+    if (now == null) return const SizedBox.shrink();
+    return _Row(
+      label: 'New iPads and iPhones',
+      sub: 'How one you connect from now on starts. The ones you have stay as '
+          'they are, and each can be changed on the device.',
+      trailing: [
+        for (final MapEntry(key: name, value: (label, options))
+            in _choices.entries)
+          ShopPopup<String>(
+            semanticLabel: '$label on a new device',
+            label: options[now[name]] ?? options.values.first,
+            checked: {
+              options.containsKey(now[name]) ? now[name]! : options.keys.first
+            },
+            items: [
+              for (final e in options.entries) ShopMenuItem(e.key, e.value),
+            ],
+            onSelected: (v) => MacSettingsScreen._run(
+                context,
+                () =>
+                    ref.read(startingSettingsProvider.notifier).choose(name, v),
+                failed: "Couldn't save that. Try again."),
+          ),
+      ],
+    );
+  }
+}
+
 class _ScheduleRow extends ConsumerWidget {
   const _ScheduleRow();
   static const label = 'Scan for new comics';
@@ -972,6 +1045,85 @@ class _ScheduleRow extends ConsumerWidget {
         if (saved && context.mounted) ref.invalidate(_scheduleProvider);
       },
     );
+  }
+}
+
+/// Whether details are written into the comic files. Off until someone read what
+/// it does.
+class _SavingRow extends ConsumerWidget {
+  const _SavingRow();
+  static const label = 'Comic files';
+
+  static String _says(SavingState s) => [
+        if (!s.on && !s.writable)
+          "LCS can't write in one of your comics folders, so it can't be "
+              'turned on.'
+        else if (!s.on)
+          "Off: LCS keeps matches and edits in its own library and doesn't "
+              'change your comics.'
+        else if (s.waiting > 0)
+          '${comicsCount(s.waiting)} still to be written.'
+        else
+          'Every match and edit is written into the comic.',
+        if (s.on && s.failed > 0)
+          "${comicsCount(s.failed)} couldn't be written. The Files view of the "
+              'series says why.',
+        if (s.originals > 0)
+          '${comicsCount(s.originals)} kept as '
+              '${s.originals == 1 ? 'it was' : 'they were'}, '
+              '${formatBytes(s.originalBytes)}.',
+      ].join('\n');
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(savingStateProvider);
+    final s = state.value;
+    if (s == null) {
+      return _Row(
+        label: label,
+        sub: state.hasError ? "Couldn't ask the server about this." : 'Loading…',
+        trailing: [
+          if (state.hasError)
+            ShopButton('Retry',
+                onPressed: () => ref.invalidate(savingStateProvider)),
+        ],
+      );
+    }
+    Future<void> set(bool on) async {
+      SavingChoice? choice;
+      if (on) {
+        // As it is now: comics may have joined since this page opened.
+        final now = await ref.refresh(savingStateProvider.future).then<SavingState?>(
+            (v) => v, onError: (_) => null);
+        if (!context.mounted) return;
+        choice = await askSaving(context, now ?? s);
+        if (choice == null || !context.mounted) return;
+      }
+      await MacSettingsScreen._run(
+          context,
+          () => setSaving(ref.read(apiClientProvider), on,
+              onlyNew: choice == SavingChoice.onlyNew),
+          failed: "Couldn't change that. Try again.");
+      if (!context.mounted) return;
+      ref
+        ..invalidate(savingStateProvider)
+        ..invalidate(savingOnProvider);
+    }
+
+    return _Row(label: label, sub: _says(s), trailing: [
+      _Check(
+        label: 'Save details in the comics',
+        value: s.on,
+        onChanged: s.on || s.writable ? set : null,
+      ),
+      if (s.originals > 0)
+        ShopButton('Show Copies',
+            onPressed: () => MacSettingsScreen._run(context, () async {
+                  for (final f in s.originalFolders) {
+                    await ref.read(macServerClientProvider).revealInFinder(f);
+                  }
+                })),
+    ]);
   }
 }
 

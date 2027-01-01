@@ -20,6 +20,7 @@ import 'package:clock/clock.dart';
 import 'package:comic_reader_app/app.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/models/series_reading.dart';
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
@@ -30,6 +31,7 @@ import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/remote_provider.dart';
+import 'package:comic_reader_app/providers/series_reading_provider.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
@@ -43,6 +45,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' as sql;
@@ -189,6 +193,7 @@ class _Server {
   late final _json = <String, Object>{
     '/browse': {'entries': <Object>[]},
     '/settings': <String, Object>{},
+    '/settings/starting': {'reading_direction': 'rtl'},
     '/collections': [
       {
         'id': 1, 'name': 'Rainy Sundays', 'color': '#64B5F6', //
@@ -244,7 +249,23 @@ class _Server {
     '/library/hidden': {'series': <Object>[]},
     '/admin/scan/schedule': {'interval': '1h0m0s', 'quiet_hours': '22:00-07:00'},
     '/admin/match/data': <String, Object>{},
+    '/admin/writeback': {
+      'enabled': false, 'writable': true, 'keep_originals': true, //
+      'counts': <String, int>{}, 'waiting': {'comics': 0, 'series': 0},
+    },
+    '/admin/writeback/originals': {
+      'comics': 0, 'bytes': 0, 'folders': <String>[], //
+    },
     '/devices/seen': {'devices': <Object>[]},
+    '/lending': {
+      'lendings': [
+        {
+          'id': 'a', 'collection_id': 1, 'collection': 'Rainy Sundays', //
+          'used': true, 'device': "Sam's iPad",
+          'ends_at': _now.add(const Duration(days: 5)).toUtc().toIso8601String(),
+        },
+      ],
+    },
     '/stats/history': {'sessions': <Object>[], 'total': 0},
     '/series/s1/details': {
       'url': 'https://comicvine.gamespot.com/x/4050-1/', //
@@ -377,6 +398,7 @@ void main() {
   late Directory temp;
 
   setUpAll(() async {
+    seriesReadingInLcs = true;
     goldenFileComparator = _Pictures(testFile.resolve('lcs_pages_test.dart'));
     temp = await initReaderTestEnv();
     await server.start();
@@ -473,7 +495,15 @@ void main() {
             databases.add(sql.sqlite3.openInMemory());
             final db = MirrorDatabase(NativeDatabase.opened(databases.last));
             addTearDown(db.close);
-            if (!empty) await t.runAsync(() => db.applySync(_library()));
+            if (!empty) {
+              await t.runAsync(() async {
+                await db.applySync(_library());
+                await db.saveSeriesReading(const {
+                  's0': SeriesReading(stars: 5),
+                  's1': SeriesReading(stars: 4),
+                });
+              });
+            }
             await t.pumpWidget(ProviderScope(
               retry: (_, _) => null,
               overrides: [
@@ -481,6 +511,10 @@ void main() {
                 connectivityProvider.overrideWith(_Online.new),
                 macServerClientProvider.overrideWithValue(_Mac(_status(status))),
                 macServerProvider.overrideWith(() => _Status(_status(status))),
+                // Settings, Claude asks whether the other server answers. Asked
+                // for real, a slow "no such name" leaves it at "Checking".
+                readingHttpProvider.overrideWithValue(() =>
+                    MockClient((_) async => throw http.ClientException('no such name'))),
                 activeSourceProvider.overrideWithValue(ServerSource(
                   id: 'mac',
                   name: 'This Mac',
@@ -546,6 +580,14 @@ void main() {
     await settleImages(t, rounds: 5);
     c.read(desktopSeriesProvider.notifier).open('s1');
   }
+
+  page('lend', (t, c) async {
+    await go(c, NavDestination.library);
+    await settleImages(t, rounds: 5);
+    await t.tap(find.text('Rainy Sundays').first, buttons: kSecondaryButton);
+    await settleImages(t, rounds: 3);
+    await t.tap(find.text('Lend for a Week…'));
+  });
 
   page('one_series', openSeries);
   page('one_series_files', openSeries, saved: {'mac_series_files': true});

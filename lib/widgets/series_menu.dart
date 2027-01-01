@@ -12,8 +12,10 @@ import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
+import '../providers/series_reading_provider.dart';
 import '../providers/series_selection.dart';
 import '../providers/source_provider.dart';
+import 'cover_picture.dart';
 import 'joined_series.dart';
 import 'mac_actions.dart';
 import 'mac_details_editor.dart';
@@ -44,6 +46,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
       ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
   final shelf = _Shelving(context, at, [id], name);
   final container = shelf.container;
+  final messenger = ScaffoldMessenger.maybeOf(context);
   final db = ref.read(mirrorDbProvider);
   final serverUp = shelf.serverUp;
   final lists = await shelf.items();
@@ -53,6 +56,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
     if (!unread) ShopMenuItem(() => shelf.mark(false), 'Mark as Unread'),
     if (onSelect != null) ShopMenuItem(() async => onSelect(), 'Select'),
     ...lists,
+    ...shelf.stars(),
     if (onSelect != null) ...shelf.order(),
     if (serverUp)
       ShopMenuItem(() async {
@@ -67,6 +71,18 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
           await showSeriesEditor(context, detail);
         }
       }, 'Edit Details…'),
+    // On its own page: the menu on a shelf is long enough.
+    if (serverUp && local && detail != null)
+      ShopMenuItem(() async {
+        if (context.mounted) {
+          await chooseOwnCover(context, (id: id, name: name, series: true));
+        }
+      }, 'Choose a Cover…'),
+    if (serverUp && detail != null && detail.ownCover)
+      ShopMenuItem(
+          () => setOwnCover(container, messenger,
+              (id: id, name: name, series: true), null),
+          'Take My Cover Away'),
     if (serverUp)
       ShopMenuItem(() async {
         if (context.mounted) await chooseJoin(context, id, name);
@@ -111,6 +127,7 @@ Future<void> showSelectionMenu(
     if (!series.every((s) => s.isUnread))
       ShopMenuItem(() => shelf.mark(false), 'Mark as Unread'),
     ...lists,
+    ...shelf.stars(),
     ...shelf.order(),
     if (shelf.serverUp)
       ShopMenuItem(() async {
@@ -197,6 +214,26 @@ class _Shelving {
           : ShopMenuItem(_queuesMenu, 'Queues',
               divided: !serverUp, submenu: true),
     ];
+  }
+
+  /// The line that opens the stars, where LCS keeps them.
+  List<ShopMenuItem<_Act>> stars() => [
+        if (container.read(keepsSeriesReadingProvider))
+          ShopMenuItem(_starsMenu, 'Stars', submenu: true),
+      ];
+
+  Future<void> _starsMenu() async {
+    if (!context.mounted) return;
+    final has = container.read(seriesStarsProvider);
+    final choice = await showShopMenu<_Act>(context, at, [
+      for (var n = 5; n >= 0; n--)
+        ShopMenuItem(
+            () => setSeriesReading(container, ids, stars: n),
+            n == 0 ? 'None' : '★' * n,
+            divided: n == 0,
+            checked: ids.every((id) => (has[id] ?? 0) == n)),
+    ]);
+    await choice?.call();
   }
 
   /// Takes them off the shelves here and on every device; the files stay.

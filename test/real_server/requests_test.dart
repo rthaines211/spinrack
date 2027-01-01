@@ -6,6 +6,7 @@
 // To run: tools/real_server_tests.sh
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show Size;
 
 import 'package:comic_reader_app/services/api_error.dart';
@@ -16,7 +17,9 @@ import 'package:image/image.dart' as img;
 
 import 'package:comic_reader_app/models/bookmark.dart';
 import 'package:comic_reader_app/models/chapter.dart';
+import 'package:comic_reader_app/models/other_apps.dart';
 import 'package:comic_reader_app/models/reading_queue.dart';
+import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/models/smart_filter.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
@@ -24,6 +27,7 @@ import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/mirror/sync_engine.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
+import 'package:comic_reader_app/widgets/save_details.dart';
 
 import 'lcs.dart';
 
@@ -118,6 +122,81 @@ void main() {
             .having((e) => apiErrorText(e), 'words', contains('There is no'))));
     expect((await put(''))['dir'], '');
     expect((await api.requestJson('GET', '/library/copies') as Map)['dir'], '');
+  });
+
+  test('places from ComicRack: a look, then in, then undone', () async {
+    final theirs = Uint8List.fromList(utf8.encode("""
+<?xml version="1.0"?>
+<ComicDatabase><Books>
+<Book Id="1" File="D:\\Comics\\Bone\\Bone 001.cbz"><Series>Bone</Series><Number>1</Number><PageCount>4</PageCount><CurrentPage>1</CurrentPage><LastPageRead>1</LastPageRead><OpenedTime>2024-03-01T10:00:00</OpenedTime></Book>
+<Book Id="2" File="D:\\Comics\\Gone\\Gone 001.cbz"><Series>Gone</Series><Number>1</Number><PageCount>4</PageCount><CurrentPage>1</CurrentPage><LastPageRead>1</LastPageRead><OpenedTime>2024-03-01T10:00:00</OpenedTime></Book>
+</Books></ComicDatabase>""".trim()));
+    final found = await api.readOtherPlaces(file: theirs);
+    expect(found.app, 'ComicRack');
+    expect((found.comics, found.marked, found.count), (2, 2, 1));
+    expect(found.bring.single.title, 'Bone #1');
+    expect(found.bring.single.line, startsWith('Page 2'));
+    expect(found.notFound, ['Gone 001.cbz']);
+
+    Future<int?> page() async => (await api.fetchSync(since: 0))
+        .progress
+        .where((p) => p['comic_id'] == bone)
+        .firstOrNull?['current_page'] as int?;
+    final was = await page();
+    final (:id, :brought) = await api.bringPlaces(found.id);
+    expect(brought, 1);
+    expect(await page(), 1);
+    final before = (await api.fetchBroughtPlaces()).imports.first;
+    expect((before.id, before.comics, before.undone), (id, 1, false));
+    expect((await api.unbringPlaces(id)).back, 1);
+    expect(await page(), was);
+
+    expect(
+        () => api.readOtherPlaces(file: Uint8List.fromList([1, 2, 3])),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'status', 422)));
+  });
+
+  test('a ComicRack reading list says what is there', () async {
+    final list = await api.readComicList('Mine', Uint8List.fromList(utf8.encode(
+        '<ReadingList><Books><Book Series="Saga" Number="1" Year="2012"/>'
+        '<Book Series="Nobody Has This" Number="3"/></Books></ReadingList>')));
+    expect((list.name, list.have), ('Mine', 1));
+    expect([for (final b in list.books) b.state],
+        [ListedState.have, ListedState.missing]);
+    expect(list.books.first.comicId, saga1);
+  });
+
+  test('a picture of someone\'s own is the cover, for devices too', () async {
+    final picture = Uint8List.fromList(img.encodePng(
+        img.fill(img.Image(width: 300, height: 450), color: img.ColorRgb8(255, 0, 0))));
+    Future<Map<String, dynamic>> series() async => (await api.fetchSync(since: 0))
+        .series
+        .firstWhere((s) => (s['issues'] as List).any((i) => i['id'] == saga2));
+    Future<Map<String, dynamic>> issue() async =>
+        ((await series())['issues'] as List).firstWhere((i) => i['id'] == saga2)
+            as Map<String, dynamic>;
+    final usual = await issue();
+    expect(await api.setCoverPicture(saga2, picture, series: false), isNull);
+    final now = await issue();
+    expect(SeriesIssue.fromJson(now).ownCover, true);
+    expect(now['cover_url'], isNot(usual['cover_url']));
+    final cover = img.decodeJpg(
+        (await bytes(now['cover_url'] as String)).bodyBytes)!;
+    expect(cover.getPixel(10, 10).r, greaterThan(200));
+    expect(await api.setCoverPicture(saga2, null, series: false), isNotEmpty);
+    expect((await issue())['cover_url'], usual['cover_url']);
+
+    final id = (await series())['id'] as String;
+    await api.setCoverPicture(id, picture, series: true);
+    expect(SeriesDetail.fromJson(await series()).ownCover, true);
+    await api.setCoverPicture(id, null, series: true);
+  });
+
+  test('the reading history is a table', () async {
+    final table = await api.fetchHistoryTable();
+    expect(table.leftOut, 0);
+    expect(utf8.decode(table.bytes.take(2).toList()), 'PK');
   });
 
   test('GET /library lists each series with what a tile shows', () async {
@@ -412,6 +491,34 @@ void main() {
     }
   });
 
+  test('a series keeps its direction and stars, and the later ones win',
+      () async {
+    final at = DateTime.now().millisecondsSinceEpoch;
+    await api.putSeriesReading('bone', direction: 'rtl', stars: 4, at: at);
+    await api.putSeriesReading('bone', stars: 1, at: at - 60000);
+    api.readingSince = 0;
+    final later = DateTime.now().millisecondsSinceEpoch + 60000;
+    final got = await api.fetchSync(since: later);
+    expect([
+      for (final r in got.seriesReading) (r['series_id'], r['direction'], r['stars'])
+    ], [('bone', 'rtl', 4)]);
+    api.readingSince = later;
+    expect((await api.fetchSync(since: later)).seriesReading, isEmpty);
+    api.readingSince = null;
+    // SpinRack from before it knew: the comic says so.
+    expect((await api.getComicInfo(bone)).rightToLeft, isTrue);
+    await api.putSeriesReading('bone', direction: '', stars: 0, at: at + 1);
+  });
+
+  test('a device LCS has not seen starts as chosen', () async {
+    await api.putStartingSettings(
+        {'reading_direction': 'rtl', 'page_fit': 'fitWidth'});
+    expect(await api.fetchStartingSettings(),
+        {'reading_direction': 'rtl', 'page_fit': 'fitWidth'});
+    await api.putStartingSettings({});
+    expect(await api.fetchStartingSettings(), isEmpty);
+  });
+
   test('a rename keeps the place, under the comic\'s new id', () async {
     await api.updateProgress(comicId: bone, currentPage: 3, totalPages: 4);
     final renamed = await api.renameComic(bone, 'Bone 001 (1991).cbz');
@@ -451,5 +558,66 @@ void main() {
     expect((await bytes('/library/saga-2012/cover')).statusCode, 200);
     expect(await api.setSeriesCover('saga-2012', null), saga3);
     expect(await chosen(), isNull);
+  });
+
+  test('a collection is lent with a guest code, listed, and ended', () async {
+    final id = await api.createCollection(name: 'For Sam', icon: 'star', color: '#112233');
+    await api.addSeriesToCollection(id, 'akira');
+    final made = (await api.lend(id))!;
+    expect(made.endsAt.difference(DateTime.now()).inHours, inInclusiveRange(167, 168));
+    final waiting = (await api.fetchLendings()).single;
+    expect((waiting.id, waiting.collection, waiting.used), (made.id, 'For Sam', false));
+    expect(waiting.useBy, isNotNull);
+
+    final visitor = ApiClient(
+        baseUrl: lcs.url, deviceId: 'sams-ipad', deviceName: "Sam's iPad",
+        authHeaders: lcs.login(made.key));
+    expect([for (final s in await visitor.fetchLibrary()) s.id], ['akira']);
+    final now = (await api.fetchLendings()).single;
+    expect((now.used, now.device), (true, "Sam's iPad"));
+    expect((await api.fetchSeenDevices()).singleWhere((d) => d.id == 'sams-ipad').guestOf, 'For Sam');
+
+    await api.endLending(made.id);
+    await api.endLending(made.id); // twice is fine
+    expect(await api.fetchLendings(), isEmpty);
+    expect(await visitor.probeStatus(), 401);
+    await expectLater(api.lend(99999), throwsA(isA<ApiException>()));
+    await api.deleteCollection(id);
+  });
+
+  // Last, because it changes the comics themselves.
+  test('details go into the comics only once that is on, each comic kept first',
+      () async {
+    final comic = File('${lcs.dir.path}/comics/Bone/Bone 001.cbz');
+    final before = comic.readAsBytesSync();
+    var saving = await fetchSaving(api);
+    expect((saving.on, saving.writable, saving.originals), (false, true, 0));
+
+    await api.patchComicMetadata(bone, {'title': 'Out from Boneville'});
+    saving = await fetchSaving(api);
+    expect((saving.on, saving.writing), (false, false));
+    expect(saving.waiting, greaterThan(0));
+    expect(
+        await api.requestJson('GET', '/admin/writeback/preview/$bone'),
+        containsPair('changes', contains(containsPair('new', 'Out from Boneville'))));
+    expect(comic.readAsBytesSync(), before);
+
+    await setSaving(api, true);
+    for (var i = 0; i < 300; i++) {
+      saving = await fetchSaving(api);
+      if (!saving.writing) break;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect((saving.on, saving.waiting, saving.failed, saving.keepsOriginals),
+        (true, 0, 0, true));
+    expect(saving.originals, greaterThan(0));
+    expect(comic.readAsBytesSync(), isNot(before));
+    expect(
+        File('${saving.originalFolders.single}/Bone/Bone 001.cbz')
+            .readAsBytesSync(),
+        before);
+
+    await setSaving(api, false);
+    expect((await fetchSaving(api)).on, isFalse);
   });
 }

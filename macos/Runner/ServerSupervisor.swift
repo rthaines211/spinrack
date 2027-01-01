@@ -678,6 +678,9 @@ final class ServerSupervisor {
     }
 
     private static let settingsAsideKey = "settingsAside"
+    /// Set once writing details into comics was turned off at the first start of an LCS that
+    /// has the switch: from then on the file says what the person chose.
+    private static let savingAskedKey = "savingIsTheirs"
 
     /// config.yaml as it is. One that is there and can't be read is put aside, not written
     /// over: the matching data and the scan times in it can't be had any other way.
@@ -934,13 +937,17 @@ final class ServerSupervisor {
         }
         do {
             let files = try bookmarkFiles(folderURLs)
-            // Only the keys the app owns are set; anything the status page saved stays.
+            // Only the keys the app owns are set; anything the status page saved stays, and so
+            // does whether details are written into the comics (off without `writeback_disabled:
+            // false`, which Settings has the server save). LCS up to 1.3 turned that off at every
+            // start, so what the file says before the first start here was never asked about.
+            let firstOff: [(String, String)] = defaults.bool(forKey: Self.savingAskedKey) ? [] : [("writeback_disabled", "true")]
             let cfg = configURL
             try Self.mergeConfig(try settingsFile(), setting: [
                 ("port", "\(p)"),
                 ("db_path", "\"\(support.appendingPathComponent("gutter.db").path)\""),
-                ("writeback_disabled", "true"),
-            ]).write(to: cfg, options: .atomic)
+            ] + firstOff).write(to: cfg, options: .atomic)
+            defaults.set(true, forKey: Self.savingAskedKey)
 
             let pr = Process()
             pr.executableURL = exe

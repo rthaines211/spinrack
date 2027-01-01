@@ -90,10 +90,13 @@ bool _matchesMeta(Series s, LibraryFilter f) {
 /// a new comic, for 'new_issues' (`listedByStatusProvider`).
 /// [found] = the series the search found (library_search.dart); without it the
 /// query is looked for in the names.
+/// [stars] = the stars of the series that have any, for that sort.
 List<Series> applyLibraryFilter(List<MirrorSeries> all, LibraryFilter f,
-    {Set<String>? onDevice, bool Function(String seriesId)? found}) {
+    {Set<String>? onDevice,
+    bool Function(String seriesId)? found,
+    Map<String, int> stars = const {}}) {
   final q = f.query.toLowerCase();
-  return _sorted(all, f).where((m) {
+  return _sorted(all, f, stars).where((m) {
     final s = m.series;
     if (found != null) {
       if (!found(s.id)) return false;
@@ -108,14 +111,22 @@ List<Series> applyLibraryFilter(List<MirrorSeries> all, LibraryFilter f,
 /// The order a library was last put in, kept with the list itself: typing in
 /// the search changes what is shown, and never the order.
 final _orders =
-    Expando<({String sort, String order, bool mac, List<MirrorSeries> list})>();
+    Expando<({
+      String sort,
+      String order,
+      bool mac,
+      Map<String, int> stars,
+      List<MirrorSeries> list,
+    })>();
 
-List<MirrorSeries> _sorted(List<MirrorSeries> all, LibraryFilter f) {
+List<MirrorSeries> _sorted(
+    List<MirrorSeries> all, LibraryFilter f, Map<String, int> stars) {
   final known = _orders[all];
   if (known != null &&
       known.sort == f.sort &&
       known.order == f.order &&
       known.mac == isMac &&
+      (f.sort != 'stars' || identical(known.stars, stars)) &&
       known.list.length == all.length) {
     return known.list;
   }
@@ -171,6 +182,11 @@ List<MirrorSeries> _sorted(List<MirrorSeries> all, LibraryFilter f) {
         c = (a.series.year ?? 0).compareTo(b.series.year ?? 0);
       case 'issue_count':
         c = a.series.issueCount.compareTo(b.series.issueCount);
+      case 'stars':
+        final sa = stars[a.series.id] ?? 0, sb = stars[b.series.id] ?? 0;
+        // Without stars it isn't the worst one, it has none.
+        if ((sa == 0) != (sb == 0)) return sa == 0 ? 1 : -1;
+        c = sa.compareTo(sb);
       case 'progress':
         c = a.series.progress.compareTo(b.series.progress);
       default:
@@ -180,7 +196,7 @@ List<MirrorSeries> _sorted(List<MirrorSeries> all, LibraryFilter f) {
   });
 
   _orders[all] =
-      (sort: f.sort, order: f.order, mac: isMac, list: sorted);
+      (sort: f.sort, order: f.order, mac: isMac, stars: stars, list: sorted);
   return sorted;
 }
 

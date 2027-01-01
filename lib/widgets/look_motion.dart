@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart'
+    show CupertinoPageTransition, CupertinoRouteTransitionMixin;
 import 'package:flutter/material.dart';
 
 import '../config/scheme.dart';
@@ -27,8 +29,15 @@ Duration lookTime(BuildContext context, Duration time) =>
 
 /// A page slides in over the last one with its ink edge leading, a little
 /// quicker than iOS does it. Swiping back works as everywhere on iOS.
-class LookPageTransitions extends CupertinoPageTransitionsBuilder {
+///
+/// What Flutter's CupertinoPageTransitionsBuilder does, without naming it:
+/// Flutter 3.50 moved it from material.dart to cupertino.dart.
+class LookPageTransitions extends PageTransitionsBuilder {
   const LookPageTransitions();
+
+  @override
+  DelegatedTransitionBuilder? get delegatedTransition =>
+      CupertinoPageTransition.delegatedTransition;
 
   @override
   Duration get transitionDuration => const Duration(milliseconds: 380);
@@ -40,7 +49,7 @@ class LookPageTransitions extends CupertinoPageTransitionsBuilder {
           Animation<double> animation,
           Animation<double> secondaryAnimation,
           Widget child) =>
-      super.buildTransitions(
+      CupertinoRouteTransitionMixin.buildPageTransitions(
           route,
           context,
           animation,

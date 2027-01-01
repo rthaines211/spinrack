@@ -428,6 +428,9 @@ typedef MacPlaceAsked = ({String place, String? id});
 /// [files], dropped on it.
 typedef MacDrag = ({bool over, List<String> folders, List<String> files});
 
+/// What [MacServer.chooseFile] asks for.
+enum MacFileFor { cover, places, list }
+
 /// The `app.spinrack/server` channel to `ServerChannel.swift`.
 class MacServer {
   MacServer([this._channel = const MethodChannel('app.spinrack/server')]) {
@@ -446,6 +449,13 @@ class MacServer {
             [for (final p in m[key] as List? ?? const []) p as String];
         _drags.add(
             (over: false, folders: paths('folders'), files: paths('files')));
+      } else if (call.method == 'pictureOver') {
+        final m = call.arguments as Map?;
+        return pictureOver?.call(m == null ? null : _spot(m)) ?? false;
+      } else if (call.method == 'pictureDropped') {
+        final m = call.arguments as Map;
+        pictureDropped?.call(_spot(m),
+            path: m['path'] as String?, bytes: m['bytes'] as Uint8List?);
       } else if (call.method == 'unpacked') {
         final m = call.arguments as Map;
         _unpacked.add((m['done'] as int) / (m['total'] as int));
@@ -454,6 +464,23 @@ class MacServer {
   }
 
   final MethodChannel _channel;
+
+  static Offset _spot(Map m) => Offset(m['x'] as double, m['y'] as double);
+
+  /// A picture is dragged over the window, here; null: it left. Answers
+  /// whether something here takes it.
+  bool Function(Offset? at)? pictureOver;
+
+  /// A picture was dropped: a file, or the picture itself from a browser.
+  void Function(Offset at, {String? path, Uint8List? bytes})? pictureDropped;
+
+  /// Whether the page in front has covers that take a dropped picture.
+  Future<void> takePictures(bool on) =>
+      _channel.invokeMethod('takePictures', {'on': on});
+
+  /// Opens a file picker; the path, null when it's cancelled.
+  Future<String?> chooseFile(MacFileFor what) =>
+      _channel.invokeMethod<String>('chooseFile', {'for': what.name});
   final _changes = StreamController<MacServerStatus>.broadcast();
 
   late final StreamController<MacPlaceAsked> _asked =

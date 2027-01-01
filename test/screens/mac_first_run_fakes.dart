@@ -95,6 +95,21 @@ class FakeMacServer extends MacServer {
   @override
   Future<void> takeDrops(bool on) async => takesDrops = on;
 
+  /// Whether the page in front has covers that take a picture.
+  bool takesPictures = false;
+
+  @override
+  Future<void> takePictures(bool on) async => takesPictures = on;
+
+  /// What is picked in the next file picker; null is Cancel.
+  String? nextFile;
+
+  @override
+  Future<String?> chooseFile(MacFileFor what) async {
+    calls.add('choose ${what.name}');
+    return nextFile;
+  }
+
   /// Whether this macOS has a Network window.
   bool network = true;
 

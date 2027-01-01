@@ -91,7 +91,12 @@ class _DevicesState extends ConsumerState<_Devices> {
                                 color: c.tx)),
                         Text(
                             '${lastReadLine(context, d)}. '
-                            '${d.keyId == null ? 'Uses the password.' : 'Has its own key.'}',
+                            '${switch (d) {
+                              SeenDevice(:final guestOf?) =>
+                                'A visitor, sees only “$guestOf”.',
+                              SeenDevice(keyId: null) => 'Uses the password.',
+                              _ => 'Has its own key.',
+                            }}',
                             style: small),
                       ]),
                 ),
