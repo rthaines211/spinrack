@@ -60,6 +60,23 @@ void main() {
     expect(await wrong.probeStatus(), 401);
   });
 
+  test('a key lets one device in, and removing it shuts out only that one',
+      () async {
+    final made = (await api.makeDeviceKey())!;
+    ApiClient device(String id) => ApiClient(
+        baseUrl: lcs.url, deviceId: id, authHeaders: lcs.login(made.key));
+    expect(await device('ipad-with-key').probeStatus(), 200);
+    expect(await device('someone-else').probeStatus(), 401);
+    final seen = await api.fetchSeenDevices();
+    expect(seen.firstWhere((d) => d.id == 'ipad-with-key').keyId, made.id);
+    expect(seen.firstWhere((d) => d.id == 'ipad-1').keyId, isNull);
+
+    await api.removeDeviceKey(made.id);
+    expect(await device('ipad-with-key').probeStatus(), 401);
+    expect(await api.probeStatus(), 200);
+    await api.removeDeviceKey(made.id); // gone already: fine
+  });
+
   test('GET /library lists each series with what a tile shows', () async {
     final all = await api.fetchLibrary();
     expect([for (final s in all) s.name], ['Akira', 'Bone', 'Saga (2012)']);

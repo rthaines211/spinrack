@@ -40,6 +40,9 @@ final class MenuPanelModel: ObservableObject {
     /// Turns over with every answer, so "Up for" and "Reading" follow the clock.
     @Published private(set) var now = Date()
     @Published private(set) var codeShown = false
+    /// What lets the scanning device in, for the code that shows: a key made for it.
+    @Published private var access: String?
+    @Published private(set) var codeFailed = false
     @Published private(set) var scanAsked = false
     /// The height of the screen it opens on.
     @Published var room: CGFloat = 800
@@ -52,6 +55,7 @@ final class MenuPanelModel: ObservableObject {
     private let defaults: UserDefaults
     private var timer: Timer?
     private var codeTimer: Timer?
+    private var codeRound = 0
     private var open = false
     private var asking = false
     private var askedCovers: Set<String> = []
@@ -90,7 +94,8 @@ final class MenuPanelModel: ObservableObject {
     var code: String? {
         guard status.isUp, let url = status.urls.first else { return nil }
         guard passwordInCode else { return url }
-        return codeShown ? PanelWords.code(url: url, password: password, name: status.macName) : nil
+        guard codeShown, let access else { return nil }
+        return PanelWords.code(url: url, password: access, name: status.macName)
     }
 
     /// The server forgets its last scan when it restarts; the window keeps it.
@@ -178,12 +183,39 @@ final class MenuPanelModel: ObservableObject {
         codeTimer = Timer.scheduledTimer(withTimeInterval: Self.showCodeFor, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.hideCode() }
         }
+        access = nil
+        codeFailed = false
+        codeRound += 1
+        let round = codeRound
+        Task {
+            let made = await makeAccess()
+            guard codeShown, codeRound == round else { return } // hidden, or asked again
+            access = made
+            codeFailed = made == nil
+        }
+    }
+
+    private func makeAccess() async -> String? {
+        guard let req = supervisor.localRequest("devices/keys", method: "POST", timeout: 10),
+              let (data, resp) = try? await URLSession.shared.data(for: req) else { return nil }
+        return Self.access(data, status: (resp as? HTTPURLResponse)?.statusCode ?? 0, password: password)
+    }
+
+    /// The key in the answer of `POST /devices/keys`; the password with a server that has no
+    /// keys; nil when it went wrong.
+    nonisolated static func access(_ data: Data, status: Int, password: String) -> String? {
+        struct Made: Decodable { let key: String }
+        if status == 404 || status == 405 { return password }
+        guard (200..<300).contains(status) else { return nil }
+        return (try? JSONDecoder().decode(Made.self, from: data))?.key
     }
 
     func hideCode() {
         codeTimer?.invalidate()
         codeTimer = nil
         if codeShown { codeShown = false }
+        access = nil
+        codeFailed = false
     }
 
     // MARK: keeping up

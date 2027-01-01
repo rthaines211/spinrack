@@ -32,7 +32,7 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate {
         guard controller == nil,
               Self.isPublicKey(Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey")) else { return }
         controller = SPUStandardUpdaterController(
-            startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self)
+            startingUpdater: true, updaterDelegate: self, userDriverDelegate: self)
     }
 
     /// Whether LCS looks for updates by itself, and when it last looked; nil in a copy that
@@ -54,6 +54,7 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate {
     /// Checks now, or brings the update Sparkle already found to the front.
     func check() {
         NSApp.activate(ignoringOtherApps: true) // from the menu bar the app is in the background
+        if UpdateHold.shared.isHolding { return UpdateHold.shared.askAgain() }
         if let controller { return controller.checkForUpdates(nil) }
         let alert = NSAlert()
         alert.messageText = "This copy of LCS doesn't update itself."

@@ -340,7 +340,7 @@ class ServerProblemRow extends ConsumerWidget {
     if (!firstRun &&
         !await confirmShop(context,
             title: 'Make a new password?',
-            body: 'Every connected device needs the new password before it can '
+            body: 'Devices that use the password need the new one before they can '
                 'read again. LCS shows the new scan code next.',
             action: 'Make New Password')) {
       return;
