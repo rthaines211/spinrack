@@ -53,9 +53,11 @@ lcs see "new version of LCS|LCS .* is now available" 60
 picture update
 lcs press "^Install Update"
 lcs see "Install and Relaunch" 180
-# LCS saves its login again as its server stops, so stand-in.sh --trust has to go on meanwhile.
-[ -z "${LCS_WHILE_UPDATING:-}" ] || while sleep 0.3; do bash -c "$LCS_WHILE_UPDATING" || true; done >"$TMP/meanwhile" 2>&1 &
-meanwhile=$!
+if [ -n "${LCS_WHILE_UPDATING:-}" ]; then # stand-in.sh --trust
+	bash -c "exec $LCS_WHILE_UPDATING" &
+	meanwhile=$!
+	sleep 5
+fi
 lcs press "Install and Relaunch"
 
 step "LCS comes back"

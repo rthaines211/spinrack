@@ -3,7 +3,7 @@
 # there is no Developer ID, no notary and not the real update key:
 #
 #   stand-in.sh <LCS.app> <version> <build> <folder>      LCS.app, LCS.dmg and appcast.xml
-#   stand-in.sh --trust <folder> <folder>...              again and again as LCS updates (LCS_WHILE_UPDATING of update.sh)
+#   stand-in.sh --trust <folder> <folder>...              as LCS updates, until stopped (LCS_WHILE_UPDATING of update.sh)
 #
 # The apps get a certificate and an update key made on the spot. With Apple's certificate
 # macOS knows two versions as one app by its team; here --trust tells it which two belong
@@ -47,15 +47,7 @@ fi
 
 if [ "$1" = --trust ]; then
 	shift
-	hashes="$(for d in "$@"; do codesign -d --verbose=4 "$d/LCS.app" 2>&1 | sed -n 's/^CDHash=/cdhash:/p'; done | paste -sd, -)"
-	# LCS keeps the server's password, and the app its logins: everything in this keychain.
-	security dump-keychain "$CHAIN" | sed -n -e 's/^ *"acct"<blob>="\(.*\)"$/\1/p' -e 's/^ *"svce"<blob>="\(.*\)"$/\1/p' -e '/^class:/p' |
-		awk '/^class: "genp"/ { n = 2; next } /^class:/ { n = 0; next } n == 2 { a = $0; n = 1; next } n == 1 { print a "\t" $0; n = 0 }' |
-		while IFS=$'\t' read -r account service; do
-			echo "both may read: $service"
-			security set-generic-password-partition-list -s "$service" -a "$account" -S "$hashes" -k robot "$CHAIN" >/dev/null </dev/null
-		done
-	exit
+	exec python3 "$HERE/trust.py" "$CHAIN" robot "${@/%//LCS.app}"
 fi
 
 IN="$1" VERSION="$2" BUILD="$3" OUT="$4"
