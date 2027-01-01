@@ -535,6 +535,30 @@ class ApiClient {
   /// The same devices with what each read last. More work for the server.
   Future<List<SeenDevice>> fetchReadingDevices() => _devices('/now');
 
+  /// A key of its own for one device, for a code or a link. It works until the
+  /// device is removed, or for a quarter of an hour when nobody uses it. Null
+  /// from an LCS that has no keys: then the password goes in the code. Like
+  /// every answer that is fine, it isn't logged.
+  Future<({String id, String key})?> makeDeviceKey() async {
+    try {
+      final data = await requestJson('POST', '/devices/keys',
+          timeout: const Duration(seconds: 10)) as Map<String, dynamic>;
+      return (id: data['id'] as String, key: data['key'] as String);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> removeDeviceKey(String id) async {
+    try {
+      await requestJson('DELETE', '/devices/keys/${Uri.encodeComponent(id)}',
+          timeout: const Duration(seconds: 10));
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow; // gone already
+    }
+  }
+
   Future<List<SeenDevice>> _devices(String path) async {
     final response = await _request(
         method: 'GET',

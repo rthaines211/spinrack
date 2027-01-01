@@ -8,11 +8,16 @@ class SeenDevice {
 
   /// Null when it hasn't read, or when nobody asked.
   final DeviceRead? read;
+
+  /// Names its own key, for a device that scanned a code with one. Null for
+  /// one that signs in with the password.
+  final String? keyId;
   const SeenDevice(
       {required this.id,
       required this.name,
       required this.lastSeen,
       this.userAgent = '',
+      this.keyId,
       this.read});
 
   factory SeenDevice.fromJson(Map<String, dynamic> j) => SeenDevice(
@@ -20,6 +25,7 @@ class SeenDevice {
         name: j['name'] as String? ?? '',
         userAgent: j['user_agent'] as String? ?? '',
         lastSeen: DateTime.parse(j['last_seen'] as String).toLocal(),
+        keyId: j['key_id'] as String?,
         read: switch (j['read']) {
           {'at': final String at} && final Map r => (
               at: DateTime.parse(at).toLocal(),
@@ -31,7 +37,12 @@ class SeenDevice {
       );
 
   SeenDevice withRead(DeviceRead? read) => SeenDevice(
-      id: id, name: name, lastSeen: lastSeen, userAgent: userAgent, read: read);
+      id: id,
+      name: name,
+      lastSeen: lastSeen,
+      userAgent: userAgent,
+      keyId: keyId,
+      read: read);
 
   /// Whether it said what it is. Older SpinRacks don't, and the server
   /// then puts its user agent ("Dart/3.11 (dart:io)") in [name].
@@ -41,6 +52,7 @@ class SeenDevice {
   /// Whether it's a SpinRack: not a browser or another reader app, which send
   /// no id (the server makes one up, `ua:…`), nor Claude.
   bool get isSpinRack =>
+      keyId != null ||
       id.isNotEmpty &&
       !id.startsWith('ua:') &&
       id != 'claude-lcs' &&

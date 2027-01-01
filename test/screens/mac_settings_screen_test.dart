@@ -479,7 +479,7 @@ void main() {
     expect(find.textContaining('old-pw'), findsNothing);
     await t.tap(inRow('Password', find.text('Change…')));
     await t.pumpAndSettle();
-    expect(find.textContaining('Every connected device'), findsOneWidget);
+    expect(find.textContaining('Devices that use the password'), findsOneWidget);
     await t.enterText(find.byType(TextField), '  ');
     await t.tap(find.text('Change Password'));
     await t.pump();
@@ -491,7 +491,7 @@ void main() {
     expect(mac.calls, ['setPassword new-pw']);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Connect your devices again'), findsOneWidget);
-    expect(find.textContaining('needs the new password. In SpinRack'),
+    expect(find.textContaining('Devices that use the password need the new one. In SpinRack'),
         findsOneWidget);
     expect(find.byType(ConnectDevice), findsOneWidget);
     await t.tap(find.text('Close'));

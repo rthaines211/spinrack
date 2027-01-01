@@ -64,6 +64,9 @@ class _Api extends ApiClient {
   List<SeenDevice> devices = [];
   @override
   Future<List<SeenDevice>> fetchSeenDevices() async => devices;
+  @override
+  Future<({String id, String key})?> makeDeviceKey() async =>
+      (id: 'k', key: 'lcs-key');
 
   /// What it says of its scans, and how many were asked for.
   ScanStatus scan = const ScanStatus();

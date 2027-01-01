@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../config/spinrack_links.dart';
 import '../models/collection.dart';
 import '../models/reading_queue.dart';
 import '../models/series.dart';
@@ -20,6 +21,7 @@ import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'scan_report.dart';
 import 'shop_dialog.dart';
+import 'series_code.dart';
 import 'shop_parts.dart';
 
 typedef _Act = Future<void> Function();
@@ -66,6 +68,10 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
       ShopMenuItem(() async {
         if (context.mounted) await rescanSeries(context, container, id, name);
       }, 'Rescan'),
+    if (spinRackLinks && serverUp && local)
+      ShopMenuItem(() async {
+        if (context.mounted) await showSeriesCode(context, id: id, name: name);
+      }, 'Open on iPad…'),
     if (local && folderPath.isNotEmpty)
       ShopMenuItem(
           () => container
