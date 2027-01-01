@@ -1327,6 +1327,10 @@ final class ServerSupervisorTests: XCTestCase {
 
     private func hold(_ port: Int, _ family: Int32, _ address: String) throws -> Int32 {
         let fd = socket(family, SOCK_STREAM, 0)
+        // As a server has it: LCS asked this port who has it, and what is left of that
+        // connection would keep the port from the next one here.
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
         var bound: Int32 = -1
         if family == AF_INET {
             var a = sockaddr_in()
