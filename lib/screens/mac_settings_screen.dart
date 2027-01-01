@@ -20,6 +20,7 @@ import '../providers/mac_data_file_provider.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/mac_sizes.dart';
+import '../providers/series_reading_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
@@ -667,7 +668,8 @@ class _Section extends ConsumerWidget {
             ),
             _Choice(
               label: 'Reading direction',
-              sub: 'A series you set in the reader keeps its own.',
+              sub: 'A series you set in the reader keeps its own, on your '
+                  'other devices too.',
               value: reader.readingDirection,
               options: const {
                 'ltr': 'Left to right',
@@ -724,6 +726,7 @@ class _Section extends ConsumerWidget {
                   saveReader((r) => r.copyWith(pageAnimation: v)),
             ),
           ],
+          const _StartingRow(),
         ],
       SettingsSection.advanced => [
           const BackupRow(),
@@ -909,6 +912,69 @@ class _LanguageRow extends ConsumerWidget {
         );
         if (saved && context.mounted) ref.invalidate(_languageProvider);
       },
+    );
+  }
+}
+
+/// How an iPad or iPhone begins the first time it connects.
+class _StartingRow extends ConsumerWidget {
+  const _StartingRow();
+
+  static const _choices = {
+    'reading_direction': (
+      'Reading direction',
+      {'ltr': 'Left to right', 'rtl': 'Right to left'}
+    ),
+    'page_fit': (
+      'Page fit',
+      {
+        'fitScreen': 'Whole page',
+        'fitWidth': 'Fit width',
+        'fitHeight': 'Fit height',
+      }
+    ),
+    'reading_mode': (
+      'Page layout',
+      {'page': 'Page by page', 'scroll': 'Continuous'}
+    ),
+    'page_animation': (
+      'Page turn',
+      {'slide': 'Slide', 'fade': 'Fade', 'none': 'No animation'}
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Nothing to choose in an LCS that is off, or has no such thing.
+    if (!ref.watch(keepsSeriesReadingProvider) ||
+        !ref.watch(macServerUpProvider)) {
+      return const SizedBox.shrink();
+    }
+    final now = ref.watch(startingSettingsProvider).value;
+    if (now == null) return const SizedBox.shrink();
+    return _Row(
+      label: 'New iPads and iPhones',
+      sub: 'How one you connect from now on starts. The ones you have stay as '
+          'they are, and each can be changed on the device.',
+      trailing: [
+        for (final MapEntry(key: name, value: (label, options))
+            in _choices.entries)
+          ShopPopup<String>(
+            semanticLabel: '$label on a new device',
+            label: options[now[name]] ?? options.values.first,
+            checked: {
+              options.containsKey(now[name]) ? now[name]! : options.keys.first
+            },
+            items: [
+              for (final e in options.entries) ShopMenuItem(e.key, e.value),
+            ],
+            onSelected: (v) => MacSettingsScreen._run(
+                context,
+                () =>
+                    ref.read(startingSettingsProvider.notifier).choose(name, v),
+                failed: "Couldn't save that. Try again."),
+          ),
+      ],
     );
   }
 }

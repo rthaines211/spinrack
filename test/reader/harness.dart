@@ -224,6 +224,7 @@ Future<ReaderHarness> pumpReader(
   bool private = false,
   // The client of the active source, as in the app, not one that never changes.
   bool sourceClient = false,
+  ThemeData? theme,
 }) async {
   // The first-run tap-zone hint is covered by its own widget test; mark it
   // already-shown here so it never overlays the reader in these tests. The
@@ -278,6 +279,7 @@ Future<ReaderHarness> pumpReader(
       ...extraOverrides,
     ],
     child: MaterialApp(
+      theme: theme,
       // overRoute: the reader is pushed over a route ('below'), so closing
       // it has somewhere to go.
       home: overRoute ? null : reader,

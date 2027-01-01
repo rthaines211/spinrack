@@ -19,6 +19,7 @@ import '../providers/mac_server_provider.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
+import '../providers/series_reading_provider.dart';
 import '../providers/series_selection.dart';
 import '../providers/smart_filter_provider.dart';
 import '../models/smart_filter.dart';
@@ -30,6 +31,7 @@ import 'mac_smart_list_editor.dart';
 import 'say_found.dart';
 import 'series_drag.dart';
 import 'series_menu.dart';
+import 'series_stars.dart';
 import 'shelf_grid.dart';
 import 'shop_parts.dart';
 import 'sort_picker_sheet.dart';
@@ -105,7 +107,7 @@ class SeriesToolbar extends ConsumerWidget {
           semanticLabel: 'Sort by',
           label: own
               ? 'Custom Order'
-              : SortPickerSheet.options
+              : [...SortPickerSheet.options, SortPickerSheet.stars]
                       .where((o) => o.key == filter.sort)
                       .firstOrNull
                       ?.label ??
@@ -135,6 +137,7 @@ List<(String key, String label, bool divided)> seriesSorts(WidgetRef ref) {
     if (inCollection) ('own', 'Custom Order', false),
     for (final (i, o) in SortPickerSheet.options.indexed)
       (o.key, o.label, i == 0 && inCollection),
+    (SortPickerSheet.stars.key, SortPickerSheet.stars.label, false),
     if (!ref.watch(inOwnOrderProvider)) ...const [
       ('asc', 'Ascending', true),
       ('desc', 'Descending', false),
@@ -592,6 +595,9 @@ class SeriesOnShelf extends ConsumerWidget {
         : comic == null || comic.isEmpty
             ? seriesShelfLine(series)
             : comic;
+    final stars = labelled
+        ? ref.watch(seriesStarsProvider.select((s) => s[series.id] ?? 0))
+        : 0;
     final selected = selectable &&
         ref.watch(seriesSelectionProvider.select((s) => s.contains(series.id)));
     final selection = ref.read(seriesSelectionProvider.notifier);
@@ -627,8 +633,10 @@ class SeriesOnShelf extends ConsumerWidget {
       onSelect: selectable ? select : null,
       title: labelled ? series.name : null,
       line: line,
+      stars: stars,
       semanticLabel: labelled || offline
           ? '${series.name}, ${fresh ? 'new, ' : ''}$line'
+              '${stars == 0 ? '' : ', ${starsName(stars)}'}'
           : news == null
               ? series.name
               : '${series.name}, new: $news',
