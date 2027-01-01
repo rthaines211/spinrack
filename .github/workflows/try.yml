@@ -15,7 +15,6 @@ jobs:
       matrix:
         include:
           - { os: xcode-27, flutter: 3.50.4, archs: '', kind: both-new }
-          - { os: macos-15, flutter: 3.41.9, archs: arm64, kind: arm }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env: { FLUTTER_VERSION: '${{ matrix.flutter }}' }
@@ -67,14 +66,13 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash .github/dmg.sh
   robot:
-    needs: build
     if: ${{ !cancelled() && contains(github.event.head_commit.message, '[robot]') }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: app-arm, path: new }
+        with: { name: app-arm, path: new, run-id: 53070949175, github-token: '${{ github.token }}' }
       - run: |
           ditto -x -k new/LCS.zip new
           v=$(sed -n 's/.*Sparkle (\([0-9.]*\)).*/\1/p' macos/Podfile.lock | head -1)
