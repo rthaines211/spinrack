@@ -1,0 +1,42 @@
+name: Try names
+on:
+  push:
+    branches: [claude/project-thread-6w1wmn]
+    paths: [.github/workflows/try-names.yml]
+permissions: { contents: read }
+jobs:
+  try:
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { repository: rthaines211/local-comic-server, ref: roadmap-next }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod, cache: false }
+      - run: |
+          set -x
+          export CGO_ENABLED=1
+          one() {
+            f=$1; file "$f"; ls -l "$f"; nm "$f" | wc -l; nm "$f" | grep -i "runtime.raise\|main.main$" | head -5 || true
+            cp "$f" s; strip s; ls -l s; dwarfdump --uuid "$f" s
+            GUTTER_PASSWORD=x GOTRACEBACK=crash ./s -config c.yaml >l 2>&1 & p=$!; sleep 6
+            rm -f ~/Library/Logs/DiagnosticReports/s-*; kill -ABRT $p; sleep 12
+            r=$(ls ~/Library/Logs/DiagnosticReports/s-*.ips | head -1)
+            python3 - "$r" "$f" <<'P'
+          import json,sys,subprocess as S
+          t=open(sys.argv[1]).read().partition("\n")[2]; c=json.loads(t); im=c["usedImages"]
+          a=[]
+          for th in c["threads"][:3]:
+              for f in th["frames"]:
+                  if im[f["imageIndex"]].get("name")=="s": a.append(f["imageOffset"])
+          print([hex(x) for x in a])
+          for how in (["atos","-arch","arm64","-o",sys.argv[2],"-offset"],["atos","-arch","arm64","-o",sys.argv[2]]):
+              print(S.run(how+[hex(x if "-offset" in how else x+0x100000000) for x in a],capture_output=True,text=True))
+          for b in (sys.argv[2],"s"):
+              print(S.run(["go","tool","addr2line",b],input="".join(hex(x+0x100000000)+"\n" for x in a),capture_output=True,text=True))
+          P
+            otool -l "$f" | grep -A4 "sectname __text" | head -6
+          }
+          printf 'port: 18239\ncomic_dirs: ["%s"]\ndb_path: "%s/g.db"\n' "$PWD" "$PWD" > c.yaml
+          go build -trimpath -ldflags "-w" -o w . ; one w
+          go build -trimpath -o full . ; one full
