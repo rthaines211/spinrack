@@ -39,7 +39,7 @@ jobs:
         with: { go-version-file: lcs-server/go.mod, cache-dependency-path: lcs-server/go.sum }
       - uses: ./.github/actions/flutter
       - if: matrix.kind == 'old'
-        run: git apply -R --recount -C1 .github/try/faster.patch && cp .github/try/old_main.dart.txt lib/main.dart && git diff --stat
+        run: (cd .github/try/old && find . -name '*.txt' | while read -r f; do cp "$f" "../../../${f%.txt}"; done) && git diff --stat
       - run: FLUTTER_XCODE_LCS_COMIC_RANK=Alternate flutter build macos --release
       - run: |
           A=build/macos/Build/Products/Release/LCS.app
