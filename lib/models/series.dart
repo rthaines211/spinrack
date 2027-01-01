@@ -179,7 +179,11 @@ class SeriesDetail {
     this.isAnnual = false,
     this.annualSuggestion,
     this.countAnnuals = true,
+    this.ownCover = false,
   });
+
+  /// Someone gave it a picture of their own as its cover. LCS only.
+  final bool ownCover;
 
   factory SeriesDetail.fromJson(Map<String, dynamic> json,
       {bool countAnnuals = true}) {
@@ -215,6 +219,7 @@ class SeriesDetail {
               .toList() ??
           const [],
       enrichmentStatus: json['enrichment_status'] as String?,
+      ownCover: json['own_cover'] as bool? ?? false,
       annualSeries: [
         for (final a in json['annual_series'] as List<dynamic>? ?? const [])
           ?_seriesRef(a),
@@ -330,7 +335,11 @@ class SeriesIssue {
     this.filePages,
     this.libraryFolder,
     this.addedAt,
+    this.ownCover = false,
   });
+
+  /// Someone gave it a picture of their own as its cover. LCS only.
+  final bool ownCover;
 
   SeriesIssue copyWith({String? coverUrl, bool? annual, String? annualName}) =>
       SeriesIssue(
@@ -362,6 +371,7 @@ class SeriesIssue {
         filePages: filePages,
         libraryFolder: libraryFolder,
         addedAt: addedAt,
+        ownCover: ownCover,
       );
 
   factory SeriesIssue.fromJson(Map<String, dynamic> json) {
@@ -401,6 +411,7 @@ class SeriesIssue {
       filePages: json['file_pages'] as int?,
       libraryFolder: json['library_folder'] as String?,
       addedAt: DateTime.tryParse(json['added_at'] as String? ?? '')?.toLocal(),
+      ownCover: json['own_cover'] as bool? ?? false,
     );
   }
 

@@ -14,6 +14,7 @@ import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
 import '../providers/series_selection.dart';
 import '../providers/source_provider.dart';
+import 'cover_picture.dart';
 import 'joined_series.dart';
 import 'mac_actions.dart';
 import 'mac_details_editor.dart';
@@ -44,6 +45,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
       ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
   final shelf = _Shelving(context, at, [id], name);
   final container = shelf.container;
+  final messenger = ScaffoldMessenger.maybeOf(context);
   final db = ref.read(mirrorDbProvider);
   final serverUp = shelf.serverUp;
   final lists = await shelf.items();
@@ -67,6 +69,18 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
           await showSeriesEditor(context, detail);
         }
       }, 'Edit Details…'),
+    // On its own page: the menu on a shelf is long enough.
+    if (serverUp && local && detail != null)
+      ShopMenuItem(() async {
+        if (context.mounted) {
+          await chooseOwnCover(context, (id: id, name: name, series: true));
+        }
+      }, 'Choose a Cover…'),
+    if (serverUp && detail != null && detail.ownCover)
+      ShopMenuItem(
+          () => setOwnCover(container, messenger,
+              (id: id, name: name, series: true), null),
+          'Take My Cover Away'),
     if (serverUp)
       ShopMenuItem(() async {
         if (context.mounted) await chooseJoin(context, id, name);

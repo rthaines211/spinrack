@@ -147,18 +147,42 @@ const diagnosticsHold =
 
 bool _aboutOpen = false;
 
-/// Asks where to save the library as a table and saves it there. `savePage` of
-/// the reader's channel takes any file.
-Future<void> saveLibraryTable(BuildContext context) async {
+/// Asks where to save the library as a table and saves it there.
+Future<void> saveLibraryTable(BuildContext context) => _saveTable(
+    context,
+    'LCS Library',
+    (api) async => (
+          bytes: await api.fetchLibraryTable(),
+          said: 'Saved your library as a table.'
+        ));
+
+/// The same for everything that was read.
+Future<void> saveHistoryTable(BuildContext context) =>
+    _saveTable(context, 'LCS Reading History', (api) async {
+      final (:bytes, :leftOut) = await api.fetchHistoryTable();
+      return (
+        bytes: bytes,
+        said: switch (leftOut) {
+          0 => 'Saved your reading history as a table.',
+          1 => 'Saved your reading history, without 1 comic of a hidden series.',
+          _ => 'Saved your reading history, without $leftOut comics of hidden '
+              'series.',
+        },
+      );
+    });
+
+/// `savePage` of the reader's channel takes any file.
+Future<void> _saveTable(BuildContext context, String name,
+    Future<({Uint8List bytes, String said})> Function(ApiClient) fetch) async {
   final container = ProviderScope.containerOf(context, listen: false);
   final messenger = ScaffoldMessenger.maybeOf(context);
   try {
-    final bytes = await container.read(apiClientProvider).fetchLibraryTable();
+    final (:bytes, :said) = await fetch(container.read(apiClientProvider));
     final day = clock.now().toIso8601String().substring(0, 10);
     final saved = await const MethodChannel('app.spinrack/reader')
         .invokeMethod<bool>(
-            'savePage', {'bytes': bytes, 'name': 'LCS Library $day.xlsx'});
-    if (saved == true) sayDone(messenger, 'Saved your library as a table.');
+            'savePage', {'bytes': bytes, 'name': '$name $day.xlsx'});
+    if (saved == true) sayDone(messenger, said);
   } catch (e) {
     sayDone(
         messenger,

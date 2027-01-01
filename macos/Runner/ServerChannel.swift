@@ -1,4 +1,5 @@
 import AppKit
+import UniformTypeIdentifiers
 import CoreImage
 import FlutterMacOS
 import ServiceManagement
@@ -69,6 +70,8 @@ final class ServerChannel {
         case "addFolders":
             add((args["paths"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }, result)
         case "takeDrops": takesDrops = args["on"] as? Bool ?? false; result(nil)
+        case "takePictures": takesPictures = args["on"] as? Bool ?? false; result(nil)
+        case "chooseFile": Self.pickFile(args["for"] as? String ?? "", result)
         case "showNetwork": Self.showNetwork(result)
         case "removeFolder":
             if let path = args["path"] as? String { supervisor.removeFolder(path: path) }
@@ -359,8 +362,8 @@ final class ServerChannel {
         }
     }
 
-    /// Whether the page in front takes folders from Finder.
-    private var takesDrops = false
+    /// Whether the page in front takes folders from Finder, and pictures for its covers.
+    private var takesDrops = false, takesPictures = false
 
     /// The view that catches folders dropped on `view`; Dart's `FolderDrop` hears of them.
     func catchDrops(over view: NSView) {
@@ -374,6 +377,20 @@ final class ServerChannel {
                     self?.channel.invokeMethod("dropped", arguments: ["folders": found.folders, "files": found.files])
                 }
             }
+        }
+        drop.takesPicture = { [weak self] in self?.takesPictures ?? false }
+        drop.pictureOver = { [weak self] at, answer in
+            self?.channel.invokeMethod("pictureOver", arguments: at.map { ["x": Double($0.x), "y": Double($0.y)] }) { said in
+                MainActor.assumeIsolated { answer(said as? Bool ?? false) }
+            }
+        }
+        drop.pictureDropped = { [weak self] at, picture in
+            var args: [String: Any] = ["x": Double(at.x), "y": Double(at.y)]
+            switch picture {
+            case .file(let url): args["path"] = url.path
+            case .data(let data): args["bytes"] = FlutterStandardTypedData(bytes: data)
+            }
+            self?.channel.invokeMethod("pictureDropped", arguments: args)
         }
         view.addSubview(drop)
     }
@@ -445,6 +462,27 @@ final class ServerChannel {
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
         panel.message = "Choose the comic, or the folder, that isn't in your library."
+        panel.begin { response in
+            MainActor.assumeIsolated { result(response == .OK ? panel.url?.path : nil) }
+        }
+    }
+
+    /// A picture for a cover, another app's library, or a reading list. What is in the file is
+    /// looked at later: a name says little.
+    private static func pickFile(_ what: String, _ result: @escaping FlutterResult) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        switch what {
+        case "cover":
+            panel.allowedContentTypes = [.image]
+            panel.message = "Choose a picture for the cover."
+        case "places":
+            panel.canChooseDirectories = true
+            panel.message = "Choose the comics folder you use in YACReader, or ComicRack's ComicDb.xml or backup."
+        default:
+            panel.message = "Choose a ComicRack reading list (a file that ends in .cbl)."
+        }
         panel.begin { response in
             MainActor.assumeIsolated { result(response == .OK ? panel.url?.path : nil) }
         }

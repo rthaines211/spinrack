@@ -84,10 +84,31 @@ class FakeLcs extends ApiClient {
     return was;
   }
 
+  /// The covers that are someone's own.
+  final pictures = <String, Uint8List>{};
+
+  @override
+  Future<Uint8List?> setCoverPicture(String id, Uint8List? picture,
+      {required bool series}) async {
+    if (refuses case final e?) throw e;
+    asked.add('picture $id ${series ? 'series' : 'comic'} ${picture?.length}');
+    final was = pictures.remove(id);
+    if (picture != null) pictures[id] = picture;
+    return was;
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendFile(
+      String method, String path, Uint8List file) async {
+    if (refuses case final e?) throw e;
+    asked.add('$method $path ${file.length}');
+    return await requestJson(method, path) as Map<String, dynamic>;
+  }
+
   @override
   Future<dynamic> requestJson(String method, String path,
           {Object? body, Duration timeout = Duration.zero}) async =>
-      answers['$method $path'] ?? (throw ApiException(404, 'no'));
+      answers['$method $path'] ?? (throw ApiException(404, '404 page not found'));
 }
 
 Map<String, dynamic> issueJson(String id, String name,
