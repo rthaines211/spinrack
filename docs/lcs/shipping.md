@@ -105,6 +105,21 @@ server. `macos/scripts/server-version.sh origin/roadmap-next` changes it; commit
 that needs it. A release stops when that commit isn't on the server's `main`, or when
 `GUTTER_SERVER_REF` asks for another.
 
+**GitHub is asked first too.** `make lcs-release-check` and `make lcs-release` stop before the build when `gh`
+isn't signed in, or its account may not publish in this repo. They make nothing on GitHub.
+
+**A crash can be read later.** `make lcs-publish` first keeps this LCS's debugging files in
+`~/Library/Developer/LCS Debug Files/<version> (<build>)`. They can't be made again, so include that folder in
+your backup. They name folders of this Mac: never put them on GitHub. With a report that someone sent, or one
+from `~/Library/Logs/DiagnosticReports`:
+
+```sh
+python3 macos/scripts/read_crash.py LCS-2027-01-20.ips   # where it crashed, with names of functions
+```
+
+**The window of LCS.dmg** (arrow, two large icons) is `macos/dmg`, drawn by `tools/make_dmg_window.py` and
+packed by `macos/scripts/make-dmg.sh`.
+
 **Size.** Only the Apple silicon half is in the server, without its debug tables. Someone reading a crash
 of the server still gets its function names.
 

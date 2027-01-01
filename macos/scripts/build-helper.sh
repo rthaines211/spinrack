@@ -23,14 +23,15 @@ grep -q 'writeback_originals' config/config.go ||
 	{ echo "error: server $REF is too old for this LCS: it can't keep a copy of a comic before writing into it" >&2; exit 1; }
 OUT="$DERIVED_FILE_DIR/helper"; mkdir -p "$OUT"
 MIN="-mmacosx-version-min=$MACOSX_DEPLOYMENT_TARGET"
-# Only the halves the app has, and without debugging data (-s -w): a crash still names its
-# functions and lines, and the server is 40% smaller packed.
+# Only the halves the app has, and without debugging data: what Go prints at a crash still names
+# its functions and lines, and the server is 40% smaller packed. The names that macOS's own crash
+# report needs are taken out last (strip) and kept beside the app, for debug-files.sh.
 set --
 for carch in ${ARCHS:-arm64 x86_64}; do
 	arch=$carch; [ $carch = x86_64 ] && arch=amd64
 	CGO_ENABLED=1 GOOS=darwin GOARCH=$arch CC="clang -arch $carch" \
 		CGO_CFLAGS="-O2 $MIN" CGO_LDFLAGS="$MIN" \
-		go build -trimpath -ldflags "-s -w -X github.com/rthaines211/gutter-server/server/admin.Version=${FLUTTER_BUILD_NAME:-dev}" \
+		go build -trimpath -ldflags "-w -X github.com/rthaines211/gutter-server/server/admin.Version=${FLUTTER_BUILD_NAME:-dev}" \
 		-o "$OUT/gutter-server-$arch" .
 	set -- "$@" "$OUT/gutter-server-$arch"
 done
@@ -39,6 +40,8 @@ DEST="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/LCS Server"
 mkdir -p "$(dirname "$DEST")"
 rm -f "$(dirname "$DEST")/gutter-server" # its name before, left by an older build
 lipo -create "$@" -output "$DEST"
+cp "$DEST" "$BUILT_PRODUCTS_DIR/LCS Server.names"
+strip "$DEST"
 codesign -f -s "${EXPANDED_CODE_SIGN_IDENTITY:--}" -i "$PRODUCT_BUNDLE_IDENTIFIER.server" -o runtime --timestamp=none \
 	--entitlements "$SRCROOT/Runner/Helper.entitlements" "$DEST"
 
