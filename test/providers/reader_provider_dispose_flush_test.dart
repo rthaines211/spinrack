@@ -156,8 +156,13 @@ void main() {
     expect(rows.single.currentPage, 3);
 
     // And the failed PUT lands in the outbox so the next sync pull
-    // can't revert the local row.
-    final entries = await queue.readAll();
+    // can't revert the local row. It is written last, to a file: a busy
+    // machine needs longer for that than the wait above.
+    var entries = await queue.readAll();
+    for (var i = 0; entries.isEmpty && i < 100; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      entries = await queue.readAll();
+    }
     expect(entries, hasLength(1));
     expect(entries.single['type'], 'progress');
     final payload = entries.single['payload'] as Map<String, dynamic>;
