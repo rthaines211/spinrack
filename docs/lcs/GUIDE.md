@@ -446,6 +446,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - **Menus of a cover, a file or a row** go through `ShopMenuTarget`, never `onSecondaryTap`:
   right-click, Control-click (Flutter sends that as a plain click), ⌃Return or ⇧F10, and a "Menu for
   …" button only VoiceOver sees.
+- Nor does it pass on tooltips: `MacWidgetsBinding` (`mac_semantics.dart`) names a button that is only
+  an icon by its tooltip.
 - On the Mac Flutter 3.41 tells VoiceOver of taps only: hints, custom actions and long presses never
   reach it, so what matters goes in a label or a button.
 - **Resizing**: covers on shelves are a `ShelfGrid` (`lib/widgets/shelf_grid.dart`, a sliver): a
