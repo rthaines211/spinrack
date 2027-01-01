@@ -23,6 +23,7 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     serverChannel = ServerChannel(messenger: flutterViewController.engine.binaryMessenger, supervisor: .shared)
+    serverChannel?.catchDrops(over: flutterViewController.view)
     // Guided view: the iOS Core ML panel model, same `app.comic_reader/panels` channel.
     panelBridge = PanelBridge(messenger: flutterViewController.engine.binaryMessenger)
 
@@ -39,13 +40,36 @@ class MainFlutterWindow: NSWindow {
       return event
     }
 
+    // Swipes between pages (Dart's `SwipeBack`): Flutter hears two fingers itself and asks
+    // here whether they may; three fingers come as one event that Flutter doesn't know.
+    let swipeChannel = FlutterMethodChannel(
+      name: "app.spinrack/swipe", binaryMessenger: flutterViewController.engine.binaryMessenger)
+    swipeChannel.setMethodCallHandler { call, result in
+      guard call.method == "twoFingers" else { return result(FlutterMethodNotImplemented) }
+      result(NSEvent.isSwipeTrackingFromScrollEventsEnabled)
+    }
+    swipeMonitor = NSEvent.addLocalMonitorForEvents(matching: .swipe) { [weak self] event in
+      if let self, event.window === self, let way = Self.swipe(deltaX: event.deltaX) {
+        swipeChannel.invokeMethod("swiped", arguments: way)
+      }
+      return event
+    }
+
     // Closed, minimised, on another desktop or covered: the reader stops its clock and lets
     // the screen sleep. Flutter's own "hidden" is about the whole app, which the menu bar
     // item keeps visible.
     self.readerChannel = readerChannel
     // Copy Page and Save Page…, with the page's own file as LCS sent it.
     readerChannel.setMethodCallHandler { [weak self] call, result in
-      guard let self, let args = call.arguments as? [String: Any],
+      guard let self else { return result(nil) }
+      switch call.method {
+      case "isFullScreen": return result(self.styleMask.contains(.fullScreen))
+      case "toggleFullScreen":
+        self.toggleFullScreen(nil)
+        return result(nil)
+      default: break
+      }
+      guard let args = call.arguments as? [String: Any],
         let bytes = (args["bytes"] as? FlutterStandardTypedData)?.data
       else { return result(FlutterMethodNotImplemented) }
       switch call.method {
@@ -70,6 +94,26 @@ class MainFlutterWindow: NSWindow {
       if call.method == "reduceMotion" {
         return result(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
       }
+      if call.method == "increaseContrast" {
+        return result(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+      }
+      if call.method == "menuTicks" {
+        self?.menuTicks = call.arguments as? [String] ?? []
+        return result(nil)
+      }
+      if call.method == "launched" {
+        LaunchClock.mark("page code")
+        return result(nil)
+      }
+      if call.method == "usable" {
+        if let line = LaunchClock.finish() { ServerSupervisor.shared.note(line) }
+        AppDelegate.afterOpening()
+        return result(nil)
+      }
+      if call.method == "title" {
+        self?.say(comic: call.arguments as? String)
+        return result(nil)
+      }
       guard call.method == "titleBar", let args = call.arguments as? [String: Any] else {
         return result(FlutterMethodNotImplemented)
       }
@@ -77,7 +121,7 @@ class MainFlutterWindow: NSWindow {
       result(nil)
     }
     self.windowChannel = windowChannel
-    // Flutter doesn't tell of this one on the Mac.
+    // Flutter doesn't tell of these on the Mac.
     NSWorkspace.shared.notificationCenter.addObserver(
       self, selector: #selector(displayOptionsChanged),
       name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
@@ -89,12 +133,32 @@ class MainFlutterWindow: NSWindow {
     super.awakeFromNib()
   }
 
+  /// LCS's own name, as the nib has it.
+  private lazy var ownTitle = title
+
+  /// Names the window after the open comic, for the Window menu, Mission Control and
+  /// VoiceOver (the title bar shows no words); nil or empty is LCS's own name again.
+  func say(comic: String?) {
+    let own = ownTitle  // read before the first change
+    title = Self.title(comic: comic, own: own)
+  }
+
+  static func title(comic: String?, own: String) -> String {
+    let name = (comic ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    return name.isEmpty ? own : name
+  }
+
+  /// The View menu's items that have a tick (Dart's `menuTicks`).
+  private var menuTicks: [String] = []
   private var windowChannel: FlutterMethodChannel?
   private var readerChannel: FlutterMethodChannel?
 
   @objc private func displayOptionsChanged() {
     windowChannel?.invokeMethod(
       "reduceMotion", arguments: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+    windowChannel?.invokeMethod(
+      "increaseContrast",
+      arguments: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
   }
 
   // MARK: where the window was
@@ -148,6 +212,9 @@ class MainFlutterWindow: NSWindow {
     center.addObserver(
       self, selector: #selector(leftFullScreen), name: NSWindow.didExitFullScreenNotification,
       object: self)
+    center.addObserver(
+      self, selector: #selector(enteredFullScreen), name: NSWindow.didEnterFullScreenNotification,
+      object: self)
   }
 
   @objc private func placeChanged() {
@@ -157,9 +224,14 @@ class MainFlutterWindow: NSWindow {
 
   @objc private func entersFullScreen() { fillsScreen = true }
 
+  @objc private func enteredFullScreen() {
+    readerChannel?.invokeMethod("fullScreen", arguments: true)
+  }
+
   @objc private func leftFullScreen() {
     fillsScreen = false
     placeChanged()
+    readerChannel?.invokeMethod("fullScreen", arguments: false)
   }
 
   /// Puts a page's picture on the clipboard, for any app that takes one. False
@@ -191,13 +263,34 @@ class MainFlutterWindow: NSWindow {
 
   @objc private func visibilityChanged(_ note: Notification) {
     let visible = note.name == NSWindow.didBecomeKeyNotification || occlusionState.contains(.visible)
+    seen(visible)
+  }
+
+  /// Tells the reader, the window's own checks of the server, and the Mac's side of LCS.
+  func seen(_ visible: Bool) {
     readerChannel?.invokeMethod("visible", arguments: visible)
+    windowChannel?.invokeMethod("visible", arguments: visible)
+    if !AppDelegate.underTest { ServerSupervisor.shared.sees(.window, visible) }
   }
 
   /// Flutter's menus don't validate their items, so AppKit never renames
   /// "Enter Full Screen". Done as the menu bar opens, since Dart rebuilds it.
   @objc private func menuBarOpened(_ note: Notification) {
     Self.nameFullScreenItem(in: NSApp.mainMenu, fullScreen: styleMask.contains(.fullScreen))
+    Self.tick(menuTicks, in: NSApp.mainMenu)
+  }
+
+  /// Flutter's menu items have no tick of their own. One in a menu in View is
+  /// named with that menu: "Sort By/Name".
+  static func tick(_ titles: [String], in menu: NSMenu?) {
+    let view = menu?.items.first { ($0.submenu?.title ?? $0.title) == "View" }?.submenu
+    for item in view?.items ?? [] {
+      item.state = titles.contains(item.title) ? .on : .off
+      guard let inner = item.submenu else { continue }
+      for choice in inner.items {
+        choice.state = titles.contains("\(inner.title)/\(choice.title)") ? .on : .off
+      }
+    }
   }
 
   static func nameFullScreenItem(in menu: NSMenu?, fullScreen: Bool) {
@@ -239,9 +332,16 @@ class MainFlutterWindow: NSWindow {
     backgroundColor = NSColor(patternImage: pattern)
   }
 
+  /// Where a three-finger swipe leads; nil for one up or down.
+  static func swipe(deltaX: CGFloat) -> String? {
+    deltaX > 0 ? "back" : deltaX < 0 ? "forward" : nil
+  }
+
   private var smartMagnifyMonitor: Any?
+  private var swipeMonitor: Any?
 
   deinit {
+    if let swipeMonitor { NSEvent.removeMonitor(swipeMonitor) }
     if let smartMagnifyMonitor { NSEvent.removeMonitor(smartMagnifyMonitor) }
   }
 
@@ -249,9 +349,12 @@ class MainFlutterWindow: NSWindow {
   // a window the app lives only in the menu bar, with no Dock icon.
   override func close() {
     super.close()
-    readerChannel?.invokeMethod("visible", arguments: false)
+    seen(false)
+    // Dart lets go of the pictures it keeps for quick scrolling.
+    windowChannel?.invokeMethod("windowClosed", arguments: nil)
     if AppDelegate.underTest { return }
-    NSApp.setActivationPolicy(.accessory)
+    Reopening.windowIs(open: false, .standard)
+    if !UserDefaults.standard.bool(forKey: ServerSupervisor.dockKey) { NSApp.setActivationPolicy(.accessory) }
     (NSApp.delegate as? AppDelegate)?.windowClosed()
   }
 }

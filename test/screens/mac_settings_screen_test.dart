@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
+import 'package:comic_reader_app/models/seen_device.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/reader_settings.dart';
 import 'package:comic_reader_app/providers/annuals_provider.dart';
@@ -12,7 +13,9 @@ import 'package:comic_reader_app/providers/settings_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
+import 'package:comic_reader_app/widgets/drawn_steps.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/mac_actions.dart';
 import 'package:comic_reader_app/widgets/shop_parts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -36,6 +39,8 @@ class _Mac extends MacServer {
 
   @override
   Future<void> setPort(int port) => _call('setPort $port');
+  @override
+  Future<String> suggestPassword() async => 'four-easy-made-words';
   bool refusePassword = false;
   @override
   Future<void> setPassword(String password) => refusePassword
@@ -60,6 +65,11 @@ class _Mac extends MacServer {
   Future<void> setLaunchAtLogin(bool on) => _call('launch $on');
   @override
   Future<void> setAnnounced(bool on) => _call('announce $on');
+  @override
+  Future<void> setKeepDockIcon(bool on) => _call('dock $on');
+  @override
+  Future<void> setNotify(MacNotice about, bool on) =>
+      _call('notify ${about.name} $on');
 
   @override
   Future<void> openSettings(MacSettingsPane pane) =>
@@ -97,9 +107,10 @@ class _Mac extends MacServer {
 
   @override
   Future<void> setReadingServer(
-      String url, String password, int issuesRead) async {
+      String url, String password, int issuesRead,
+      {bool own = false}) async {
     try {
-      await _call('reading $url $password $issuesRead');
+      await _call('reading $url $password $issuesRead${own ? ' own' : ''}');
     } catch (_) {
       // As the Mac side does when it can't read the new password back: the old
       // server stays, without a password.
@@ -110,7 +121,7 @@ class _Mac extends MacServer {
       rethrow;
     }
     await saveGate?.future;
-    reading = MacReadingServer(url: url, issuesRead: issuesRead);
+    reading = MacReadingServer(url: url, issuesRead: issuesRead, own: own);
   }
 
   @override
@@ -140,9 +151,43 @@ class _Mac extends MacServer {
   }
 
   @override
+  Future<void> setPagesAllowed(bool on) async {
+    await _call('pages $on');
+    reading = MacReadingServer(
+        url: reading.url,
+        issuesRead: reading.issuesRead,
+        connectedAt: reading.connectedAt,
+        pagesAllowed: on);
+  }
+
+  @override
   Future<void> connectClaude() => _call('connect');
+
+  ({bool ok, String text})? tried;
+  Completer<void>? tryGate;
+  @override
+  Future<({bool ok, String text})?> tryClaude() async {
+    await _call('try');
+    await tryGate?.future;
+    return tried;
+  }
   @override
   Future<void> openUrl(String url) => _call('open $url');
+
+  ({bool automatic, DateTime? lastCheck})? update;
+  @override
+  Future<({bool automatic, DateTime? lastCheck})?> updates() async => update;
+  @override
+  Future<void> setUpdatesAutomatic(bool on) async {
+    await _call('automatic $on');
+    update = (automatic: on, lastCheck: update?.lastCheck);
+  }
+
+  @override
+  Future<void> checkForUpdates() async {
+    await _call('check');
+    update = (automatic: update!.automatic, lastCheck: DateTime(2026, 12, 22, 15, 14));
+  }
 }
 
 /// A reading server that answers from memory. [gate] holds `/sync` back.
@@ -204,6 +249,20 @@ class _Api extends ApiClient {
   Map<String, dynamic> lookups = {};
   bool fail = false;
   String? badFile;
+  String? quiet = ''; // null: a server without quiet hours
+  String? language = ''; // null: a server that can't look for editions
+  Map<String, dynamic>? storage = {
+    'covers': 3 << 20,
+    'pages': 800 << 20,
+    'reading': 0,
+    'limit_gb': 2,
+  };
+
+  List<SeenDevice> devices = [];
+  @override
+  Future<List<SeenDevice>> fetchSeenDevices() async => devices;
+  @override
+  Future<List<SeenDevice>> fetchReadingDevices() async => devices;
 
   // What saves details in the comics.
   bool saving = false, writable = true;
@@ -261,10 +320,30 @@ class _Api extends ApiClient {
     if (path.startsWith('/admin/writeback/preview/')) {
       throw ApiException(409, '{"error":"The comic isn\'t there."}');
     }
-    if (body is Map) {
+    if (path == '/admin/language') {
+      if (language == null) throw ApiException(404, 'not found');
+      if (body is Map) language = body['language'] as String;
+      return {
+        'language': language,
+        'languages': [
+          {'code': 'fr', 'name': 'French'},
+          {'code': 'de', 'name': 'German'},
+        ],
+      };
+    }
+    if (path == '/library/storage') {
+      if (storage == null) throw ApiException(404, 'not found');
+      if (body is Map) storage!['limit_gb'] = body['limit_gb'];
+      if (method == 'DELETE') storage!['pages'] = 0;
+      return storage;
+    }
+    if (body is Map && body['quiet_hours'] != null) {
+      quiet = body['quiet_hours'] as String;
+    }
+    if (body is Map && body['interval'] != null) {
       interval = body['interval'] == 'off' ? '' : body['interval'] as String;
     }
-    return {'interval': interval};
+    return {'interval': interval, 'quiet_hours': ?quiet};
   }
 }
 
@@ -299,16 +378,20 @@ void main() {
       String? matchingData,
       bool hasKey = false,
       bool loginNeedsApproval = false,
+      bool notificationsDenied = false,
       MacReadingServer reading = const MacReadingServer(),
       _Homelab? homelab,
       double width = 1000,
       SettingsSection section = SettingsSection.general,
+      ({bool automatic, DateTime? lastCheck})? update,
       _Api? api}) async {
+    if (reading.url != null) homelab ??= _Homelab();
     SharedPreferences.setMockInitialValues({});
     final prefs = await SharedPreferences.getInstance();
     final mac = _Mac()
       ..hasKey = hasKey
-      ..reading = reading;
+      ..reading = reading
+      ..update = update;
     api ??= _Api();
     t.view.physicalSize = Size(width, 1600);
     t.view.devicePixelRatio = 1;
@@ -330,6 +413,7 @@ void main() {
               'password': 'old-pw',
               'matchingData': matchingData,
               'loginNeedsApproval': loginNeedsApproval,
+              'notificationsDenied': notificationsDenied,
             }))),
       ],
       child: const MaterialApp(home: MacSettingsScreen()),
@@ -357,6 +441,29 @@ void main() {
     await t.tap(find.text('Count annuals'));
     await t.pumpAndSettle();
     expect(c.read(countAnnualsProvider), isFalse);
+  });
+
+  testWidgets('Reader: how a page is shown is saved for every comic',
+      (t) async {
+    await pump(t, section: SettingsSection.reader);
+    ReaderSettings last() => _Settings.saved.last;
+    await choose(t, 'Page fit', 'Original');
+    expect(last().pageFit, 'original');
+    await choose(t, 'Background', 'Sepia');
+    expect(last().theme, 'sepia');
+    await choose(t, 'Page turn', 'None');
+    expect(last().pageAnimation, 'none');
+    final (crop, sharpen) = (last().cropBorders, last().sharpenPages);
+    await t.tap(find.text('Crop empty borders'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Sharpen soft scans'));
+    await t.pumpAndSettle();
+    expect((last().cropBorders, last().sharpenPages), (!crop, !sharpen));
+    // One change keeps the others.
+    expect((last().pageFit, last().theme, last().pageAnimation),
+        ('original', 'sepia', 'none'));
+    // What the iPad set is said in the Mac's words.
+    expect(last().zoomMode, 'panels');
   });
 
   testWidgets('has exactly the six Mac sections, one shown at a time', (t) async {
@@ -420,7 +527,7 @@ void main() {
   testWidgets('general: launch at login, theme and accent', (t) async {
     final h = t.ensureSemantics();
     final (mac, _, c) = await pump(t);
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     expect(mac.calls, ['launch true']);
     await choose(t, 'Theme', 'Ink');
     expect(c.read(schemeProvider), SchemeId.oledBlack);
@@ -431,18 +538,18 @@ void main() {
   testWidgets('a login item macOS holds up says so, and opens the setting',
       (t) async {
     final (mac, _, _) = await pump(t, loginNeedsApproval: true);
-    expect(t.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    expect(t.widget<Checkbox>(find.byType(Checkbox).first).value, isTrue);
     expect(find.textContaining('macOS is waiting for you'), findsOneWidget);
     await t.tap(find.text('Open Login Items'));
     expect(mac.calls, ['settings login']);
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     expect(mac.calls.last, 'launch false');
   });
 
   testWidgets('macOS refusing the login item shows why', (t) async {
     final (mac, _, _) = await pump(t);
     mac.fail = PlatformException(code: 'x', message: 'Not allowed.');
-    await t.tap(find.byType(Checkbox));
+    await t.tap(find.byType(Checkbox).first);
     await t.pump();
     expect(find.text('Not allowed.'), findsOneWidget);
   });
@@ -452,7 +559,7 @@ void main() {
     expect(find.textContaining('old-pw'), findsNothing);
     await t.tap(inRow('Password', find.text('Change…')));
     await t.pumpAndSettle();
-    expect(find.textContaining('Every connected device'), findsOneWidget);
+    expect(find.textContaining('Devices that use the password'), findsOneWidget);
     await t.enterText(find.byType(TextField), '  ');
     await t.tap(find.text('Change Password'));
     await t.pump();
@@ -464,11 +571,75 @@ void main() {
     expect(mac.calls, ['setPassword new-pw']);
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Connect your devices again'), findsOneWidget);
-    expect(find.textContaining('needs the new password. In SpinRack'),
+    expect(find.textContaining('Devices that use the password need the new one. In SpinRack'),
         findsOneWidget);
     expect(find.byType(ConnectDevice), findsOneWidget);
     await t.tap(find.text('Close'));
     await t.pumpAndSettle();
+  });
+
+  testWidgets('password: a short one is warned about, spaces go, one is offered',
+      (t) async {
+    final (mac, _, _) = await pump(t, section: SettingsSection.server);
+    Future<void> open() async {
+      await t.tap(inRow('Password', find.text('Change…')));
+      await t.pumpAndSettle();
+    }
+
+    await open();
+    await t.enterText(find.byType(TextField), 'a');
+    await t.tap(find.text('Change Password'));
+    await t.pump();
+    expect(find.textContaining('someone on your network could guess it'),
+        findsOneWidget);
+    expect(mac.calls, isEmpty);
+    // Another text is looked at again.
+    await t.enterText(find.byType(TextField), 'ab');
+    await t.pump();
+    expect(find.text('Change Password'), findsOneWidget);
+    await t.tap(find.text('Change Password'));
+    await t.pump();
+    await t.tap(find.text('Use It Anyway'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['setPassword ab']);
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+
+    await open();
+    await t.enterText(find.byType(TextField), ' long enough ');
+    await t.tap(find.text('Change Password'));
+    await t.pumpAndSettle();
+    expect(mac.calls.last, 'setPassword long enough');
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+
+    await open();
+    await t.tap(find.text('Suggest One'));
+    await t.pump();
+    await t.tap(find.text('Change Password'));
+    await t.pumpAndSettle();
+    expect(mac.calls.last, 'setPassword four-easy-made-words');
+    await t.tap(find.text('Close'));
+    await t.pumpAndSettle();
+  });
+
+  testWidgets('devices: who read last, first', (t) async {
+    final now = DateTime.now();
+    SeenDevice d(String id, String name, DeviceRead? read) => SeenDevice(
+        id: id, name: name, lastSeen: now, userAgent: 'Dart/3', read: read);
+    final api = _Api()
+      ..devices = [
+        d('a', 'iPhone', null),
+        d('b', 'Old iPad', (at: DateTime(2026, 1, 2), title: 'X', reading: false)),
+        d('c', 'iPad', (at: now, title: 'Saga #12', reading: true)),
+      ];
+    await pump(t, section: SettingsSection.server, api: api);
+    await t.pump();
+    expect(
+        find.textContaining('iPad: Reading Saga #12\n'
+            'Old iPad: Last read Jan 2\n'
+            'iPhone: Connected just now\n'),
+        findsOneWidget);
   });
 
   testWidgets('guest password: set, never the same as yours', (t) async {
@@ -574,30 +745,41 @@ void main() {
 
   testWidgets('ComicVine key: set, then remove', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
-    expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
-    await t.tap(inRow('ComicVine API key', find.text('Get a Key')));
+    expect(inRow('ComicVine key', find.text('Not set')), findsOneWidget);
+    await t.tap(inRow('ComicVine key', find.text('Add…')));
+    await t.pumpAndSettle();
+    // Where to find one, as setup shows it.
+    expect(find.byType(VineKeySteps), findsOneWidget);
+    await t.tap(find.text('Open ComicVine'));
     expect(mac.calls, ['open https://comicvine.gamespot.com/api/']);
     mac.calls.clear();
-    await t.tap(inRow('ComicVine API key', find.text('Add…')));
-    await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), ' abc ');
     await t.pump();
     await t.tap(find.text('Save'));
     await t.pumpAndSettle();
     expect(mac.calls, ['key abc']);
-    expect(inRow('ComicVine API key', find.text('Set')), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
-    await t.tap(inRow('ComicVine API key', find.text('Remove')));
+    expect(inRow('ComicVine key', find.text('Set')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Change…')), findsOneWidget);
+    await t.tap(inRow('ComicVine key', find.text('Remove')));
+    await t.pumpAndSettle();
+    expect(find.text('Remove the ComicVine key?'), findsOneWidget);
+    await t.tap(find.text('Cancel'));
+    await t.pumpAndSettle();
+    expect(mac.calls, ['key abc']);
+    await t.tap(inRow('ComicVine key', find.text('Remove')));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(
+        of: find.byType(AlertDialog), matching: find.text('Remove')));
     await t.pumpAndSettle();
     expect(mac.calls.last, 'key ');
-    expect(inRow('ComicVine API key', find.text('Not set')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Not set')), findsOneWidget);
   });
 
   testWidgets('a wrong ComicVine key is refused, and the old one stays',
       (t) async {
     final (mac, _, _) =
         await pump(t, section: SettingsSection.metadata, hasKey: true);
-    await t.tap(inRow('ComicVine API key', find.text('Change…')));
+    await t.tap(inRow('ComicVine key', find.text('Change…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'wrong');
     await t.pump();
@@ -615,7 +797,7 @@ void main() {
 
   testWidgets('cancelling a key check saves nothing', (t) async {
     final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
-    await t.tap(inRow('ComicVine API key', find.text('Add…')));
+    await t.tap(inRow('ComicVine key', find.text('Add…')));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'abc');
     await t.pump();
@@ -636,10 +818,10 @@ void main() {
         hasKey: true,
         api: _Api()..lookups = {'problem': 'key', 'total': 3, 'waiting': 3});
     await t.pumpAndSettle();
-    expect(inRow('ComicVine API key', find.text('Refused')), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Set')), findsNothing);
+    expect(inRow('ComicVine key', find.text('Refused')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Set')), findsNothing);
     expect(find.textContaining("ComicVine didn't accept this key"), findsOneWidget);
-    expect(inRow('ComicVine API key', find.text('Change…')), findsOneWidget);
+    expect(inRow('ComicVine key', find.text('Change…')), findsOneWidget);
   });
 
   testWidgets('diagnostics say what they hold before the copy', (t) async {
@@ -649,7 +831,7 @@ void main() {
   });
 
   testWidgets('matching data off: choose; a bad file says so', (t) async {
-    final (mac, _, _) = await pump(t, section: SettingsSection.metadata);
+    final (mac, _, _) = await pump(t, section: SettingsSection.advanced);
     expect(inRow('Matching data', find.text('Remove')), findsNothing);
     await t.tap(find.text('Choose…'));
     await t.pump();
@@ -663,8 +845,9 @@ void main() {
   });
 
   testWidgets('matching data on: shows the file, and removes it', (t) async {
-    final (mac, _, _) = await pump(t, section: SettingsSection.metadata, matchingData: '/Users/me/localcv.db');
-    expect(find.text('/Users/me/localcv.db'), findsOneWidget);
+    final (mac, _, _) = await pump(t, section: SettingsSection.advanced, matchingData: '/Users/me/localcv.db');
+    expect(find.textContaining('/Users/me/localcv.db'), findsOneWidget);
+    expect(find.textContaining("Most people don't need this"), findsOneWidget);
     mac.fail = PlatformException(code: 'matchingData', message: 'Disk full.');
     await t.tap(inRow('Matching data', find.text('Remove')));
     await t.pump();
@@ -674,7 +857,7 @@ void main() {
 
   testWidgets("matching data that can't be read is named", (t) async {
     final (mac, _, _) = await pump(t,
-        section: SettingsSection.metadata,
+        section: SettingsSection.advanced,
         matchingData: '/Volumes/D/localcv.db',
         api: _Api()..badFile = '"localcv.db" is damaged.');
     expect(find.text('"localcv.db" is damaged.'), findsOneWidget);
@@ -684,8 +867,94 @@ void main() {
     expect(inRow('Matching data', find.text('Remove')), findsOneWidget);
   });
 
+  testWidgets('General: updates by themselves, and when it last looked',
+      (t) async {
+    await withClock(Clock.fixed(DateTime(2026, 12, 22, 18)), () async {
+      final (mac, _, _) =
+          await pump(t, update: (automatic: false, lastCheck: null));
+      expect(inRow('Updates', find.text('Not checked yet.')), findsOneWidget);
+      await t.tap(find.text('Check for updates by itself'));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Check Now…'));
+      await t.pump(const Duration(seconds: 6));
+      await t.pumpAndSettle();
+      expect(mac.calls, ['automatic true', 'check']);
+      expect(find.text('Last checked today at 3:14 PM.'), findsOneWidget);
+    });
+  });
+
+  testWidgets("General: a copy that doesn't update itself says so", (t) async {
+    await pump(t);
+    expect(find.text("This copy of LCS doesn't update itself."), findsOneWidget);
+    expect(find.text('Check Now…'), findsNothing);
+  });
+
+  testWidgets('Settings opens where it was left, or where a link points',
+      (t) async {
+    final (_, _, c) = await pump(t, section: SettingsSection.reader);
+    expect(c.read(sharedPrefsProvider).getString('mac_settings_tab'), 'reader');
+    final nav = t.state<NavigatorState>(find.byType(Navigator));
+    nav.pushReplacement(MaterialPageRoute<void>(
+        builder: (context) => TextButton(
+            onPressed: () => openMacSettings(context,
+                section: SettingsSection.advanced),
+            child: const Text('A link'))));
+    await t.pumpAndSettle();
+    nav.push(macSettingsRoute());
+    await t.pumpAndSettle();
+    expect(find.text('Reading direction:'), findsOneWidget);
+    nav.pop();
+    await t.pumpAndSettle();
+    await t.tap(find.text('A link'));
+    await t.pumpAndSettle();
+    expect(find.text('Library backup:'), findsOneWidget);
+  });
+
+  testWidgets('General: the Dock icon and what LCS notifies about', (t) async {
+    final (mac, _, _) = await pump(t);
+    expect(find.text('Open Settings'), findsNothing);
+    await t.tap(find.text('Keep LCS in the Dock when its window is closed'));
+    await t.tap(find.text('New comics'));
+    await t.tap(find.text("Comics can't be read"));
+    await t.tap(find.text('A new device connects'));
+    await t.pumpAndSettle();
+    expect(mac.calls, [
+      'dock true',
+      'notify newComics false',
+      'notify problems false',
+      'notify newDevices false',
+    ]);
+  });
+
+  testWidgets("notifications macOS doesn't show say so", (t) async {
+    final (mac, _, _) = await pump(t, notificationsDenied: true);
+    expect(find.textContaining("macOS doesn't show them."), findsOneWidget);
+    await t.tap(find.text('Open Settings'));
+    expect(mac.calls, ['settings notifications']);
+  });
+
+  testWidgets('the language of editions reads and writes the server',
+      (t) async {
+    final (_, api, _) = await pump(t, section: SettingsSection.metadata);
+    expect(find.text('Original language'), findsOneWidget);
+    await choose(t, 'Editions in', 'German');
+    expect(api.requests, contains('PUT /admin/language {language: de}'));
+    expect(find.text('German'), findsOneWidget);
+    expect(find.textContaining('already stay'), findsOneWidget);
+    await choose(t, 'Editions in', 'Original language');
+    expect(api.requests, contains('PUT /admin/language {language: }'));
+  });
+
+  testWidgets('an older server has no language to choose', (t) async {
+    final api = _Api()..language = null;
+    await pump(t, section: SettingsSection.metadata, api: api);
+    expect(find.text('Editions in:'), findsNothing);
+    expect(find.text('Every hour'), findsOneWidget);
+  });
+
   testWidgets('scan schedule reads and writes the server', (t) async {
     final (_, api, _) = await pump(t, section: SettingsSection.metadata);
+    expect(find.textContaining('On battery'), findsOneWidget);
     expect(find.text('Every hour'), findsOneWidget);
     await choose(t, 'Scan for new comics', 'Only when I ask');
     expect(api.requests, contains('PUT /admin/scan/schedule {interval: off}'));
@@ -694,6 +963,80 @@ void main() {
     await choose(t, 'Scan for new comics', 'Every day');
     expect(find.text("Couldn't change the scan schedule."), findsOneWidget);
     expect(find.text('Only when I ask'), findsOneWidget);
+  });
+
+  testWidgets('quiet hours: off, chosen, changed, and off again', (t) async {
+    final (_, api, _) = await pump(t, section: SettingsSection.metadata);
+    Finder popup(String name) => find.byWidgetPredicate(
+        (w) => w is ShopPopup && w.semanticLabel == name);
+    Future<void> pick(String name, String option) async {
+      await t.tap(popup(name));
+      await t.pumpAndSettle();
+      await t.ensureVisible(find.text(option).last);
+      await t.tap(find.text(option).last);
+      await t.pumpAndSettle();
+    }
+
+    expect(find.text('to'), findsNothing);
+    await pick('Quiet hours', '1:00 AM');
+    expect(api.quiet, '01:00-09:00');
+    await pick('Quiet hours to', '7:00 AM');
+    expect(api.quiet, '01:00-07:00');
+    expect(find.text('1:00 AM'), findsOneWidget);
+    // Only those: the interval stays as it is.
+    expect(api.interval, '1h0m0s');
+    api.fail = true;
+    await pick('Quiet hours to', '6:00 AM');
+    expect(find.text("Couldn't change the quiet hours."), findsOneWidget);
+    expect(find.text('7:00 AM'), findsOneWidget);
+    api.fail = false;
+    await pick('Quiet hours from', 'Off');
+    expect(api.quiet, '');
+    expect(find.text('to'), findsNothing);
+  });
+
+  testWidgets('quiet hours written by hand show; an older server has none',
+      (t) async {
+    await pump(t,
+        section: SettingsSection.metadata, api: _Api()..quiet = '22:30-06:15');
+    expect(find.text('10:30 PM'), findsOneWidget);
+    expect(find.text('6:15 AM'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await pump(t, section: SettingsSection.metadata, api: _Api()..quiet = null);
+    expect(find.text('Every hour'), findsOneWidget);
+    expect(find.text('Quiet hours:'), findsNothing);
+  });
+
+  testWidgets('advanced: disk space has a limit and Clear', (t) async {
+    final (_, api, _) = await pump(t, section: SettingsSection.advanced);
+    expect(find.textContaining('unpacked pages 800'), findsOneWidget);
+    await choose(t, 'Disk space', 'Pages up to 5 GB');
+    expect(api.requests, contains('PUT /library/storage {limit_gb: 5}'));
+    expect(find.text('Pages up to 5 GB'), findsOneWidget);
+    await t.tap(find.text('Clear'));
+    await t.pumpAndSettle();
+    expect(api.requests, contains('DELETE /library/storage'));
+    expect(find.textContaining('unpacked pages 800'), findsNothing);
+    expect(find.textContaining('Cleared.'), findsOneWidget);
+    api.fail = true;
+    await t.tap(find.text('Clear'));
+    await t.pumpAndSettle();
+    expect(find.text('Retry'), findsOneWidget);
+    api.fail = false;
+    await t.tap(find.text('Retry'));
+    await t.pumpAndSettle();
+    expect(find.text('Pages up to 5 GB'), findsOneWidget);
+  });
+
+  testWidgets('disk space: not from an older server, nor from a stopped one',
+      (t) async {
+    await pump(t, section: SettingsSection.advanced, api: _Api()..storage = null);
+    expect(find.text('Disk space:'), findsNothing);
+    await t.pumpWidget(const SizedBox());
+    final (_, api, _) =
+        await pump(t, section: SettingsSection.advanced, state: 'stopped');
+    expect(find.text('Available while the server is running.'), findsOneWidget);
+    expect(api.requests, isEmpty);
   });
 
   testWidgets('an interval written by hand still shows', (t) async {
@@ -931,8 +1274,11 @@ void main() {
 
   group('Claude', () {
     const saved = MacReadingServer(url: 'http://homelab:8080', issuesRead: 412);
-    const hint = 'Claude asks before it installs.';
-    const unreadable = "LCS can't read the saved password. Save it again.";
+    const hint = 'Opens the Claude app, which asks before it installs.';
+    const unreadable =
+        "LCS can't read the saved password. Choose the server again.";
+    String on(int issues) =>
+        "It's on. You had finished $issues issues when you chose it.";
     const httpNote = "The password isn't encrypted on the network.";
     final address = find.byType(TextField).first;
     final password = find.byType(TextField).last;
@@ -945,7 +1291,10 @@ void main() {
         .hasFocus;
 
     Future<void> open(WidgetTester t) async {
-      await t.tap(inRow('Reading server', find.text('Change…')));
+      final another = inRow('Comic server', find.text('Another Server…'));
+      await t.tap(another.evaluate().isNotEmpty
+          ? another
+          : inRow('Comic server', find.text('Change…')));
       await t.pumpAndSettle();
     }
 
@@ -982,6 +1331,7 @@ void main() {
         'Let Claude save matches',
         'Claude asks you first. Saving can also change your comic files.'
       ),
+      ('pages', 'Let Claude see comic pages', claudePages),
     ]) {
       group('the $name switch', () {
         final toggle = find.descendant(
@@ -1010,7 +1360,7 @@ void main() {
           expect(read(t).value, isFalse);
           expect(mac.calls, ['$name true', '$name false']);
           await press(t);
-          await t.tap(inRow('Reading server', find.text('Remove')));
+          await t.tap(inRow('Comic server', find.text('Remove')));
           await t.pumpAndSettle();
           expect(read(t).value, isFalse);
         });
@@ -1027,9 +1377,10 @@ void main() {
 
     testWidgets('nothing saved: Connect… is off', (t) async {
       await pump(t, section: SettingsSection.claude);
-      expect(inRow('Reading server', find.text('Not set')), findsOneWidget);
-      expect(inRow('Reading server', find.text('Remove')), findsNothing);
-      expect(find.text('$hint\nNot used yet.'), findsOneWidget);
+      expect(inRow('Comic server', find.text('Another Server…')), findsOneWidget);
+      expect(inRow('Comic server', find.text('Remove')), findsNothing);
+      expect(find.text('Choose the comic server first.'), findsNWidgets(5),
+          reason: 'everything grey says why');
       expect(enabled(t), isFalse);
     });
 
@@ -1039,25 +1390,30 @@ void main() {
       final (mac, _, _) = await pump(t, section: SettingsSection.claude, homelab: homelab);
       await open(t);
       expect(
-          find.text('The comic server your iPad reads from. Claude will see '
-              "your series, issues and reading history. They're sent to "
-              'Anthropic when you ask Claude about them.'),
+          find.text('Enter the address and password that SpinRack uses for it on '
+              'your iPad or iPhone. $claudeSees'),
           findsOneWidget);
       expect(find.text(httpNote), findsNothing);
       await check(t, ' homelab:8080/ ', 'secret');
       expect(mac.calls, ['reading http://homelab:8080 secret 2']);
       expect(find.byType(AlertDialog), findsNothing);
-      expect(find.text('http://homelab:8080\nConnected. 2 issues read.'),
+      expect(find.text('http://homelab:8080\n${on(2)}'),
           findsOneWidget);
       expect(enabled(t), isTrue);
       expect(find.textContaining('secret'), findsNothing);
-      expect((homelab.made, homelab.closed), (1, 1));
+      // The check's, and the row's own look whether it's on.
+      expect((homelab.made, homelab.closed), (2, 1));
+      expect(homelab.requests, [
+        'http://homelab:8080/healthz',
+        'http://homelab:8080/sync?since=0',
+        'http://homelab:8080/healthz',
+      ]);
     });
 
     testWidgets('one issue read is singular', (t) async {
       await pump(t, section: SettingsSection.claude,
           reading: const MacReadingServer(url: 'https://a.b', issuesRead: 1));
-      expect(find.text('https://a.b\nConnected. 1 issue read.'), findsOneWidget);
+      expect(find.text('https://a.b\nIt\'s on. You had finished 1 issue when you chose it.'), findsOneWidget);
     });
 
     testWidgets('the http note follows what is typed', (t) async {
@@ -1092,7 +1448,7 @@ void main() {
       final (mac, _, _) = await pump(t, section: SettingsSection.claude); // no homelab: a request would throw
       await open(t);
       await check(t, 'http://me:pw@homelab', 'x');
-      expect(find.text('Enter an address like http://homelab:8080.'),
+      expect(find.text('Enter an address like http://192.168.1.20:8081.'),
           findsOneWidget);
       expect(focused(t, address), isTrue);
       await check(t, 'homelab:8080', '');
@@ -1105,13 +1461,14 @@ void main() {
       (
         'wrong password',
         (h) => h.syncStatus = 401,
-        'The reading server refused the password.'
+        'The comic server refused the password.'
       ),
       (
         'unreachable',
         (h) => h.down = true,
-        "Can't reach your reading server at http://homelab:8080. Is the Mac "
-            'on your home network or Tailscale?'
+        "Can't reach your comic server at http://homelab:8080. Check that it's "
+            'on, and that this Mac is on the same network. Away from home you '
+            'need a VPN, such as Tailscale.'
       ),
       (
         'not comics',
@@ -1249,7 +1606,7 @@ void main() {
       expect(find.byType(AlertDialog, skipOffstage: false), findsNothing);
       nav.pop();
       await t.pumpAndSettle();
-      expect(find.text('http://homelab\nConnected. 2 issues read.'),
+      expect(find.text('http://homelab\n${on(2)}'),
           findsOneWidget);
     });
 
@@ -1271,7 +1628,7 @@ void main() {
       expect(focused(t, find.byKey(const Key('over'))), isTrue);
       nav.pop();
       await t.pumpAndSettle();
-      expect(find.text('The reading server refused the password.'),
+      expect(find.text('The comic server refused the password.'),
           findsOneWidget);
     });
 
@@ -1287,7 +1644,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing);
       expect(find.byType(MacSettingsScreen), findsOneWidget);
-      expect(find.text('http://homelab\nConnected. 2 issues read.'),
+      expect(find.text('http://homelab\n${on(2)}'),
           findsOneWidget);
     });
 
@@ -1296,8 +1653,8 @@ void main() {
       final (mac, _, _) = await pump(t, section: SettingsSection.claude, reading: saved);
       mac.readingFails = PlatformException(code: 'x');
       await reopen(t);
-      expect(find.text("Couldn't read the reading server."), findsOneWidget);
-      expect(inRow('Reading server', find.text('Not set')), findsNothing);
+      expect(find.text("LCS couldn't read which one is saved."), findsOneWidget);
+      expect(inRow('Comic server', find.text('Another Server…')), findsNothing);
       expect(find.textContaining('Not used yet.'), findsNothing);
       expect(enabled(t), isFalse);
       await open(t);
@@ -1306,13 +1663,13 @@ void main() {
 
     testWidgets('last used is read again when Settings opens again', (t) async {
       final (mac, _, _) = await pump(t, section: SettingsSection.claude, reading: saved);
-      expect(find.text('$hint\nNot used yet.'), findsOneWidget);
+      expect(find.text(hint), findsOneWidget);
       mac.reading = MacReadingServer(
           url: saved.url, issuesRead: 412, lastUsed: DateTime(2025, 1, 2, 9));
       await reopen(t);
       expect(
           find.text(
-              '$hint\nClaude last used this on Jan 2, 2025 at 9:00 AM.'),
+              'Claude last used this on Jan 2, 2025 at 9:00 AM.'),
           findsOneWidget);
     });
 
@@ -1323,18 +1680,18 @@ void main() {
       final before = mac.readingReads;
       await open(t);
       await check(t, 'other', 'secret');
-      expect(find.text("Couldn't save the reading server. Try again."),
+      expect(find.text("Couldn't save the comic server. Try again."),
           findsOneWidget);
       expect(find.byType(AlertDialog), findsOneWidget);
       expect(mac.readingReads, before + 1);
       expect(find.text('http://homelab:8080\n$unreadable'), findsOneWidget);
-      expect(find.textContaining('Connected.'), findsNothing);
+      expect(find.textContaining("It's on."), findsNothing);
       expect(enabled(t), isFalse);
       mac.fail = null;
       await t.tap(find.text('Check and Save'));
       await t.pumpAndSettle();
       expect(mac.calls.last, 'reading http://other secret 2');
-      expect(find.text('http://other\nConnected. 2 issues read.'), findsOneWidget);
+      expect(find.text('http://other\n${on(2)}'), findsOneWidget);
       expect(enabled(t), isTrue);
       expect(find.byType(AlertDialog), findsNothing);
     });
@@ -1342,21 +1699,21 @@ void main() {
     testWidgets('Remove clears the row; a failure says so and reads again',
         (t) async {
       final (mac, _, _) = await pump(t, section: SettingsSection.claude, reading: saved);
-      expect(find.text('http://homelab:8080\nConnected. 412 issues read.'),
+      expect(find.text('http://homelab:8080\n${on(412)}'),
           findsOneWidget);
       mac.fail = PlatformException(code: 'keychain', message: 'could not');
       final before = mac.readingReads;
-      await t.tap(inRow('Reading server', find.text('Remove')));
+      await t.tap(inRow('Comic server', find.text('Remove')));
       await t.pumpAndSettle();
-      expect(find.text("Couldn't remove the reading server. Try again."),
+      expect(find.text("Couldn't remove the comic server. Try again."),
           findsOneWidget);
       expect(mac.readingReads, before + 1);
       expect(enabled(t), isTrue);
       mac.fail = null;
-      await t.tap(inRow('Reading server', find.text('Remove')));
+      await t.tap(inRow('Comic server', find.text('Remove')));
       await t.pumpAndSettle();
       expect(mac.calls, ['removeReading', 'removeReading']);
-      expect(inRow('Reading server', find.text('Not set')), findsOneWidget);
+      expect(inRow('Comic server', find.text('Another Server…')), findsOneWidget);
       expect(enabled(t), isFalse);
     });
 
@@ -1367,7 +1724,7 @@ void main() {
       expect(mac.calls, ['connect']);
       expect(find.byType(SnackBar), findsNothing);
       expect(find.textContaining('Connected to Claude'), findsNothing);
-      expect(find.text('$hint\nNot used yet.'), findsOneWidget);
+      expect(find.text(hint), findsOneWidget);
     });
 
     testWidgets('no Claude: says so, and the button opens the download page',
@@ -1415,7 +1772,7 @@ void main() {
           await pump(t, section: SettingsSection.claude,
               reading: MacReadingServer(
                   url: 'http://a', issuesRead: 1, lastUsed: used));
-          expect(find.text('$hint\nClaude last used this $text.'),
+          expect(find.text('Claude last used this $text.'),
               findsOneWidget);
         });
       });
@@ -1423,13 +1780,271 @@ void main() {
 
     testWidgets('coming back to LCS reads the last use again', (t) async {
       final (mac, _, _) = await pump(t, section: SettingsSection.claude, reading: saved);
-      expect(find.text('$hint\nNot used yet.'), findsOneWidget);
+      expect(find.text(hint), findsOneWidget);
       mac.reading = MacReadingServer(
           url: saved.url, issuesRead: 412, lastUsed: DateTime(2025, 1, 2, 9));
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pumpAndSettle();
       expect(find.textContaining('Claude last used this'), findsOneWidget);
+    });
+
+    testWidgets('Use This Mac saves its own address, with nothing typed',
+        (t) async {
+      final homelab = _Homelab();
+      final (mac, _, _) =
+          await pump(t, section: SettingsSection.claude, homelab: homelab);
+      expect(find.textContaining(claudeSees), findsOneWidget,
+          reason: 'said before the press');
+      await t.tap(find.text('Use This Mac'));
+      await t.pumpAndSettle();
+      expect(mac.calls, ['reading http://127.0.0.1:18081 old-pw 2 own']);
+      expect(inRow('Comic server', find.text('This Mac')), findsOneWidget);
+      expect(find.text(on(2)), findsOneWidget);
+      expect(find.text('Use This Mac'), findsNothing);
+      expect(enabled(t), isTrue);
+    });
+
+    testWidgets("Use This Mac waits for the server, and says when it doesn't "
+        'answer', (t) async {
+      await pump(t, state: 'stopped', section: SettingsSection.claude);
+      expect(
+          t.widget<TextButton>(find.widgetWithText(TextButton, 'Use This Mac'))
+              .enabled,
+          isFalse);
+      expect(find.textContaining('To use this Mac, start its server'),
+          findsOneWidget);
+      await t.pumpWidget(const SizedBox());
+      final (mac, _, _) = await pump(t,
+          section: SettingsSection.claude, homelab: _Homelab()..down = true);
+      await t.tap(find.text('Use This Mac'));
+      await t.pumpAndSettle();
+      expect(find.textContaining("This Mac's server didn't answer"),
+          findsOneWidget);
+      expect(mac.calls, isEmpty);
+      expect(find.text('Use This Mac'), findsOneWidget);
+    });
+
+    testWidgets("a server that's off says so with the time, until it's back",
+        (t) async {
+      final homelab = _Homelab()..down = true;
+      await withClock(Clock.fixed(DateTime(2026, 12, 22, 15, 14)), () async {
+        await pump(t,
+            section: SettingsSection.claude, reading: saved, homelab: homelab);
+        expect(
+            find.text("http://homelab:8080\nCan't reach it. Last tried today at "
+                "3:14 PM. Check that it's on, and that this Mac is on the same "
+                'network.'),
+            findsOneWidget);
+        homelab.down = false;
+        await t.tap(find.text('Try Again'));
+        await t.pumpAndSettle();
+        expect(find.text('http://homelab:8080\n${on(412)}'), findsOneWidget);
+        expect(find.text('Try Again'), findsNothing);
+        // Looked at again each time the tab opens.
+        homelab.down = true;
+        await show(t, SettingsSection.general);
+        await show(t, SettingsSection.claude);
+        expect(find.textContaining("Can't reach it"), findsOneWidget);
+      });
+    });
+
+    testWidgets("this Mac's own server, stopped, isn't asked", (t) async {
+      final homelab = _Homelab();
+      await pump(t,
+          state: 'stopped',
+          section: SettingsSection.claude,
+          homelab: homelab,
+          reading: const MacReadingServer(
+              url: 'http://127.0.0.1:18081', issuesRead: 2, own: true));
+      expect(find.textContaining('Start the server on the Server page.'),
+          findsOneWidget);
+      expect(homelab.requests, isEmpty);
+    });
+
+    testWidgets('after Connect… it says to press Install, until Claude uses it',
+        (t) async {
+      final at = DateTime(2026, 12, 22, 15);
+      final (mac, _, _) = await pump(t,
+          section: SettingsSection.claude,
+          reading: MacReadingServer(
+              url: saved.url, issuesRead: 412, connectedAt: at));
+      expect(find.textContaining('Press Install in its window'), findsOneWidget);
+      mac.reading = MacReadingServer(
+          url: saved.url,
+          issuesRead: 412,
+          connectedAt: at,
+          lastUsed: at.add(const Duration(minutes: 2)));
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      expect(find.textContaining('Press Install'), findsNothing);
+      expect(find.textContaining('Claude last used this'), findsOneWidget);
+    });
+
+    testWidgets('LCS that moved asks to connect again', (t) async {
+      final (mac, _, _) = await pump(t,
+          section: SettingsSection.claude,
+          reading: MacReadingServer(
+              url: saved.url,
+              issuesRead: 412,
+              moved: true,
+              connectedAt: DateTime(2026),
+              lastUsed: DateTime(2026, 2)));
+      expect(find.textContaining("LCS isn't where it was"), findsOneWidget);
+      await t.tap(find.text('Connect Again…'));
+      await t.pumpAndSettle();
+      expect(mac.calls, ['connect']);
+    });
+
+    testWidgets('an update for Claude says so, until it is connected again',
+        (t) async {
+      MacReadingServer server({required bool outdated}) => MacReadingServer(
+          url: saved.url,
+          issuesRead: 412,
+          outdated: outdated,
+          connectedAt: DateTime(2026),
+          lastUsed: DateTime(2026, 2));
+      final (mac, _, _) = await pump(t,
+          section: SettingsSection.claude, reading: server(outdated: true));
+      expect(find.textContaining('something newer for Claude'), findsOneWidget);
+      mac.reading = server(outdated: false); // as Connect leaves it
+      await t.tap(find.text('Update…'));
+      await t.pumpAndSettle();
+      expect(mac.calls, ['connect']);
+      expect(find.textContaining('something newer'), findsNothing);
+      expect(connect, findsOneWidget);
+    });
+
+    group('Test', () {
+      final button = find.widgetWithText(TextButton, 'Test');
+      Future<void> press(WidgetTester t) async {
+        await t.ensureVisible(button);
+        await t.tap(button);
+        await t.pumpAndSettle();
+      }
+
+      testWidgets('shows what Claude would get', (t) async {
+        final (mac, _, _) =
+            await pump(t, section: SettingsSection.claude, reading: saved);
+        mac.tried = (
+          ok: true,
+          text: '{"totals":{"series":1,"issues":12,"issues_finished":3},'
+              '"recent_sessions":[{"series":"Saga (2012)","issue":"Saga 3"}]}'
+        );
+        mac.tryGate = Completer();
+        await press(t);
+        expect(find.text('Asking what Claude would ask…'), findsOneWidget);
+        expect(t.widget<TextButton>(find.widgetWithText(TextButton, 'Testing…')).enabled,
+            isFalse);
+        mac.tryGate!.complete();
+        await t.pumpAndSettle();
+        expect(
+            find.text('It works. Claude can see 12 comics in 1 series, 3 '
+                'finished. You last read Saga (2012), Saga 3.'),
+            findsOneWidget);
+        expect(mac.calls, ['try']);
+      });
+
+      testWidgets('shows each problem as Claude would, with what to do',
+          (t) async {
+        final (mac, _, _) =
+            await pump(t, section: SettingsSection.claude, reading: saved);
+        // The helper's own sentences (gutter-server's mcpserver/client.go).
+        for (final problem in const [
+          "LCS isn't running on this Mac, or its server is stopped. Open LCS, start the server, and ask again.",
+          'The comic server refused the password. In LCS, open Settings, then Claude, and save the new one.',
+          "LCS can't read the saved password. In LCS, open Settings, then Claude, and save the comic server again.",
+          "Can't reach your comic server at http://homelab:8080. Check that it's on, and that this Mac is on the same network.",
+        ]) {
+          mac.tried = (ok: false, text: problem);
+          await press(t);
+          expect(find.text(problem), findsOneWidget);
+        }
+        mac.tried = null;
+        await press(t);
+        expect(find.text(claudeSilent), findsOneWidget);
+        mac.tried = (ok: true, text: 'nonsense');
+        await press(t);
+        expect(find.text(claudeSilent), findsOneWidget);
+        mac.tried = (ok: true, text: '{"totals":{"series":0,"issues":0}}');
+        await press(t);
+        expect(find.textContaining('has no comics yet'), findsOneWidget);
+      });
+
+      testWidgets('an LCS that moved works, but not for Claude', (t) async {
+        final (mac, _, _) = await pump(t,
+            section: SettingsSection.claude,
+            reading: MacReadingServer(
+                url: saved.url, issuesRead: 1, moved: true, lastUsed: DateTime(2026)));
+        mac.tried = (ok: true, text: '{"totals":{"series":1,"issues":1}}');
+        await press(t);
+        expect(find.textContaining("Claude can't find it: LCS was moved"),
+            findsOneWidget);
+      });
+    });
+
+    testWidgets("this Mac's own address, typed, is saved as This Mac",
+        (t) async {
+      final (mac, _, _) = await pump(t,
+          section: SettingsSection.claude, homelab: _Homelab());
+      await open(t);
+      await check(t, 'localhost:18081', 'not this one');
+      expect(mac.calls.last, endsWith('not this one 2'));
+      await open(t);
+      await check(t, 'localhost:18081', 'old-pw');
+      expect(mac.calls.last, startsWith('reading http://127.0.0.1:18081 '));
+      expect(mac.calls.last, endsWith(' own'));
+    });
+
+    testWidgets('a password that is gone is why Connect… is grey', (t) async {
+      await pump(t,
+          section: SettingsSection.claude,
+          reading: const MacReadingServer(
+              url: 'http://a', issuesRead: 1, passwordReadable: false));
+      expect(enabled(t), isFalse);
+      expect(find.textContaining('First choose the comic server again'),
+          findsOneWidget);
+    });
+
+    testWidgets('questions to copy, once Claude is connected', (t) async {
+      final copied = <String>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied.add((call.arguments as Map)['text'] as String);
+        }
+        return null;
+      });
+      await pump(t, section: SettingsSection.claude, reading: saved);
+      expect(find.text('Ask Claude:'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+      await pump(t,
+          section: SettingsSection.claude,
+          reading: MacReadingServer(
+              url: saved.url, issuesRead: 412, connectedAt: DateTime(2026)));
+      expect(find.text('Copy'), findsNWidgets(claudeQuestions.length));
+      for (var i = 0; i < claudeQuestions.length; i++) {
+        await t.ensureVisible(find.text('Copy').at(i));
+        await t.tap(find.text('Copy').at(i));
+        await t.pump();
+      }
+      expect(copied, claudeQuestions);
+      await t.pumpAndSettle();
+      expect(find.text('Copied. Paste it in Claude.'), findsOneWidget);
+    });
+
+    testWidgets('the page question comes with the switch, which says where '
+        'pages go', (t) async {
+      await pump(t,
+          section: SettingsSection.claude,
+          reading: MacReadingServer(
+              url: saved.url, issuesRead: 1, connectedAt: DateTime(2026)));
+      expect(find.textContaining('is sent to Anthropic'), findsOneWidget);
+      expect(find.textContaining(claudePageQuestion), findsNothing);
+      await t.tap(find.text('Let Claude see comic pages'));
+      await t.pumpAndSettle();
+      expect(find.textContaining(claudePageQuestion), findsOneWidget);
     });
 
     testWidgets('a long address fits the smallest window', (t) async {
@@ -1443,13 +2058,13 @@ void main() {
       await t.pumpAndSettle();
       await t.scrollUntilVisible(connect, 100,
           scrollable: find.byType(Scrollable).first);
-      await t.ensureVisible(inRow('Reading server', find.text('Change…')));
+      await t.ensureVisible(inRow('Comic server', find.text('Change…')));
       await t.pumpAndSettle();
       await open(t);
       await t.enterText(password, 'x');
       await t.tap(find.text('Check and Save'));
       await t.pumpAndSettle();
-      expect(find.textContaining("Can't reach your reading server"),
+      expect(find.textContaining("Can't reach your comic server"),
           findsOneWidget);
       expect(t.takeException(), isNull);
     });

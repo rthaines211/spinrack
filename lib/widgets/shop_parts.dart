@@ -7,8 +7,14 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/shop_colors.dart';
+import '../providers/mac_sizes.dart';
 import '../providers/providers.dart';
 import '../services/mirror/cover_syncer.dart';
+
+/// [size] for what holds a line of words, as much larger as Settings' Text Size
+/// makes those.
+double grown(BuildContext context, double size) =>
+    MediaQuery.textScalerOf(context).scale(size);
 
 /// A heading in the wordmark's face, on the Mac's pages and cards.
 class ShopHeading extends ConsumerWidget {
@@ -69,6 +75,18 @@ class ShopButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
+    if (onPressed == null) {
+      // Flat, without color or outline, and its word still reads.
+      return ShopBareButton(
+        label: label,
+        onPressed: null,
+        height: height,
+        fill: c.well,
+        ink: c.t2,
+        focus: c.accent,
+        fades: false,
+      );
+    }
     return ShopBareButton(
       label: label,
       onPressed: onPressed,
@@ -88,6 +106,9 @@ class ShopBareButton extends StatelessWidget {
   final double height, borderWidth;
   final Color fill, ink, focus;
   final Color? border;
+
+  /// Half as strong while it can't be used.
+  final bool fades;
   const ShopBareButton({
     super.key,
     required this.label,
@@ -98,16 +119,18 @@ class ShopBareButton extends StatelessWidget {
     this.border,
     this.height = 28,
     this.borderWidth = 1,
+    this.fades = true,
   });
 
   @override
   Widget build(BuildContext context) => Opacity(
-        opacity: onPressed == null ? 0.5 : 1,
+        opacity: onPressed == null && fades ? 0.5 : 1,
         child: TextButton(
           onPressed: onPressed,
           style: ButtonStyle(
-            minimumSize: WidgetStatePropertyAll(Size(0, height)),
-            maximumSize: WidgetStatePropertyAll(Size(double.infinity, height)),
+            minimumSize: WidgetStatePropertyAll(Size(0, grown(context, height))),
+            maximumSize: WidgetStatePropertyAll(
+                Size(double.infinity, grown(context, height))),
             padding:
                 const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 12)),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -182,6 +205,35 @@ class _ShopLinkState extends ConsumerState<ShopLink> {
             waitDuration: const Duration(milliseconds: 700),
             excludeFromSemantics: true,
             child: link);
+  }
+}
+
+/// A small button with only a picture, named [name] for the mouse and VoiceOver.
+/// [onPressed] gets where a menu under it goes.
+class ShopIconButton extends ConsumerWidget {
+  final IconData icon;
+  final String name;
+  final void Function(Offset under)? onPressed;
+  const ShopIconButton(this.icon, this.name, {super.key, this.onPressed});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final press = onPressed;
+    return IconButton(
+      tooltip: name,
+      padding: EdgeInsets.zero,
+      constraints: const BoxConstraints.tightFor(width: 28, height: 28),
+      icon: Icon(icon,
+          size: 17, color: press == null ? c.t2.withValues(alpha: 0.4) : c.t2),
+      onPressed: press == null
+          ? null
+          : () {
+              final box = context.findRenderObject()! as RenderBox;
+              press(box.localToGlobal(
+                  box.size.bottomLeft(const Offset(0, 4))));
+            },
+    );
   }
 }
 
@@ -394,7 +446,7 @@ class ShopPopup<T> extends ConsumerWidget {
             focusColor: c.accent.withValues(alpha: 0.25),
             onTap: () => menu.isOpen ? menu.close() : menu.open(),
             child: SizedBox(
-              height: 28,
+              height: grown(context, 28),
               child: Padding(
                 padding: const EdgeInsets.only(left: 12, right: 7),
                 child: Row(
@@ -434,7 +486,7 @@ Future<T?> showShopMenu<T>(
         if (i.divided && n > 0) const PopupMenuDivider(height: 9),
         PopupMenuItem(
           value: i.value,
-          height: 30,
+          height: grown(context, 30),
           child: Semantics(
             label: [
               i.label,
@@ -582,11 +634,15 @@ class ShelfItem extends ConsumerStatefulWidget {
 
   /// A ⌘-click, or a ⇧-click: then up to here ([range]). Null: both open it.
   final void Function({required bool range})? onSelect;
+
+  /// Space: a look at it without opening it. Null: Space opens it too.
+  final VoidCallback? onPreview;
   const ShelfItem({
     super.key,
     this.focusNode,
     this.selected = false,
     this.onSelect,
+    this.onPreview,
     required this.cover,
     required this.semanticLabel,
     required this.onOpen,
@@ -721,8 +777,14 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
         ),
       ),
     );
-    return ShopMenuTarget(
+    final target = ShopMenuTarget(
         name: w.title ?? w.semanticLabel, onMenu: w.onMenu, child: item);
+    final preview = w.onPreview;
+    return preview == null
+        ? target
+        : CallbackShortcuts(
+            bindings: {const SingleActivator(LogicalKeyboardKey.space): preview},
+            child: target);
   }
 }
 
@@ -730,6 +792,10 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
 /// [file] when it's there, else [url]. As wide as its slot without a [width].
 class ShelfCover extends ConsumerWidget {
   final double? width;
+
+  /// Without a [width], the widest its slot gets: a shelf's covers stay under
+  /// this at the middle [CoverSize] ([shelfFit]).
+  final double upTo;
   final ImageProvider? file;
   final String url;
 
@@ -738,6 +804,7 @@ class ShelfCover extends ConsumerWidget {
   const ShelfCover(
       {super.key,
       this.width,
+      this.upTo = 160,
       this.file,
       required this.url,
       this.dimmed = false});
@@ -764,10 +831,14 @@ class ShelfCover extends ConsumerWidget {
         ),
       ),
     );
-    Widget image(ImageProvider provider, Widget fallback) => Image(
-          // The same decode width as elsewhere, so CoverSyncer's eviction of a
-          // replaced cover reaches this one too.
-          image: ResizeImage.resizeIfNeeded(coverDecodeWidth, null, provider),
+    Widget image(ImageProvider provider, Widget fallback, [Key? key]) => Image(
+          key: key,
+          image: ResizeImage.resizeIfNeeded(
+              coverPixels(
+                  this.width ?? upTo * ref.watch(coverSizeProvider).scale,
+                  MediaQuery.devicePixelRatioOf(context)),
+              null,
+              provider),
           width: width,
           fit: BoxFit.contain,
           alignment: Alignment.bottomCenter,
@@ -791,7 +862,15 @@ class ShelfCover extends ConsumerWidget {
         : image(
             CachedNetworkImageProvider(url, headers: imageHeadersOf(context, url)),
             blank);
-    final cover = file == null ? network : image(file!, network);
+    final cover = switch (file) {
+      null => network,
+      // Another picture can come under the same name.
+      FileImage(file: final f) && final shown => ListenableBuilder(
+          listenable: coverChanges,
+          builder: (_, _) =>
+              image(shown, network, ValueKey(coverChanges.of(f.path)))),
+      final shown => image(shown, network),
+    };
     return Align(
       alignment: Alignment.bottomCenter,
       child: dimmed ? Opacity(opacity: 0.35, child: cover) : cover,

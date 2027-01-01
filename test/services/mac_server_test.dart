@@ -63,6 +63,38 @@ void main() {
     mac.dispose();
   });
 
+  test('a comic is unpacked by path, and says how far it is', () async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return call.method == 'unpackComic' ? '{"pages":2,"title":"A"}' : null;
+    });
+    final mac = MacServer();
+    final far = <double>[];
+    mac.unpacked.listen(far.add);
+    expect(await mac.unpackComic('/a.cbz', '/out'), {'pages': 2, 'title': 'A'});
+    await messenger.handlePlatformMessage(
+        channel.name,
+        channel.codec.encodeMethodCall(
+            const MethodCall('unpacked', {'done': 1, 'total': 4})),
+        (_) {});
+    expect(far, [0.25]);
+    await mac.setNotify(MacNotice.newComics, false);
+    await mac.setKeepDockIcon(true);
+    expect([for (final c in calls) (c.method, '${c.arguments}')], [
+      ('unpackComic', '{path: /a.cbz, dir: /out}'),
+      ('setNotify', '{about: newComics, on: false}'),
+      ('setKeepDockIcon', '{on: true}'),
+    ]);
+    mac.dispose();
+  });
+
+  test('notifications are on and the Dock icon goes, from an older helper', () {
+    final s = MacServerStatus.fromMap(statusMap());
+    expect((s.notifyProblems, s.notifyNewComics, s.keepDockIcon,
+        s.notificationsDenied), (true, true, false, false));
+  });
+
   test('what it opens waits for the window to listen', () async {
     final mac = MacServer();
     await messenger.handlePlatformMessage(

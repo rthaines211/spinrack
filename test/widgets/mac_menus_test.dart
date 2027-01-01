@@ -9,6 +9,7 @@ import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
+import 'package:comic_reader_app/providers/reader_menu_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/services/reader_intents.dart';
@@ -39,8 +40,22 @@ List<NavDestination> _went = [];
 int _settings = 0;
 List<String> _opened = [];
 
-MacMenuActions _actions({Set<NavDestination> hidden = const {}}) =>
+const ReaderMenu _comic = (
+  layout: 'double',
+  guided: false,
+  canGuide: true,
+  canGoOn: true,
+  canGoBack: true,
+  hasNextIssue: true,
+  onPage: true,
+  bookmarked: false,
+  rtl: false,
+);
+
+MacMenuActions _actions(
+        {Set<NavDestination> hidden = const {}, ReaderMenu? reader}) =>
     MacMenuActions(
+      reader: reader,
       about: () => _opened.add('about'),
       checkForUpdates: () => _opened.add('updates'),
       settings: () => _settings++,
@@ -68,8 +83,9 @@ Iterable<PlatformMenuItem> _all(List<PlatformMenuItem> items) sync* {
   }
 }
 
-PlatformMenuItem _item(String label, [Set<NavDestination> hidden = const {}]) =>
-    _all(macMenus(_actions(hidden: hidden))).firstWhere((i) => i.label == label);
+PlatformMenuItem _item(String label,
+        [Set<NavDestination> hidden = const {}, ReaderMenu? reader]) =>
+    _all(macMenus(_actions(hidden: hidden, reader: reader))).firstWhere((i) => i.label == label);
 
 void main() {
   setUp(() {
@@ -82,7 +98,7 @@ void main() {
     isMac = true;
     addTearDown(() => isMac = false);
     expect(macMenus(_actions()).map((m) => m.label),
-        ['LCS', 'File', 'Edit', 'View', 'Go', 'Series', 'Window', 'Help']);
+        ['LCS', 'File', 'Edit', 'View', 'Go', 'Series', 'Comic', 'Window', 'Help']);
   });
 
   test('every item of the Help menu opens something', () {
@@ -124,7 +140,8 @@ void main() {
       'Back', 'Forward', 'Server', 'Series', 'Toggle Sidebar', 'Add Folder…',
       'Settings…', 'Close Window', 'Quick Open…', 'Scan for New Comics', 'Find',
       'Single Page', 'Two Pages', 'Continuous',
-      'Go to Page…', 'Zoom In', 'Zoom Out', 'Actual Size',
+      'Go to Page…', 'Zoom In', 'Zoom Out', 'Actual Size', 'Guided View',
+      'All Pages…', 'Bookmark',
     ]) {
       expect(said, contains(keys(item)), reason: item);
     }
@@ -173,7 +190,7 @@ void main() {
         _all([go]).skip(1).where((i) => i is! PlatformMenuItemGroup).map((i) => i.label),
         [
           'Back', 'Forward', 'Quick Open…', 'Server', 'Inbox', 'Series', //
-          'In Progress', 'Unread', 'Read'
+          'In Progress', 'Unread', 'Read', 'New Issues'
         ]);
     _item('Read').onSelected!();
     expect(_opened, contains('completed'));
@@ -215,29 +232,66 @@ void main() {
         const SingleActivator(LogicalKeyboardKey.keyS, meta: true, control: true));
   });
 
-  test('view menu has the reader items as intents', () {
-    final layout = _item('Two Pages');
+  Iterable<PlatformMenuItem> menu(String name, ReaderMenu? reader) => _all([
+        macMenus(_actions(reader: reader)).firstWhere((m) => m.label == name)
+      ]).skip(1).where((i) => i is! PlatformMenuItemGroup);
+  bool lit(PlatformMenuItem i) => i.onSelected != null || i.onSelectedIntent != null;
+
+  test('View and Comic have the reader items as intents', () {
+    PlatformMenuItem item(String l) => _item(l, const {}, _comic);
+    final layout = item('Two Pages');
     expect(layout.shortcut,
         const SingleActivator(LogicalKeyboardKey.digit2, meta: true));
     expect((layout.onSelectedIntent! as ReaderLayoutIntent).layout, 'double');
-    expect((_item('Single Page').onSelectedIntent! as ReaderLayoutIntent).layout,
+    expect((item('Single Page').onSelectedIntent! as ReaderLayoutIntent).layout,
         'single');
-    expect((_item('Continuous').onSelectedIntent! as ReaderLayoutIntent).layout,
+    expect((item('Continuous').onSelectedIntent! as ReaderLayoutIntent).layout,
         'scroll');
-    final go = _item('Go to Page…');
+    final go = item('Go to Page…');
     expect(go.shortcut, const SingleActivator(LogicalKeyboardKey.keyG, meta: true));
     expect(go.onSelectedIntent, isA<GoToPageIntent>());
-    final view = macMenus(_actions()).firstWhere((m) => m.label == 'View');
-    expect(_all([view]).map((i) => i.label),
-        containsAll([
-          'Single Page',
-          'Two Pages',
-          'Continuous',
-          'Go to Page…',
-          'Zoom In',
-          'Zoom Out',
-          'Actual Size',
-        ]));
+    expect(item('Guided View').shortcut,
+        const SingleActivator(LogicalKeyboardKey.digit4, meta: true));
+    expect(menu('View', _comic).where(lit).map((i) => i.label), [
+      'Toggle Sidebar', 'Single Page', 'Two Pages', 'Continuous', //
+      'Guided View', 'Zoom In', 'Zoom Out', 'Actual Size',
+    ]);
+    expect(menu('Comic', _comic).where(lit).map((i) => i.label), [
+      'Next Page', 'Previous Page', 'Next Issue', 'Go to Page…', 'All Pages…', //
+      'Bookmark', 'Rotate Page', 'Close Comic',
+    ]);
+  });
+
+  test('without a comic, all that is about one is dimmed', () {
+    expect(menu('View', null).where(lit).map((i) => i.label), ['Toggle Sidebar']);
+    expect(menu('Comic', null).where(lit), isEmpty);
+    expect(menuTicks(null), isEmpty);
+  });
+
+  test('the menus follow the comic', () {
+    // The end page of a right-to-left comic, the last of its series.
+    const end = (
+      layout: 'single',
+      guided: true,
+      canGuide: true,
+      canGoOn: false,
+      canGoBack: true,
+      hasNextIssue: false,
+      onPage: false,
+      bookmarked: true,
+      rtl: true,
+    );
+    expect(menu('Comic', end).where(lit).map((i) => i.label),
+        ['Previous Page', 'Go to Page…', 'All Pages…', 'Close Comic']);
+    final labels = [for (final i in menu('Comic', end)) i.label];
+    expect(labels, contains('Remove Bookmark'));
+    LogicalKeyboardKey key(String l, ReaderMenu r) =>
+        (_item(l, const {}, r).shortcut! as SingleActivator).trigger;
+    expect(key('Next Page', end), LogicalKeyboardKey.arrowLeft);
+    expect(key('Next Issue', end), LogicalKeyboardKey.arrowLeft);
+    expect(key('Next Page', _comic), LogicalKeyboardKey.arrowRight);
+    expect(menuTicks(end), ['Single Page', 'Guided View']);
+    expect(menuTicks(_comic), ['Two Pages']);
   });
 
   group('desktop', () {
@@ -245,11 +299,16 @@ void main() {
     tearDown(() => isMac = false);
 
     testWidgets('cmd-F focuses library search', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
       t.view.physicalSize = const Size(1280, 800);
       t.view.devicePixelRatio = 1.0;
       addTearDown(t.view.reset);
       await t.pumpWidget(ProviderScope(
-        overrides: [isCustomSourceProvider.overrideWithValue(true)],
+        overrides: [
+          isCustomSourceProvider.overrideWithValue(true),
+          sharedPrefsProvider.overrideWithValue(prefs),
+        ],
         child: MaterialApp(
           builder: (context, child) =>
               MacMenus(useMenuBar: false, child: child!),
@@ -299,13 +358,20 @@ void main() {
       expect(find.byType(MacSettingsScreen), findsNothing);
       actions.privacy();
       await t.pumpAndSettle();
-      expect(find.byType(PrivacySheet), findsOneWidget);
-      navigatorKey.currentState!.pop();
+      actions.privacy(); // again: still one
       await t.pumpAndSettle();
+      expect(find.text(macPrivacyPolicyText), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      // In the middle of the window.
+      expect(t.getCenter(find.byType(Dialog)).dy, closeTo(300, 1));
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(find.text(macPrivacyPolicyText), findsNothing);
       actions.licenses();
       await t.pump();
       await t.pump(const Duration(seconds: 1));
-      expect(find.byType(LicensePage), findsOneWidget);
+      expect(find.text('Licenses'), findsOneWidget);
+      expect(find.byType(LicensePage), findsNothing);
     });
 
     testWidgets('the menu bar panel opens places in the window', (t) async {
@@ -417,8 +483,13 @@ void main() {
     });
 
     testWidgets('cmd-F does nothing over a pushed route', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
       await t.pumpWidget(ProviderScope(
-        overrides: [isCustomSourceProvider.overrideWithValue(true)],
+        overrides: [
+          isCustomSourceProvider.overrideWithValue(true),
+          sharedPrefsProvider.overrideWithValue(prefs),
+        ],
         child: MaterialApp(
           navigatorKey: navigatorKey,
           builder: (context, child) =>

@@ -23,5 +23,10 @@ for code in "$F"/*.dylib "$F"/*.framework; do
 	[ -e "$code" ] || continue
 	sign "$code"
 done
-sign --entitlements "$RUNNER/Helper.entitlements" "$APP/Contents/MacOS/gutter-server"
+# Finder's covers. macOS runs an extension only in a sandbox, so both carry that entitlement.
+# It needs no provisioning profile and nothing in the Apple account.
+for appex in "$APP"/Contents/PlugIns/*.appex; do
+	sign --entitlements "$RUNNER/../Covers/Covers.entitlements" "$appex"
+done
+sign --identifier com.ryanhaines.spinrack.server --entitlements "$RUNNER/Helper.entitlements" "$APP/Contents/MacOS/LCS Server"
 sign --entitlements "$RUNNER/Release.entitlements" "$APP"

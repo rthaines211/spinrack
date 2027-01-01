@@ -21,6 +21,16 @@ const _sameRow = 0.25; // boxes overlapping vertically by this much of the short
 
 const _channel = MethodChannel('app.comic_reader/panels');
 
+bool _warmed = false;
+
+/// Loads the model ahead of the first page that needs it, once.
+void warmPanels() {
+  if (_warmed || !onDevicePanels) return;
+  _warmed = true;
+  // An older app, or a test, has no such call: the first page loads it then.
+  _channel.invokeMethod<void>('warm').catchError((_) {});
+}
+
 /// [image]'s panels in reading order, in page pixels; null when the model can't
 /// run here (not iOS, or it failed to load).
 Future<List<ui.Rect>?> detectPanels(ui.Image image) async {

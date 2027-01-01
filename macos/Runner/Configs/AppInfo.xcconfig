@@ -15,5 +15,16 @@ PRODUCT_MODULE_NAME = SpinRack
 // The application's bundle identifier
 PRODUCT_BUNDLE_IDENTIFIER = com.ryanhaines.spinrack
 
+// Whether Finder offers LCS for comic files. None: only when someone drops one on it, as for
+// every build but a download. macos/scripts/release.sh makes it Alternate: in Open With, and
+// for a double click where no other app opens comics.
+LCS_COMIC_RANK = None
+
+// What "Add to LCS" in Finder's right-click menu is for. It goes with the rank: folders in a
+// download, nothing in any other build.
+LCS_FOLDER_TYPE = $(LCS_FOLDER_TYPE_$(LCS_COMIC_RANK))
+LCS_FOLDER_TYPE_None = com.ryanhaines.spinrack.nothing
+LCS_FOLDER_TYPE_Alternate = public.folder
+
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 Ryan Haines. All rights reserved.

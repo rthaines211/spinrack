@@ -38,7 +38,7 @@ class _Reveals extends FakeMacServer {
   _Reveals() : super(macStatus());
   final revealed = <String>[];
   @override
-  Future<void> revealInFinder(String path) async => revealed.add(path);
+  Future<void> revealAllInFinder(List<String> paths) async => revealed.addAll(paths);
 }
 
 final _marked = <(String, bool)>[];
@@ -116,6 +116,16 @@ void main() {
     // Another server's id, or a folder it isn't in: the old way.
     expect(issuePath('/lib/Saga', _issues.first), '/lib/Saga/Saga 001.cbz');
     expect(issuePath('/lib/Saga', at('Other/Saga 1.cbz')), '/lib/Saga/Saga 1.cbz');
+    // One of a joined series, in a folder of its own.
+    expect(
+        issuePath(
+            '/lib/Saga',
+            SeriesIssue.fromJson({
+              'id': base64Url.encode(utf8.encode('Saga 2012/Saga 9.cbz')),
+              'name': 'Saga 9.cbz', 'cover_url': '', 'status': 'unread',
+              'library_folder': '/two/Saga 2012', 'joined_series_id': 's2',
+            })),
+        '/two/Saga 2012/Saga 9.cbz');
   });
 
   test('natural number compare', () {
@@ -242,7 +252,8 @@ void main() {
     await t.pump();
     await ctrl(t, () => t.sendKeyEvent(LogicalKeyboardKey.enter));
     expect(find.text('Mark as Read'), findsOneWidget);
-    // The menu goes by the arrow keys too: Mark as Read is first here.
+    // The menu goes by the arrow keys too: Mark as Read comes after Preview.
+    await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await t.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await t.pump();
     await t.sendKeyEvent(LogicalKeyboardKey.enter);

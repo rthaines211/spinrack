@@ -87,41 +87,42 @@ struct ShopPalette: Equatable {
     let sign, closedSign: RGB
     let accent, onAccent: RGB
 
-    init(dark: Bool, accent picked: RGB) {
+    /// `firm` with the Mac's Increase Contrast on, as `Scheme.firmed`.
+    init(dark: Bool, accent picked: RGB, firm: Bool = false) {
         self.dark = dark
         let board = { (min: Double) in picked.walked(-0.01) { Self.onSign.contrast($0) >= min } }
         if dark {
             let card = RGB(0x2A2530)
-            let lit = picked.walked(0.01) { $0.contrast(card) >= 6.5 }
+            let lit = picked.walked(0.01) { $0.contrast(card) >= (firm ? 8 : 6.5) }
             let (black, white) = (RGB(0x111111), RGB(0xFFFFFF))
             self.card = card
             bg = RGB(0x1E1A23)
-            tx = RGB(0xF4ECDC)
-            t2 = RGB(0xC6BCAE)
-            hair = RGB(0x3C3543)
+            tx = RGB(firm ? 0xFFFFFF : 0xF4ECDC)
+            t2 = RGB(firm ? 0xEDE5D6 : 0xC6BCAE)
+            hair = RGB(firm ? 0x9489A3 : 0x3C3543)
             well = RGB(0x322C38)
             button = RGB(0x3B3543)
-            buttonBorder = RGB(0x524A5C)
+            buttonBorder = RGB(firm ? 0xC9C0D4 : 0x8D829A)
             plank = RGB(0x6E5233)
             plankEdge = RGB(0x4C3820)
             warn = RGB(0xFFB800)
-            sign = board(7.4)
+            sign = board(firm ? 8 : 7.4)
             closedSign = RGB(0x3B3543)
             accent = lit
             onAccent = black.contrast(lit) >= white.contrast(lit) ? black : white
         } else {
             bg = RGB(0xEFE4CC)
             card = RGB(0xFAF3E2)
-            tx = RGB(0x2A2116)
-            t2 = RGB(0x584C39)
-            hair = RGB(0xD6C8A6)
+            tx = RGB(firm ? 0x140F08 : 0x2A2116)
+            t2 = RGB(firm ? 0x362C19 : 0x584C39)
+            hair = RGB(firm ? 0x8A7647 : 0xD6C8A6)
             well = RGB(0xDFD2B3)
             button = RGB(0xFFFBF0)
-            buttonBorder = RGB(0xC6B690)
+            buttonBorder = RGB(firm ? 0x5A4A2C : 0x857145)
             plank = RGB(0xC9A66B)
             plankEdge = RGB(0xA98549)
-            warn = RGB(0x8A5A00)
-            sign = board(5.7)
+            warn = RGB(firm ? 0x5E3D00 : 0x8A5A00)
+            sign = board(firm ? 8 : 5.7)
             closedSign = RGB(0x3A3243)
             accent = sign
             onAccent = RGB(0xFFFFFF)
@@ -129,13 +130,14 @@ struct ShopPalette: Equatable {
     }
 
     /// Settings → General keeps the theme and the accent in the app's preferences.
-    init(defaults: UserDefaults) {
+    init(defaults: UserDefaults, firm: Bool = false) {
         let theme = defaults.string(forKey: "flutter.theme_scheme")
         // Automatic: macOS keeps "Dark" here while it is dark, and nothing while it is light.
         let macIsDark = defaults.string(forKey: "AppleInterfaceStyle") == "Dark"
         self.init(dark: theme == "oledBlack" || theme == "automatic" && macIsDark,
                   accent: Self.accent(preset: defaults.string(forKey: "flutter.accent_preset"),
-                                      hex: defaults.string(forKey: "flutter.accent_custom_hex")))
+                                      hex: defaults.string(forKey: "flutter.accent_custom_hex")),
+                  firm: firm)
     }
 
     /// `AppTheme.accentPresets`, and `loadAccentColor`'s rules.

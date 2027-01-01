@@ -103,12 +103,9 @@ class AppShell extends ConsumerWidget {
       }
     });
 
-    if (LayoutBreakpoint.isDesktop(context)) {
-      return _buildDesktop(context, ref);
-    }
-    // A narrow full-screen split on the Mac still gets the rail: the phone tabs
-    // have no Server.
-    if (LayoutBreakpoint.isTablet(context) || isMac) {
+    // Also in a narrow full-screen split: the phone tabs have no Server.
+    if (isMac) return _buildMac(context, ref);
+    if (LayoutBreakpoint.isTablet(context)) {
       return _buildTablet(context, ref);
     }
     return _buildPhone(context, ref);
@@ -205,15 +202,11 @@ class AppShell extends ConsumerWidget {
     return Scaffold(
       backgroundColor: context.scheme.bg,
       body: BelowClock(
-        on: look, // never on the Mac
+        on: look,
         child: Row(
           children: [
-            if (isMac)
-              const DesktopSide()
-            else
-              look ? const LookRail() : IconRail(accent: accent),
-            Container(
-                width: look || isMac ? 0 : 0.5, color: context.scheme.hair),
+            look ? const LookRail() : IconRail(accent: accent),
+            Container(width: look ? 0 : 0.5, color: context.scheme.hair),
             Expanded(child: _screens(context, ref)),
           ],
         ),
@@ -221,22 +214,21 @@ class AppShell extends ConsumerWidget {
     );
   }
 
-  Widget _buildDesktop(BuildContext context, WidgetRef ref) {
-    // Same wrapper and three slots as _buildTablet, so the screens' Expanded
-    // keeps its index (and every screen its state) across a resize or a
-    // sidebar toggle.
-    return Scaffold(
-      backgroundColor: context.scheme.bg,
-      body: BelowClock(
-        on: false,
-        child: Row(
-          children: [
-            const DesktopSide(),
-            const SizedBox.shrink(),
-            Expanded(child: _screens(context, ref)),
-          ],
+  /// The Mac's window at every width: only [DesktopSide] changes, so every
+  /// screen keeps its state across a resize or a sidebar toggle. The ink is
+  /// beside the Scaffold, not in it: short messages then stand in the middle of
+  /// the page and never over the sidebar.
+  Widget _buildMac(BuildContext context, WidgetRef ref) {
+    return Row(
+      children: [
+        const DesktopSide(),
+        Expanded(
+          child: Scaffold(
+            backgroundColor: context.scheme.bg,
+            body: _screens(context, ref),
+          ),
         ),
-      ),
+      ],
     );
   }
 

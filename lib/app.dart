@@ -9,6 +9,8 @@ import 'config/flavor.dart';
 import 'config/layout_breakpoint.dart';
 import 'config/platform.dart';
 import 'config/scheme.dart';
+import 'config/shop_colors.dart';
+import 'config/shop_theme.dart';
 import 'widgets/lcs_splash.dart';
 import 'widgets/mac_menus.dart';
 import 'widgets/mac_title_bar.dart';
@@ -17,6 +19,7 @@ import 'providers/app_breadcrumbs.dart';
 import 'providers/free_shelf_provider.dart';
 import 'providers/reading_pace_provider.dart';
 import 'providers/mac_first_run_provider.dart';
+import 'providers/mac_sizes.dart';
 import 'providers/new_look_provider.dart';
 import 'screens/mac_first_run_screen.dart';
 import 'providers/scheme_provider.dart';
@@ -107,11 +110,16 @@ class ComicReaderApp extends ConsumerWidget {
           );
         }
         // Above the Navigator, so the menus and ⌘F work on every route.
+        if (!isMac) return ReduceMotion(child: app);
         return ReduceMotion(
-            child: isMac
-                ? MacWindowClass(
-                    child: MacMenus(child: MacTitleBar(child: app)))
-                : app);
+          child: Theme(
+            data: lcsTheme(Theme.of(context), ShopColors.watch(ref, context)),
+            child: MacTextSize(
+              child: MacWindowClass(
+                  child: MacMenus(child: MacTitleBar(child: app))),
+            ),
+          ),
+        );
       },
       // A first launch on iOS opens on the free shelf, with server setup as
       // one of its buttons (Android, with no local source, keeps the

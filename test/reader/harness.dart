@@ -9,6 +9,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart' as sql;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:comic_reader_app/models/series.dart';
@@ -22,6 +23,7 @@ import 'package:comic_reader_app/screens/reader_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/services/clean_page_image.dart';
+import 'package:comic_reader_app/services/turned_page_image.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
 
@@ -217,6 +219,8 @@ Future<ReaderHarness> pumpReader(
   MirrorDatabase? mirrorDb,
   Map<String, Object> extraPrefs = const {},
   bool overRoute = false,
+  // What the reader is over, with [overRoute].
+  Widget below = const Text('below'),
   bool private = false,
   // The client of the active source, as in the app, not one that never changes.
   bool sourceClient = false,
@@ -231,8 +235,18 @@ Future<ReaderHarness> pumpReader(
     ...extraPrefs,
   });
   final prefs = await SharedPreferences.getInstance();
-  final db = mirrorDb ?? MirrorDatabase(NativeDatabase.memory());
-  if (mirrorDb == null) addTearDown(db.close);
+  final MirrorDatabase db;
+  if (mirrorDb != null) {
+    db = mirrorDb;
+  } else {
+    // Closed by hand. In a widget test drift's own close never gets its turn,
+    // and SQLite then calls back into Dart while Dart cleans up after it, which
+    // can end the whole test run.
+    final file = sql.sqlite3.openInMemory();
+    addTearDown(file.close);
+    db = MirrorDatabase(NativeDatabase.opened(file));
+    addTearDown(db.close);
+  }
   final queue =
       SyncQueue(queuePath: '${tempDir.path}/sync_queue_${_dbCounter++}.json');
 
@@ -268,7 +282,7 @@ Future<ReaderHarness> pumpReader(
       // it has somewhere to go.
       home: overRoute ? null : reader,
       routes: overRoute
-          ? {'/': (_) => const Text('below'), '/reader': (_) => reader}
+          ? {'/': (_) => below, '/reader': (_) => reader}
           : const {},
       // '/reader' opens over '/'.
       initialRoute: overRoute ? '/reader' : null,
@@ -285,7 +299,8 @@ Future<ReaderHarness> pumpReader(
 
 /// The reader's pages on screen, cleaned or not: [pageUrlOf] says which.
 final pageImages = find.byWidgetPredicate((w) =>
-    w is CachedNetworkImage || (w is Image && w.image is CleanPageImage));
+    w is CachedNetworkImage ||
+    (w is Image && (w.image is CleanPageImage || w.image is TurnedPageImage)));
 
 String pageUrlOf(Widget page) => page is CachedNetworkImage
     ? page.imageUrl
@@ -294,6 +309,7 @@ String pageUrlOf(Widget page) => page is CachedNetworkImage
 /// The network address behind a page's image; null for any other image.
 String? imageUrlOf(ImageProvider image) => switch (image) {
       CleanPageImage(:final page) => imageUrlOf(page),
+      TurnedPageImage(:final page) => imageUrlOf(page),
       CachedNetworkImageProvider(:final url) => url,
       _ => null,
     };

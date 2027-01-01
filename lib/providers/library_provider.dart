@@ -10,7 +10,7 @@ import '../services/mirror/library_view.dart';
 import 'annuals_provider.dart';
 import 'mac_server_provider.dart';
 import 'download_provider.dart';
-import 'lock_provider.dart';
+import 'mac_library_provider.dart' show newIssueSeriesProvider;
 import 'mirror_provider.dart';
 import 'providers.dart';
 
@@ -115,35 +115,43 @@ final libraryFilterProvider =
     NotifierProvider<LibraryFilterNotifier, LibraryFilter>(
         LibraryFilterNotifier.new);
 
+/// The series in a view that isn't about how far each is read: those with a
+/// download for "On iPad", those with a new comic for New Issues. Null in the
+/// other views, so that download progress doesn't run the library again there.
+final listedByStatusProvider = Provider.autoDispose<Set<String>?>((ref) =>
+    switch (ref.watch(libraryFilterProvider.select((f) => f.status))) {
+      'on_device' => ref.watch(onDeviceProvider).perSeries.keys.toSet(),
+      'new_issues' => ref.watch(newIssueSeriesProvider).value ?? const {},
+      _ => null,
+    });
+
 /// Library straight from the on-device mirror — instant, online or offline.
 /// Filtering/sorting is local (services/mirror/library_view.dart); the
 /// SyncEngine keeps the mirror current in the background.
 final libraryProvider = StreamProvider.autoDispose<List<Series>>((ref) {
   if (ref.watch(macNoFoldersProvider)) return Stream.value(const []);
   final db = ref.watch(mirrorDbProvider);
-  final hidden = ref.watch(hiddenSeriesProvider);
   final filter = ref.watch(libraryFilterProvider);
-  // Watched only for the "On iPad" view, so download progress doesn't
-  // re-run the library query otherwise.
-  final onDevice = filter.status == 'on_device'
-      ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
-      : null;
+  final onDevice = ref.watch(listedByStatusProvider);
   final found = ref.watch(librarySearchProvider)?.has;
-  return db
-      .watchLibrary(countAnnuals: ref.watch(countAnnualsProvider))
-      .asyncMap((all) async {
+  // The library is read once for everyone. A query of its own would read it
+  // again for every letter typed in the search.
+  return switch (ref.watch(mirrorLibraryProvider)) {
+    AsyncValue(value: final all?) => () async* {
         // Very first launch: the mirror is empty because the initial sync
         // hasn't completed. Suppress the emission so the screen stays in its
         // loading state instead of flashing "empty library".
         if (all.isEmpty &&
             await db.getSyncState('last_server_time') == null) {
-          return null;
+          return;
         }
-        return applyLibraryFilter(hidden.leaveOut(all), filter,
+        yield applyLibraryFilter(all, filter,
             onDevice: onDevice, found: found);
-      })
-      .where((result) => result != null)
-      .cast<List<Series>>();
+      }(),
+    AsyncValue(:final error?, :final stackTrace) =>
+      Stream.error(error, stackTrace),
+    _ => const Stream.empty(),
+  };
 });
 
 final _searchingProvider = Provider.autoDispose<bool>((ref) =>
@@ -151,9 +159,20 @@ final _searchingProvider = Provider.autoDispose<bool>((ref) =>
     ref.watch(
         libraryFilterProvider.select((f) => f.query.trim().isNotEmpty)));
 
-/// The words of every issue, read once a search starts.
-final _issueIndexProvider = StreamProvider.autoDispose<IssueIndex>((ref) =>
-    ref.watch(mirrorDbProvider).watchIssueTexts().asyncMap(IssueIndex.of));
+/// The words of every issue, read once a search starts. They stay a while after
+/// it: a big library's take seconds, and the next search is often a minute away.
+final _issueIndexProvider = StreamProvider.autoDispose<IssueIndex>((ref) {
+  final link = ref.keepAlive();
+  Timer? timer;
+  ref
+    ..onCancel(() => timer = Timer(const Duration(minutes: 5), link.close))
+    ..onResume(() => timer?.cancel())
+    ..onDispose(() => timer?.cancel());
+  return ref
+      .watch(mirrorDbProvider)
+      .watchIssueTexts()
+      .asyncMap(IssueIndex.of);
+});
 
 /// The series that may show, ready to search.
 final _searchSeriesProvider = Provider.autoDispose<LibrarySearch?>((ref) {

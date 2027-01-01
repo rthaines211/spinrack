@@ -590,13 +590,33 @@ final class ServerSupervisorTests: XCTestCase {
         try await until("tried again") { count() > 5 }
     }
 
-    func testProblemOtherForAnyOtherFailedStart() throws {
+    func testProblemMissingWithoutTheHelper() throws {
         let s = ServerSupervisor(support: tmp.appendingPathComponent("support"), defaults: defaults,
                                  helperURL: nil, keychainService: service)
         sup = s
         try s.addFolder(try folder("comics"))
         s.boot()
-        XCTAssertEqual(problem(s), "other")
+        XCTAssertEqual(problem(s), "missing")
+        XCTAssertEqual(s.status()["detail"] as? String, ServerSupervisor.partMissing)
+    }
+
+    /// Claude reads from this Mac's own server: a new port or password goes to it too.
+    func testClaudesCopyFollowsThePortAndThePassword() throws {
+        let s = make()
+        let claude = ReadingServer(defaults: defaults, keychainService: service,
+                                   dir: tmp.appendingPathComponent("support/claude"))
+        defer { Keychain.setPassword(nil, service: service, account: Keychain.readingAccount) }
+        XCTAssertTrue(claude.save(url: "http://127.0.0.1:1", password: "old", issuesRead: 3, own: true))
+        XCTAssertTrue(claude.setQueuesAllowed(true))
+        try s.addFolder(try folder("comics"))
+        XCTAssertTrue(s.setPassword("new words"))
+        s.boot()
+        XCTAssertNotNil(s.helperPID)
+        let port = try XCTUnwrap(s.status()["activePort"] as? Int)
+        XCTAssertEqual(claude.environment()["LCS_READING_URL"], "http://127.0.0.1:\(port)")
+        XCTAssertEqual(claude.environment()["LCS_READING_PASSWORD"], "new words")
+        XCTAssertEqual(claude.status()["queuesAllowed"] as? Bool, true)
+        XCTAssertEqual(claude.status()["issuesRead"] as? Int, 3)
     }
 
     func testProblemNilWithoutFolders() {
@@ -1071,6 +1091,9 @@ final class ServerSupervisorTests: XCTestCase {
         private var _told: [[String: Any]] = [], _keys: [String] = []
         var told: [[String: Any]] { lock.lock(); defer { lock.unlock() }; return _told }
         var keys: [String] { lock.lock(); defer { lock.unlock() }; return _keys }
+        private var _asked = 0
+        /// How often it was asked for its state.
+        var asked: Int { lock.lock(); defer { lock.unlock() }; return _asked }
 
         init(_ fd: Int32, folders code: Int) {
             Thread.detachNewThread { [self] in
@@ -1093,6 +1116,7 @@ final class ServerSupervisorTests: XCTestCase {
                         let key = text.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("x-lcs-app-key:") } ?? ""
                         lock.lock(); _told.append(json); _keys.append(String(key.dropFirst(14)).trimmingCharacters(in: .whitespaces)); lock.unlock()
                     }
+                    if text.hasPrefix("GET /library/refresh/status ") { lock.lock(); _asked += 1; lock.unlock() }
                     let body = change ? "" : #"{"is_scanning":false,"scanned":0,"total":0}"#
                     let r = "HTTP/1.1 \(change ? code : 200) X\r\n" + (change && code == 204 ? "" : "Content-Length: \(body.utf8.count)\r\n")
                         + "Connection: close\r\n\r\n\(body)"
@@ -1129,6 +1153,41 @@ final class ServerSupervisorTests: XCTestCase {
         try await Task.sleep(nanoseconds: 300_000_000)
         XCTAssertEqual(s.helperPID, pid)
         XCTAssertEqual(server.told.count, 2)
+    }
+
+    /// Only the menu bar icon is there: it is asked less often, and at once when someone looks.
+    func testNobodyLookingMeansFewerQuestions() async throws {
+        let s = make()
+        s.patience.poll = 0.2
+        s.patience.pollHidden = 600
+        s.patience.mindHidden = 600
+        try s.addFolder(try folder("a"))
+        let server = try await running(s)
+        XCTAssertTrue(s.isWatched)
+        s.sees(.panel, true)
+        s.sees(.window, false)
+        XCTAssertTrue(s.isWatched, "the panel is open")
+        s.sees(.panel, false)
+        try await Task.sleep(nanoseconds: 500_000_000) // one that was on its way
+        let before = server.asked
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(server.asked, before)
+        s.sees(.window, true)
+        try await until("it's asked at once, and goes on") { server.asked > before + 2 }
+    }
+
+    func testNotificationAndDockSettings() throws {
+        let s = make()
+        XCTAssertEqual(s.noticeFacts.offline, [])
+        XCTAssertNil(s.noticeFacts.server)
+        for key in ["notifyProblems", "notifyNewComics"] {
+            XCTAssertEqual(s.status()[key] as? Bool, true)
+            s.setNotify(key, false)
+            XCTAssertEqual(s.status()[key] as? Bool, false)
+        }
+        XCTAssertEqual(s.status()["keepDockIcon"] as? Bool, false)
+        s.setKeepDockIcon(true)
+        XCTAssertEqual(s.status()["keepDockIcon"] as? Bool, true)
     }
 
     func testAServerThatWontTakeThemIsStartedAgain() async throws {
@@ -1231,6 +1290,39 @@ final class ServerSupervisorTests: XCTestCase {
             s.stop()
             close(fd)
         }
+    }
+
+    func testTheAppOnAPortIsReadFromLsof() {
+        let found = Ports.listeners("p501\ncDocker\\x20Desktop\nf12\np77\ncnode\nf3\nf4\n")
+        XCTAssertEqual(found.map(\.pid), [501, 77])
+        XCTAssertEqual(found.map(\.command), ["Docker Desktop", "node"])
+        XCTAssertTrue(Ports.listeners("").isEmpty)
+        XCTAssertEqual(ServerSupervisor.taken(8081, by: .app("Docker Desktop")), "Docker Desktop uses port 8081.")
+    }
+
+    func testAnotherAppOnThePortIsNamed() throws {
+        let port = ServerSupervisor.nextFreePort(after: 18800)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+        p.arguments = ["-lk", "127.0.0.1", "\(port)"]
+        try p.run()
+        defer { p.terminate() }
+        for _ in 0..<50 where Ports.free(port) { usleep(50_000) }
+        XCTAssertEqual(Ports.holder(of: port), .app("nc"))
+    }
+
+    func testASlowStartIsSaidUntilTheServerAnswers() async throws {
+        try recordArguments() // it never answers
+        let s = make()
+        s.patience.poll = 0.1
+        s.patience.slowStart = 0.3
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        XCTAssertTrue(s.status()["slowStart"] is NSNull)
+        for _ in 0..<100 where s.status()["slowStart"] is NSNull { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(s.status()["slowStart"] as? String, "silent")
+        s.stop()
+        XCTAssertTrue(s.status()["slowStart"] is NSNull)
     }
 
     private func hold(_ port: Int, _ family: Int32, _ address: String) throws -> Int32 {

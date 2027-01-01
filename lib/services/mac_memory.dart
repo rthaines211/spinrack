@@ -1,9 +1,9 @@
 import 'dart:io';
 
 /// This Mac's memory in bytes; null when it can't be asked.
-int? macMemoryBytes() {
+Future<int?> macMemoryBytes() async {
   try {
-    final r = Process.runSync('/usr/sbin/sysctl', ['-n', 'hw.memsize']);
+    final r = await Process.run('/usr/sbin/sysctl', ['-n', 'hw.memsize']);
     return int.tryParse('${r.stdout}'.trim());
   } catch (_) {
     return null;

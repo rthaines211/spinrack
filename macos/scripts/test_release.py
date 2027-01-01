@@ -31,14 +31,18 @@ signed = fake / "signed"
 def app():
     b = Path("build/macos/Build/Products/Release/LCS.app/Contents")
     sp = b / "Frameworks/Sparkle.framework/Versions/B"
-    for p in ["MacOS/LCS", "MacOS/gutter-server", "Frameworks/App.framework/App", "Frameworks/sqlite3.dylib"]:
+    for p in ["MacOS/LCS", "MacOS/LCS Server", "Frameworks/App.framework/App", "Frameworks/sqlite3.dylib"]:
         (b / p).parent.mkdir(parents=True, exist_ok=True); (b / p).write_text("MACHO")
     for p in ["Sparkle", "Autoupdate", "Updater.app/Contents/MacOS/Updater",
               "XPCServices/Installer.xpc/Contents/MacOS/Installer", "XPCServices/Downloader.xpc/Contents/MacOS/Downloader"]:
         (sp / p).parent.mkdir(parents=True, exist_ok=True); (sp / p).write_text("MACHO")
-    h = b / "MacOS/gutter-server"
-    h.write_text("#!/bin/sh\n# MACHO\necho ' -bookmark x'; echo ' -offline x'; echo ' -mcp'\n"); h.chmod(0o755)
+    for n in ["Thumbnail", "Preview"]:
+        x = b / f"PlugIns/LCS Cover {n}.appex/Contents/MacOS/LCS Cover {n}"
+        x.parent.mkdir(parents=True, exist_ok=True); x.write_text("MACHO")
+    h = b / "MacOS/LCS Server"
+    h.write_text("#!/bin/sh\n# MACHO\necho ' -bookmark x'; echo ' -offline x'; echo ' -mcp'; echo ' -unpack'\n"); h.chmod(0o755)
     info = plistlib.loads(Path("macos/Runner/Info.plist").read_bytes())
+    if not flag("no-rank"): info["CFBundleDocumentTypes"][1]["LSHandlerRank"] = os.environ["FLUTTER_XCODE_LCS_COMIC_RANK"]
     info.update(CFBundleIdentifier="com.ryanhaines.spinrack", LSMinimumSystemVersion="13.0")
     (b / "Info.plist").write_bytes(plistlib.dumps(info))
     (b / "Resources").mkdir(exist_ok=True)
@@ -55,8 +59,11 @@ elif name == "xattr": pass
 elif name == "plutil":
     raw = Path(a[-1]).read_bytes()
     d = json.loads(raw) if raw[:1] == b"{" else plistlib.loads(raw)
-    if a[1] not in d: sys.exit(1)
-    v = d[a[1]]; print({True: "true", False: "false"}.get(v, v) if isinstance(v, bool) else v)
+    v = d
+    for k in a[1].split("."):
+        try: v = v[int(k) if isinstance(v, list) else k]
+        except (KeyError, IndexError): sys.exit(1)
+    print({True: "true", False: "false"}.get(v, v) if isinstance(v, bool) else v)
 elif name == "security":
     if not flag("no-cert"): print('  1) ABC "Developer ID Application: Test (TEAM123456)"\n     1 valid identities found')
 elif name == "lipo": print("x86_64 arm64")
@@ -69,8 +76,10 @@ elif name == "codesign":
         if flag("skip") and (fake / "skip").read_text() in t:
             print("code object is not signed at all", file=sys.stderr); sys.exit(1)
         if not any(s and t.startswith(s) for s in done): sys.exit(1)
-        if "--entitlements" in a and t.endswith("gutter-server") and not flag("no-ents"):
+        if "--entitlements" in a and t.endswith("LCS Server") and not flag("no-ents"):
             print("<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>")
+        if "--entitlements" in a and t.endswith(".appex") and not flag("no-sandbox"):
+            print("<key>com.apple.security.app-sandbox</key><true/>")
         if "--entitlements" not in a:
             print("CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1\nAuthority=Developer ID Application: Test (TEAM123456)\nTimestamp=today\nTeamIdentifier=TEAM123456", file=sys.stderr)
 elif name == "xcrun":
@@ -210,7 +219,7 @@ class Release(unittest.TestCase):
     def test_makes_a_release_and_publishes_nothing(self):
         code, out = self.run_script("release.sh")
         self.assertEqual(code, 0, out)
-        self.assertIn("PASS: 9 programs, team TEAM123456", out)
+        self.assertIn("PASS: 11 programs, team TEAM123456", out)
         self.assertTrue((self.out / "LCS.dmg").exists())
         self.assertIn("releases/download/lcs-v1.1.1/LCS.dmg", (self.out / "appcast.xml").read_text())
         self.assertIn("local-comic-server/tree/", (self.out / "notes.md").read_text())
@@ -223,16 +232,40 @@ class Release(unittest.TestCase):
     def test_signs_inside_out_with_runtime_and_timestamp(self):
         self.run_script("release.sh")
         signs = [c for c in self.calls("codesign") if "--sign" in c]
-        names = [Path(c.split()[-1]).name for c in signs]
+        names = [c.rsplit("/", 1)[-1] for c in signs]
         self.assertEqual(names, ["Installer.xpc", "Downloader.xpc", "Autoupdate", "Updater.app",
                                  "sqlite3.dylib", "App.framework", "Sparkle.framework",
-                                 "gutter-server", "LCS.app", "LCS.dmg"])
+                                 "LCS Cover Preview.appex", "LCS Cover Thumbnail.appex",
+                                 "LCS Server", "LCS.app", "LCS.dmg"])
         for c in signs[:-1]:
             self.assertIn("--options runtime --timestamp", c)
             self.assertNotIn("--deep", c)
-        self.assertEqual([(Path(c.split()[-1]).name, Path(c.split()[c.split().index("--entitlements") + 1]).name)
+        self.assertEqual([(c.rsplit("/", 1)[-1], Path(c.split()[c.split().index("--entitlements") + 1]).name)
                           for c in signs if "--entitlements" in c],
-                         [("gutter-server", "Helper.entitlements"), ("LCS.app", "Release.entitlements")])
+                         [("LCS Cover Preview.appex", "Covers.entitlements"), ("LCS Cover Thumbnail.appex", "Covers.entitlements"),
+                          ("LCS Server", "Helper.entitlements"), ("LCS.app", "Release.entitlements")])
+
+    def test_covers_without_their_sandbox_stop_it(self):
+        (self.fake / "no-sandbox").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("LCS Cover Thumbnail has no sandbox", out)
+        self.assertFalse(self.calls("xcrun notarytool submit"))
+
+    def rank(self):
+        info = plistlib.loads((self.out / "work/LCS.app/Contents/Info.plist").read_bytes())
+        return {t["CFBundleTypeName"]: t["LSHandlerRank"] for t in info["CFBundleDocumentTypes"]}["Comic"]
+
+    def test_only_a_download_offers_itself_for_comic_files(self):
+        self.assertIn("LCS_COMIC_RANK = None\n", (ROOT / "macos/Runner/Configs/AppInfo.xcconfig").read_text())
+        self.assertEqual(self.run_script("release.sh", "--trial")[0], 0)
+        self.assertEqual(self.rank(), "None")
+        self.assertEqual(self.run_script("release.sh")[0], 0)
+        self.assertEqual(self.rank(), "Alternate")
+        (self.fake / "no-rank").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("offer itself for comic files as Alternate", out)
 
     def test_a_server_that_would_draw_pdfs_slowly_stops_it(self):
         (self.fake / "no-ents").touch()

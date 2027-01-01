@@ -664,13 +664,14 @@ void main() {
                 'Basic ${base64Encode(utf8.encode('spinrack:p w&+%'))}'
             ? 200
             : 401;
-      }, scan: () async => serverCodeText(lan, 'p w&+%'));
+      }, scan: () async => serverCodeText(lan, 'p w&+%', name: 'Studio'));
       await t.tap(button);
       await t.pump(); // no settling: the spinner stays until the app moves on
       await t.pump();
       expect(sent, hasLength(1));
       final s = c.read(activeSourceProvider);
       expect((s.type, s.baseUrl, s.password), (SourceType.custom, lan, 'p w&+%'));
+      expect(s.name, 'Studio');
     });
 
     testWidgets("a code with an old password says so and doesn't show it",
@@ -690,11 +691,15 @@ void main() {
     });
 
     test('scannedServer takes LCS codes only', () {
-      expect(scannedServer(' $lan/ '), (url: lan, password: null));
+      expect(scannedServer(' $lan/ '), (url: lan, password: null, name: null));
       expect(scannedServer('https://x.example.com/lcs'),
-          (url: 'https://x.example.com/lcs', password: null));
+          (url: 'https://x.example.com/lcs', password: null, name: null));
       expect(scannedServer(serverCodeText(lan, 'p w&+%#')),
-          (url: lan, password: 'p w&+%#'));
+          (url: lan, password: 'p w&+%#', name: null));
+      expect(scannedServer(serverCodeText(lan, 'pw', name: ' Sam’s Mac ')),
+          (url: lan, password: 'pw', name: 'Sam’s Mac'));
+      expect(scannedServer(serverCodeText(lan, 'pw', name: 'x' * 99))!.name,
+          hasLength(40));
       for (final bad in [
         '',
         'hello',

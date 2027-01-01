@@ -1,7 +1,7 @@
 #!/bin/sh
 # Xcode build phase: builds gutter-server from GUTTER_SERVER_REF of the repo at
 # GUTTER_SERVER_DIR (never its working tree) as a universal CGO binary, puts it
-# in Contents/MacOS and signs it (hardened runtime, Helper.entitlements).
+# in Contents/MacOS as "LCS Server" and signs it (hardened runtime, Helper.entitlements).
 set -eu
 export PATH="/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH"
 DIR="${GUTTER_SERVER_DIR:-$HOME/Projects/gutter-server}"
@@ -26,10 +26,12 @@ for arch in arm64 amd64; do
 		go build -trimpath -ldflags "-X github.com/rthaines211/gutter-server/server/admin.Version=${FLUTTER_BUILD_NAME:-dev}" \
 		-o "$OUT/gutter-server-$arch" .
 done
-DEST="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/gutter-server"
+# "LCS Server" is what the firewall's question and Activity Monitor show.
+DEST="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/LCS Server"
 mkdir -p "$(dirname "$DEST")"
+rm -f "$(dirname "$DEST")/gutter-server" # its name before, left by an older build
 lipo -create "$OUT/gutter-server-arm64" "$OUT/gutter-server-amd64" -output "$DEST"
-codesign -f -s "${EXPANDED_CODE_SIGN_IDENTITY:--}" -o runtime --timestamp=none \
+codesign -f -s "${EXPANDED_CODE_SIGN_IDENTITY:--}" -i com.ryanhaines.spinrack.server -o runtime --timestamp=none \
 	--entitlements "$SRCROOT/Runner/Helper.entitlements" "$DEST"
 
 # What the app must show for the code it bundles (LCS > Licenses).

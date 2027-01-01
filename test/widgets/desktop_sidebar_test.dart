@@ -6,6 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
+import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/app_logger.dart';
 import 'package:comic_reader_app/widgets/scan_banner.dart';
 import 'package:comic_reader_app/widgets/app_shell.dart';
@@ -17,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/layout_breakpoint.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/collection.dart';
+import 'package:comic_reader_app/models/hidden_series.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/models/smart_filter.dart';
 import 'package:comic_reader_app/providers/collection_provider.dart';
@@ -52,6 +54,9 @@ class _FakeMac extends MacServerNotifier {
         suggestedPort: null,
         matchingData: '/cv.db',
       );
+
+  void become(Map<String, Object?> now) =>
+      state = MacServerStatus.fromMap(now);
 
   void turnMatchingOff() =>
       state = MacServerStatus.fromMap({'state': 'running'});
@@ -98,7 +103,8 @@ Widget _host(SharedPreferences prefs,
       navigationProvider.overrideWith(() => _Nav(nav)),
       collectionsProvider.overrideWith(() => _Collections()),
       smartFilterNotifierProvider.overrideWith(_NoDelete.new),
-      smartFilterListProvider.overrideWith((ref) async => [
+      if (_api case final api?) apiClientProvider.overrideWithValue(api),
+      smartFilterListProvider.overrideWith((ref) async => _smart ?? [
             SmartFilter(
               id: 4,
               name: 'Unread Marvel',
@@ -119,6 +125,15 @@ Widget _host(SharedPreferences prefs,
 }
 
 class _NoDelete extends SmartFilterNotifier {
+  @override
+  Future<int> create(SmartFilter filter) async {
+    _smart = [
+      SmartFilter.fromJson({...filter.toJson(), 'id': 31}),
+    ];
+    ref.invalidate(smartFilterListProvider);
+    return 31;
+  }
+
   @override
   Future<Map<String, dynamic>?> delete(int id) async =>
       throw Exception('off');
@@ -295,7 +310,7 @@ void main() {
     expect(
         find.descendant(
             of: find.byType(DesktopSidebar),
-            matching: find.bySemanticsLabel(RegExp(r'Server\s+running'))),
+            matching: find.bySemanticsLabel('Server, running')),
         findsOneWidget);
     h.dispose();
   });
@@ -545,13 +560,89 @@ void main() {
       ('Inbox', NavDestination.review),
       ('Server', NavDestination.server),
     ]) {
-      await t.tap(find.byTooltip(label));
+      await t.tap(find.byTooltip(
+          label == 'Series' ? 'Series (hold for its views)' : label));
       await t.pump();
       expect(c.read(navigationProvider), dest);
     }
-    for (final label in ['Connect iPad', 'Settings', 'About LCS', 'Quit LCS…']) {
+    for (final label in ['iPad and iPhone', 'Settings', 'About LCS', 'Quit LCS…']) {
       expect(find.byTooltip(label), findsOneWidget, reason: label);
     }
+  });
+
+  shellTest('every row is one phrase, with its count in words', (t) async {
+    final h = t.ensureSemantics();
+    await pump(t);
+    final side = find.byType(DesktopSidebar);
+    for (final says in [
+      'Inbox, 12 series waiting',
+      'Series, 5 series',
+      'Unread, 2 series',
+      'Read, 1 series',
+      'Favourites, collection, 3 series',
+      'Unread Marvel, smart list',
+    ]) {
+      expect(find.descendant(of: side, matching: find.bySemanticsLabel(says)),
+          findsOneWidget,
+          reason: says);
+    }
+    h.dispose();
+  });
+
+  shellTest('the server mark has a shape of its own for each state', (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    final mac = c.read(macServerProvider.notifier) as _FakeMac;
+    final triangle = find.descendant(
+        of: find.byType(DesktopSidebar),
+        matching: find.byIcon(Icons.warning_rounded));
+    final ring = find.descendant(
+        of: find.byType(DesktopSidebar),
+        matching: find.byWidgetPredicate((w) =>
+            w is Container &&
+            w.decoration is BoxDecoration &&
+            (w.decoration as BoxDecoration).shape == BoxShape.circle &&
+            (w.decoration as BoxDecoration).border != null));
+    expect((triangle.evaluate().length, ring.evaluate().length), (0, 0));
+    mac.become({'state': 'stopped'});
+    await t.pump();
+    expect((triangle.evaluate().length, ring.evaluate().length), (0, 1));
+    mac.become({'state': 'stopped', 'problem': 'crash'});
+    await t.pump();
+    expect((triangle.evaluate().length, ring.evaluate().length), (1, 0));
+  });
+
+  shellTest('the rail: Series has a menu of its views, collections and lists',
+      (t) async {
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    c.read(sidebarVisibleProvider.notifier).toggle();
+    await slide(t);
+    final series = find.byTooltip('Series (hold for its views)');
+    // Held, from another page.
+    await t.longPress(series);
+    await t.pumpAndSettle();
+    for (final name in [
+      'All Series', 'In Progress', 'Unread', 'Read', //
+      'Favourites', 'Unread Marvel',
+    ]) {
+      expect(find.text(name), findsOneWidget, reason: name);
+    }
+    await t.tap(find.text('Unread'));
+    await t.pumpAndSettle();
+    expect(c.read(navigationProvider), NavDestination.library);
+    expect(c.read(libraryFilterProvider).status, 'unread');
+    // Clicked while Series shows.
+    await t.tap(series);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Favourites').last);
+    await t.pumpAndSettle();
+    expect(c.read(activeCollectionProvider), 7);
+    await t.tap(series);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Unread Marvel').last);
+    await t.pumpAndSettle();
+    expect(c.read(librarySmartFilterProvider), 'smart:4');
   });
 
   shellTest('a narrow window has the rail, with no way to widen it', (t) async {
@@ -619,7 +710,7 @@ void main() {
     await pump(t);
     final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
     final mac = c.read(macServerClientProvider) as _Quits;
-    await t.tap(row('Connect iPad'));
+    await t.tap(row('iPad and iPhone'));
     await settle(t);
     expect(find.descendant(
         of: find.byType(Dialog), matching: find.byType(ConnectDevice)),
@@ -810,4 +901,94 @@ void main() {
     await settle(t);
     expect(find.text('Create'), findsNothing);
   });
+
+  shellTest('three smart lists to start with, one click each', (t) async {
+    _smart = [];
+    addTearDown(() => _smart = null);
+    await pump(t);
+    final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
+    for (final s in ['Short and Unread', 'New This Month', 'Long Series']) {
+      expect(row(s), findsOneWidget, reason: s);
+    }
+    await t.tap(row('Short and Unread'));
+    await t.pump();
+    await t.pump();
+    final made = _smart!.single;
+    expect([for (final r in made.conditions) '${r.field} ${r.op} ${r.value}'],
+        ['status eq unread', 'issue_count lte 6']);
+    expect(c.read(librarySmartFilterProvider), 'smart:${made.id}');
+    // It is a list now; the other two are still offered.
+    expect(row('Short and Unread'), findsOneWidget);
+    expect(row('Long Series'), findsOneWidget);
+    expect(row('Click one to add it:'), findsOneWidget);
+
+    await t.tap(row('Long Series'), buttons: kSecondaryButton);
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    await t.tap(find.text('Hide These Ideas'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 300));
+    await t.pump(const Duration(milliseconds: 300));
+    expect(row('Long Series'), findsNothing);
+    expect(row('Short and Unread'), findsOneWidget);
+  });
+
+  shellTest('no ideas beside a list of your own', (t) async {
+    await pump(t);
+    expect(row('Unread Marvel'), findsOneWidget);
+    expect(row('Long Series'), findsNothing);
+  });
+
+  shellTest('hidden series have a row, and a way back', (t) async {
+    _api = _HidingApi();
+    addTearDown(() => _api = null);
+    await pump(t);
+    await t.pump();
+    expect(row('Hidden'), findsOneWidget);
+    await t.tap(row('Hidden'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+    expect(find.text('Hidden Series'), findsOneWidget);
+    expect(find.text('Image, 2012, 54 issues'), findsOneWidget);
+    await t.tap(find.text('Show Again').first);
+    await t.pump();
+    await t.pump();
+    expect(_api!.hidden.map((s) => s.id), ['b']);
+    expect(find.text('Ads'), findsNothing);
+    _api!.off = true;
+    await t.tap(find.text('Show Again'));
+    await t.pump();
+    await t.pump();
+    expect(find.text("That didn't work. Try again."), findsOneWidget);
+    _api!.off = false;
+    await t.tap(find.text('Show Again'));
+    await t.pump();
+    await t.pump();
+    expect(find.textContaining('Nothing is hidden.'), findsOneWidget);
+    expect(row('Hidden'), findsNothing);
+    await t.tap(find.text('Close'));
+    await t.pump();
+    await t.pump(const Duration(milliseconds: 400));
+  });
+}
+
+/// The smart lists instead of "Unread Marvel".
+List<SmartFilter>? _smart;
+_HidingApi? _api;
+
+class _HidingApi extends ApiClient {
+  _HidingApi() : super(baseUrl: 'http://t', deviceId: 'd');
+  bool off = false;
+  List<HiddenSeriesEntry> hidden = const [
+    HiddenSeriesEntry(id: 'a', name: 'Ads', issueCount: 1),
+    HiddenSeriesEntry(
+        id: 'b', name: 'Saga', publisher: 'Image', year: 2012, issueCount: 54),
+  ];
+  @override
+  Future<List<HiddenSeriesEntry>> fetchHiddenSeries() async => hidden;
+  @override
+  Future<void> setSeriesHidden(List<String> ids, bool hide) async {
+    if (off) throw Exception('off');
+    hidden = [for (final s in hidden) if (!ids.contains(s.id)) s];
+  }
 }

@@ -6,6 +6,8 @@ import '../config/scheme.dart';
 import '../models/smart_filter.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/smart_filter_provider.dart';
+import '../services/api_client.dart' show ApiException;
+import '../services/api_error.dart';
 import 'look_controls.dart';
 import 'look_motion.dart';
 import 'look_parts.dart';
@@ -33,6 +35,33 @@ class _ConditionRow {
     required this.op,
     String value = '',
   }) : valueController = TextEditingController(text: value);
+
+  /// Whether this editor can show it. LCS on a Mac makes rules that this one
+  /// has no choices for: those stay as they are.
+  bool get known => _operatorsForField[field]?.contains(op) ?? false;
+
+  /// "Folder is Marvel", for one that isn't [known].
+  String get words => [
+        const {
+              'name': 'Name',
+              'folder': 'Folder',
+              'file_type': 'File type',
+              'last_read': 'Last read',
+            }[field] ??
+            _fieldLabels[field] ??
+            field,
+        const {
+              'eq': 'is',
+              'neq': 'is not',
+              'any_of': 'is any of',
+              'contains': 'contains',
+              'within_days': 'in the last',
+              'not_within_days': 'not in the last',
+            }[op] ??
+            op,
+        valueController.text.split('|').map((v) => v.trim()).join(', '),
+        if (op.endsWith('within_days')) 'days',
+      ].join(' ');
 
   void dispose() => valueController.dispose();
 }
@@ -86,6 +115,12 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
   final List<_ConditionRow> _conditions = [];
 
   bool get _isEdit => widget.existing != null;
+
+  /// Made in LCS to need only one fitting rule: kept.
+  bool get _any => widget.existing?.any ?? false;
+
+  /// Why it wasn't saved.
+  String? _error;
 
   @override
   void initState() {
@@ -151,20 +186,37 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
       icon: widget.existing?.icon ?? 'filter_list',
       color: widget.existing?.color ?? '#64B5F6',
       conditions: conditions,
+      any: _any,
       position: widget.existing?.position ?? 0,
       createdAt: widget.existing?.createdAt ?? DateTime.now(),
       updatedAt: DateTime.now(),
     );
 
     final notifier = ref.read(smartFilterNotifierProvider.notifier);
-    if (_isEdit) {
-      await notifier.update(widget.existing!.id, filter);
-    } else {
-      await notifier.create(filter);
+    try {
+      if (_isEdit) {
+        await notifier.update(widget.existing!.id, filter);
+      } else {
+        await notifier.create(filter);
+      }
+    } catch (e) {
+      if (!mounted) return;
+      return setState(() => _error = e is ApiException && e.statusCode == 400
+          ? apiErrorText(e)
+          : "Couldn't save it. Try again.");
     }
 
     if (mounted) Navigator.pop(context);
   }
+
+  Widget _errorLine(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Semantics(
+          liveRegion: true,
+          child: Text(_error!,
+              style: TextStyle(fontSize: 14, color: context.scheme.tx)),
+        ),
+      );
 
   /// Look D's: each condition reads as a line of words.
   Widget _look(BuildContext context) {
@@ -188,10 +240,16 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
         _nameController.text.trim().isNotEmpty && _conditions.isNotEmpty;
     return LookSheet(
       title: _isEdit ? 'Edit smart filter' : 'New smart filter',
-      footer: LookButton(
-          label: 'Save',
-          colors: highlightStripe(ref),
-          onTap: ready ? _save : null),
+      footer: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (_error != null) _errorLine(context),
+            LookButton(
+                label: 'Save',
+                colors: highlightStripe(ref),
+                onTap: ready ? _save : null),
+          ]),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -201,7 +259,8 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
               hint: 'Short and unread',
               onChanged: (_) => setState(() {})),
           const SizedBox(height: 20),
-          const LookHeading('Show series where', fontSize: 24),
+          LookHeading(_any ? 'Show series where any fits' : 'Show series where',
+              fontSize: 24),
           const SizedBox(height: 3),
           const LookRule(),
           for (final (i, row) in _conditions.indexed)
@@ -212,7 +271,18 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
                 padding: const EdgeInsets.only(top: 12, bottom: 12),
                 decoration: BoxDecoration(
                     border: Border(bottom: BorderSide(color: s.hair))),
-                child: Column(
+                child: !row.known
+                    ? Row(children: [
+                        Expanded(
+                            child: Text(row.words,
+                                style:
+                                    TextStyle(fontSize: 16.5, color: s.tx))),
+                        LookIconButton(Icons.close_rounded,
+                            label: 'Remove this condition',
+                            size: 22,
+                            onTap: () => _removeCondition(i)),
+                      ])
+                    : Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Row(children: [
@@ -352,7 +422,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
               const SizedBox(height: 20),
               // Conditions header
               Text(
-                'Conditions',
+                _any ? 'Conditions, any of them' : 'Conditions',
                 style: context.sectionHeader,
               ),
               const SizedBox(height: 12),
@@ -365,6 +435,13 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
                   padding: const EdgeInsets.only(bottom: 12),
                   child: Row(
                     children: [
+                      if (!row.known)
+                        Expanded(
+                          child: Text(row.words,
+                              style: TextStyle(
+                                  color: context.scheme.tx, fontSize: 13)),
+                        )
+                      else ...[
                       // Field dropdown
                       Expanded(
                         flex: 3,
@@ -444,6 +521,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
                           ),
                         ),
                       ),
+                      ],
                       const SizedBox(width: 4),
                       // Remove button
                       GestureDetector(
@@ -468,6 +546,7 @@ class _SmartFilterEditorState extends ConsumerState<SmartFilterEditor> {
                 ),
               ),
               const SizedBox(height: 20),
+              if (_error != null) _errorLine(context),
               // Save / Cancel row
               Row(
                 children: [

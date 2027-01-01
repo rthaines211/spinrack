@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/platform.dart';
+import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/models/collection.dart';
 import 'package:comic_reader_app/models/library_filter.dart';
 import 'package:comic_reader_app/models/review_item.dart';
@@ -108,7 +109,7 @@ class _NoCollections extends CollectionsNotifier {
 class _Reveals extends MacServer {
   final revealed = <String>[];
   @override
-  Future<void> revealInFinder(String path) async => revealed.add(path);
+  Future<void> revealAllInFinder(List<String> paths) async => revealed.addAll(paths);
 }
 
 class _MacStatus extends MacServerNotifier {
@@ -155,12 +156,13 @@ Future<List<Object>> detailOverrides(SeriesDetail d,
     {List<String> review = const [],
     ServerSource source = macSource,
     bool lists = true,
+    Stream<SeriesDetail> Function()? load,
     List<Object> extra = const []}) async {
   SharedPreferences.setMockInitialValues({});
   final prefs = await SharedPreferences.getInstance();
   return [
     sharedPrefsProvider.overrideWithValue(prefs),
-    seriesDetailProvider.overrideWith((ref, id) => Stream.value(d)),
+    seriesDetailProvider.overrideWith((ref, id) => load?.call() ?? Stream.value(d)),
     reviewQueueProvider.overrideWith(() => _Queue(review)),
     libraryFeaturesProvider.overrideWithValue(true),
     activeSourceProvider.overrideWithValue(source),
@@ -180,11 +182,12 @@ Future<ProviderContainer> pumpDetail(WidgetTester t, SeriesDetail d,
     VoidCallback? onBack,
     String? matchingData = '/cv.db',
     MacServerNotifier Function()? mac,
+    Stream<SeriesDetail> Function()? load,
     List<Object> extra = const []}) async {
   t.view.physicalSize = const Size(1280, 800);
   t.view.devicePixelRatio = 1.0;
   addTearDown(t.view.reset);
-  final overrides = await detailOverrides(d, review: review, source: source, extra: [
+  final overrides = await detailOverrides(d, review: review, source: source, load: load, extra: [
     connectivityProvider.overrideWith(_Online.new),
     macServerProvider.overrideWith(mac ?? () => _MacStatus(matchingData)),
     ...extra,
@@ -221,6 +224,38 @@ void main() {
     expect(find.text('Tom King'), findsOneWidget);
     expect(find.text('0 of 3 read'), findsOneWidget);
   });
+
+  for (final gone in [false, true]) {
+    testWidgets(
+        gone ? 'a series that left the library says so' : "a page that can't load",
+        (t) async {
+      var tries = 0;
+      await pumpDetail(t, series(threeIssues), load: () {
+        tries++;
+        return Stream.error(
+            const FormatException('SqliteException(11): malformed'));
+      }, extra: [
+        mirrorLibraryProvider.overrideWith((ref) => Stream.value([
+              if (!gone)
+                MirrorSeries(
+                    series: Series.fromJson(
+                        {'id': 's1', 'name': 'Saga', 'cover_url': ''})),
+            ])),
+      ]);
+      expect(
+          find.text(gone
+              ? "This series isn't in your library any more"
+              : "Couldn't open this series"),
+          findsOneWidget);
+      expect(find.textContaining('Exception'), findsNothing);
+      final before = tries;
+      await t.tap(find.text('Try Again'));
+      await t.pump();
+      expect(tries, before + 1);
+      await t.pumpWidget(const SizedBox());
+      await t.pump(const Duration(seconds: 1));
+    });
+  }
 
   testWidgets('a name opens every series by them, with nothing else filtered',
       (t) async {
@@ -415,15 +450,15 @@ void main() {
   testWidgets('Read on your iPad opens the scan code, and can be hidden',
       (t) async {
     await pumpDetail(t, series(threeIssues), mac: _NoMac.new);
-    await t.ensureVisible(find.text('Read on your iPad'));
-    await t.tap(find.text('Read on your iPad'));
+    await t.ensureVisible(find.text('Read on your iPad or iPhone'));
+    await t.tap(find.text('Read on your iPad or iPhone'));
     await t.pumpAndSettle();
     expect(find.text('Connect your iPad or iPhone'), findsOneWidget);
     await t.tap(find.text('Close'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Hide this line'));
     await t.pumpAndSettle();
-    expect(find.text('Read on your iPad'), findsNothing);
+    expect(find.text('Read on your iPad or iPhone'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('mac_ipad_line'), isFalse);
   });

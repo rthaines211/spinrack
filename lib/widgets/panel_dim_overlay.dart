@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../config/platform.dart';
+import 'look_motion.dart' show lookStill;
+
 /// Panel zoom's "dim around panel": the screen at 60 % black with [hole] (the
 /// current panel, screen coordinates) left clear. A null hole fades it out.
 /// Sits above the page and below the pop-out; never takes a touch.
@@ -13,7 +16,9 @@ class PanelDimOverlay extends StatelessWidget {
     return IgnorePointer(
       child: AnimatedOpacity(
         opacity: hole == null ? 0 : 1,
-        duration: const Duration(milliseconds: 150),
+        duration: isMac && lookStill(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 150),
         child: CustomPaint(
           size: Size.infinite,
           painter: PanelDimPainter(hole ?? Rect.zero),

@@ -10,19 +10,25 @@ import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/accent_provider.dart';
 import '../providers/connectivity_provider.dart';
+import '../providers/mac_series_page.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
+import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/table_selection.dart';
 import 'annual_sheets.dart';
+import 'cover_picture.dart';
 import 'cut_text.dart';
+import 'issue_preview.dart';
+import 'joined_series.dart';
 import 'issue_list_view.dart' show WritebackBadge;
 import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
+import 'pick_issue.dart';
 import 'series_menu.dart';
 import 'shop_parts.dart';
 
-enum IssueSort { number, title, file, date, pages, status }
+export '../providers/mac_series_page.dart' show IssueSort;
 
 typedef IssueMarker = Future<void> Function(
     BuildContext context, List<SeriesIssue> issues,
@@ -67,14 +73,40 @@ final _digits = RegExp(r'^-?(\d+(\.\d+)?|\.\d+)');
   return value == null ? null : (value, rest.trim());
 }
 
-/// [issues] sorted by [sort]; issues missing the sorted value go last either way.
-List<SeriesIssue> sortIssues(List<SeriesIssue> issues, IssueSort sort, bool ascending) {
+/// The file's type, as Finder's list says it: "CBZ". Empty without one.
+String fileKind(SeriesIssue i) {
+  final dot = i.name.lastIndexOf('.');
+  final end = dot < 0 ? '' : i.name.substring(dot + 1);
+  return RegExp(r'^\w{2,4}$').hasMatch(end) ? end.toUpperCase() : '';
+}
+
+/// "24.3 MB", counted as Finder counts.
+String fileSize(int bytes) {
+  final mb = bytes / 1000000;
+  return mb >= 1000
+      ? '${(mb / 1000).toStringAsFixed(2)} GB'
+      : mb >= 1
+          ? '${mb.toStringAsFixed(1)} MB'
+          : '${(bytes / 1000).ceil()} KB';
+}
+
+/// "2026-12-31", as the cover dates beside it.
+String _day(DateTime d) => d.toIso8601String().split('T').first;
+
+/// [issues] sorted by [sort]; issues missing the sorted value go last either
+/// way. [sizes] are the files', by the comics' ids.
+List<SeriesIssue> sortIssues(
+    List<SeriesIssue> issues, IssueSort sort, bool ascending,
+    {Map<String, int> sizes = const {}}) {
   Comparable? key(SeriesIssue i) => switch (sort) {
         IssueSort.number => (i.number?.isNotEmpty ?? false) ? i.number : null,
         IssueSort.title => (i.title ?? i.displayName).toLowerCase(),
         IssueSort.file => i.name.toLowerCase(),
         IssueSort.date => (i.coverDate?.isNotEmpty ?? false) ? i.coverDate : null,
         IssueSort.pages => issuePages(i),
+        IssueSort.size => sizes[i.id],
+        IssueSort.kind => fileKind(i).isEmpty ? null : fileKind(i),
+        IssueSort.added => i.addedAt,
         IssueSort.status => const ['unread', 'in_progress', 'completed'].indexOf(i.status),
       };
   final out = [...issues];
@@ -107,12 +139,14 @@ String issueStatusLabel(SeriesIssue i) => switch (i.status) {
 /// What VoiceOver says of [i]'s row: "#3, The Hunt, file Saga 003.cbz, 24 pages,
 /// Unread, selected". The words say what is selected too, whatever the row's
 /// role makes of it.
-String issueRowSentence(SeriesIssue i, {required bool selected}) => [
+String issueRowSentence(SeriesIssue i,
+        {required bool selected, List<String> more = const []}) => [
       if (i.isNumbered) i.displayName,
       if (i.title?.isNotEmpty ?? false) i.title,
       'file ${i.name}',
       if (i.coverDate?.isNotEmpty ?? false) 'cover date ${i.coverDate}',
       if (issuePages(i) case final n?) n == 1 ? '1 page' : '$n pages',
+      ...more,
       issueStatusLabel(i),
       if (i.writebackStatus == 'error')
         i.writebackError ?? 'its details could not be written to the file',
@@ -123,20 +157,24 @@ String issueRowSentence(SeriesIssue i, {required bool selected}) => [
 /// ("Naruto/Volume 1"), which only the id knows: on a Gutter server it is the
 /// file's path from the library folder ("Naruto/Volume 1/Ch 1.cbz").
 String issuePath(String folderPath, SeriesIssue issue) {
+  // One from a joined series, or kept in another library folder.
+  final away = issue.libraryFolder;
+  final folder = away ?? folderPath;
   try {
     final parts =
         utf8.decode(base64Url.decode(base64Url.normalize(issue.id))).split('/');
     if (parts.last == issue.name) {
       for (var i = parts.length - 1; i > 0; i--) {
-        if (folderPath.endsWith('/${parts.take(i).join('/')}')) {
-          return '$folderPath/${parts.skip(i).join('/')}';
+        if (folder.endsWith('/${parts.take(i).join('/')}')) {
+          return '$folder/${parts.skip(i).join('/')}';
         }
       }
+      if (away != null) return '$away/${parts.join('/')}';
     }
   } on FormatException {
     // Not a path.
   }
-  return '$folderPath/${issue.name}';
+  return '$folder/${issue.name}';
 }
 
 /// The comics of [detail] that are read before [issue] and aren't yet: its
@@ -158,31 +196,56 @@ Future<void> showIssuesMenu(
     required String folderPath,
     SeriesDetail? detail,
     VoidCallback? onOpen,
+    VoidCallback? onPreview,
     IssueMarker mark = markIssues}) async {
-  final local =
-      ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:') &&
-          // Its file is in the annuals' own folder, not this series'.
-          clicked.annualSeriesId == null;
+  final files = [
+    if (folderPath.isNotEmpty &&
+        ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:'))
+      for (final i in issues)
+        // One in the annuals' own folder isn't in this series'.
+        if (i.annualSeriesId == null) issuePath(folderPath, i),
+  ];
   final editable = issues.length == 1 &&
       ref.read(libraryFeaturesProvider) &&
       ref.read(connectivityProvider);
+  final canPick =
+      ref.read(detailSourcesProvider(seriesId)).value?.canPick ?? false;
   final own = detail == null ? null : annualSeriesOf(detail, clicked);
+  // The series the comic's file is in: a joined one keeps its own details.
+  final home = clicked.joinedSeriesId ??
+      clicked.annualSeriesId ??
+      detail?.id ??
+      seriesId;
+  final cover = ref.read(detailSourcesProvider(seriesId)).value?.coverComic;
   // For who comes to LCS halfway through a long series.
   final before = detail == null || issues.length > 1
       ? const <SeriesIssue>[]
       : unreadBefore(detail, clicked);
+  final picture = (
+    id: clicked.id,
+    name: clicked.enrichedDisplayTitle ?? clicked.displayName,
+    series: false,
+  );
   final choice = await showShopMenu<String>(context, at, [
     if (onOpen != null) const ShopMenuItem('open', 'Open'),
+    if (onPreview != null) const ShopMenuItem('preview', 'Preview'),
     const ShopMenuItem('read', 'Mark as Read'),
     const ShopMenuItem('unread', 'Mark as Unread'),
     if (before.isNotEmpty)
       const ShopMenuItem('before', 'Mark All Before This as Read'),
     // Queues hold series, not issues.
     const ShopMenuItem('queue', 'Queues of This Series', submenu: true),
-    if (local && folderPath.isNotEmpty)
-      const ShopMenuItem('finder', 'Show in Finder'),
+    if (files.isNotEmpty) const ShopMenuItem('finder', 'Show in Finder'),
     // One at a time: comics don't share a title or a number.
     if (editable) const ShopMenuItem('edit', 'Edit Details…', divided: true),
+    if (editable && canPick) const ShopMenuItem('pick', 'Pick Issue…'),
+    if (editable)
+      cover == clicked.id
+          ? const ShopMenuItem('usual', 'Use the Usual Series Cover')
+          : const ShopMenuItem('cover', 'Use as Series Cover'),
+    if (editable) const ShopMenuItem('picture', 'Choose a Cover…'),
+    if (editable && clicked.ownCover)
+      const ShopMenuItem('no picture', 'Take My Cover Away'),
     if (detail != null && clicked.movable) ...[
       const ShopMenuItem('order', 'Choose When to Read It…', divided: true),
       if (own != null) const ShopMenuItem('out', 'Show as Its Own Series'),
@@ -192,6 +255,8 @@ Future<void> showIssuesMenu(
   switch (choice) {
     case 'open':
       onOpen!();
+    case 'preview':
+      onPreview!();
     case 'read' || 'unread':
       await mark(context, issues, read: choice == 'read');
     case 'before':
@@ -199,12 +264,19 @@ Future<void> showIssuesMenu(
     case 'queue':
       await showQueuesMenu(context, at, seriesId, detail?.name ?? 'the series');
     case 'finder':
-      await ref
-          .read(macServerClientProvider)
-          .revealInFinder(issuePath(folderPath, clicked));
+      await ref.read(macServerClientProvider).revealAllInFinder(files);
     case 'edit':
-      await showIssueEditor(
-          context, clicked, clicked.annualSeriesId ?? detail?.id ?? seriesId);
+      await showIssueEditor(context, clicked, home);
+    case 'pick':
+      await showPickIssue(context, clicked, clicked.joinedSeriesId ?? seriesId);
+    case 'cover' || 'usual':
+      await chooseSeriesCover(
+          context, seriesId, choice == 'cover' ? clicked.id : null);
+    case 'picture':
+      await chooseOwnCover(context, picture);
+    case 'no picture':
+      await setOwnCover(ProviderScope.containerOf(context, listen: false),
+          ScaffoldMessenger.maybeOf(context), picture, null);
     case 'order':
       await chooseReadAfter(context, detail!, clicked);
     case 'out':
@@ -227,6 +299,9 @@ class IssuesTable extends ConsumerStatefulWidget {
   final SeriesDetail? detail;
   final void Function(SeriesIssue)? onOpen;
 
+  /// Hears which comic was chosen; null when none is.
+  final ValueChanged<SeriesIssue?>? onChosen;
+
   @visibleForTesting
   final IssueMarker markIssueOverride;
 
@@ -237,6 +312,7 @@ class IssuesTable extends ConsumerStatefulWidget {
     this.folderPath = '',
     this.detail,
     this.onOpen,
+    this.onChosen,
     this.markIssueOverride = markIssues,
   });
 
@@ -245,14 +321,27 @@ class IssuesTable extends ConsumerStatefulWidget {
 }
 
 class _IssuesTableState extends ConsumerState<IssuesTable> {
-  var _sort = IssueSort.number;
-  var _ascending = true;
+  FilesLook get _look => ref.read(filesLookProvider);
+  Map<String, int> _sizes = const {};
   late List<SeriesIssue> _rows;
   final _sel = TableSelection();
   final _focus = FocusNode(debugLabel: 'issues table');
   final _scroll = ScrollController();
   final _list = GlobalKey();
-  static const _rowHeight = 32.0;
+  double get _rowHeight => grown(context, 32);
+
+  /// The columns of one width; the title shares what is left with the file.
+  static const _normalWidths = {
+    IssueSort.date: 100.0,
+    IssueSort.pages: 70.0,
+    IssueSort.size: 80.0,
+    IssueSort.kind: 60.0,
+    IssueSort.added: 100.0,
+    IssueSort.status: 110.0,
+  };
+
+  Map<IssueSort, double> get _widths =>
+      _normalWidths.map((c, w) => MapEntry(c, grown(context, w)));
 
   /// The row the arrow keys go on from.
   int? _at;
@@ -260,8 +349,43 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
   @override
   void initState() {
     super.initState();
-    _rows = sortIssues(widget.issues, _sort, _ascending);
+    _rows = _sorted();
+    ref.listenManual(filesLookProvider, (was, now) {
+      if ((was?.sort, was?.ascending) != (now.sort, now.ascending)) {
+        setState(_resort);
+      }
+    });
+    // The file sizes come from the server, after the comics.
+    ref.listenManual(
+        detailSourcesProvider(widget.seriesId).select((s) => s.value?.sizes),
+        (_, sizes) {
+      if (sizes == null) return;
+      setState(() {
+        _sizes = sizes;
+        if (_look.sort == IssueSort.size) _resort();
+      });
+    }, fireImmediately: true);
   }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    final tell = widget.onChosen;
+    if (tell == null) return;
+    final at = _at;
+    final now = at != null && at < _rows.length && _sel.selected.contains(at)
+        ? _rows[at]
+        : _selected.firstOrNull;
+    if (now?.id == _told) return;
+    _told = now?.id;
+    tell(now);
+  }
+
+  /// The one [IssuesTable.onChosen] heard of last.
+  String? _told;
+
+  List<SeriesIssue> _sorted() =>
+      sortIssues(widget.issues, _look.sort, _look.ascending, sizes: _sizes);
 
   @override
   void didUpdateWidget(IssuesTable old) {
@@ -283,7 +407,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
   void _resort() {
     final ids = _selected.map((i) => i.id).toSet();
     final at = _at == null || _at! >= _rows.length ? null : _rows[_at!].id;
-    _rows = sortIssues(widget.issues, _sort, _ascending);
+    _rows = _sorted();
     _sel.clear();
     for (var k = 0; k < _rows.length; k++) {
       if (ids.contains(_rows[k].id)) _sel.toggle(k);
@@ -291,12 +415,6 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
     final now = _rows.indexWhere((i) => i.id == at);
     _at = now < 0 ? null : now;
   }
-
-  void _sortBy(IssueSort s) => setState(() {
-        _ascending = s == _sort ? !_ascending : true;
-        _sort = s;
-        _resort();
-      });
 
   void _press(int row) {
     _focus.requestFocus();
@@ -323,10 +441,11 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
   }
 
   /// Selects [row], or as far as it when [stretch]ing, and shows it.
-  void _moveTo(int row, {bool stretch = false}) {
+  void _moveTo(int row, {bool stretch = false, bool say = true}) {
     if (_rows.isEmpty) return;
     final k = row.clamp(0, _rows.length - 1);
-    _focus.requestFocus();
+    // Not from under the preview, which has the keys.
+    if (say) _focus.requestFocus();
     setState(() {
       _at = k;
       stretch ? _sel.extend(k) : _sel.click(k);
@@ -340,7 +459,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
       }
     }
     // The keyboard's focus stays on the table, so nothing else would say it.
-    if (SemanticsBinding.instance.semanticsEnabled) {
+    if (say && SemanticsBinding.instance.semanticsEnabled) {
       SemanticsService.sendAnnouncement(
           View.of(context),
           issueRowSentence(_rows[k], selected: _sel.selected.contains(k)),
@@ -370,6 +489,35 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
     if (first != null) widget.onOpen?.call(first);
   }
 
+  /// Space: a look at the comic the keys are on, as Finder's Quick Look.
+  Future<void> _preview([int? row]) async {
+    final at = row ?? _at ?? _sel.selected.firstOrNull;
+    if (at == null || at >= _rows.length) return;
+    final rows = _rows;
+    await showIssuePreview(context, rows, at,
+        onShow: (i) {
+          final k = _rows.indexWhere((r) => r.id == i.id);
+          if (k >= 0) _moveTo(k, say: false);
+        },
+        onOpen: widget.onOpen);
+    if (mounted) _focus.requestFocus();
+  }
+
+  /// The menu of the columns, at [at].
+  Future<void> _chooseColumns(Offset at, Set<IssueSort> shown) async {
+    final chosen = _look.columns;
+    final pick = await showShopMenu<IssueSort>(context, at, [
+      for (final MapEntry(key: column, value: name) in fileColumns.entries)
+        ShopMenuItem(
+            column,
+            chosen.contains(column) && !shown.contains(column)
+                ? '$name (window too narrow)'
+                : name,
+            checked: chosen.contains(column)),
+    ]);
+    if (pick != null) ref.read(filesLookProvider.notifier).toggle(pick);
+  }
+
   Future<void> _menu(int row, Offset at) async {
     _focus.requestFocus();
     setState(() {
@@ -382,6 +530,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
         folderPath: widget.folderPath,
         detail: widget.detail,
         onOpen: widget.onOpen == null ? null : _open,
+        onPreview: () => _preview(row),
         mark: widget.markIssueOverride);
   }
 
@@ -392,25 +541,51 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
   Widget _table(BuildContext context, double width) {
     final s = context.scheme;
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
-    // Without titles that column would only repeat the number or the file.
-    final titles = width >= 720 &&
-        widget.issues.any((i) => i.title?.isNotEmpty ?? false);
-    final dates = width >= 480, pages = width >= 640;
+    final look = ref.watch(filesLookProvider);
+    // The number, some of the file's name, and the button for the columns.
+    final widths = _widths, number = grown(context, 48);
+    var room = width - 24 - number - 150 - 28;
+    final shown = <IssueSort>{};
+    for (final column in look.columns) {
+      // Without titles that column would only repeat the number or the file.
+      if (column == IssueSort.title &&
+          !widget.issues.any((i) => i.title?.isNotEmpty ?? false)) {
+        continue;
+      }
+      room -= widths[column] ?? 200;
+      if (room < 0) break;
+      shown.add(column);
+    }
+    final titles = shown.contains(IssueSort.title);
+    final fixed = [
+      for (final column in fileColumns.keys)
+        if (widths[column] != null && shown.contains(column)) column,
+    ];
+    String words(SeriesIssue i, IssueSort column) => switch (column) {
+          IssueSort.date => i.coverDate ?? '',
+          IssueSort.pages => '${issuePages(i) ?? ''}',
+          IssueSort.size =>
+            _sizes[i.id] == null ? '' : fileSize(_sizes[i.id]!),
+          IssueSort.kind => fileKind(i),
+          IssueSort.added => i.addedAt == null ? '' : _day(i.addedAt!),
+          _ => issueStatusLabel(i),
+        };
     TextStyle cell([Color? c]) => TextStyle(fontSize: 13, color: c ?? s.tx);
 
     Widget header(String label, IssueSort sort, {int flex = 0, double? width}) {
-      final active = _sort == sort;
+      final active = look.sort == sort;
+      void sortBy() => ref.read(filesLookProvider.notifier).sortBy(sort);
       final child = Semantics(
         container: true,
         button: true,
         label: [
           sort == IssueSort.number ? 'Number' : label,
-          if (active) _ascending ? 'sorted ascending' : 'sorted descending',
+          if (active) look.ascending ? 'sorted ascending' : 'sorted descending',
         ].join(', '),
         excludeSemantics: true,
-        onTap: () => _sortBy(sort),
+        onTap: sortBy,
         child: InkWell(
-          onTap: () => _sortBy(sort),
+          onTap: sortBy,
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 8),
             child: Row(children: [
@@ -423,7 +598,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
                         color: active ? s.tx : s.t3)),
               ),
               if (active)
-                Icon(_ascending ? Icons.arrow_upward : Icons.arrow_downward,
+                Icon(look.ascending ? Icons.arrow_upward : Icons.arrow_downward,
                     size: 12, color: s.t2),
             ]),
           ),
@@ -442,7 +617,13 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
           container: true,
           button: true,
           selected: selected,
-          label: issueRowSentence(i, selected: selected),
+          label: issueRowSentence(i, selected: selected, more: [
+            for (final column in const [IssueSort.size, IssueSort.added])
+              if (shown.contains(column) && words(i, column).isNotEmpty)
+                column == IssueSort.added
+                    ? 'added ${words(i, column)}'
+                    : words(i, column),
+          ]),
           excludeSemantics: true,
           onTap: () => _select(k),
           child: Listener(
@@ -453,7 +634,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
               onDoubleTap: () => widget.onOpen?.call(i),
               child: Container(
                 key: ValueKey('issue-row-${i.id}'),
-                height: 32,
+                height: _rowHeight,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 color: selected
                     ? accent.withValues(alpha: 0.22)
@@ -462,7 +643,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
                         : Colors.transparent,
                 child: Row(children: [
                   SizedBox(
-                      width: 48,
+                      width: number,
                       child: Text(
                           i.annual ? 'A${i.number ?? ''}' : i.number ?? '',
                           maxLines: 1,
@@ -487,21 +668,14 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
                       const SizedBox(width: 12),
                     ]),
                   ),
-                  if (dates)
+                  for (final column in fixed)
                     SizedBox(
-                        width: 100,
-                        child: Text(i.coverDate ?? '',
-                            maxLines: 1, style: cell(s.t2))),
-                  if (pages)
-                    SizedBox(
-                        width: 70,
-                        child: Text('${issuePages(i) ?? ''}', style: cell(s.t2))),
-                  SizedBox(
-                      width: 110,
-                      child: Text(issueStatusLabel(i),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: cell(s.t2))),
+                        width: widths[column],
+                        child: Text(words(i, column),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: cell(s.t2))),
+                  const SizedBox(width: 28),
                 ]),
               ),
             ),
@@ -523,6 +697,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
               _moveTo(_rows.length - 1, stretch: stretch),
         },
         for (final k in menuKeys) k: _keyMenu,
+        const SingleActivator(LogicalKeyboardKey.space): _preview,
       },
       child: Shortcuts(
         shortcuts: const {
@@ -544,16 +719,41 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
               if (_focus.hasPrimaryFocus && _sel.selected.isEmpty) _moveTo(0);
             },
             child: Column(children: [
-              Padding(
+              // A right-click too, as on the columns of Finder's list. The button
+              // is there for VoiceOver.
+              Listener(
+                onPointerDown: (e) {
+                  if (isMenuClick(e)) _chooseColumns(e.position, shown);
+                },
+                child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(children: [
-                  header('#', IssueSort.number, width: 48),
+                  header('#', IssueSort.number, width: number),
                   if (titles) header('Title', IssueSort.title, flex: 2),
                   header('File', IssueSort.file, flex: 3),
-                  if (dates) header('Cover date', IssueSort.date, width: 100),
-                  if (pages) header('Pages', IssueSort.pages, width: 70),
-                  header('Status', IssueSort.status, width: 110),
+                  for (final column in fixed)
+                    header(fileColumns[column]!, column, width: widths[column]),
+                  SizedBox(
+                    width: 28,
+                    height: 28,
+                    child: Builder(
+                      builder: (context) => IconButton(
+                        tooltip: 'Choose columns',
+                        padding: EdgeInsets.zero,
+                        icon: Icon(Icons.view_column_outlined,
+                            size: 17, color: s.t2),
+                        onPressed: () {
+                          final box = context.findRenderObject()! as RenderBox;
+                          _chooseColumns(
+                              box.localToGlobal(
+                                  box.size.bottomLeft(const Offset(0, 4))),
+                              shown);
+                        },
+                      ),
+                    ),
+                  ),
                 ]),
+                ),
               ),
               Container(height: 0.5, color: s.hair),
               Expanded(

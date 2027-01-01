@@ -1,4 +1,5 @@
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/drawn_steps.dart';
 import 'package:comic_reader_app/widgets/get_spinrack.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/models/seen_device.dart';
@@ -13,12 +14,13 @@ import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/services/mirror/sync_engine.dart';
-import 'package:comic_reader_app/widgets/series_grid_tile.dart';
+import 'package:comic_reader_app/widgets/shop_parts.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/providers/mac_first_run_provider.dart';
+import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
@@ -62,6 +64,9 @@ class _Api extends ApiClient {
   List<SeenDevice> devices = [];
   @override
   Future<List<SeenDevice>> fetchSeenDevices() async => devices;
+  @override
+  Future<({String id, String key})?> makeDeviceKey() async =>
+      (id: 'k', key: 'lcs-key');
 
   /// What it says of its scans, and how many were asked for.
   ScanStatus scan = const ScanStatus();
@@ -124,7 +129,7 @@ void main() {
   test('comes back when it was quit after a folder was added', () async {
     final (first, _) = await gate();
     expect(first.read(sharedPrefsProvider).getString(macFirstRunStepPref),
-        'folders');
+        'welcome');
     for (final step in MacFirstRunStep.values) {
       final (c, _) = await gate(folders: [_comics], step: step.name);
       expect(c.read(macFirstRunProvider), isTrue);
@@ -201,6 +206,7 @@ void main() {
           vine.override,
           libraryProvider.overrideWith((ref) => library.stream),
           syncEngineProvider.overrideWithValue(sync),
+          allSeriesProvider.overrideWithValue(const []),
           apiClientProvider.overrideWithValue(api),
           issueCoverPathsProvider.overrideWith((ref) => Stream.value(const {})),
           activeSourceProvider.overrideWithValue(const ServerSource(
@@ -238,7 +244,7 @@ void main() {
     testWidgets('continue needs a folder with comics', (t) async {
       final fake = await pump(t, [_empty]);
       expect(continueButton(t).onPressed, isNull);
-      expect(find.text('No comics found in this folder or its subfolders'),
+      expect(find.textContaining('No comics found in this folder or its subfolders. LCS lists CBZ'),
           findsOneWidget);
       expect(
           find.text(
@@ -257,7 +263,7 @@ void main() {
       expect(find.text('Choose your comics folders'), findsNothing);
       await t.tap(find.text('Continue'));
       await t.pump();
-      expect(find.text('Read on your iPad'), findsOneWidget);
+      expect(find.text('Read on your iPad or iPhone'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
       expect(prefs.getString(macFirstRunStepPref), 'ipad');
     });
@@ -352,7 +358,7 @@ void main() {
         MacFolder(
             path: '/Users/Shared/Old', online: true, denied: 'permissions'),
       ]);
-      expect(find.textContaining('If macOS asks'), findsOneWidget);
+      expect(find.textContaining('If macOS asks whether'), findsOneWidget);
       expect(find.text("Can't be read"), findsNWidgets(2));
       expect(find.textContaining("macOS isn't letting LCS read"), findsOneWidget);
       expect(find.text('read-only'), findsNothing);
@@ -376,23 +382,23 @@ void main() {
       fake.push(macStatus(state: 'starting', folders: [_comics]));
       await t.pump();
       await t.pump();
-      expect(find.text('Scanning your library'), findsOneWidget);
+      expect(find.text('Looking for your comics'), findsOneWidget);
       expect(find.text('Starting the server…'), findsOneWidget);
       fake.push(macStatus(
           state: 'scanning', folders: [_comics], scanned: 312, total: 1700));
       await t.pump();
       await t.pump();
-      expect(find.text('Found 312 of ~1,700 series'), findsOneWidget);
+      expect(find.text('Found 312 of about 1,700 series.'), findsOneWidget);
       fake.push(macStatus(
           state: 'running', folders: [_comics], scanned: 8, total: 8));
       await t.pump();
       await t.pump();
-      expect(find.text('Found 8 series'), findsOneWidget);
-      expect(find.byType(SeriesGridTile), findsNothing);
+      expect(find.text('LCS found 8 series.'), findsOneWidget);
+      expect(find.byType(ShelfItem), findsNothing);
       library.add([_series('1'), _series('2'), _series('3')]);
       await t.pump();
       await t.pump();
-      expect(find.byType(SeriesGridTile), findsNWidgets(3));
+      expect(find.byType(ShelfItem), findsNWidgets(3));
     });
 
     for (final (name, status, reason, button, calls) in [
@@ -465,7 +471,7 @@ void main() {
         expect(find.text(reason), findsOneWidget);
         expect(find.text('Starting the server…'), findsNothing);
         await t.tap(find.text(button));
-        await t.pump();
+        await t.pump(const Duration(seconds: 2)); // Retry says when it found nothing
         expect(fake.calls, calls);
 
         // Up again: the scan, and no reason.
@@ -473,7 +479,7 @@ void main() {
             state: 'running', folders: [_comics], scanned: 8, total: 8));
         await t.pump();
         await t.pump();
-        expect(find.text('Found 8 series'), findsOneWidget);
+        expect(find.text('LCS found 8 series.'), findsOneWidget);
         expect(find.text(reason), findsNothing);
       });
     }
@@ -607,7 +613,7 @@ void main() {
       urls = ['http://127.0.0.1:18081', 'http://192.168.1.20:18081'];
       final fake = await pump(t, [_comics]);
       await toIpad(t, fake);
-      expect(find.text('Read on your iPad'), findsOneWidget);
+      expect(find.text('Read on your iPad or iPhone'), findsOneWidget);
       expect(find.text('http://192.168.1.20:18081'), findsNothing);
       await t.tap(find.text('Yes, connect it'));
       await t.pump();
@@ -636,7 +642,7 @@ void main() {
       await toIpad(t, fake);
       await t.tap(find.text('Yes, connect it'));
       await t.pump();
-      expect(find.text('Read on your iPad'), findsOneWidget);
+      expect(find.text('Connect your iPad or iPhone'), findsOneWidget);
       expect(find.text('Connected'), findsNothing);
 
       api.devices = [
@@ -647,8 +653,8 @@ void main() {
       expect(find.text('Connected'), findsOneWidget);
       expect(find.textContaining('Your iPad can read'), findsOneWidget);
       expect(find.text('iPad  Connected just now'), findsOneWidget);
-      expect(find.text('Read on your iPad'), findsNothing);
-      expect(find.text(scanCodeSteps), findsOneWidget); // for another device
+      expect(find.text('Read on your iPad or iPhone'), findsNothing);
+      expect(find.byType(ScanSteps), findsOneWidget); // for another device
       expect(continueButton(t).onPressed, isNotNull);
     });
 
@@ -668,7 +674,7 @@ void main() {
       // This way ends at the connect code too.
       await t.tap(find.text('I Have It Now'));
       await t.pump();
-      expect(find.text(scanCodeSteps), findsOneWidget);
+      expect(find.byType(ScanSteps), findsOneWidget);
       expect(find.text('http://192.168.1.20:18081'), findsOneWidget);
     });
 
@@ -689,7 +695,7 @@ void main() {
       await toIpad(t, fake);
       await t.tap(find.text('Continue'));
       await t.pump();
-      expect(find.text('Metadata (optional)'), findsOneWidget);
+      expect(find.text('Who made your comics?'), findsOneWidget);
       return ProviderScope.containerOf(t.element(find.byType(MacFirstRunScreen)));
     }
 
@@ -716,7 +722,7 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining("ComicVine doesn't know this key."), findsOneWidget);
       expect(macOf(c).keys, isEmpty);
-      expect(find.text('Metadata (optional)'), findsOneWidget);
+      expect(find.text('Who made your comics?'), findsOneWidget);
       await t.tap(find.text('Skip'));
       await t.pumpAndSettle();
       expect(find.text("You're ready"), findsOneWidget);
@@ -807,13 +813,18 @@ void main() {
         await t.tap(find.text(button));
         await t.pumpAndSettle();
         expect(find.text("You're ready"), findsOneWidget);
+        expect(find.text("macOS didn't let LCS start when you log in"),
+            findsOneWidget);
+        await t.ensureVisible(find.text('Open Login Items'));
+        await t.tap(find.text('Open Login Items'));
+        expect(macOf(c).calls.last, 'settings login');
         expect(t.takeException(), isNull);
       });
     }
 
     testWidgets('remove calls the server', (t) async {
       final fake = await pump(t, [_empty]);
-      await t.tap(find.byTooltip('Remove'));
+      await t.tap(find.byTooltip('Remove empty'));
       await t.pump();
       expect(fake.removed, ['/tmp/empty']);
       expect(find.text('/tmp/empty'), findsNothing);

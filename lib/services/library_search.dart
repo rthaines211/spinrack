@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:isolate';
 import 'dart:math';
 
@@ -154,7 +155,13 @@ class _Term {
   final Set<String> forms;
   final String number;
   final bool numeric;
-  _Term(this.forms, this.number, this.numeric);
+
+  /// What [inName] and [startsIn] look for, made once: they are asked for
+  /// every comic there is.
+  final List<String> _named, _starts;
+  _Term(this.forms, this.number, this.numeric)
+      : _named = [for (final f in forms) numeric || f.length == 1 ? ' $f' : f],
+        _starts = [for (final f in forms) numeric ? ' $f ' : ' $f'];
 
   static _Term? of(String typed) {
     final forms = {foldText(typed), foldText(typed, joined: true)}..remove('');
@@ -167,12 +174,10 @@ class _Term {
 
   /// In a series name anywhere, as the search always did. A number, or one
   /// letter, only at the start of a word.
-  bool inName(String hay) => forms.any((f) =>
-      hay.contains(numeric || f.length == 1 ? ' $f' : f));
+  bool inName(String hay) => _named.any(hay.contains);
 
   /// At the start of a word: people, publishers, titles.
-  bool startsIn(String hay) =>
-      forms.any((f) => hay.contains(numeric ? ' $f ' : ' $f'));
+  bool startsIn(String hay) => _starts.any(hay.contains);
 
   bool isNumber(String issue) => issue.isNotEmpty && issue == number;
 }
@@ -220,18 +225,101 @@ class _IssueEntry {
   bool has(_Term t) => t.isNumber(number) || t.startsIn(own);
 }
 
+/// The issues of one series, in its order.
+class _Issues {
+  final List<_IssueEntry> list;
+
+  /// What all of them say about themselves, their titles, and their numbers: a
+  /// word that isn't here is in none of them.
+  final String own, titles;
+  final Set<String> numbers;
+  _Issues(this.list)
+      : own = _each(list.map((i) => i.own)),
+        titles = _each(list.map((i) => i.title)),
+        numbers = {for (final i in list) i.number};
+
+  /// Twenty issues by the same writer say so once.
+  static String _each(Iterable<String> texts) => texts
+      .expand((t) => t.split('\n'))
+      .where((t) => t.isNotEmpty)
+      .toSet()
+      .map((t) => '$t\n')
+      .join();
+
+  bool mayHave(_Term t) => numbers.contains(t.number) || t.startsIn(own);
+}
+
 /// The issues of a library, made ready once and searched on every key.
 class IssueIndex {
-  final List<_IssueEntry> _issues;
-  IssueIndex(List<IssueText> issues)
-      : _issues = [for (final i in issues) _IssueEntry(i)];
+  final Map<String, _Issues> _bySeries;
 
-  /// A big library's off the UI isolate: 30,000 comics take long enough to
-  /// hold up the first letters typed.
-  static FutureOr<IssueIndex> of(List<IssueText> issues) =>
-      issues.length < 2000
-          ? IssueIndex(issues)
-          : Isolate.run(() => IssueIndex(issues));
+  /// Every word in them there is to misspell.
+  final Map<String, int> _words;
+
+  IssueIndex._(this._bySeries)
+      : _words = _wordsOf(_bySeries.values.map((i) => i.own));
+
+  factory IssueIndex(List<IssueText> issues) {
+    final of = <String, List<_IssueEntry>>{};
+    for (final i in issues) {
+      (of[i.seriesId] ??= []).add(_IssueEntry(i));
+    }
+    return IssueIndex._({
+      for (final MapEntry(:key, :value) in of.entries)
+        key: _Issues(value
+          ..sort((a, b) => a.issue.position.compareTo(b.issue.position))),
+    });
+  }
+
+  /// Off the UI isolate: 200,000 comics take seconds, and letters are typed
+  /// meanwhile. [rows] is what `MirrorDatabase.watchIssueTexts` gives.
+  static FutureOr<IssueIndex> of(List<IssueTexts> rows) => rows.length < 200
+      ? IssueIndex([for (final r in rows) ...r.issues])
+      : Isolate.run(() => IssueIndex([for (final r in rows) ...r.issues]));
+}
+
+/// The issues of one series as the mirror hands them over: still JSON, so that
+/// taking it apart isn't the UI isolate's work.
+class IssueTexts {
+  final String seriesId;
+
+  /// A list per issue: id, position, number, annual, title, name, writer,
+  /// penciller, own series.
+  final String json;
+  const IssueTexts(this.seriesId, this.json);
+
+  List<IssueText> get issues => [
+        for (final i in (jsonDecode(json) as List).cast<List<dynamic>>())
+          IssueText(
+            id: i[0] as String,
+            seriesId: seriesId,
+            position: i[1] as int,
+            number: i[2]?.toString(),
+            annual: i[3] == 1,
+            title: i[4] as String?,
+            name: i[5] as String? ?? '',
+            people: [?i[6] as String?, ?i[7] as String?].join(', '),
+            ownSeries: i[8] as String?,
+          ),
+      ];
+}
+
+/// The words of [texts] that a typed one can be a slip away from, each with
+/// the letters it has.
+Map<String, int> _wordsOf(Iterable<String> texts) => {
+      // The same publisher or writer is in thousands of them.
+      for (final line in {for (final t in texts) ...t.split('\n')})
+        for (final w in line.split(' '))
+          if (w.length >= 3 && !_numeric.hasMatch(w)) w: _letters(w),
+    };
+
+/// Which letters [word] has, as bits.
+int _letters(String word) {
+  var out = 0;
+  for (final c in word.codeUnits) {
+    out |= 1 << (c % 61);
+  }
+  return out;
 }
 
 /// Search over the series it is given, and the issues *of those series*: what
@@ -249,8 +337,17 @@ class LibrarySearch {
   LibrarySearch._(this._series, this._index);
 
   /// The same series with their issues now read.
-  LibrarySearch withIssues(IssueIndex? index) =>
-      identical(index, _index) ? this : LibrarySearch._(_series, index);
+  LibrarySearch withIssues(IssueIndex? index) {
+    if (identical(index, _index)) return this;
+    final out = LibrarySearch._(_series, index);
+    // Made now rather than at the next letter typed.
+    if (index != null) {
+      out
+        .._byName
+        .._words;
+    }
+    return out;
+  }
 
   /// What [query] finds among the series [where] lets through; [issueWhere]
   /// narrows the issues further. Every word has to be found, in any order.
@@ -287,7 +384,6 @@ class LibrarySearch {
     final ids = <String>{};
     // Per series, the words it leaves for the issue itself to have.
     final left = <String, List<_Term>>{};
-    final names = <String, String>{};
     for (final s in among) {
       final missing = [for (final t in terms) if (!s.has(t)) t];
       if (raw != null && s.raw.contains(raw) ||
@@ -295,53 +391,63 @@ class LibrarySearch {
         ids.add(s.series.id);
       } else if (terms.isNotEmpty) {
         left[s.series.id] = missing;
-        names[s.series.id] = s.raw;
       }
     }
 
-    final hits = <(int, _IssueEntry)>[];
-    for (final i in _index?._issues ?? const <_IssueEntry>[]) {
-      final missing = left[i.issue.seriesId];
-      if (missing == null || !missing.every(i.has)) continue;
-      if (issueWhere != null && !issueWhere(i.issue.id)) continue;
-      // Titles first, then a number asked for, then people.
-      final rank = terms.every((t) => t.startsIn(i.title))
+    // Titles first, then a number asked for, then people. By the name of the
+    // series and its own order, so that nothing has to be sorted: one letter
+    // can be in every comic there is.
+    final hits = [<IssueText>[], <IssueText>[], <IssueText>[]];
+    final inIssues = <String, IssueText>{};
+    final index = _index?._bySeries ?? const <String, _Issues>{};
+    for (final id in _byName) {
+      final missing = left[id];
+      final issues = index[id];
+      if (missing == null || issues == null) continue;
+      if (!missing.every(issues.mayHave)) continue;
+      // The best that one of them can be.
+      final top = terms.every((t) => t.startsIn(issues.titles))
           ? 0
-          : missing.any((t) => t.isNumber(i.number))
+          : missing.any((t) => issues.numbers.contains(t.number))
               ? 1
               : 2;
-      hits.add((rank, i));
-    }
-    hits.sort((a, b) {
-      var c = a.$1.compareTo(b.$1);
-      if (c != 0) return c;
-      c = names[a.$2.issue.seriesId]!.compareTo(names[b.$2.issue.seriesId]!);
-      return c != 0 ? c : a.$2.issue.position.compareTo(b.$2.issue.position);
-    });
-    final inIssues = <String, IssueText>{};
-    for (final (_, i) in hits) {
-      inIssues.putIfAbsent(i.issue.seriesId, () => i.issue);
+      var best = hits.length;
+      for (final i in issues.list) {
+        if (!missing.every(i.has)) continue;
+        if (issueWhere != null && !issueWhere(i.issue.id)) continue;
+        final rank = terms.every((t) => t.startsIn(i.title))
+            ? 0
+            : missing.any((t) => t.isNumber(i.number))
+                ? 1
+                : 2;
+        if (rank < best) {
+          best = rank;
+          inIssues[id] = i.issue;
+        }
+        if (hits[rank].length < maxIssues) hits[rank].add(i.issue);
+        // Nothing more to learn from the rest.
+        if (best == top && hits.skip(top).every((h) => h.length == maxIssues)) {
+          break;
+        }
+      }
     }
     return LibraryMatches(
         seriesIds: ids,
         inIssues: inIssues,
-        issues: [for (final (_, i) in hits.take(maxIssues)) i.issue]);
+        issues: hits.expand((h) => h).take(maxIssues).toList());
   }
 
-  /// Every word there is to misspell. Made at the first search that finds
-  /// nothing.
-  late final Set<String> _words = () {
-    final here = {for (final s in _series) s.series.id};
-    final split = RegExp(r'[ \n]+');
-    return <String>{
-      for (final s in _series) ...[
-        ...s.name.split(split),
-        ...s.about.split(split),
-      ],
-      for (final i in _index?._issues ?? const <_IssueEntry>[])
-        if (here.contains(i.issue.seriesId)) ...i.own.split(split),
-    }..removeWhere((w) => w.length < 3 || _numeric.hasMatch(w));
-  }();
+  /// The series' ids in the order of their names.
+  late final List<String> _byName = [
+    for (final s in [..._series]..sort((a, b) => a.raw.compareTo(b.raw)))
+      s.series.id,
+  ];
+
+  /// The words of the series themselves; the index has the issues'. A locked
+  /// series' are among those: they lead nowhere, because only the series here
+  /// are searched for them.
+  late final _words =
+      _wordsOf(_series.expand((s) => [s.name, s.about]));
 
   /// [terms] with the words that are a slip away from them: one for a word of
   /// four letters, two from eight. Null when none is.
@@ -353,8 +459,13 @@ class LibrarySearch {
       for (final f in t.forms) {
         if (t.numeric || f.length < 4 || f.contains(' ')) continue;
         final slips = f.length < 8 ? 1 : 2;
-        for (final w in _words) {
-          if (_near(f, w, slips)) near.add(w);
+        final letters = _letters(f);
+        for (final words in [_words, _index!._words]) {
+          words.forEach((w, has) {
+            // More letters it lacks than there can be slips: no need to look.
+            if (!_fewBits(letters & ~has, slips)) return;
+            if (_near(f, w, slips)) near.add(w);
+          });
         }
       }
       changed |= near.isNotEmpty;
@@ -362,6 +473,14 @@ class LibrarySearch {
     }
     return changed ? out : null;
   }
+}
+
+/// Whether at most [n] bits of [bits] are set.
+bool _fewBits(int bits, int n) {
+  for (; bits != 0; bits &= bits - 1) {
+    if (n-- == 0) return false;
+  }
+  return true;
 }
 
 /// Whether [typed] is at most [slips] letters missing, extra, wrong or

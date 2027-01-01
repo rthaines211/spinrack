@@ -54,8 +54,9 @@ class LayoutBreakpoint {
 
   /// "iPad" or "iPhone" for user-facing copy ("3 comics on this iPad");
   /// "tablet" or "phone" on Android. Uses the physical screen, so iPad split
-  /// view still says iPad.
+  /// view still says iPad. "Mac" on the Mac.
   static String get deviceNoun {
+    if (isMac) return 'Mac';
     final (tablet, phone) = isAndroid ? ('tablet', 'phone') : ('iPad', 'iPhone');
     return isTabletDevice ? tablet : phone;
   }

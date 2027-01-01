@@ -426,6 +426,7 @@ class MatchPickerState extends ConsumerState<MatchPicker> {
                     ? before + i + 1
                     : null,
                 have: widget.issueCount,
+                tall: hits.any((h) => h.description.isNotEmpty),
                 current: h.isSame(widget.now?.match),
                 saving: _saving == '${h.source}:${h.volumeId}',
                 onPick: busy ? null : () => _pick(h),
@@ -436,7 +437,7 @@ class MatchPickerState extends ConsumerState<MatchPicker> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          height: 30,
+          height: grown(context, 30),
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
               child: ShopField(
@@ -542,6 +543,9 @@ class _HitCard extends ConsumerWidget {
   final int? have;
   final bool current, saving;
 
+  /// With room for two lines of description.
+  final bool tall;
+
   /// The key that picks it.
   final int? number;
   final VoidCallback? onPick;
@@ -549,6 +553,7 @@ class _HitCard extends ConsumerWidget {
     this.number,
     required this.hit,
     required this.have,
+    this.tall = false,
     required this.current,
     required this.saving,
     required this.onPick,
@@ -563,11 +568,15 @@ class _HitCard extends ConsumerWidget {
     final facts = [
       [h.year, h.publisher].where((s) => s.isNotEmpty).join(', '),
       '${h.issueCount} ${h.issueCount == 1 ? 'issue' : 'issues'}'
-          '${fewer ? ', and you have $have' : ''}',
+          '${h.of > 0 ? ', ${h.fitLine}' : fewer ? ', and you have $have' : ''}',
     ].where((s) => s.isNotEmpty);
     final card = MergeSemantics(
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            ExcludeSemantics(child: ShelfCover(width: 67, url: h.coverUrl)),
+            // At the top, also in a card with room for a description.
+            SizedBox(
+                height: 104,
+                child: ExcludeSemantics(
+                    child: ShelfCover(width: 67, url: h.coverUrl))),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -592,6 +601,13 @@ class _HitCard extends ConsumerWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: quiet),
+                  if (h.description.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(h.description,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: quiet.copyWith(color: c.tx)),
+                  ],
                   const Spacer(),
                   Row(children: [
                     if (current)
@@ -634,7 +650,7 @@ class _HitCard extends ConsumerWidget {
     return ShopCard(
       padding: const EdgeInsets.all(10),
       child: SizedBox(
-        height: 104,
+        height: grown(context, tall ? 142 : 104),
         child: h.url.isEmpty
             ? card
             : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

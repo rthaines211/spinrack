@@ -6,6 +6,7 @@ import '../config/scheme.dart';
 import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../services/comicvine_key.dart';
+import 'drawn_steps.dart';
 
 /// Makes the client for one check of a ComicVine key. Tests override it.
 final vineHttpProvider =
@@ -22,7 +23,7 @@ mixin VineKeySaver<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// The key ComicVine gave no answer about: saving it again skips the check.
   String? _unchecked;
 
-  String get _typed => vineKey.text.trim();
+  String get _typed => pickVineKey(vineKey.text);
   bool get canSaveVineKey => !vineBusy && _typed.isNotEmpty;
 
   /// The save button's words.
@@ -112,32 +113,34 @@ class _ComicVineKeyDialogState extends ConsumerState<ComicVineKeyDialog>
   @override
   Widget build(BuildContext context) => AlertDialog(
         backgroundColor: context.scheme.s1,
-        title: const Text('ComicVine API Key'),
+        title: const Text('ComicVine Key'),
         content: SizedBox(
-          width: 360,
-          child: Column(
+          width: 480,
+          child: SingleChildScrollView(child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                  'Fills in series details like publisher, years and creators. '
-                  'LCS checks the key with ComicVine, then the server restarts.',
+                  'Fills in who published and made your series, and when. The '
+                  'server restarts once with the key.',
                   style: TextStyle(fontSize: 13, color: context.scheme.t2)),
-              const SizedBox(height: 12),
-              TextField(
+              const SizedBox(height: 16),
+              VineKeySteps(field: TextField(
                 controller: vineKey,
                 enabled: !vineBusy,
                 autofocus: true,
                 autocorrect: false,
                 enableSuggestions: false,
                 style: TextStyle(color: context.scheme.tx),
-                decoration:
-                    InputDecoration(errorText: vineError, errorMaxLines: 3),
+                decoration: InputDecoration(
+                    hintText: 'ComicVine key',
+                    errorText: vineError,
+                    errorMaxLines: 3),
                 onChanged: (_) => setState(() => vineError = null),
                 onSubmitted: (_) => _save(),
-              ),
+              )),
             ],
-          ),
+          )),
         ),
         actions: [
           TextButton(

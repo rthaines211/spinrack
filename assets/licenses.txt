@@ -406,3 +406,11 @@ Copyright (c) 2021-2022 Megvii Inc. All rights reserved.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+=== Material Icons (font)
+Google's Material Icons come with Flutter.
+https://github.com/google/material-design-icons
+
+Apache License, Version 2.0: http://www.apache.org/licenses/LICENSE-2.0 (its text
+is under YOLOX above). The copy that comes with Flutter names Creative Commons
+Attribution 4.0 instead: https://creativecommons.org/licenses/by/4.0/

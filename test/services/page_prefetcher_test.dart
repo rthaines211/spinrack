@@ -24,6 +24,18 @@ void main() {
       expect(range, [11, 12, 13, 14, 15]);
     });
 
+    test('LCS asks for pages behind too, right after the next one', () {
+      final prefetcher = PagePrefetcher(
+        totalPages: 20,
+        pageUrlBuilder: (p) => 'http://test.com/page/$p',
+      )..behind = 3;
+
+      expect(prefetcher.prefetchRange(currentPage: 10),
+          [11, 9, 8, 7, 12, 13, 14, 15]);
+      expect(prefetcher.prefetchRange(currentPage: 1), [2, 0, 3, 4, 5, 6]);
+      expect(prefetcher.prefetchRange(currentPage: 19), [18, 17, 16]);
+    });
+
     test('clamps range to valid page bounds', () {
       final prefetcher = PagePrefetcher(
         totalPages: 5,
