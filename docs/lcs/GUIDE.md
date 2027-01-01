@@ -1085,7 +1085,8 @@ Needs the server of local-comic-server PR 124.
 - With Xcode 27 and Flutter 3.41 a universal release fails in `release_unpack_macos` ("does not
   contain architectures"): Flutter runs `lipo <f> -verify_arch arm64 x86_64` and Xcode 27's lipo
   takes one arch.
-- Until Flutter fixes it, `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (the helper
+- Flutter 3.50.4 builds both halves (tried Jan 1, 2027; shipping.md, "Choices made here"). Until we use it,
+  `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (the helper
   stays universal).
 - Swift tests: `xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination
   'platform=macOS'`.

@@ -195,8 +195,13 @@ stay calm. GitHub stops a daily job after 60 days without a change in the repo, 
   people an update.
 - **LCS asks before it checks for updates by itself.** That's Sparkle's own question, on the second
   launch. It fits the privacy text.
-- **Apple silicon only at first.** Flutter 3.41 can't build for both kinds of Mac with Xcode 27
-  (`CLAUDE.md`). Set `LCS_ARCHS="arm64 x86_64"` once it can.
+- **Apple silicon only at first.** Flutter 3.41 can't build for both kinds of Mac with Xcode 27 (`GUIDE.md`,
+  "Build it"). **Flutter 3.50.4 can** (tried January 1, 2027, on GitHub's Macs with Xcode 27.1): every program in LCS has
+  both halves, LCS.app grows from 147 to 189 MB before packing, and the same app went through the first start on an
+  Intel Mac (macOS 15) and on macOS 27. macOS 27 itself needs Apple silicon, so this is for older Intel Macs. To switch:
+  SpinRack shares the Flutter version, so decide it with SpinRack, not before its 1.3 is out; go through the app
+  tests that fail with 3.50 (14 of about 3,470 in one run on Linux); then set `LCS_ARCHS="arm64 x86_64"`, and change "For Macs with Apple silicon" in `release.sh`
+  and on the site.
 - **Sparkle through CocoaPods**, like every other Mac plugin here. CocoaPods planned to stop taking
   new versions on Dec 2, 2026; what's there keeps installing. A later Sparkle has to come
   through Swift Package Manager.
