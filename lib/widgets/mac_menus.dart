@@ -647,10 +647,8 @@ void _find(WidgetRef ref) {
 /// Opens page [d], unless something is over the pages.
 void _goTo(WidgetRef ref, NavDestination d) {
   if (!_atRoot()) return;
-  // Series itself, not the series left open in it.
-  if (d == NavDestination.library) {
-    ref.read(desktopSeriesProvider.notifier).close();
-  }
+  // Every series, as in the sidebar: not the series, list or search left open.
+  if (d == NavDestination.library) return showSeries(ref);
   ref.read(navigationProvider.notifier).go(d);
 }
 
