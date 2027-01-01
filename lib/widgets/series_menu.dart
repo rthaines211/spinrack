@@ -14,9 +14,11 @@ import '../providers/providers.dart';
 import '../providers/queue_provider.dart';
 import '../providers/series_selection.dart';
 import '../providers/source_provider.dart';
+import 'joined_series.dart';
 import 'mac_actions.dart';
 import 'mac_details_editor.dart';
 import 'mac_many_editor.dart';
+import 'mac_queues.dart';
 import 'mark_with_undo.dart';
 import 'match_picker.dart';
 import 'scan_report.dart';
@@ -36,6 +38,7 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
     required String folderPath,
     required bool completed,
     required bool unread,
+    SeriesDetail? detail,
     VoidCallback? onSelect}) async {
   final local =
       ref.read(activeSourceProvider).baseUrl.startsWith('http://127.0.0.1:');
@@ -64,6 +67,14 @@ Future<void> showSeriesMenu(BuildContext context, WidgetRef ref, Offset at,
           await showSeriesEditor(context, detail);
         }
       }, 'Edit Details…'),
+    if (serverUp)
+      ShopMenuItem(() async {
+        if (context.mounted) await chooseJoin(context, id, name);
+      }, 'Join With Another Series…'),
+    if (serverUp && detail != null && detail.joined.isNotEmpty)
+      ShopMenuItem(() async {
+        if (context.mounted) await chooseApart(context, detail);
+      }, 'Take Apart…'),
     if (serverUp && local)
       ShopMenuItem(() async {
         if (context.mounted) await rescanSeries(context, container, id, name);
@@ -267,6 +278,8 @@ class _Shelving {
         else
           ShopMenuItem(() => _queue(q), q.name, checked: false),
       ShopMenuItem(_newQueue, 'New Queue…', divided: true, checked: false),
+      ShopMenuItem(() => openMacQueues(context), 'Change Queues…',
+          checked: false),
     ]);
     await choice?.call();
   }

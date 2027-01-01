@@ -43,6 +43,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [Selecting, typing and sorting](#selecting-typing-and-sorting) | ⌘-click, actions on several |
 | [Many series, missing details](#many-series-missing-details) | editing several, the library table, last changes |
 | [A series' page](#a-series-page) | what it remembers, swipes, New stickers |
+| [Shelves that suit the reader](#shelves-that-suit-the-reader) | text and cover size, joined series, New Issues, queues |
 | [Collections and smart lists](#collections-and-smart-lists) | the editors, dragging, own order |
 | [Hidden series](#hidden-series) | not SpinRack's locked series |
 | [The reader: pages](#the-reader-pages) | layouts, pairs, fit |
@@ -810,6 +811,31 @@ Needs the server of local-comic-server PR 124.
   - Return is the main button, unless `onReturn: false` because it would lose what was typed. The
     rail's Series, clicked again, held or right-clicked, opens a menu of its views. Several comics
     in Finder: `revealAllInFinder`.
+
+## Shelves that suit the reader
+
+- Tests: `test/mac/shelves_test.dart`, over the whole window of `test/mac/window_fakes.dart`.
+- **Text Size** (`mac_sizes.dart`) scales every word through `MacTextSize`, so a fixed height or
+  width that holds words asks `grown(context, n)`. The reader is left out (`readerSized`, in every
+  route to it). **Cover Size** works on a `ShelfGrid` with `sized: true`.
+- **The walk**: `test/mac/whole_window_test.dart` goes through Server, Inbox, Series, a series,
+  Settings and Reading Queues. It fails on a button without a name, and on anything cut off at
+  960×640 with the largest text. Add a new page to its `walk`.
+- **Joined series** (`joined_series.dart`, local-comic-server PR 121): only a link for who reads, as
+  with annuals: files, matches and places keep their own series. An issue from a joined one has
+  `joinedSeriesId` and `libraryFolder`; editing or matching it goes to that series.
+- **Cover**: Use as Series Cover in an issue's menu; `coverChanges` has `ShelfCover` load a replaced
+  file again.
+- **New Issues** is the status `new_issues` (`newIssueSeriesProvider`: an unread comic of the last
+  90 days in a series that was begun). Like `on_device` it is a set of ids from
+  `listedByStatusProvider`.
+- **The iPad card** (`readyCardProvider`, pref `mac_ready_card`) shows once, after the first scan;
+  `expect` marks a library as new.
+- **Reading Queues…** (`mac_queues.dart`) has its own Undo line, because a small note is behind a
+  panel.
+- **Details** beside Files is `IssueDetailsPanel`; `IssueStory` is shared with Space's preview.
+- **View menu**: `MacLook` says what is on; a ticked item in a submenu is sent as "Sort By/Name"
+  (`menuTicks`, `MainFlutterWindow.tick`).
 
 ## Collections and smart lists
 

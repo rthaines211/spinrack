@@ -488,6 +488,8 @@ void main() {
     await t.pump();
     await t.tap(find.text('Add Folder…'));
     expect(mac.folderAsks, 1);
+    // The search above starts to read the issues' words.
+    await t.pump(const Duration(milliseconds: 1));
     await t.pumpWidget(const SizedBox());
   });
 

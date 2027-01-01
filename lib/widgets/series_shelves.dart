@@ -47,10 +47,8 @@ class SeriesToolbar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
     final filter = ref.watch(libraryFilterProvider);
-    final filters = ref.read(libraryFilterProvider.notifier);
     final active = filter.chipCount;
     final picked = ref.watch(pickedSeriesProvider);
-    final collection = ref.watch(activeCollectionProvider);
     final own = ref.watch(inOwnOrderProvider);
     return Padding(
       padding: const EdgeInsets.fromLTRB(24, 12, 24, 14),
@@ -111,33 +109,55 @@ class SeriesToolbar extends ConsumerWidget {
                       .firstOrNull
                       ?.label ??
                   'Name',
-          checked: own ? {'own'} : {filter.sort, filter.order},
+          checked: seriesSort(ref),
           items: [
-            if (collection != null) const ShopMenuItem('own', 'Custom Order'),
-            for (final (i, o) in SortPickerSheet.options.indexed)
-              ShopMenuItem(o.key, o.label,
-                  divided: i == 0 && collection != null),
-            if (!own) ...const [
-              ShopMenuItem('asc', 'Ascending', divided: true),
-              ShopMenuItem('desc', 'Descending'),
-            ],
+            for (final (key, label, divided) in seriesSorts(ref))
+              ShopMenuItem(key, label, divided: divided),
           ],
-          onSelected: (v) {
-            if (v == 'asc' || v == 'desc') return filters.setOrder(v);
-            if (collection != null) {
-              ref.read(ownOrderProvider.notifier).set(collection, v == 'own');
-            }
-            if (v == 'own') return;
-            filters.setSort(v);
-            filters.setOrder(SortPickerSheet.defaultOrderFor(v));
-          },
+          onSelected: (v) => sortSeriesBy(ref, v),
         ),
+        const SizedBox(width: 6),
+        const CoverSizeButton(),
         ],
         const SizedBox(width: 10),
         SizedBox(width: 190, child: _Search(controller: search)),
       ]),
     );
   }
+}
+
+/// How Series can be sorted now, for its button and the View menu: what
+/// [sortSeriesBy] takes, its name, and whether a line goes above it.
+List<(String key, String label, bool divided)> seriesSorts(WidgetRef ref) {
+  final inCollection = ref.watch(activeCollectionProvider) != null;
+  return [
+    if (inCollection) ('own', 'Custom Order', false),
+    for (final (i, o) in SortPickerSheet.options.indexed)
+      (o.key, o.label, i == 0 && inCollection),
+    if (!ref.watch(inOwnOrderProvider)) ...const [
+      ('asc', 'Ascending', true),
+      ('desc', 'Descending', false),
+    ],
+  ];
+}
+
+/// The ones of [seriesSorts] that are on.
+Set<String> seriesSort(WidgetRef ref) {
+  final (sort, order) =
+      ref.watch(libraryFilterProvider.select((f) => (f.sort, f.order)));
+  return ref.watch(inOwnOrderProvider) ? {'own'} : {sort, order};
+}
+
+void sortSeriesBy(WidgetRef ref, String key) {
+  final filters = ref.read(libraryFilterProvider.notifier);
+  if (key == 'asc' || key == 'desc') return filters.setOrder(key);
+  final collection = ref.read(activeCollectionProvider);
+  if (collection != null) {
+    ref.read(ownOrderProvider.notifier).set(collection, key == 'own');
+  }
+  if (key == 'own') return;
+  filters.setSort(key);
+  filters.setOrder(SortPickerSheet.defaultOrderFor(key));
 }
 
 /// The name of the view the sidebar has selected.
@@ -181,6 +201,7 @@ String _viewName(WidgetRef ref,
         'Collection';
   }
   return switch (status) {
+    'new_issues' => 'New Issues',
     'in_progress' => 'In Progress',
     'unread' => 'Unread',
     'completed' => 'Read',
@@ -208,6 +229,8 @@ List<(String, VoidCallback)> _filterLabels(
 SmartFilter? _smartListOf(WidgetRef ref, LibraryFilter f) {
   if (!ref.watch(libraryFeaturesProvider) ||
       !ref.watch(connectivityProvider) ||
+      // No rule says that a comic is new.
+      f.status == 'new_issues' ||
       ref.watch(activeCollectionProvider) != null) {
     return null;
   }
@@ -363,6 +386,7 @@ class SeriesEmpty extends ConsumerWidget {
       title = collection || smart
           ? '“$view” is empty'
           : switch (filter.status) {
+              'new_issues' => 'No new issues',
               'in_progress' => 'Nothing in progress',
               'completed' => 'Nothing read yet',
               _ => 'Nothing unread',
@@ -373,6 +397,8 @@ class SeriesEmpty extends ConsumerWidget {
           ? 'Go to Series and drag covers onto the collection in the sidebar. Or '
               'right-click a cover, choose Collections, and pick this one.'
           : switch (filter.status) {
+              'new_issues' => 'When a series you are reading gets a new '
+                  'comic, it shows here until you open that comic.',
               'in_progress' => 'Series you have started show here.',
               'completed' => 'Series you have finished show here.',
               _ => 'You have started or read every series.',
@@ -450,7 +476,7 @@ class _SearchState extends ConsumerState<_Search> {
           borderSide: BorderSide(color: color, width: width),
         );
     return SizedBox(
-      height: 28,
+      height: grown(context, 28),
       child: CallbackShortcuts(
         bindings: {
           if (widget.controller.text.isNotEmpty)
@@ -479,7 +505,7 @@ class _SearchState extends ConsumerState<_Search> {
                     onPressed: _clear,
                   ),
             suffixIconConstraints:
-                const BoxConstraints(minWidth: 28, maxHeight: 28),
+                BoxConstraints(minWidth: 28, maxHeight: grown(context, 28)),
             enabledBorder: border(c.buttonBorder),
             focusedBorder: border(c.accent, 2),
           ),
@@ -514,6 +540,7 @@ class SeriesShelves extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(24, 4, 24, 32),
         sliver: ShelfGrid(
           key: gridKey,
+          sized: true,
           itemCount: series.length,
           itemBuilder: (_, i) => SeriesOnShelf(
               key: ValueKey('series-${series[i].id}'),

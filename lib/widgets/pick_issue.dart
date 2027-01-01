@@ -30,7 +30,7 @@ class _PickIssue extends ConsumerStatefulWidget {
 }
 
 class _PickIssueState extends ConsumerState<_PickIssue> {
-  static const _rowHeight = 36.0;
+  double get _rowHeight => grown(context, 36);
   final _words = TextEditingController();
   ScrollController _scroll = ScrollController();
   IssueChoices? _choices;
@@ -244,7 +244,7 @@ class _PickIssueState extends ConsumerState<_PickIssue> {
             ]),
             const SizedBox(height: 14),
             SizedBox(
-              height: 30,
+              height: grown(context, 30),
               child: Row(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
