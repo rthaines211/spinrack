@@ -1059,6 +1059,10 @@ Needs the server of local-comic-server PR 124.
 - **Matches** (`docs/superpowers/specs/2026-12-23-claude-match-metadata-design.md`): `save_match`
   sends the exact source and id, never `confirm`. It may be the guess, another choice or one from a
   search, also in the place of a match (`replaces` names the old one).
+- **Pages** (`allow-pages`, `setPagesAllowed`): while it is off the helper refuses `look_at_page`
+  before it asks the server anything. A page goes to Anthropic, so the switch says that beside it
+  (`claudePages`), and the privacy text does in all three places. Claude gets no page past the one
+  the person is on unless they ask for it, and a comic read in private isn't told at all.
 - The prompt also carries the file warning: with writeback on, a saved match is written into the
   comic files, and unconfirm doesn't restore them.
 

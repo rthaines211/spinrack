@@ -51,6 +51,7 @@ final class ReadingServerTests: XCTestCase {
 
     private var queuesAllowed: Bool { server.status()["queuesAllowed"] as? Bool ?? false }
     private var matchesAllowed: Bool { server.status()["matchesAllowed"] as? Bool ?? false }
+    private var pagesAllowed: Bool { server.status()["pagesAllowed"] as? Bool ?? false }
 
     /// Each switch, with the file name the helper looks for.
     private func checkSwitch(_ file: String, set: (Bool) -> Bool, isOn: () -> Bool, other: () -> Bool) {
@@ -74,17 +75,22 @@ final class ReadingServerTests: XCTestCase {
         checkSwitch("allow-matches", set: server.setMatchesAllowed, isOn: { matchesAllowed }, other: { queuesAllowed })
     }
 
+    func testPagesSwitch() {
+        XCTAssertFalse(pagesAllowed, "off until someone turns it on")
+        checkSwitch("allow-pages", set: server.setPagesAllowed, isOn: { pagesAllowed }, other: { matchesAllowed || queuesAllowed })
+    }
+
     /// The yes was for that server only.
     func testSwitchesGoOffWithTheServer() {
         XCTAssertTrue(server.save(url: "http://nas:8080", password: "reading-pw", issuesRead: 12))
-        XCTAssertTrue(server.setQueuesAllowed(true) && server.setMatchesAllowed(true))
+        XCTAssertTrue(server.setQueuesAllowed(true) && server.setMatchesAllowed(true) && server.setPagesAllowed(true))
         XCTAssertTrue(server.save(url: "http://nas:8080", password: "new-pw", issuesRead: 12))
-        XCTAssertTrue(queuesAllowed && matchesAllowed, "only the password changed")
+        XCTAssertTrue(queuesAllowed && matchesAllowed && pagesAllowed, "only the password changed")
         XCTAssertTrue(server.save(url: "http://other:8080", password: "new-pw", issuesRead: 12))
-        XCTAssertFalse(queuesAllowed || matchesAllowed)
-        XCTAssertTrue(server.setQueuesAllowed(true) && server.setMatchesAllowed(true))
+        XCTAssertFalse(queuesAllowed || matchesAllowed || pagesAllowed)
+        XCTAssertTrue(server.setQueuesAllowed(true) && server.setMatchesAllowed(true) && server.setPagesAllowed(true))
         XCTAssertTrue(server.remove())
-        XCTAssertFalse(queuesAllowed || matchesAllowed)
+        XCTAssertFalse(queuesAllowed || matchesAllowed || pagesAllowed)
     }
 
     func testThisMacsOwnServer() throws {

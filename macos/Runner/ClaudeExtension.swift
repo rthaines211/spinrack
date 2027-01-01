@@ -41,7 +41,7 @@ enum ClaudeExtension {
             "name": "lcs-reading",
             "display_name": "LCS: What to read next",
             "version": version,
-            "description": "Suggests what to read next from your own comics. Can add series to your queues and save matches if you allow it in LCS.",
+            "description": "Suggests what to read next from your own comics. If you allow it in LCS, Claude can also look at a page, add series to your queues and save matches.",
             "author": ["name": "LCS"],
             "server": [
                 "type": "binary",

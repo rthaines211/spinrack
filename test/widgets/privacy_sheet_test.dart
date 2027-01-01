@@ -27,6 +27,8 @@ void main() {
       'Anthropic',
       'add series to your queues',
       'can change the details in your comic files',
+      'off at first, lets Claude see comic pages',
+      'a picture of it goes to Anthropic',
     ]) {
       expect(macPrivacyPolicyText, contains(s));
     }
