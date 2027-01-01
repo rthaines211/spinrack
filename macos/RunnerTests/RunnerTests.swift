@@ -4,6 +4,28 @@ import XCTest
 
 class RunnerTests: XCTestCase {
 
+  @MainActor func testFinderSelectsEveryComicThatIsThere() {
+    let there: Set = ["/c/1.cbz", "/c/3.cbz"]
+    func targets(_ paths: [String]) -> [String] {
+      ServerChannel.finderTargets(paths) { there.contains($0) }.map(\.path)
+    }
+    XCTAssertEqual(targets(["/c/1.cbz", "/c/2.cbz", "/c/3.cbz"]), ["/c/1.cbz", "/c/3.cbz"])
+    XCTAssertEqual(targets(["/c/2.cbz", "/d/9.cbz"]), ["/c"])
+    XCTAssertEqual(targets([]), [])
+  }
+
+  @MainActor func testThreeFingerSwipes() {
+    XCTAssertEqual(MainFlutterWindow.swipe(deltaX: 1), "back")
+    XCTAssertEqual(MainFlutterWindow.swipe(deltaX: -1), "forward")
+    XCTAssertNil(MainFlutterWindow.swipe(deltaX: 0))
+  }
+
+  @MainActor func testTheWindowIsNamedAfterTheOpenComic() {
+    XCTAssertEqual(MainFlutterWindow.title(comic: "Saga #1", own: "LCS"), "Saga #1")
+    XCTAssertEqual(MainFlutterWindow.title(comic: "", own: "LCS"), "LCS")
+    XCTAssertEqual(MainFlutterWindow.title(comic: nil, own: "LCS"), "LCS")
+  }
+
   @MainActor func testFullScreenItemSaysWhatItDoes() {
     let item = NSMenuItem(
       title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
@@ -17,6 +39,34 @@ class RunnerTests: XCTestCase {
     MainFlutterWindow.nameFullScreenItem(in: bar, fullScreen: false)
     XCTAssertEqual(item.title, "Enter Full Screen")
     XCTAssertEqual(view.title, "View")
+  }
+
+  @MainActor func testViewMenuTicks() {
+    let view = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    view.submenu = NSMenu(title: "View")
+    let single = NSMenuItem(title: "Single Page", action: nil, keyEquivalent: "1")
+    let two = NSMenuItem(title: "Two Pages", action: nil, keyEquivalent: "2")
+    let guided = NSMenuItem(title: "Guided View", action: nil, keyEquivalent: "4")
+    for item in [single, two, guided] { view.submenu?.addItem(item) }
+    let bar = NSMenu()
+    bar.addItem(view)
+    MainFlutterWindow.tick(["Single Page", "Guided View"], in: bar)
+    XCTAssertEqual([single, two, guided].map(\.state), [.on, .off, .on])
+    // No comic open: no ticks.
+    MainFlutterWindow.tick([], in: bar)
+    XCTAssertEqual([single, two, guided].map(\.state), [.off, .off, .off])
+    // A menu in the menu: two of them can have an item of the same name.
+    let choices = ["Cover Size", "Text Size"].map { title -> NSMenuItem in
+      let sizes = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+      sizes.submenu = NSMenu(title: title)
+      view.submenu?.addItem(sizes)
+      let large = NSMenuItem(title: "Large", action: nil, keyEquivalent: "")
+      sizes.submenu?.addItem(large)
+      return large
+    }
+    MainFlutterWindow.tick(["Two Pages", "Text Size/Large"], in: bar)
+    XCTAssertEqual([single, two, guided].map(\.state), [.off, .on, .off])
+    XCTAssertEqual(choices.map(\.state), [.off, .on])
   }
 
   @MainActor func testWindowOpensWhereItWas() {

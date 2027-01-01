@@ -67,6 +67,8 @@ struct ReportNames {
         // Who and what: an email address, this Mac's names, the person's.
         put("‹email›", for: #"[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+"#)
         put("‹name›$1", for: #"[A-Z0-9-]+(?:\.[A-Z0-9-]+)*(\.local|\.ts\.net|\.lan|\.home)\b"#)
+        // Someone else who has LCS open on this Mac (ServerSupervisor.taken).
+        put("runs in ‹name›$1s account", for: #"\bruns in [^\n]+(['’])s account\b"#)
         let places = folders.map { ($0 as NSString).lastPathComponent } + drives
         for p in places.sorted(by: { $0.count > $1.count }) where p.count > 2 && !Self.plain.contains(p.lowercased()) {
             put("‹folder›", for: start + exactly(p) + end)

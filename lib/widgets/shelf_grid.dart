@@ -5,6 +5,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/shop_colors.dart';
+import '../providers/mac_sizes.dart';
 import 'shop_parts.dart';
 
 /// A sliver of [ShelfItem]s on wooden shelves, as many across as fit.
@@ -17,7 +18,7 @@ class ShelfGrid extends ConsumerStatefulWidget {
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
 
-  /// How wide a cover is, about; see [shelfFit].
+  /// How wide a cover is, about, at the middle [CoverSize]; see [shelfFit].
   final double target;
 
   /// Between covers, and from one shelf's labels to the next one's covers.
@@ -25,6 +26,9 @@ class ShelfGrid extends ConsumerStatefulWidget {
 
   /// The items have a title and a line under them.
   final bool labelled;
+
+  /// Follows the [CoverSize] someone chose.
+  final bool sized;
 
   const ShelfGrid({
     super.key,
@@ -34,6 +38,7 @@ class ShelfGrid extends ConsumerStatefulWidget {
     this.gap = 22,
     this.rowGap = 22,
     this.labelled = true,
+    this.sized = false,
   });
 
   static const glide = Duration(milliseconds: 240);
@@ -84,7 +89,9 @@ class ShelfGridState extends ConsumerState<ShelfGrid>
     final c = ShopColors.watch(ref, context);
     final w = widget;
     final rule = (
-      target: w.target,
+      target: w.sized
+          ? w.target * ref.watch(coverSizeProvider).scale
+          : w.target,
       gap: w.gap,
       rowGap: w.rowGap,
       under: w.labelled
@@ -430,4 +437,23 @@ class _RenderGlides extends RenderProxyBox {
       context.pushTransform(needsCompositing, offset, t, super.paint);
     }
   }
+}
+
+/// How big the covers on the shelves are, as a small menu.
+class CoverSizeButton extends ConsumerWidget {
+  const CoverSizeButton({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ShopIconButton(
+        Icons.photo_size_select_large_rounded,
+        'Cover size',
+        onPressed: (at) async {
+          final now = ref.read(coverSizeProvider);
+          final size = await showShopMenu<CoverSize>(context, at, [
+            for (final s in CoverSize.values)
+              ShopMenuItem(s, s.label, checked: s == now),
+          ]);
+          if (size != null) ref.read(coverSizeProvider.notifier).set(size);
+        },
+      );
 }

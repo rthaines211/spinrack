@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/scan_status.dart';
+import '../services/api_client.dart';
 import 'providers.dart';
 
 enum ScanPhase { idle, scanning, done, error }
@@ -33,6 +34,11 @@ class ScanStatusNotifier extends Notifier<ScanStatusState> {
   Timer? _pollTimer;
   Timer? _retryTimer;
 
+  /// Checks in a row without an answer. A server that starts again, or a
+  /// device that lost its Wi-Fi for a moment, isn't a failed scan.
+  int _misses = 0;
+  static const _mostMisses = 90; // 3 minutes
+
   @override
   ScanStatusState build() {
     ref.onDispose(() {
@@ -60,7 +66,27 @@ class ScanStatusNotifier extends Notifier<ScanStatusState> {
         phase: ScanPhase.error,
         errorMessage: e.toString(),
       );
+      if (e is! ApiException) _waitForAnswer();
     }
+  }
+
+  /// Ends the scan that runs; what it found stays. False when there was none
+  /// left to end. The next poll says how it went.
+  Future<bool> stopScan() async {
+    final stopped = await ref.read(apiClientProvider).stopScan();
+    if (ref.mounted) _startPolling();
+    return stopped;
+  }
+
+  /// After "Couldn't scan": the message goes once the server answers again.
+  void _waitForAnswer([int tries = 0]) {
+    _retryTimer?.cancel();
+    if (tries >= 60) return; // 10 minutes
+    _retryTimer = Timer(const Duration(seconds: 10), () async {
+      final answered = await _checkBusy();
+      if (!ref.mounted || state.phase != ScanPhase.error) return;
+      answered ? state = const ScanStatusState() : _waitForAnswer(tries + 1);
+    });
   }
 
   /// One poll; if the server is busy (e.g. its first scan), keep polling and
@@ -88,6 +114,8 @@ class ScanStatusNotifier extends Notifier<ScanStatusState> {
   }
 
   void _startPolling() {
+    _misses = 0;
+    _retryTimer?.cancel();
     _pollTimer?.cancel();
     _pollTimer = Timer.periodic(const Duration(seconds: 2), (_) => _poll());
     _poll();
@@ -97,6 +125,8 @@ class ScanStatusNotifier extends Notifier<ScanStatusState> {
     try {
       final client = ref.read(apiClientProvider);
       final status = await client.getScanStatus();
+      if (!ref.mounted) return;
+      _misses = 0;
 
       if (status.isBusy) {
         state = state.copyWith(
@@ -113,7 +143,9 @@ class ScanStatusNotifier extends Notifier<ScanStatusState> {
         );
       }
     } catch (e) {
+      if (!ref.mounted || ++_misses < _mostMisses) return;
       _pollTimer?.cancel();
+      _waitForAnswer();
       state = state.copyWith(
         phase: ScanPhase.error,
         errorMessage: e.toString(),
@@ -123,6 +155,7 @@ class ScanStatusNotifier extends Notifier<ScanStatusState> {
 
   void dismiss() {
     _pollTimer?.cancel();
+    _retryTimer?.cancel();
     state = const ScanStatusState();
   }
 }

@@ -31,6 +31,7 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
   static const _pageLayoutKey = 'reader_page_layout';
   // How wide Continuous is on the Mac: about this window, not the comics.
   static const _scrollWidthKey = 'reader_scroll_width';
+  static const _scrollGapKey = 'reader_scroll_gap';
   // Page-curl sound: kept on the device for the same reason.
   static const _pageSoundKey = 'reader_page_sound';
   // Page cleanup: kept on the device for the same reason.
@@ -48,6 +49,7 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
       cropBorders: prefs.getBool(_cropKey) ?? pageCleanupDefault,
       sharpenPages: prefs.getBool(_sharpenKey) ?? pageCleanupDefault,
       scrollWidth: prefs.getString(_scrollWidthKey),
+      scrollGap: prefs.getString(_scrollGapKey),
     );
     // Settings the Mac has no control for, so none may be on: they are for a
     // device in the hand.
@@ -100,7 +102,10 @@ class SettingsNotifier extends AsyncNotifier<ReaderSettings> {
     await prefs.setString(_thumbHandKey, settings.thumbHand);
     await prefs.setString(_pageLayoutKey, settings.pageLayout);
     await prefs.setBool(_pageSoundKey, settings.pageSound);
-    if (isMac) await prefs.setString(_scrollWidthKey, settings.scrollWidth);
+    if (isMac) {
+      await prefs.setString(_scrollWidthKey, settings.scrollWidth);
+      await prefs.setString(_scrollGapKey, settings.scrollGap);
+    }
     await prefs.setBool(_cropKey, settings.cropBorders);
     await prefs.setBool(_sharpenKey, settings.sharpenPages);
     try {

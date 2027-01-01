@@ -46,7 +46,7 @@ extension ServerSupervisor {
     }
 
     private func runOnce(_ arguments: [String]) async throws -> String {
-        guard let helperURL else { throw Failed(said: "Helper missing from the app bundle.") }
+        guard let helperURL, FileManager.default.fileExists(atPath: helperURL.path) else { throw Failed(said: Self.partMissing) }
         let p = Process()
         p.executableURL = helperURL
         p.arguments = ["-config", configURL.path] + arguments

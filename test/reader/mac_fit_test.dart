@@ -290,6 +290,7 @@ void main() {
       final calls = <MethodCall>[];
       Object? answer = true;
       messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'isFullScreen') return false;
         calls.add(call);
         return answer;
       });
@@ -852,6 +853,19 @@ void main() {
       await settlePage(tester);
       expect(find.text('Try Again'), findsNothing);
       expect(pageImages, findsWidgets);
+      await disposeReader(tester);
+    });
+
+    testWidgets("it isn't there: no word of an iPad or a connection",
+        (tester) async {
+      server.infoProblem = {'code': 'odd', 'error': 'x', 'page_count': 0};
+      await open(tester, (state: 'running', problem: null), id: 'nope');
+      expect(find.text('Try Again'), findsOneWidget);
+      final words = [
+        for (final w in tester.widgetList<RichText>(find.byType(RichText)))
+          w.text.toPlainText()
+      ].join(' | ');
+      expect(words, isNot(matches(RegExp('iPad|connection|offline'))));
       await disposeReader(tester);
     });
 

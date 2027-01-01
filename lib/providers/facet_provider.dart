@@ -3,7 +3,6 @@ import '../models/facet_value.dart';
 import '../models/library_filter.dart';
 import '../services/library_search.dart' show foldText;
 import '../services/mirror/library_view.dart';
-import 'download_provider.dart';
 import 'library_provider.dart';
 import 'mirror_provider.dart';
 
@@ -11,9 +10,7 @@ final facetProvider = FutureProvider.autoDispose
     .family<List<FacetValue>, String>((ref, facet) async {
   final all = await ref.watch(mirrorLibraryProvider.future);
   final filter = ref.watch(libraryFilterProvider);
-  final onDevice = filter.status == 'on_device'
-      ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
-      : null;
+  final onDevice = ref.watch(listedByStatusProvider);
   return computeFacets(all, facet, filter, onDevice: onDevice);
 });
 
@@ -23,9 +20,7 @@ final openFacetProvider = FutureProvider.autoDispose
     .family<List<FacetValue>, String>((ref, facet) async {
   final all = await ref.watch(mirrorLibraryProvider.future);
   final f = ref.watch(libraryFilterProvider);
-  final onDevice = f.status == 'on_device'
-      ? ref.watch(onDeviceProvider).perSeries.keys.toSet()
-      : null;
+  final onDevice = ref.watch(listedByStatusProvider);
   return computeFacets(
       all,
       facet,

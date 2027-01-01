@@ -39,6 +39,10 @@ Making a copy other people can download is in [docs/lcs/shipping.md](docs/lcs/sh
 Personal build settings (device IDs, a default server) can go in an untracked
 `Makefile.local`; see the top of `Makefile`.
 
+## Found a security hole?
+
+Tell it privately: [SECURITY.md](SECURITY.md) says how.
+
 ## License
 
 Source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE).

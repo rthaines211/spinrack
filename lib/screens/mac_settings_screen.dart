@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -8,43 +10,82 @@ import '../config/app_theme.dart';
 import '../config/flavor.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
+import '../config/string_utils.dart';
 import '../models/reader_settings.dart';
 import '../providers/annuals_provider.dart';
 import '../providers/accent_provider.dart';
+import '../providers/mac_first_run_provider.dart';
 import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_data_file_provider.dart';
+import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/mac_sizes.dart';
+import '../providers/series_reading_provider.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
+import '../services/page_transform_calculator.dart' show macFit;
+import '../services/api_client.dart';
 import '../services/mac_server.dart';
 import '../services/reading_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
+import '../widgets/mac_devices.dart';
 import '../widgets/mac_actions.dart' show copyReport, diagnosticsHold;
-import '../widgets/match_key_form.dart' show comicVineKeyUrl;
+import '../widgets/save_details.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
-/// The server's scan interval as it reports it ('' = only by hand).
-final _scheduleProvider = FutureProvider.autoDispose<String>((ref) async {
+part 'mac_settings_claude.dart';
+
+/// When the server scans, as it reports it: the interval ('' = only by hand),
+/// and the hours without scans ('23:00-07:00', '' = none, null = an older
+/// server, which has none to choose).
+final _scheduleProvider =
+    FutureProvider.autoDispose<({String interval, String? quiet})>((ref) async {
   final r = await ref
       .watch(apiClientProvider)
-      .requestJson('GET', '/admin/scan/schedule');
-  return (r as Map)['interval'] as String? ?? '';
+      .requestJson('GET', '/admin/scan/schedule') as Map;
+  return (
+    interval: r['interval'] as String? ?? '',
+    quiet: r['quiet_hours'] as String?,
+  );
 }, retry: (_, _) => null);
 
-/// Read again each time the screen opens, and on coming back from another app
-/// (Claude, say), for when Claude last used it.
-final _readingServerProvider = FutureProvider.autoDispose((ref) {
-  final back = AppLifecycleListener(onResume: ref.invalidateSelf);
-  ref.onDispose(back.dispose);
-  return ref.watch(macServerClientProvider).readingServer();
+/// The language whose editions the server looks for first ('' = the originals), and
+/// the ones to choose from by code. Null from an older server.
+final _languageProvider = FutureProvider.autoDispose<
+    ({String language, Map<String, String> names})?>((ref) async {
+  try {
+    final r = await ref
+        .watch(apiClientProvider)
+        .requestJson('GET', '/admin/language') as Map;
+    return (
+      language: r['language'] as String? ?? '',
+      names: {
+        for (final l in (r['languages'] as List).cast<Map>())
+          l['code'] as String: l['name'] as String,
+      },
+    );
+  } on ApiException catch (e) {
+    if (e.statusCode == 404) return null;
+    rethrow;
+  }
 }, retry: (_, _) => null);
 
-/// Makes the client for one check of a reading server. Tests override it.
-final readingHttpProvider =
-    Provider<http.Client Function()>((_) => http.Client.new);
+/// The disk space the server takes for what it can make again. Null from an
+/// older server.
+final _storageProvider =
+    FutureProvider.autoDispose<Map<String, dynamic>?>((ref) async {
+  try {
+    return await ref
+        .watch(apiClientProvider)
+        .requestJson('GET', '/library/storage') as Map<String, dynamic>;
+  } on ApiException catch (e) {
+    if (e.statusCode == 404) return null;
+    rethrow;
+  }
+}, retry: (_, _) => null);
 
 /// The only intervals the server takes; '' is sent as 'off'.
 const _intervals = {
@@ -68,6 +109,27 @@ enum SettingsSection {
   final IconData icon;
   const SettingsSection(this.title, this.icon);
 }
+
+/// The section on show: the one looked at last, also after a restart, or the
+/// one a link asked for.
+class SettingsSectionNotifier extends Notifier<SettingsSection> {
+  static const _key = 'mac_settings_tab';
+
+  @override
+  SettingsSection build() {
+    final saved = ref.watch(sharedPrefsProvider).getString(_key);
+    return SettingsSection.values.asNameMap()[saved] ?? SettingsSection.general;
+  }
+
+  void show(SettingsSection section) {
+    state = section;
+    ref.read(sharedPrefsProvider).setString(_key, section.name);
+  }
+}
+
+final settingsSectionProvider =
+    NotifierProvider<SettingsSectionNotifier, SettingsSection>(
+        SettingsSectionNotifier.new);
 
 /// Settings over the window it was opened from, like a Mac settings window: the
 /// page behind stays lit, and Esc, ⌘W or a click outside closes it.
@@ -113,10 +175,9 @@ class MacSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _MacSettingsScreenState extends ConsumerState<MacSettingsScreen> {
-  var _section = SettingsSection.general;
-
   @override
   Widget build(BuildContext context) {
+    final section = ref.watch(settingsSectionProvider);
     final c = ShopColors.watch(ref, context);
     final panel = Material(
       color: c.bg,
@@ -131,20 +192,20 @@ class _MacSettingsScreenState extends ConsumerState<MacSettingsScreen> {
         children: [
           const _TitleRow(),
           _Tabs(
-            section: _section,
-            onSelect: (s) => setState(() => _section = s),
+            section: section,
+            onSelect: ref.read(settingsSectionProvider.notifier).show,
           ),
           Flexible(
             child: SingleChildScrollView(
-              key: ValueKey(_section),
+              key: ValueKey(section),
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
               child: ShopCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ShopHeading(_section.title),
+                    ShopHeading(section.title),
                     const SizedBox(height: 10),
-                    _Section(_section),
+                    _Section(section),
                   ],
                 ),
               ),
@@ -253,15 +314,15 @@ class _Tabs extends ConsumerWidget {
                 color: s == section ? c.sign : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 child: InkWell(
-                  autofocus: s == SettingsSection.general,
+                  autofocus: s == section,
                   borderRadius: BorderRadius.circular(8),
                   focusColor: s == section
                       ? ShopColors.onSign.withValues(alpha: 0.18)
                       : c.accent.withValues(alpha: 0.2),
                   onTap: () => onSelect(s),
                   child: SizedBox(
-                    width: 78,
-                    height: 50,
+                    width: grown(context, 78),
+                    height: grown(context, 50),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -308,25 +369,30 @@ class _Section extends ConsumerWidget {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final reader = ref.watch(settingsProvider).value;
     final hasKey = ref.watch(macHasKeyProvider).value ?? false;
-    final badFile = section == SettingsSection.metadata
+    final badFile = section == SettingsSection.advanced
         ? ref.watch(macDataFileProvider).value
         : null;
     final blocked = s?.keyBlocked ?? false;
     final refused = hasKey && ref.watch(macKeyRefusedProvider);
-    final readingState = ref.watch(_readingServerProvider);
-    final reading = readingState.hasError ? null : readingState.value;
+
+    String? shortPassword(String v) => v.trim().length < 6
+        ? 'That is short, so someone on your network could guess it.'
+        : null;
 
     Future<void> changePassword() async {
-      final v = await _ask(context,
+      final v = (await _ask(context,
           title: 'Change the password?',
-          note: 'Every connected device needs the new password before it can '
-              'read again. The server restarts.',
+          note: 'Devices that use the password need the new one before they '
+              'can read again. Those with a key of their own stay connected. '
+              'The server restarts.',
           action: 'Change Password',
           check: (v) => v.trim().isEmpty
               ? 'Enter a password.'
-              : v == s?.guestPassword
+              : v.trim() == s?.guestPassword
                   ? "That's the guest password. Use another."
-                  : null);
+                  : null,
+          warn: shortPassword,
+          suggest: mac.suggestPassword))?.trim();
       if (v == null || v == s?.password || !context.mounted) return;
       final saved = await _run(context, () => mac.setPassword(v),
           failed: "Your Mac's keychain didn't save the new password. The old "
@@ -337,7 +403,7 @@ class _Section extends ConsumerWidget {
     }
 
     Future<void> changeGuests() async {
-      final v = await _ask(context,
+      final v = (await _ask(context,
           title: 'Guest password',
           note: 'A guest types it in SpinRack instead of yours. Guests read '
               "everything and can't rename, match or delete, or change your "
@@ -347,9 +413,11 @@ class _Section extends ConsumerWidget {
           initial: s?.guestPassword ?? '',
           check: (v) => v.trim().isEmpty
               ? 'Enter a password.'
-              : v == s?.password
+              : v.trim() == s?.password
                   ? 'Use another than your own, or guests can change everything.'
-                  : null);
+                  : null,
+          warn: shortPassword,
+          suggest: mac.suggestPassword))?.trim();
       if (v == null || v == s?.guestPassword || !context.mounted) return;
       await _run(context, () => mac.setGuestPassword(v),
           failed: "Couldn't save the guest password. Try again.");
@@ -376,21 +444,18 @@ class _Section extends ConsumerWidget {
     }
 
     Future<void> removeKey() async {
+      if (!await confirmShop(context,
+          title: 'Remove the ComicVine key?',
+          body: 'LCS stops looking up new series on ComicVine. The details it '
+              'has already stay. You can add the key again.',
+          action: 'Remove',
+          danger: true)) {
+        return;
+      }
+      if (!context.mounted) return;
       await _run(context, () => mac.setComicVineKey(''),
           failed: "Couldn't remove the key. Try again.");
       ref.invalidate(macHasKeyProvider);
-    }
-
-    Future<void> removeReading() async {
-      await _run(context, mac.removeReadingServer,
-          failed: "Couldn't remove the reading server. Try again.");
-      if (context.mounted) ref.invalidate(_readingServerProvider);
-    }
-
-    Future<void> flip(Future<void> Function() change) async {
-      await _run(context, change,
-          failed: "Couldn't change that. Try again.");
-      if (context.mounted) ref.invalidate(_readingServerProvider);
     }
 
     Future<void> startOver() async {
@@ -403,39 +468,14 @@ class _Section extends ConsumerWidget {
               'Your comics stay as they are, and so do your password and '
               'ComicVine key. LCS keeps a copy of the rest, and Restore '
               'brings it back. LCS then opens again, empty.',
-          action: 'Start Over')) {
+          action: 'Start Over',
+          danger: true,
+          onReturn: false)) {
         return;
       }
       if (context.mounted) {
         await _run(context, mac.startOver,
             failed: "Couldn't start over. Nothing was changed.");
-      }
-    }
-
-    Future<void> connectClaude() async {
-      final messenger = ScaffoldMessenger.of(context);
-      try {
-        await mac.connectClaude();
-      } catch (e) {
-        debugPrint('mac settings: $e');
-        final code = e is PlatformException ? e.code : null;
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(code == 'noClaude'
-              ? SnackBar(
-                  content: const Text("Claude isn't installed on this Mac."),
-                  // Not kept until pressed: it would hold back later messages.
-                  persist: false,
-                  duration: const Duration(seconds: 10),
-                  action: SnackBarAction(
-                      label: 'Get Claude',
-                      onPressed: () =>
-                          mac.openUrl('https://claude.ai/download')),
-                )
-              : SnackBar(
-                  content: Text(
-                      (code == 'moveLCS' ? (e as PlatformException).message : null) ??
-                          "Couldn't connect Claude. Try again.")));
       }
     }
 
@@ -465,6 +505,43 @@ class _Section extends ConsumerWidget {
                   ShopButton('Open Login Items',
                       onPressed: () => mac.openSettings(MacSettingsPane.login)),
               ]),
+          _Row(label: 'Dock', trailing: [
+            _Check(
+              label: 'Keep $appName in the Dock when its window is closed',
+              value: s?.keepDockIcon ?? false,
+              onChanged: (on) => _run(context, () => mac.setKeepDockIcon(on)),
+            ),
+          ]),
+          _Row(
+              label: 'Notifications',
+              sub: s?.notificationsDenied ?? false
+                  ? "macOS doesn't show them. Allow notifications for $appName "
+                      'in System Settings.'
+                  : null,
+              trailing: [
+                _Check(
+                  label: 'New comics',
+                  value: s?.notifyNewComics ?? true,
+                  onChanged: (on) => _run(
+                      context, () => mac.setNotify(MacNotice.newComics, on)),
+                ),
+                _Check(
+                  label: "Comics can't be read",
+                  value: s?.notifyProblems ?? true,
+                  onChanged: (on) => _run(
+                      context, () => mac.setNotify(MacNotice.problems, on)),
+                ),
+                _Check(
+                  label: 'A new device connects',
+                  value: s?.notifyNewDevices ?? true,
+                  onChanged: (on) => _run(
+                      context, () => mac.setNotify(MacNotice.newDevices, on)),
+                ),
+                if (s?.notificationsDenied ?? false)
+                  ShopButton('Open Settings',
+                      onPressed: () =>
+                          mac.openSettings(MacSettingsPane.notifications)),
+              ]),
           _Choice(
             label: 'Theme',
             value: ref.watch(schemeProvider),
@@ -474,6 +551,13 @@ class _Section extends ConsumerWidget {
               SchemeId.oledBlack: 'Ink',
             },
             onChanged: ref.read(schemeProvider.notifier).select,
+          ),
+          _Choice(
+            label: 'Text size',
+            sub: 'For the words in LCS. SpinRack has its own.',
+            value: ref.watch(textSizeProvider),
+            options: {for (final t in TextSize.values) t: t.label},
+            onChanged: ref.read(textSizeProvider.notifier).set,
           ),
           _Row(label: 'Accent color', trailing: [
             for (final e in AppTheme.accentPresets.entries)
@@ -485,8 +569,23 @@ class _Section extends ConsumerWidget {
                     ref.read(accentProvider.notifier).selectPreset(e.key),
               ),
           ]),
+          const _UpdatesRow(),
+          _Row(
+              label: 'Setup',
+              sub: 'Goes through the first steps again. Your folders, password '
+                  'and library stay as they are.',
+              trailing: [
+                ShopButton('Run Setup Again', onPressed: () {
+                  final setup = ref.read(macFirstRunProvider.notifier);
+                  // Setup takes the window's place, under every box.
+                  Navigator.of(context, rootNavigator: true)
+                      .popUntil((r) => r.isFirst);
+                  setup.runAgain();
+                }),
+              ]),
         ],
       SettingsSection.server => [
+          if (s?.isUp ?? false) const _DevicesRow(),
           _Row(label: 'Password', trailing: [
             ShopButton('Change…', onPressed: s == null ? null : changePassword),
           ]),
@@ -528,7 +627,7 @@ class _Section extends ConsumerWidget {
         ],
       SettingsSection.metadata => [
           _Row(
-            label: 'ComicVine API key',
+            label: 'ComicVine key',
             sub: blocked
                 ? "Your Mac's keychain has the key and won't give it to LCS, "
                     "so new series aren't looked up. Save it again to go on."
@@ -547,9 +646,6 @@ class _Section extends ConsumerWidget {
                   : hasKey
                       ? 'Set'
                       : 'Not set'),
-              if (!hasKey && !blocked)
-                ShopButton('Get a Key',
-                    onPressed: () => mac.openUrl(comicVineKeyUrl)),
               ShopButton(
                   blocked
                       ? 'Save Again…'
@@ -562,88 +658,20 @@ class _Section extends ConsumerWidget {
               if (hasKey || blocked) ShopButton('Remove', onPressed: removeKey),
             ],
           ),
-          _Row(
-            label: 'Matching data',
-            sub: badFile?.text ??
-                s?.matchingData ??
-                'Optional. A matching data file knows many comics by their '
-                    'pages.',
-            trailing: [
-              ShopButton(badFile == null ? 'Choose…' : 'Choose Again…',
-                  onPressed: () => _run(context, mac.chooseMatchingData)),
-              if (s?.matchingData != null)
-                ShopButton('Remove',
-                    onPressed: () => _run(context, mac.clearMatchingData)),
-            ],
-          ),
           if (s?.isUp ?? false)
-            const _ScheduleRow()
+            ...const [_LanguageRow(), _ScheduleRow(), _QuietRow()]
           else
             const _Row(
                 label: _ScheduleRow.label,
                 sub: 'Available while the server is running.'),
+          if (s?.isUp ?? false)
+            const _SavingRow()
+          else
+            const _Row(
+                label: _SavingRow.label,
+                sub: 'Available while the server is running.'),
         ],
-      SettingsSection.claude => [
-          _Row(
-            label: 'Reading server',
-            sub: readingState.hasError
-                ? "Couldn't read the reading server."
-                : reading?.url == null
-                    ? null
-                    : '${reading!.url}\n${_connected(reading)}',
-            trailing: [
-              if (reading?.url == null && !readingState.hasError)
-                const _Value('Not set'),
-              ShopButton('Change…',
-                  onPressed: () => showShopDialog<void>(context,
-                      overWindow: true,
-                      builder: (_) =>
-                          _ReadingServerDialog(initial: reading?.url ?? ''))),
-              if (reading?.url != null)
-                ShopButton('Remove', onPressed: removeReading),
-            ],
-          ),
-          _Row(
-            label: 'Connect Claude',
-            // LCS can't tell whether Claude installed it, so it never says so.
-            sub: [
-              'Claude asks before it installs.',
-              if (!readingState.hasError) _lastUsed(context, reading?.lastUsed),
-            ].join('\n'),
-            trailing: [
-              ShopButton('Connect…',
-                  onPressed: reading?.url != null && reading!.passwordReadable
-                      ? connectClaude
-                      : null),
-            ],
-          ),
-          _Row(
-            label: 'Queues',
-            sub: 'Claude asks you first, one series at a time.',
-            trailing: [
-              _Check(
-                label: 'Let Claude add to your queues',
-                value: reading?.queuesAllowed ?? false,
-                onChanged: reading?.url == null
-                    ? null
-                    : (on) => flip(() => mac.setQueuesAllowed(on)),
-              ),
-            ],
-          ),
-          _Row(
-            label: 'Matches',
-            sub: 'Claude asks you first. Saving can also change your comic files.',
-            trailing: [
-              _Check(
-                label: 'Let Claude save matches',
-                value: reading?.matchesAllowed ?? false,
-                onChanged: reading?.url == null
-                    ? null
-                    : (on) => flip(() => mac.setMatchesAllowed(on)),
-              ),
-            ],
-          ),
-        ],
+      SettingsSection.claude => const [_ClaudeRows()],
       SettingsSection.reader => [
           _Row(
               label: 'Annuals',
@@ -679,7 +707,8 @@ class _Section extends ConsumerWidget {
             ),
             _Choice(
               label: 'Reading direction',
-              sub: 'A series you set in the reader keeps its own.',
+              sub: 'A series you set in the reader keeps its own, on your '
+                  'other devices too.',
               value: reader.readingDirection,
               options: const {
                 'ltr': 'Left to right',
@@ -688,10 +717,81 @@ class _Section extends ConsumerWidget {
               onChanged: (v) =>
                   saveReader((r) => r.copyWith(readingDirection: v)),
             ),
+            _Choice(
+              label: 'Page fit',
+              value: macFit(reader.pageFit),
+              options: const {
+                'fitHeight': 'Height',
+                'fitWidth': 'Width',
+                'original': 'Original',
+              },
+              onChanged: (v) => saveReader((r) => r.copyWith(pageFit: v)),
+            ),
+            _Choice(
+              label: 'Background',
+              value: reader.theme == 'paper' ? 'white' : reader.theme,
+              options: const {
+                'black': 'Black',
+                'sepia': 'Sepia',
+                'white': 'Paper',
+              },
+              onChanged: (v) => saveReader((r) => r.copyWith(theme: v)),
+            ),
+            _Row(label: 'Clean up', trailing: [
+              _Check(
+                label: 'Crop empty borders',
+                value: reader.cropBorders,
+                onChanged: (on) =>
+                    saveReader((r) => r.copyWith(cropBorders: on)),
+              ),
+              _Check(
+                label: 'Sharpen soft scans',
+                value: reader.sharpenPages,
+                onChanged: (on) =>
+                    saveReader((r) => r.copyWith(sharpenPages: on)),
+              ),
+            ]),
+            _Choice(
+              label: 'Page turn',
+              sub: 'With Reduce Motion on, pages change at once.',
+              value: reader.pageAnimation,
+              options: const {
+                'slide': 'Slide',
+                'curl': 'Curl',
+                'fade': 'Fade',
+                'none': 'None',
+              },
+              onChanged: (v) =>
+                  saveReader((r) => r.copyWith(pageAnimation: v)),
+            ),
           ],
+          const _StartingRow(),
         ],
       SettingsSection.advanced => [
           const BackupRow(),
+          _Row(
+            label: 'Matching data',
+            sub: badFile?.text ??
+                [
+                  'Most people don\'t need this. It is a copy of a comics '
+                      'database in one file. If you have one, LCS finds out '
+                      'what your series are without the internet or a key.',
+                  ?s?.matchingData,
+                ].join('\n'),
+            trailing: [
+              ShopButton(badFile == null ? 'Choose…' : 'Choose Again…',
+                  onPressed: () => _run(context, mac.chooseMatchingData)),
+              if (s?.matchingData != null)
+                ShopButton('Remove',
+                    onPressed: () => _run(context, mac.clearMatchingData)),
+            ],
+          ),
+          if (s?.isUp ?? false)
+            const _StorageRow()
+          else
+            const _Row(
+                label: _StorageRow.label,
+                sub: 'Available while the server is running.'),
           _Row(label: 'Server log', trailing: [
             ShopButton('Show Logs', onPressed: () => _run(context, mac.showLogs)),
           ]),
@@ -734,21 +834,199 @@ int? _port(String text) {
   return p != null && p >= 1 && p <= 65535 ? p : null;
 }
 
-String _connected(MacReadingServer s) => s.passwordReadable
-    ? 'Connected. ${s.issuesRead ?? 0} '
-        '${s.issuesRead == 1 ? 'issue' : 'issues'} read.'
-    : "LCS can't read the saved password. Save it again.";
-
-String _lastUsed(BuildContext context, DateTime? used) {
-  if (used == null) return 'Not used yet.';
+/// "today at 3:14 PM", "yesterday at …", "on Jan 5, 2027 at …".
+String _when(BuildContext context, DateTime at) {
   final now = clock.now();
-  final day = DateUtils.isSameDay(used, now)
+  final day = DateUtils.isSameDay(at, now)
       ? 'today'
-      : DateUtils.isSameDay(used, DateUtils.addDaysToDate(now, -1))
+      : DateUtils.isSameDay(at, DateUtils.addDaysToDate(now, -1))
           ? 'yesterday'
-          : 'on ${MaterialLocalizations.of(context).formatShortDate(used)}';
-  return 'Claude last used this $day at '
-      '${TimeOfDay.fromDateTime(used).format(context)}.';
+          : 'on ${MaterialLocalizations.of(context).formatShortDate(at)}';
+  return '$day at ${TimeOfDay.fromDateTime(at).format(context)}';
+}
+
+/// Whether LCS looks for a newer LCS by itself. Null in a copy that doesn't
+/// update itself.
+final _updatesProvider = FutureProvider.autoDispose((ref) {
+  final back = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(back.dispose);
+  return ref.watch(macServerClientProvider).updates();
+}, retry: (_, _) => null);
+
+class _UpdatesRow extends ConsumerWidget {
+  const _UpdatesRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(_updatesProvider);
+    if (!state.hasValue) return const SizedBox.shrink();
+    final mac = ref.read(macServerClientProvider);
+    final updates = state.value;
+    if (updates == null) {
+      return const _Row(
+          label: 'Updates', sub: "This copy of LCS doesn't update itself.");
+    }
+    return _Row(
+      label: 'Updates',
+      sub: switch (updates.lastCheck) {
+        final at? => 'Last checked ${_when(context, at)}.',
+        null => 'Not checked yet.',
+      },
+      trailing: [
+        _Check(
+          label: 'Check for updates by itself',
+          value: updates.automatic,
+          onChanged: (on) async {
+            await MacSettingsScreen._run(
+                context, () => mac.setUpdatesAutomatic(on));
+            if (context.mounted) ref.invalidate(_updatesProvider);
+          },
+        ),
+        ShopButton('Check Now…', onPressed: () async {
+          await MacSettingsScreen._run(context, mac.checkForUpdates);
+          // The answer comes from GitHub, in a window of its own.
+          await Future<void>.delayed(const Duration(seconds: 5));
+          if (context.mounted) ref.invalidate(_updatesProvider);
+        }),
+      ],
+    );
+  }
+}
+
+/// Who reads from this Mac, the last one first.
+class _DevicesRow extends ConsumerStatefulWidget {
+  static const _most = 8;
+  const _DevicesRow();
+
+  @override
+  ConsumerState<_DevicesRow> createState() => _DevicesRowState();
+}
+
+class _DevicesRowState extends ConsumerState<_DevicesRow> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) ref.read(connectedDevicesProvider.notifier).refresh();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final devices = ref.watch(connectedDevicesProvider);
+    if (devices == null) return const SizedBox.shrink();
+    final more = devices.length - _DevicesRow._most;
+    return _Row(
+      label: 'Devices',
+      trailing: [
+        if (devices.isNotEmpty)
+          ShopButton('Manage Devices…', onPressed: () => showDevices(context)),
+      ],
+      sub: [
+        for (final d in byLastRead(devices).take(_DevicesRow._most))
+          '${d.shownName}: ${lastReadLine(context, d)}',
+        if (more > 0) 'and $more more',
+        if (devices.isEmpty)
+          'No iPad or iPhone has connected in the last month.'
+        else
+          "One you don't know? Remove it there, or change the password.",
+      ].join('\n'),
+    );
+  }
+}
+
+/// Which editions come first when a series is looked up. Absent with a server that
+/// can't say.
+class _LanguageRow extends ConsumerWidget {
+  const _LanguageRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = ref.watch(_languageProvider).value;
+    if (now == null) return const SizedBox.shrink();
+    return _Choice(
+      label: 'Editions in',
+      sub: now.language.isEmpty
+          ? 'Read in another language? LCS can look for those editions first.'
+          : 'LCS looks for these first. Series that are matched already stay '
+              'as they are.',
+      value: now.language,
+      options: {'': 'Original language', ...now.names},
+      onChanged: (v) async {
+        final saved = await MacSettingsScreen._run(
+          context,
+          () => ref
+              .read(apiClientProvider)
+              .requestJson('PUT', '/admin/language', body: {'language': v}),
+          failed: "Couldn't change the language.",
+        );
+        if (saved && context.mounted) ref.invalidate(_languageProvider);
+      },
+    );
+  }
+}
+
+/// How an iPad or iPhone begins the first time it connects.
+class _StartingRow extends ConsumerWidget {
+  const _StartingRow();
+
+  static const _choices = {
+    'reading_direction': (
+      'Reading direction',
+      {'ltr': 'Left to right', 'rtl': 'Right to left'}
+    ),
+    'page_fit': (
+      'Page fit',
+      {
+        'fitScreen': 'Whole page',
+        'fitWidth': 'Fit width',
+        'fitHeight': 'Fit height',
+      }
+    ),
+    'reading_mode': (
+      'Page layout',
+      {'page': 'Page by page', 'scroll': 'Continuous'}
+    ),
+    'page_animation': (
+      'Page turn',
+      {'slide': 'Slide', 'fade': 'Fade', 'none': 'No animation'}
+    ),
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Nothing to choose in an LCS that is off, or has no such thing.
+    if (!ref.watch(keepsSeriesReadingProvider) ||
+        !ref.watch(macServerUpProvider)) {
+      return const SizedBox.shrink();
+    }
+    final now = ref.watch(startingSettingsProvider).value;
+    if (now == null) return const SizedBox.shrink();
+    return _Row(
+      label: 'New iPads and iPhones',
+      sub: 'How one you connect from now on starts. The ones you have stay as '
+          'they are, and each can be changed on the device.',
+      trailing: [
+        for (final MapEntry(key: name, value: (label, options))
+            in _choices.entries)
+          ShopPopup<String>(
+            semanticLabel: '$label on a new device',
+            label: options[now[name]] ?? options.values.first,
+            checked: {
+              options.containsKey(now[name]) ? now[name]! : options.keys.first
+            },
+            items: [
+              for (final e in options.entries) ShopMenuItem(e.key, e.value),
+            ],
+            onSelected: (v) => MacSettingsScreen._run(
+                context,
+                () =>
+                    ref.read(startingSettingsProvider.notifier).choose(name, v),
+                failed: "Couldn't save that. Try again."),
+          ),
+      ],
+    );
+  }
 }
 
 class _ScheduleRow extends ConsumerWidget {
@@ -758,7 +1036,7 @@ class _ScheduleRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final schedule = ref.watch(_scheduleProvider);
-    final value = schedule.value;
+    final value = schedule.value?.interval;
     if (value == null) {
       return _Row(
         label: label,
@@ -772,6 +1050,9 @@ class _ScheduleRow extends ConsumerWidget {
     }
     return _Choice(
       label: label,
+      sub: value.isEmpty
+          ? null
+          : 'On battery, LCS waits until the Mac is plugged in.',
       value: value,
       // config.yaml can hold an interval that isn't one of ours.
       options: {if (!_intervals.containsKey(value)) value: value, ..._intervals},
@@ -785,6 +1066,236 @@ class _ScheduleRow extends ConsumerWidget {
         );
         if (saved && context.mounted) ref.invalidate(_scheduleProvider);
       },
+    );
+  }
+}
+
+/// Whether details are written into the comic files. Off until someone read what
+/// it does.
+class _SavingRow extends ConsumerWidget {
+  const _SavingRow();
+  static const label = 'Comic files';
+
+  static String _says(SavingState s) => [
+        if (!s.on && !s.writable)
+          "LCS can't write in one of your comics folders, so it can't be "
+              'turned on.'
+        else if (!s.on)
+          "Off: LCS keeps matches and edits in its own library and doesn't "
+              'change your comics.'
+        else if (s.waiting > 0)
+          '${comicsCount(s.waiting)} still to be written.'
+        else
+          'Every match and edit is written into the comic.',
+        if (s.on && s.failed > 0)
+          "${comicsCount(s.failed)} couldn't be written. The Files view of the "
+              'series says why.',
+        if (s.originals > 0)
+          '${comicsCount(s.originals)} kept as '
+              '${s.originals == 1 ? 'it was' : 'they were'}, '
+              '${formatBytes(s.originalBytes)}.',
+      ].join('\n');
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(savingStateProvider);
+    final s = state.value;
+    if (s == null) {
+      return _Row(
+        label: label,
+        sub: state.hasError ? "Couldn't ask the server about this." : 'Loading…',
+        trailing: [
+          if (state.hasError)
+            ShopButton('Retry',
+                onPressed: () => ref.invalidate(savingStateProvider)),
+        ],
+      );
+    }
+    Future<void> set(bool on) async {
+      SavingChoice? choice;
+      if (on) {
+        // As it is now: comics may have joined since this page opened.
+        final now = await ref.refresh(savingStateProvider.future).then<SavingState?>(
+            (v) => v, onError: (_) => null);
+        if (!context.mounted) return;
+        choice = await askSaving(context, now ?? s);
+        if (choice == null || !context.mounted) return;
+      }
+      await MacSettingsScreen._run(
+          context,
+          () => setSaving(ref.read(apiClientProvider), on,
+              onlyNew: choice == SavingChoice.onlyNew),
+          failed: "Couldn't change that. Try again.");
+      if (!context.mounted) return;
+      ref
+        ..invalidate(savingStateProvider)
+        ..invalidate(savingOnProvider);
+    }
+
+    return _Row(label: label, sub: _says(s), trailing: [
+      _Check(
+        label: 'Save details in the comics',
+        value: s.on,
+        onChanged: s.on || s.writable ? set : null,
+      ),
+      if (s.originals > 0)
+        ShopButton('Show Copies',
+            onPressed: () => MacSettingsScreen._run(context, () async {
+                  for (final f in s.originalFolders) {
+                    await ref.read(macServerClientProvider).revealInFinder(f);
+                  }
+                })),
+    ]);
+  }
+}
+
+/// The hours in which no scan starts by itself, so that drives can sleep.
+class _QuietRow extends ConsumerWidget {
+  const _QuietRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final quiet = ref.watch(_scheduleProvider).value?.quiet;
+    if (quiet == null) return const SizedBox.shrink();
+    final hours = quiet.split('-');
+    final (from, to) = hours.length == 2 ? (hours[0], hours[1]) : ('', '');
+
+    Future<void> save(String value) async {
+      final saved = await MacSettingsScreen._run(
+        context,
+        () => ref.read(apiClientProvider).requestJson(
+            'PUT', '/admin/scan/schedule',
+            body: {'quiet_hours': value}),
+        failed: "Couldn't change the quiet hours.",
+      );
+      if (saved && context.mounted) ref.invalidate(_scheduleProvider);
+    }
+
+    String clock(int hour) => '${'$hour'.padLeft(2, '0')}:00';
+    // config.yaml can hold a time that isn't a whole hour.
+    List<String> times(String now, {String but = ''}) => {
+          for (var h = 0; h < 24; h++) clock(h),
+          if (now.isNotEmpty) now,
+        }.where((t) => t != but).toList()
+          ..sort();
+    String name(String time) {
+      final parts = time.split(':').map(int.tryParse).toList();
+      return parts.length == 2 && parts[0] != null && parts[1] != null
+          ? TimeOfDay(hour: parts[0]!, minute: parts[1]!).format(context)
+          : time;
+    }
+
+    return _Row(
+      label: 'Quiet hours',
+      sub: 'No scan starts by itself then, so your drives can sleep. One runs '
+          'right after.',
+      trailing: [
+        ShopPopup<String>(
+          semanticLabel: from.isEmpty ? 'Quiet hours' : 'Quiet hours from',
+          label: from.isEmpty ? 'Off' : name(from),
+          checked: {from},
+          items: [
+            const ShopMenuItem('', 'Off'),
+            for (final t in times(from, but: to)) ShopMenuItem(t, name(t)),
+          ],
+          onSelected: (v) {
+            if (v == from) return;
+            // The first choice gets a night's end, to change beside it.
+            final end = to.isNotEmpty
+                ? to
+                : clock((int.parse(v.isEmpty ? '0' : v.substring(0, 2)) + 8) %
+                    24);
+            save(v.isEmpty ? '' : '$v-$end');
+          },
+        ),
+        if (from.isNotEmpty) ...[
+          const _Value('to'),
+          ShopPopup<String>(
+            semanticLabel: 'Quiet hours to',
+            label: name(to),
+            checked: {to},
+            items: [
+              for (final t in times(to, but: from)) ShopMenuItem(t, name(t)),
+            ],
+            onSelected: (v) {
+              if (v != to) save('$from-$v');
+            },
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+/// The disk space for covers and unpacked pages: how much, the most it may be,
+/// and Clear.
+class _StorageRow extends ConsumerWidget {
+  const _StorageRow();
+  static const label = 'Disk space';
+  static const _limits = [1, 2, 5, 10, 20, 50];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final storage = ref.watch(_storageProvider);
+    if (storage.isLoading && !storage.hasValue) {
+      return const _Row(label: label, sub: 'Loading…');
+    }
+    if (storage.hasError) {
+      return _Row(
+        label: label,
+        sub: "Couldn't load how much there is.",
+        trailing: [
+          ShopButton('Retry', onPressed: () => ref.invalidate(_storageProvider)),
+        ],
+      );
+    }
+    final s = storage.value;
+    if (s == null) return const SizedBox.shrink();
+    int bytes(String of) => (s[of] as num?)?.toInt() ?? 0;
+    final limit = (s['limit_gb'] as num?) ?? 0;
+
+    Future<bool> ask(String method, String failed, [Object? body]) async {
+      final done = await MacSettingsScreen._run(
+        context,
+        () => ref
+            .read(apiClientProvider)
+            .requestJson(method, '/library/storage', body: body),
+        failed: failed,
+      );
+      if (context.mounted) ref.invalidate(_storageProvider);
+      return done;
+    }
+
+    String gb(num n) => 'Pages up to ${n == n.roundToDouble() ? n.round() : n} GB';
+    return _Row(
+      label: label,
+      sub: 'Covers take ${formatBytes(bytes('covers'))}, unpacked pages '
+          '${formatBytes(bytes('pages'))}. LCS makes them again when they are '
+          'needed, so you lose nothing by clearing them.',
+      trailing: [
+        ShopPopup<num>(
+          semanticLabel: 'The most that unpacked pages may take',
+          label: gb(limit),
+          checked: {limit},
+          items: [
+            for (final n in {..._limits, limit}.toList()..sort())
+              ShopMenuItem<num>(n, gb(n)),
+          ],
+          onSelected: (v) {
+            if (v != limit) {
+              ask('PUT', "Couldn't change the limit.", {'limit_gb': v});
+            }
+          },
+        ),
+        ShopButton('Clear', onPressed: () async {
+          final messenger = ScaffoldMessenger.of(context);
+          if (await ask('DELETE', "Couldn't clear them. Try again.")) {
+            messenger.showSnackBar(const SnackBar(
+                content: Text('Cleared. Comics that are open keep their '
+                    'pages.')));
+          }
+        }),
+      ],
     );
   }
 }
@@ -905,7 +1416,14 @@ class _Row extends ConsumerWidget {
   final String label;
   final String? sub;
   final List<Widget> trailing;
-  const _Row({required this.label, this.sub, this.trailing = const []});
+
+  /// [sub] is the answer to a press: VoiceOver says it when it changes.
+  final bool live;
+  const _Row(
+      {required this.label,
+      this.sub,
+      this.trailing = const [],
+      this.live = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -914,7 +1432,7 @@ class _Row extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(
-          width: 150,
+          width: grown(context, 150),
           child: Padding(
             padding: EdgeInsets.only(top: trailing.isEmpty ? 0 : 5),
             child: Text('$label:',
@@ -929,7 +1447,8 @@ class _Row extends ConsumerWidget {
             children: [
               if (trailing.isNotEmpty)
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 28),
+                  constraints:
+                      BoxConstraints(minHeight: grown(context, 28)),
                   child: Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -940,8 +1459,12 @@ class _Row extends ConsumerWidget {
               if (sub case final sub?)
                 Padding(
                   padding: EdgeInsets.only(top: trailing.isEmpty ? 0 : 4),
-                  child: Text(sub,
-                      style: TextStyle(fontSize: 12, height: 1.45, color: c.t2)),
+                  child: Semantics(
+                    liveRegion: live,
+                    child: Text(sub,
+                        style:
+                            TextStyle(fontSize: 12, height: 1.45, color: c.t2)),
+                  ),
                 ),
             ],
           ),
@@ -983,7 +1506,7 @@ class _Check extends ConsumerWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(
             width: 18,
-            height: 28,
+            height: grown(context, 28),
             child: Checkbox(
               value: value,
               onChanged: change == null ? null : (v) => change(v!),
@@ -1088,6 +1611,8 @@ Future<String?> _ask(
   required String action,
   required String? Function(String) check,
   Future<void> Function(String)? save,
+  String? Function(String)? warn,
+  Future<String> Function()? suggest,
   String initial = '',
 }) =>
     showShopDialog<String>(
@@ -1099,6 +1624,8 @@ Future<String?> _ask(
           action: action,
           check: check,
           save: save,
+          warn: warn,
+          suggest: suggest,
           initial: initial),
     );
 
@@ -1108,6 +1635,12 @@ class _AskDialog extends StatefulWidget {
 
   /// Done before the dialog closes; what it throws is shown in the form.
   final Future<void> Function(String)? save;
+
+  /// What speaks against the text, though it can be used: a second press does.
+  final String? Function(String)? warn;
+
+  /// Makes a text for people who don't want to think of one.
+  final Future<String> Function()? suggest;
   const _AskDialog({
     required this.title,
     required this.note,
@@ -1115,6 +1648,8 @@ class _AskDialog extends StatefulWidget {
     required this.check,
     required this.initial,
     this.save,
+    this.warn,
+    this.suggest,
   });
 
   @override
@@ -1133,10 +1668,30 @@ class _AskDialogState extends State<_AskDialog> {
 
   bool _saving = false;
 
+  /// The text that was warned about.
+  String? _warned;
+
+  Future<void> _suggest() async {
+    try {
+      final text = await widget.suggest!();
+      if (!mounted) return;
+      setState(() {
+        _error = _warned = null;
+        _text.text = text;
+      });
+    } catch (e) {
+      debugPrint('mac settings: $e');
+    }
+  }
+
   Future<void> _submit() async {
     if (_saving) return;
     final value = _text.text;
     var error = widget.check(value);
+    if (error == null && value != _warned) {
+      error = widget.warn?.call(value);
+      _warned = error == null ? null : value;
+    }
     if (error == null && widget.save != null) {
       _saving = true;
       try {
@@ -1173,8 +1728,17 @@ class _AskDialogState extends State<_AskDialog> {
                 enableSuggestions: false,
                 style: TextStyle(color: context.scheme.tx),
                 decoration: InputDecoration(errorText: _error, errorMaxLines: 3),
+                onChanged: (v) {
+                  if (_warned != null && v != _warned) {
+                    setState(() => _error = _warned = null);
+                  }
+                },
                 onSubmitted: (_) => _submit(),
               ),
+              if (widget.suggest != null) ...[
+                const SizedBox(height: 10),
+                ShopButton('Suggest One', onPressed: _suggest),
+              ],
             ],
           ),
         ),
@@ -1182,216 +1746,9 @@ class _AskDialogState extends State<_AskDialog> {
           TextButton(
               onPressed: () => Navigator.pop(context),
               child: const Text('Cancel')),
-          FilledButton(onPressed: _submit, child: Text(widget.action)),
+          FilledButton(
+              onPressed: _submit,
+              child: Text(_warned == null ? widget.action : 'Use It Anyway')),
         ],
       );
-}
-
-/// Asks for the reading server's address and password, and saves them only once
-/// that server took them. Closing it, or Cancel, ends a running check.
-class _ReadingServerDialog extends ConsumerStatefulWidget {
-  final String initial;
-  const _ReadingServerDialog({required this.initial});
-
-  @override
-  ConsumerState<_ReadingServerDialog> createState() =>
-      _ReadingServerDialogState();
-}
-
-class _ReadingServerDialogState extends ConsumerState<_ReadingServerDialog> {
-  late final _url = TextEditingController(text: widget.initial);
-  final _password = TextEditingController();
-  final _urlFocus = FocusNode(), _passwordFocus = FocusNode();
-  String? _error;
-
-  /// The running check's; null when none is. An answer for another is ignored.
-  http.Client? _client;
-  bool _saving = false;
-  bool get _busy => _client != null || _saving;
-
-  @override
-  void dispose() {
-    _endCheck();
-    _url.dispose();
-    _password.dispose();
-    _urlFocus.dispose();
-    _passwordFocus.dispose();
-    super.dispose();
-  }
-
-  /// Back to the form, saying [error], with the cursor in [field].
-  void _edit(FocusNode field, [String? error]) {
-    setState(() {
-      _client = null;
-      _saving = false;
-      _error = error;
-    });
-    // The fields can take focus again only once they're rebuilt.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Not from under a screen the menu bar opened.
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
-        field.requestFocus();
-      }
-    });
-  }
-
-  void _endCheck() {
-    _client?.close();
-    _client = null;
-  }
-
-  void _cancelCheck() {
-    if (_saving) return;
-    _endCheck();
-    _edit(_urlFocus);
-  }
-
-  Future<void> _check() async {
-    if (_busy) return;
-    final url = normalizeReadingUrl(_url.text);
-    final password = _password.text;
-    if (url == null) {
-      return _edit(_urlFocus, 'Enter an address like http://homelab:8080.');
-    }
-    if (password.isEmpty) return _edit(_passwordFocus, 'Enter a password.');
-    final client = ref.read(readingHttpProvider)();
-    setState(() {
-      _client = client;
-      _error = null;
-    });
-    final result = await checkReadingServer(client, url, password);
-    if (_client != client) return; // cancelled, which closed it
-    client.close();
-    switch (result.problem) {
-      case ReadingProblem.password:
-        return _edit(_passwordFocus, 'The reading server refused the password.');
-      case ReadingProblem.tooManyTries:
-        return _edit(
-            _passwordFocus,
-            'Too many wrong passwords from this Mac. Wait a few minutes, then '
-            'try again.');
-      case ReadingProblem.unreachable:
-        return _edit(
-            _urlFocus,
-            "Can't reach your reading server at $url. Is the Mac on your home "
-            'network or Tailscale?');
-      case ReadingProblem.notComics:
-        return _edit(_urlFocus, "$url answered, but it isn't a comic server.");
-      case null:
-    }
-    setState(() {
-      _client = null;
-      _saving = true;
-    });
-    var saved = false;
-    try {
-      await ref
-          .read(macServerClientProvider)
-          .setReadingServer(url, password, result.issuesRead!);
-      saved = true;
-    } catch (e) {
-      debugPrint('mac settings: $e');
-    }
-    if (!mounted) return;
-    // After a failure too: the old server may have lost its password.
-    ref.invalidate(_readingServerProvider);
-    // The menu bar stays live: it can have opened a screen over this form, or
-    // closed the form.
-    final route = ModalRoute.of(context);
-    if (route == null || !route.isActive) return;
-    if (!saved) {
-      return _edit(_urlFocus, "Couldn't save the reading server. Try again.");
-    }
-    route.isCurrent
-        ? Navigator.pop(context)
-        : Navigator.of(context).removeRoute(route);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final note = TextStyle(fontSize: 13, color: context.scheme.t2);
-    void typed(String _) => setState(() => _error = null);
-    return PopScope(
-      // Esc cancels a running check first, then closes.
-      canPop: !_busy,
-      onPopInvokedWithResult: (popped, _) {
-        // Closed by a menu command: before the fade out ends.
-        popped ? _endCheck() : _cancelCheck();
-      },
-      child: AlertDialog(
-        backgroundColor: context.scheme.s1,
-        scrollable: true,
-        title: const Text('Reading server'),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                  'The comic server your iPad reads from. Claude will see your '
-                  "series, issues and reading history. They're sent to "
-                  'Anthropic when you ask Claude about them.',
-                  style: note),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _url,
-                focusNode: _urlFocus,
-                enabled: !_busy,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.next,
-                style: TextStyle(color: context.scheme.tx),
-                decoration: const InputDecoration(labelText: 'Address'),
-                onChanged: typed,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _password,
-                focusNode: _passwordFocus,
-                enabled: !_busy,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                style: TextStyle(color: context.scheme.tx),
-                decoration: const InputDecoration(labelText: 'Password'),
-                onChanged: typed,
-                onSubmitted: (_) => _check(),
-              ),
-              if (normalizeReadingUrl(_url.text)?.startsWith('http:') ??
-                  false) ...[
-                const SizedBox(height: 12),
-                Text("The password isn't encrypted on the network.",
-                    style: note),
-              ],
-              if (_error case final error?) ...[
-                const SizedBox(height: 12),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(error,
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).colorScheme.error)),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: _saving
-                  ? null
-                  : _client != null
-                      ? _cancelCheck
-                      : () => Navigator.pop(context),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: _busy ? null : _check,
-              child: Text(_busy ? 'Checking…' : 'Check and Save')),
-        ],
-      ),
-    );
-  }
 }

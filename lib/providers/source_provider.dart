@@ -90,13 +90,12 @@ Future<Map<String, SourceCredentials>> readSourceCredentials(
 /// keychain must not stop the app launching.
 Future<SourceCredentials?> _readSecrets(String id) async {
   try {
-    return (
-      password:
-          await _secureStorage.read(key: '$_credentialPrefix${id}_password'),
-      apiKey: await _secureStorage.read(key: '$_credentialPrefix${id}_apiKey'),
-      catalogPath:
-          await _secureStorage.read(key: '$_credentialPrefix${id}_catalogPath'),
-    );
+    // All three at once: the app's first page waits for them.
+    final read = await Future.wait([
+      for (final part in const ['password', 'apiKey', 'catalogPath'])
+        _secureStorage.read(key: '$_credentialPrefix${id}_$part')
+    ]);
+    return (password: read[0], apiKey: read[1], catalogPath: read[2]);
   } catch (e) {
     debugPrint('reading the login of $id failed: $e');
     return null;
@@ -250,7 +249,11 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
         if (s.isDefault)
           ServerSource(
             id: s.id,
-            name: server.type == SourceType.custom ? s.name : server.type.label,
+            name: server.type != SourceType.custom
+                ? server.type.label
+                : server.name == 'My Server'
+                    ? s.name
+                    : server.name, // the Mac's, from a scanned code
             type: server.type,
             baseUrl: server.baseUrl,
             authType: server.authType,

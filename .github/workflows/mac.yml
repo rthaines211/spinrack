@@ -1,0 +1,65 @@
+# LCS built on a Mac, and its Swift tests: on every change to what only a Mac
+# can build, and on everything that goes into roadmap-next.
+name: mac
+
+on:
+  pull_request:
+    paths:
+      - macos/**
+      - ios/Runner/PanelBridge.swift
+      - ios/Runner/PanelDetector.mlpackage/**
+      - pubspec.*
+      - .github/workflows/mac.yml
+      - .github/actions/**
+  push:
+    branches: [main, roadmap-next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.41.9
+
+jobs:
+  lcs:
+    name: LCS builds, and its Mac tests
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      GUTTER_SERVER_DIR: ${{ github.workspace }}/lcs-server
+      FLUTTER_XCODE_ARCHS: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: rthaines211/local-comic-server
+          ref: roadmap-next
+          fetch-depth: 0
+          path: lcs-server
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: lcs-server/go.mod
+          cache-dependency-path: lcs-server/go.sum
+      - uses: ./.github/actions/flutter
+      - run: xcodebuild -version
+      - name: Build LCS
+        run: flutter build macos --debug
+      - name: Its server is whole
+        run: macos/scripts/check-helper.sh build/macos/Build/Products/Debug/LCS.app
+      - name: Mac tests
+        run: |
+          set -o pipefail
+          xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner \
+            -destination 'platform=macOS,arch=arm64' -resultBundlePath "$RUNNER_TEMP/mac.xcresult" \
+            2>&1 | tee "$RUNNER_TEMP/mac.log" | grep -E "^Test ([Ss]uite|[Cc]ase).*(failed|passed)|error:|\*\* TEST|Executed" || true
+          grep -q "\*\* TEST SUCCEEDED \*\*" "$RUNNER_TEMP/mac.log"
+      - name: What failed
+        if: failure()
+        run: |
+          grep -E "error:|failed|\*\*" "$RUNNER_TEMP/mac.log" | sort -u | tail -n 80 || true
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/mac.xcresult" | grep -B1 "Failure Message" | cut -c1-1500 || true

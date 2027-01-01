@@ -21,7 +21,9 @@ class RecordedRequest {
   final String method;
   final String path;
   final Map<String, dynamic>? jsonBody;
-  RecordedRequest(this.method, this.path, this.jsonBody);
+  /// Sent with only what a prefetch fills in (Sec-Purpose).
+  final String? purpose;
+  RecordedRequest(this.method, this.path, this.jsonBody, [this.purpose]);
 
   @override
   String toString() => '$method $path';
@@ -38,6 +40,11 @@ class FakeComicServer {
   Map<String, dynamic> settings = {};
   /// Served at /comics/{id}/manifest.
   List<Size> manifest = const [];
+
+  /// The manifest says pages can be had at `?zoom=2`: then they are twice as
+  /// large, as LCS draws a PDF's.
+  bool larger = false;
+  final largerAsked = <int>[];
 
   /// What /info says of the comic's own direction ('rtl' for a manga ePUB).
   String? bookDirection;
@@ -118,7 +125,8 @@ class FakeComicServer {
       final raw = await utf8.decoder.bind(req).join();
       if (raw.isNotEmpty) body = jsonDecode(raw) as Map<String, dynamic>;
     }
-    requests.add(RecordedRequest(req.method, path, body));
+    requests.add(RecordedRequest(
+        req.method, path, body, req.headers.value('sec-purpose')));
 
     final bubbleMatch =
         RegExp(r'^/comics/([^/]+)/pages/(\d+)/bubbles(/order)?$').firstMatch(path);
@@ -151,7 +159,8 @@ class FakeComicServer {
       _json(req, {
         'pages': [
           for (final s in manifest) {'width': s.width, 'height': s.height}
-        ]
+        ],
+        if (larger) 'zoom': 2,
       });
     } else if (infoMatch != null) {
       final pages = comics[Uri.decodeComponent(infoMatch.group(1)!)];
@@ -172,7 +181,11 @@ class FakeComicServer {
       }
       if (pages == null || n >= pages.length) return _notFound(req);
       req.response.headers.contentType = ContentType('image', 'png');
-      req.response.add(_png(pages[n]));
+      final spec = pages[n];
+      final zoom = larger && req.uri.queryParameters['zoom'] == '2';
+      if (zoom) largerAsked.add(n);
+      req.response.add(_png(
+          zoom ? PageSpec(spec.width * 2, spec.height * 2) : spec));
       await req.response.close();
     } else if (RegExp(r'^/reading/[^/]+$').hasMatch(path) &&
         req.method == 'PUT') {

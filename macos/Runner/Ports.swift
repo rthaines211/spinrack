@@ -1,3 +1,4 @@
+import AppKit
 import Darwin
 import Foundation
 
@@ -78,18 +79,57 @@ enum Ports {
 
     // MARK: who has it
 
-    /// Another LCS on this Mac.
+    /// Another LCS on this Mac, or some other app.
     enum Holder: Equatable {
         /// In the account of this person, who is logged in too.
         case account(String)
         case lcs
+        /// By the name people know it by.
+        case app(String)
     }
 
-    /// nil: some other app, or nobody. It asks the port, so not on the main thread.
-    static func holder(of port: Int, helper: String = "gutter-server") -> Holder? {
-        guard answersAsLCS(port) else { return nil }
-        guard let uid = otherUsers(running: helper).first else { return .lcs }
+    /// nil: nobody, or an app macOS doesn't let this one see (another person's). It asks the
+    /// port, so not on the main thread.
+    static func holder(of port: Int, helpers: [String] = ServerSupervisor.helperNames) -> Holder? {
+        guard answersAsLCS(port) else { return listener(on: port).map(Holder.app) }
+        guard let uid = helpers.flatMap(otherUsers).first else { return .lcs }
         return .account(name(of: uid) ?? "another person")
+    }
+
+    /// The app that listens on the port, asked of macOS's own tool. `-b`: it never waits for a
+    /// drive that is gone.
+    private static func listener(on port: Int) -> String? {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        p.arguments = ["-b", "-w", "-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fpc", "+c0"]
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return nil }
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        // Not LCS's own server, which can be on its way out.
+        guard let (pid, command) = listeners(text).first(where: {
+            $0.pid != getpid() && !ServerSupervisor.helperNames.contains($0.command)
+        }) else { return nil }
+        // "Docker Desktop" where the program itself is com.docker.backend.
+        return NSRunningApplication(processIdentifier: pid)?.localizedName ?? command
+    }
+
+    /// lsof's own form for programs: a line "p123" and one "cNode", for each process.
+    static func listeners(_ text: String) -> [(pid: pid_t, command: String)] {
+        var out: [(pid: pid_t, command: String)] = [], pid: pid_t?
+        for line in text.split(separator: "\n") {
+            switch line.first {
+            case "p": pid = pid_t(line.dropFirst())
+            case "c":
+                // It writes a space as \x20.
+                let name = line.dropFirst().replacingOccurrences(of: "\\x20", with: " ").trimmingCharacters(in: .whitespaces)
+                if let p = pid, !name.isEmpty { out.append((p, name)) }
+                pid = nil
+            default: break
+            }
+        }
+        return out
     }
 
     /// /healthz needs no password, so none is sent.

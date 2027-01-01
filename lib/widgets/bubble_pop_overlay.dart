@@ -4,6 +4,9 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../config/platform.dart';
+import 'look_motion.dart' show lookStill;
+
 /// Largest pop-out, as a multiple of the balloon on screen. 2.6x hid the art
 /// around most balloons (spike 2026-10-11: 88 % of 849 steps); 1.6x, placed by
 /// [artCost], hides 78 % less and still reads clearly bigger than the page.
@@ -270,11 +273,15 @@ class _BubblePopOverlayState extends State<BubblePopOverlay> {
             return const SizedBox.shrink();
           }
           return AnimatedSwitcher(
-            duration: const Duration(milliseconds: 150),
+            duration: isMac && lookStill(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 150),
             child: TweenAnimationBuilder<double>(
               key: ValueKey(widget.label),
               tween: Tween(begin: 0, end: 1),
-              duration: const Duration(milliseconds: 150),
+              duration: isMac && lookStill(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 150),
               curve: Curves.easeOut,
               builder: (_, t, _) => CustomPaint(
                 size: c.biggest,

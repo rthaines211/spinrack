@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' show Size;
 import 'package:http/http.dart' as http;
+import '../models/other_apps.dart';
 import '../models/comic_file.dart';
 import '../models/series.dart';
 import '../models/comic_info.dart';
@@ -12,6 +14,7 @@ import '../models/chapter.dart';
 import '../models/reader_settings.dart';
 import '../models/collection.dart';
 import '../models/facet_value.dart';
+import '../models/lending.dart';
 import '../models/smart_filter.dart';
 import '../models/reading_session.dart';
 import '../models/stats_summary.dart';
@@ -23,6 +26,7 @@ import '../models/reading_queue.dart';
 import '../models/chapter_candidate.dart';
 import '../models/template_rename_result.dart';
 import '../models/creator.dart';
+import '../models/hidden_series.dart';
 import '../models/creator_profile.dart';
 import 'app_logger.dart';
 
@@ -37,6 +41,16 @@ class ApiException implements Exception {
   @override
   String toString() => 'ApiException($statusCode): $message';
 }
+
+/// What [ApiClient.fetchReviewQueue] answers.
+typedef ReviewAnswer = ({
+  int count,
+  List<ReviewItem> items,
+  int waiting,
+  String? problem,
+  int setAside,
+  MatchingNow? matching,
+});
 
 class ApiClient {
   final String baseUrl;
@@ -285,16 +299,26 @@ class ApiClient {
 
   /// Page sizes in reading order from a Gutter server; a {0,0} entry
   /// (unknown) is null.
-  Future<List<Size?>> fetchPageManifest(String comicId) async {
+  Future<List<Size?>> fetchPageManifest(String comicId) async =>
+      (await fetchManifest(comicId)).sizes;
+
+  /// [fetchPageManifest], and whether the server draws a page larger when it
+  /// is asked for with `?zoom=2`: a PDF's, by a newer LCS.
+  Future<({List<Size?> sizes, bool larger})> fetchManifest(
+      String comicId) async {
     final data =
         await _get('/comics/${Uri.encodeComponent(comicId)}/manifest');
-    return [
-      for (final p in (data as Map<String, dynamic>)['pages'] as List)
-        (p['width'] as num) > 0 && (p['height'] as num) > 0
-            ? Size((p['width'] as num).toDouble(),
-                (p['height'] as num).toDouble())
-            : null
-    ];
+    data as Map<String, dynamic>;
+    return (
+      sizes: [
+        for (final p in data['pages'] as List)
+          (p['width'] as num) > 0 && (p['height'] as num) > 0
+              ? Size((p['width'] as num).toDouble(),
+                  (p['height'] as num).toDouble())
+              : null
+      ],
+      larger: data['zoom'] == 2,
+    );
   }
 
   String pageUrl(String comicId, int pageNum) =>
@@ -402,16 +426,37 @@ class ApiClient {
   /// Delta sync: everything changed since the given server watermark
   /// (unix milliseconds; 0 = full sync). [onSeries] reports per-series
   /// progress where the pull reads series one by one (Komga, Kavita).
+  /// Set to have [fetchSync] bring the directions and stars given to series
+  /// since then too. An older LCS leaves them out.
+  int? readingSince;
+
   Future<SyncResponse> fetchSync(
       {required int since, void Function(int done, int total)? onSeries}) async {
     // The first sync of a fresh mirror is `since=0`: every series with inline
     // issues in one payload, which can take well over the default 60s on a
     // large library. Incremental syncs (since>0) return quickly, so the long
     // ceiling only ever applies to the one-time bootstrap.
-    final data = await _get('/sync?since=$since',
+    final reading = readingSince;
+    final data = await _get(
+        '/sync?since=$since'
+        '${reading == null ? '' : '&with=reading&reading_since=$reading'}',
         timeout: const Duration(minutes: 4)) as Map<String, dynamic>;
     return SyncResponse.fromJson(data);
   }
+
+  /// Keeps the direction or the stars of a series. The later of two wins: [at],
+  /// unix ms, is when it was chosen.
+  Future<void> putSeriesReading(String seriesId,
+          {String? direction, int? stars, required int at}) =>
+      _put('/library/${Uri.encodeComponent(seriesId)}/reading',
+          {'direction': ?direction, 'stars': ?stars, 'at': at});
+
+  /// What a device that LCS hasn't seen starts with.
+  Future<Map<String, String>> fetchStartingSettings() async =>
+      (await _get('/settings/starting') as Map).cast<String, String>();
+
+  Future<void> putStartingSettings(Map<String, String> chosen) =>
+      _put('/settings/starting', chosen);
 
   Future<SeriesDetail> fetchSeriesDetail(String seriesId) async {
     final data = await _get('/library/${Uri.encodeComponent(seriesId)}');
@@ -490,12 +535,107 @@ class ApiClient {
     return true;
   }
 
+  /// Ends the scan that runs. What it found stays. False when none runs.
+  Future<bool> stopScan() async {
+    try {
+      await requestJson('DELETE', '/library/refresh');
+      return true;
+    } on ApiException catch (e) {
+      if (e.statusCode == 409) return false;
+      rethrow;
+    }
+  }
+
+  /// Has the server look through one comics folder. [getScanStatus]'s
+  /// folderScan says how it goes.
+  Future<void> scanFolder(String path) => requestJson(
+      'POST', '/library/refresh?folder=${Uri.encodeQueryComponent(path)}');
+
   /// Devices that have signed in to this LCS, last seen first. Asked every few
   /// seconds while a page shows them, so a good answer isn't logged.
-  Future<List<SeenDevice>> fetchSeenDevices() async {
+  Future<List<SeenDevice>> fetchSeenDevices() => _devices('/devices/seen');
+
+  /// The same devices with what each read last. More work for the server.
+  Future<List<SeenDevice>> fetchReadingDevices() => _devices('/now');
+
+  /// A key of its own for one device, for a code or a link. It works until the
+  /// device is removed, or for a quarter of an hour when nobody uses it. Null
+  /// from an LCS that has no keys: then the password goes in the code. Like
+  /// every answer that is fine, it isn't logged.
+  Future<({String id, String key})?> makeDeviceKey() async {
+    try {
+      final data = await requestJson('POST', '/devices/keys',
+          timeout: const Duration(seconds: 10)) as Map<String, dynamic>;
+      return (id: data['id'] as String, key: data['key'] as String);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> removeDeviceKey(String id) async {
+    try {
+      await requestJson('DELETE', '/devices/keys/${Uri.encodeComponent(id)}',
+          timeout: const Duration(seconds: 10));
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow; // gone already
+    }
+  }
+
+  /// A guest code for one collection, for a week. Its [key] goes in a scan code
+  /// like a device's own. Null from an LCS that can't lend yet.
+  Future<({String id, String key, DateTime endsAt})?> lend(
+      int collectionId) async {
+    try {
+      final data = await requestJson('POST', '/lending',
+          body: {'collection_id': collectionId},
+          timeout: const Duration(seconds: 10)) as Map<String, dynamic>;
+      return (
+        id: data['id'] as String,
+        key: data['key'] as String,
+        endsAt: DateTime.parse(data['ends_at'] as String).toLocal()
+      );
+    } on ApiException catch (e) {
+      // An older LCS has no such address; this one says 404 for a collection
+      // that is gone, with a sentence.
+      if (e.statusCode == 405 ||
+          e.statusCode == 404 && !e.message.startsWith('{')) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  /// What is lent now. Asked every few seconds while a panel shows it.
+  Future<List<Lending>> fetchLendings() async {
     final response = await _request(
         method: 'GET',
-        path: '/devices/seen',
+        path: '/lending',
+        timeout: const Duration(seconds: 10),
+        quiet: true);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return [
+      for (final l in data['lendings'] as List? ?? const [])
+        Lending.fromJson(l as Map<String, dynamic>),
+    ];
+  }
+
+  Future<void> endLending(String id) async {
+    try {
+      await requestJson('DELETE', '/lending/${Uri.encodeComponent(id)}',
+          timeout: const Duration(seconds: 10));
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow; // ended already
+    }
+  }
+
+  Future<List<SeenDevice>> _devices(String path) async {
+    final response = await _request(
+        method: 'GET',
+        path: path,
         timeout: const Duration(seconds: 10),
         quiet: true);
     if (response.statusCode != 200) {
@@ -608,9 +748,12 @@ class ApiClient {
     await _postWithBody('/smart-filters/restore', deleted);
   }
 
-  /// How many series [conditions] fit now, before they're saved.
-  Future<int> countSmartFilter(List<FilterCondition> conditions) async {
+  /// How many series [conditions] fit now, before they're saved: all of them,
+  /// or [any].
+  Future<int> countSmartFilter(List<FilterCondition> conditions,
+      {bool any = false}) async {
     final data = await _postWithBody('/smart-filters/preview', {
+      'match': any ? 'any' : 'all',
       'conditions': [for (final c in conditions) c.toJson()],
     });
     return (data as Map<String, dynamic>)['count'] as int;
@@ -745,6 +888,25 @@ class ApiClient {
     });
   }
 
+  /// The series hidden from every shelf and device; none from an LCS that can't
+  /// hide any.
+  Future<List<HiddenSeriesEntry>> fetchHiddenSeries() async {
+    try {
+      final data = await _get('/library/hidden') as Map<String, dynamic>;
+      return [
+        for (final s in data['series'] as List)
+          HiddenSeriesEntry.fromJson(s as Map<String, dynamic>),
+      ];
+    } on ApiException catch (e) {
+      if (e.statusCode == 404) return const [];
+      rethrow;
+    }
+  }
+
+  Future<void> setSeriesHidden(List<String> seriesIds, bool hidden) async {
+    await _put('/library/hidden', {'series_ids': seriesIds, 'hidden': hidden});
+  }
+
   // Reading Queues (snapshot upsert; id is client-generated)
   Future<void> putQueue(ReadingQueue queue) async {
     await _put('/queues/${Uri.encodeComponent(queue.id)}', {
@@ -835,8 +997,9 @@ class ApiClient {
 
   /// The Inbox: series a person has to match. [waiting] more haven't been
   /// looked up yet; [problem] is 'key' when ComicVine refuses the API key.
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() async {
+  /// [setAside] of them were said to have no match, and [matching] is how far
+  /// a run through the data file is; older servers say neither.
+  Future<ReviewAnswer> fetchReviewQueue() async {
     final map = await _get('/review') as Map<String, dynamic>;
     final items = (map['items'] as List<dynamic>? ?? [])
         .map((e) => ReviewItem.fromJson(e as Map<String, dynamic>))
@@ -846,6 +1009,8 @@ class ApiClient {
       items: items,
       waiting: map['waiting'] as int? ?? 0,
       problem: map['problem'] as String?,
+      setAside: map['set_aside'] as int? ?? 0,
+      matching: matchingFrom(map['matching']),
     );
   }
 
@@ -889,6 +1054,142 @@ class ApiClient {
           MatchedItem.fromJson(i as Map<String, dynamic>),
       ];
 
+  /// How far a run through the matching data file is; null when none goes on.
+  Future<MatchingNow?> fetchMatching() async => matchingFrom(
+      (await requestJson('GET', '/review/matching') as Map)['matching']);
+
+  /// The series a person said have no match.
+  Future<List<SetAsideItem>> fetchSetAside() async => [
+        for (final i in ((await requestJson('GET', '/review/set-aside')
+                as Map<String, dynamic>)['items'] as List? ??
+            const []))
+          SetAsideItem.fromJson(i as Map<String, dynamic>),
+      ];
+
+  /// The last changes to matches and details, newest first.
+  Future<List<LibraryChange>> fetchChanges() async => [
+        for (final i in ((await requestJson('GET', '/changes')
+                as Map<String, dynamic>)['items'] as List? ??
+            const []))
+          LibraryChange.fromJson(i as Map<String, dynamic>),
+      ];
+
+  Future<void> undoChange(int id) =>
+      requestJson('POST', '/changes/$id/undo', body: const {});
+
+  /// Gives all of [seriesIds] the same [fields] in one step; the id of that
+  /// change, for [undoChange].
+  Future<int> patchManySeries(
+          List<String> seriesIds, Map<String, dynamic> fields) async =>
+      ((await requestJson('POST', '/series/metadata',
+              body: {'series_ids': seriesIds, ...fields})
+          as Map<String, dynamic>)['change'] as num)
+          .toInt();
+
+  /// What the library doesn't say about its comics.
+  Future<MissingDetails> fetchMissingDetails() async => MissingDetails.fromJson(
+      await requestJson('GET', '/library/missing') as Map<String, dynamic>);
+
+  /// The whole library as a table, a file for Numbers or Excel.
+  Future<Uint8List> fetchLibraryTable() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/library/table',
+        timeout: const Duration(seconds: 90));
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    return response.bodyBytes;
+  }
+
+  /// The whole reading history as a table, and how many comics of hidden
+  /// series it leaves out.
+  Future<({Uint8List bytes, int leftOut})> fetchHistoryTable() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/stats/table',
+        timeout: const Duration(seconds: 90));
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    return (
+      bytes: response.bodyBytes,
+      leftOut: int.tryParse(response.headers['x-left-out'] ?? '') ?? 0,
+    );
+  }
+
+  /// Sends a file as it is, and the JSON of the answer.
+  Future<Map<String, dynamic>> sendFile(
+      String method, String path, Uint8List file) async {
+    final response = await http.Response.fromStream(await _httpClient
+            .send(http.Request(method, Uri.parse('$baseUrl$path'))
+              ..headers.addAll(_headers)
+              ..headers['Content-Type'] = 'application/octet-stream'
+              ..bodyBytes = file)
+            .timeout(const Duration(minutes: 3)))
+        .timeout(const Duration(minutes: 3));
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    return jsonDecode(utf8.decode(response.bodyBytes)) as Map<String, dynamic>;
+  }
+
+  /// What was brought from other apps before, and the comics folders that have
+  /// a YACReader library in them. LCS only, as all below.
+  Future<BroughtPlaces> fetchBroughtPlaces() async => BroughtPlaces.fromJson(
+      await requestJson('GET', '/imports/places') as Map<String, dynamic>);
+
+  /// What the places in another app's [file], or in the YACReader library of a
+  /// comics [folder], would change. Nothing is changed yet.
+  Future<PlacesFound> readOtherPlaces({Uint8List? file, String? folder}) async =>
+      PlacesFound.fromJson(await sendFile(
+          'POST',
+          '/imports/places${folder == null ? '' : '?folder=${Uri.encodeQueryComponent(folder)}'}',
+          file ?? Uint8List(0)));
+
+  /// Brings in what [readOtherPlaces] found: how many, and the id for
+  /// [unbringPlaces].
+  Future<({int id, int brought})> bringPlaces(String id) async {
+    final m = await requestJson(
+        'POST', '/imports/places/${Uri.encodeComponent(id)}',
+        timeout: const Duration(minutes: 3)) as Map;
+    return (id: m['id'] as int, brought: m['brought'] as int);
+  }
+
+  /// Puts the places back as they were. The ones read on since stay.
+  Future<({int back, int left})> unbringPlaces(int id) async {
+    final m = await requestJson('DELETE', '/imports/places/$id') as Map;
+    return (back: m['back'] as int? ?? 0, left: m['left'] as int? ?? 0);
+  }
+
+  /// Which comics of a ComicRack reading list are in the library.
+  Future<ComicList> readComicList(String name, Uint8List file) async =>
+      ComicList.fromJson(await sendFile(
+          'POST', '/lists/read?name=${Uri.encodeQueryComponent(name)}', file));
+
+  /// Gives a comic, or with [series] a series, [picture] as its cover; null
+  /// takes it away. Answers the picture it had before.
+  Future<Uint8List?> setCoverPicture(String id, Uint8List? picture,
+      {required bool series}) async {
+    final path = series
+        ? '/library/${Uri.encodeComponent(id)}/cover/picture'
+        : '/comics/${Uri.encodeComponent(id)}/cover';
+    final answer = picture == null
+        ? await requestJson('DELETE', path)
+        : await sendFile('PUT', path, picture);
+    final was = (answer as Map?)?['was'] as String? ?? '';
+    return was.isEmpty ? null : base64Decode(was);
+  }
+
+  /// Who made a comic, by the server's names for the fields.
+  Future<Map<String, String>> fetchPeople(String comicId) async => {
+        for (final MapEntry(:key, :value) in (await requestJson(
+                    'GET', '/comics/${Uri.encodeComponent(comicId)}/people')
+                as Map<String, dynamic>)
+            .entries)
+          key: '$value',
+      };
+
   /// Where a series' details come from.
   Future<DetailSources> fetchDetailSources(String seriesId) async =>
       DetailSources.fromJson(await requestJson(
@@ -906,6 +1207,34 @@ class ApiClient {
             'fields': [field],
           },
           const Duration(seconds: 90));
+
+  /// Takes the match's own name for a series ('yes'), or doesn't ('no'), or
+  /// brings the old one back ('undo').
+  Future<void> answerMatchName(String seriesId, String answer) => requestJson(
+      'POST', '/series/${Uri.encodeComponent(seriesId)}/match-name',
+      body: {'answer': answer});
+
+  /// The issues a comic can be: of the series [volume], of the one at the
+  /// ComicVine [address], else of its series' match.
+  Future<IssueChoices> fetchIssueChoices(String comicId,
+          {String? volume, String? address}) async =>
+      IssueChoices.fromJson(await requestJson(
+          'GET',
+          '/comics/${Uri.encodeComponent(comicId)}/match'
+              '${address != null ? '?address=${Uri.encodeQueryComponent(address)}' : volume != null ? '?volume=$volume' : ''}',
+          timeout: const Duration(seconds: 90)) as Map<String, dynamic>);
+
+  /// Says which issue a comic is; 0 for none.
+  Future<void> pickIssue(String comicId,
+          {required int volumeId, required int issueId}) =>
+      requestJson('PUT', '/comics/${Uri.encodeComponent(comicId)}/match',
+          body: {'volume_id': volumeId, 'issue_id': issueId},
+          timeout: const Duration(seconds: 90));
+
+  /// Back to the issue that LCS finds for it.
+  Future<void> unpickIssue(String comicId) => requestJson(
+      'DELETE', '/comics/${Uri.encodeComponent(comicId)}/match',
+      timeout: const Duration(seconds: 90));
 
   Future<void> confirmReview(String seriesId) =>
       _postNoContent('/review/${Uri.encodeComponent(seriesId)}/confirm');
@@ -1033,6 +1362,26 @@ class ApiClient {
   Future<void> setAnnualOf(String annualId, String? seriesId) =>
       _putNoContent('/library/${Uri.encodeComponent(annualId)}/annual-of',
           {'series_id': seriesId});
+
+  /// Shows the series [seriesId] as part of [into], or by itself again when
+  /// null. No file moves, and both keep their match. LCS only.
+  Future<void> setJoinedTo(String seriesId, String? into) {
+    final path = '/library/${Uri.encodeComponent(seriesId)}/joined-to';
+    return into == null
+        ? requestJson('DELETE', path)
+        : requestJson('PUT', path, body: {'series_id': into});
+  }
+
+  /// Makes the cover of [comicId] the series' own, or has LCS pick it again when
+  /// null. Answers the comic chosen before, or null. LCS only.
+  Future<String?> setSeriesCover(String seriesId, String? comicId) async {
+    final path = '/library/${Uri.encodeComponent(seriesId)}/cover';
+    final answer = comicId == null
+        ? await requestJson('DELETE', path)
+        : await requestJson('PUT', path, body: {'comic_id': comicId});
+    final was = answer is Map ? answer['was'] as String? : null;
+    return (was ?? '').isEmpty ? null : was;
+  }
 
   /// Puts an annual after another issue in the reading order: that issue's
   /// id, [SeriesIssue.atEnd], or '' to go by when it came out. LCS only.

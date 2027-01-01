@@ -88,12 +88,39 @@ class SeriesScan {
       );
 }
 
+/// How the last scan of one comics folder went, or goes.
+class FolderScan {
+  final String path;
+  final bool running, failed, stopped;
+
+  /// The server had to look through every folder after all: comics had moved.
+  final bool wholeLibrary;
+  final int newIssues;
+  const FolderScan({
+    required this.path,
+    this.running = false,
+    this.failed = false,
+    this.stopped = false,
+    this.wholeLibrary = false,
+    this.newIssues = 0,
+  });
+
+  factory FolderScan.fromJson(Map<String, dynamic> json) => FolderScan(
+        path: json['path'] as String? ?? '',
+        running: json['running'] as bool? ?? false,
+        failed: json['failed'] as bool? ?? false,
+        stopped: json['stopped'] as bool? ?? false,
+        wholeLibrary: json['whole_library'] as bool? ?? false,
+        newIssues: json['new_issues'] as int? ?? 0,
+      );
+}
+
 /// How a check of every page goes. What it finds is in [ScanStatus.unreadable].
 class PageCheck {
   /// never, running, waiting, stopped or done.
   final String state;
 
-  /// scan or reading, while [state] is waiting.
+  /// scan, reading or quiet_hours, while [state] is waiting.
   final String? waitingFor;
   final int checked;
   final int total;
@@ -131,12 +158,16 @@ class NotListed {
 
   /// The series it is in, or the one that has another file of it.
   final String? seriesId;
-  const NotListed({this.listed = false, required this.text, this.seriesId});
+  /// The comic, when it is listed. Null from an older LCS, and for a folder.
+  final String? comicId;
+  const NotListed(
+      {this.listed = false, required this.text, this.seriesId, this.comicId});
 
   factory NotListed.fromJson(Map<String, dynamic> json) => NotListed(
         listed: json['listed'] as bool? ?? false,
         text: json['text'] as String? ?? '',
         seriesId: json['series_id'] as String?,
+        comicId: json['comic_id'] as String?,
       );
 }
 
@@ -172,8 +203,27 @@ class ScanStatus {
   final ScanFound? found;
   final List<SkippedFolder> skippedFolders;
 
+  /// Folders with comics that a cloud keeps off this Mac, with what to do.
+  final List<SkippedFolder> cloudFolders;
+
   /// Null when no series was scanned by itself since the server started.
   final SeriesScan? seriesScan;
+
+  /// The same for one comics folder.
+  final FolderScan? folderScan;
+
+  /// The last scan was stopped by someone.
+  final bool stopped;
+
+  /// When the server scans by itself next; null when it doesn't, or when
+  /// [saysNext] is off.
+  final DateTime? nextScanAt;
+
+  /// A scan is due and starts once this Mac is plugged in.
+  final bool waitsForPower;
+
+  /// Whether this LCS says when the next scan is: older ones don't.
+  final bool saysNext;
 
   /// Whether this LCS can say why a comic isn't listed: older ones can't.
   final bool saysWhy;
@@ -196,7 +246,13 @@ class ScanStatus {
     this.notices = const [],
     this.found,
     this.skippedFolders = const [],
+    this.cloudFolders = const [],
     this.seriesScan,
+    this.folderScan,
+    this.stopped = false,
+    this.nextScanAt,
+    this.waitsForPower = false,
+    this.saysNext = false,
     this.saysWhy = false,
   });
 
@@ -239,20 +295,32 @@ class ScanStatus {
         final Map<String, dynamic> f => ScanFound.fromJson(f),
         _ => null,
       },
-      skippedFolders: [
-        for (final f in (json['skipped_folders'] as List? ?? const [])
-            .whereType<Map<String, dynamic>>())
-          SkippedFolder(
-              path: f['path'] as String? ?? '',
-              text: f['text'] as String? ?? ''),
-      ],
+      skippedFolders: _folders(json['skipped_folders']),
+      cloudFolders: _folders(json['cloud_folders']),
       seriesScan: switch (json['series_scan']) {
         final Map<String, dynamic> s => SeriesScan.fromJson(s),
         _ => null,
       },
+      folderScan: switch (json['folder_scan']) {
+        final Map<String, dynamic> s => FolderScan.fromJson(s),
+        _ => null,
+      },
+      stopped: json['stopped'] as bool? ?? false,
+      nextScanAt:
+          DateTime.tryParse(json['next_scan_at'] as String? ?? '')?.toLocal(),
+      waitsForPower: json['waits_for_power'] as bool? ?? false,
+      saysNext: json.containsKey('next_scan_at'),
       saysWhy: json.containsKey('skipped_folders'),
     );
   }
+
+  static List<SkippedFolder> _folders(Object? list) => [
+        for (final f in (list as List? ?? const [])
+            .whereType<Map<String, dynamic>>())
+          SkippedFolder(
+              path: f['path'] as String? ?? '',
+              text: f['text'] as String? ?? ''),
+      ];
 
   bool get isBusy => isScanning || pipelineRunning;
 

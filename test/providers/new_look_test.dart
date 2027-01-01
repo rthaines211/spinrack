@@ -52,7 +52,7 @@ void main() {
       final c = await _container({});
       expect(c.read(newLookProvider), isFalse);
       expect(NewLookNotifier.available, isFalse);
-      expect(c.read(appSchemesProvider).light, Scheme.sepiaPaper);
+      expect(c.read(appSchemesProvider).light, Scheme.macPaper);
     });
   });
 

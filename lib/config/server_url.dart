@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show StringCharacters;
+
 /// Trims, adds `https://` when no scheme was typed, and drops trailing
 /// slashes: `nas.local:8080/` → `https://nas.local:8080`.
 String normalizeServerUrl(String input) {
@@ -36,19 +38,28 @@ List<String> opdsCatalogCandidates(String url) {
 
 /// What LCS's code holds when it carries the password: its own `lcs://` link,
 /// not a web address, so a camera app has nothing to open (a browser would
-/// keep the password in its history).
-String serverCodeText(String url, String password) => Uri(
-    scheme: 'lcs',
-    host: 'connect',
-    queryParameters: {'url': url, 'password': password}).toString();
+/// keep the password in its history). [name] is what the device then calls the
+/// server.
+String serverCodeText(String url, String password, {String name = ''}) {
+  final short = _short(name);
+  return Uri(scheme: 'lcs', host: 'connect', queryParameters: {
+    'url': url,
+    'password': password,
+    if (short.isNotEmpty) 'name': short,
+  }).toString();
+}
+
+/// A longer name makes a denser code, and doesn't fit in a list of servers.
+String _short(String name) => name.characters.take(40).string.trim();
 
 /// The server in a scanned QR code, or null when it isn't one. LCS's code is
 /// its plain address (`http://192.168.1.5:8081`) or [serverCodeText]. An
 /// address with anything else in it that a link can carry (a login, a query, a
 /// fragment) is some other code.
-({String url, String? password})? scannedServer(String text) {
+({String url, String? password, String? name})? scannedServer(String text) {
   var u = Uri.tryParse(text.trim());
   String? password;
+  var name = '';
   if (u != null && u.isScheme('lcs')) {
     if (u.host != 'connect') return null;
     final Map<String, String> query;
@@ -58,6 +69,7 @@ String serverCodeText(String url, String password) => Uri(
       return null; // broken %-encoding
     }
     password = query['password'];
+    name = _short((query['name'] ?? '').replaceAll(RegExp(r'\s+'), ' '));
     u = Uri.tryParse(query['url'] ?? '');
   }
   if (u == null ||
@@ -71,5 +83,6 @@ String serverCodeText(String url, String password) => Uri(
   return (
     url: normalizeServerUrl(u.toString()),
     password: password == null || password.isEmpty ? null : password,
+    name: name.isEmpty ? null : name,
   );
 }

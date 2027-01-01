@@ -6,32 +6,57 @@ class AppDelegate: FlutterAppDelegate {
   /// server, its support dir or keychain item.
   static let underTest = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
 
+  /// Everything has started, and nothing is being asked (ShortcutActions).
+  private(set) static var isReady = false
+
   private var statusMenu: StatusMenu?
+  private var folderService: FolderService?
+  private var notifier: Notifier?
   @MainActor private lazy var closedTip = WindowClosedTip()
   /// Folders opened with the app arrive before didFinishLaunching; held until the
   /// LCS migration has looked, or it would see folders and skip the import.
   private var launchFolders: [URL]? = []
+  /// A comic file LCS was started with, until there is a window to read it in.
+  private var launchComic: URL?
 
   // No super calls: FlutterAppDelegate doesn't implement these two, and
   // calling super raises an exception AppKit swallows, silently skipping the rest.
   override func applicationDidFinishLaunching(_ notification: Notification) {
     if Self.underTest { return }
+    LaunchClock.mark("app")
     // Before anything that runs its own loop: the event is only there now.
     let atLogin = Self.isLoginStart(NSAppleEventManager.shared().currentAppleEvent)
-    if atLogin {
+    // Back after a crash: as it was, and never over someone's work.
+    let reopened = Reopening.isReopened
+    if reopened { Reopening.count(.standard) }
+    let quiet = atLogin || (reopened && !Reopening.windowWasOpen(.standard))
+    if quiet {
+      LaunchClock.skip()
       // No window over someone's work, no Dock icon. macOS may have brought the window back.
-      NSApp.setActivationPolicy(.accessory)
+      if !UserDefaults.standard.bool(forKey: ServerSupervisor.dockKey) { NSApp.setActivationPolicy(.accessory) }
       mainFlutterWindow?.orderOut(nil)
+      (mainFlutterWindow as? MainFlutterWindow)?.seen(false)
     }
-    if !TestCopy.isOne, ApplicationMover.offer() { return NSApp.terminate(nil) }
-    if OneCopy.handOver(quietly: atLogin) { return NSApp.terminate(nil) }
+    // Early: macOS opens LCS for it, and asks as soon as it can. The folders wait as all do.
+    let service = FolderService { [weak self] in self?.addFromFinder($0) }
+    folderService = service
+    NSApp.servicesProvider = service
+    if !TestCopy.isOne, !reopened, ApplicationMover.offer() { return NSApp.terminate(nil) }
+    if OneCopy.handOver(quietly: atLogin || reopened) { return NSApp.terminate(nil) }
     // Not before the question: the xib doesn't show the window by itself.
-    if !atLogin { mainFlutterWindow?.makeKeyAndOrderFront(nil) }
-    statusMenu = StatusMenu(supervisor: .shared) { [weak self] place in
+    if !quiet {
+      if reopened { mainFlutterWindow?.orderFront(nil) } else { mainFlutterWindow?.makeKeyAndOrderFront(nil) }
+      Reopening.windowIs(open: true, .standard)
+      LaunchClock.mark("window")
+    }
+    if reopened { ServerSupervisor.shared.note("LCS had stopped by itself and was opened again") }
+    let openWindow: (MenuPanelModel.Place?) -> Void = { [weak self] place in
       guard let self else { return }
       if place != .scan { self.showMainWindow() }
       if let place { (self.mainFlutterWindow as? MainFlutterWindow)?.serverChannel?.open(place) }
     }
+    statusMenu = StatusMenu(supervisor: .shared, openWindow: openWindow)
+    notifier = Notifier(supervisor: .shared, openWindow: openWindow)
     // Once, before the first start: folder, port and password from the old LCS app.
     if !TestCopy.isOne {
       LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
@@ -41,14 +66,28 @@ class AppDelegate: FlutterAppDelegate {
     let pending = launchFolders ?? []
     launchFolders = nil
     addFolders(pending)
+    if let comic = launchComic { openComic(comic) }
+    launchComic = nil
     // Started here, not from Dart, so the server runs before Flutter asks.
     ServerSupervisor.shared.boot()
+    Self.isReady = true
+    LaunchClock.mark("server asked to start")
+    // What can wait until the window can be used; without a window, a moment later.
+    DispatchQueue.main.asyncAfter(deadline: .now() + (quiet ? 1 : 5)) { Self.afterOpening() }
+  }
+
+  @MainActor private static var opened = false
+  /// Started when the first page is on screen (MainFlutterWindow), or after a few seconds.
+  @MainActor static func afterOpening() {
+    if opened || underTest { return }
+    opened = true
+    OutOfBackups.keep()
     Keychain.nameItems(service: Keychain.appService)
     Updater.shared.start()
     startOverFailed()
   }
 
-  @MainActor private func startOverFailed() {
+  @MainActor private static func startOverFailed() {
     guard let why = UserDefaults.standard.string(forKey: StartOver.failedKey) else { return }
     UserDefaults.standard.removeObject(forKey: StartOver.failedKey)
     let alert = NSAlert()
@@ -79,7 +118,9 @@ class AppDelegate: FlutterAppDelegate {
 
   override func applicationWillTerminate(_ notification: Notification) {
     // Quit never leaves the helper holding the port.
-    if !Self.underTest { ServerSupervisor.shared.stop(quitting: true) }
+    if Self.underTest { return }
+    Reopening.windowIs(open: false, .standard)
+    ServerSupervisor.shared.stop(quitting: true)
   }
 
   /// Whether quitting asks first. Only for ⌘Q, the menus and the sidebar: a quit that
@@ -152,18 +193,35 @@ class AppDelegate: FlutterAppDelegate {
     return true
   }
 
-  // Folders opened with the app (Finder "Open With", `open -a`) become comics folders.
+  // Folders opened with the app (Finder "Open With", `open -a`) become comics folders, and a
+  // comic file is read, whether it's in the library or not. One at a time: there is one reader.
   // Anything else still goes to Flutter's plugins.
   override func application(_ application: NSApplication, open urls: [URL]) {
     let isDir = { (u: URL) in (try? u.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-    let others = urls.filter { !isDir($0) }
+    let others = urls.filter { !$0.isFileURL }
     if !others.isEmpty { super.application(application, open: others) }
     if Self.underTest { return }
-    let dirs = urls.filter(isDir)
+    let dirs = urls.filter { $0.isFileURL && isDir($0) }
+    if let comic = urls.first(where: { $0.isFileURL && !isDir($0) }) {
+      if launchFolders != nil { launchComic = comic } else { openComic(comic) }
+    }
     if launchFolders != nil { launchFolders! += dirs } else { addFolders(dirs) }
   }
 
+  /// From Finder's menu, maybe with LCS nowhere on screen: the Server page shows that it worked.
+  @MainActor private func addFromFinder(_ folders: [URL]) {
+    showMainWindow()
+    (mainFlutterWindow as? MainFlutterWindow)?.serverChannel?.open(.server)
+    if launchFolders != nil { launchFolders! += folders } else { addFolders(folders) }
+  }
+
+  @MainActor private func openComic(_ file: URL) {
+    showMainWindow()
+    (mainFlutterWindow as? MainFlutterWindow)?.serverChannel?.openComic(file.path)
+  }
+
   func showMainWindow() {
+    Reopening.windowIs(open: true, .standard)
     NSApp.setActivationPolicy(.regular)
     mainFlutterWindow?.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)

@@ -4,9 +4,12 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/config/server_url.dart';
+import 'package:comic_reader_app/config/spinrack_links.dart';
 import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/models/seen_device.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/providers/connected_devices_provider.dart';
+import 'package:comic_reader_app/providers/library_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_first_run_provider.dart';
 import 'package:comic_reader_app/providers/mac_lookups_provider.dart';
@@ -23,7 +26,10 @@ import 'package:comic_reader_app/services/mirror/mirror_database.dart'
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:drift/native.dart';
 import 'package:comic_reader_app/widgets/connect_device.dart';
+import 'package:comic_reader_app/widgets/copy_button.dart';
+import 'package:comic_reader_app/widgets/drawn_steps.dart';
 import 'package:comic_reader_app/widgets/get_spinrack.dart';
+import 'package:comic_reader_app/widgets/mac_actions.dart';
 import 'package:comic_reader_app/services/connection_check.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -53,6 +59,10 @@ MacServerStatus _status({
   bool gaveUp = false,
   String? settingsAside,
   DateTime? frozeAt,
+  String? portApp,
+  String? slowStart,
+  String macName = '',
+  DateTime? lastScan,
 }) =>
     MacServerStatus(
       state: state,
@@ -70,6 +80,10 @@ MacServerStatus _status({
       gaveUp: gaveUp,
       settingsAside: settingsAside,
       frozeAt: frozeAt,
+      portApp: portApp,
+      slowStart: slowStart,
+      macName: macName,
+      lastScan: lastScan,
       matchingData: '/cv.db',
     );
 
@@ -165,12 +179,20 @@ class _Mac extends MacServer {
   Future<void> removeFolder(String path) async => calls.add('remove $path');
   @override
   Future<void> revealInFinder(String path) async => calls.add('reveal $path');
+  @override
+  Future<bool> airDrop(String link) async {
+    calls.add('airDrop $link');
+    return true;
+  }
+
+  bool noCode = false;
   String? picked;
   @override
   Future<String?> chooseComic() async => picked;
   @override
   Future<Uint8List> qrCode(String text) async {
     calls.add('qr $text');
+    if (noCode) throw PlatformException(code: 'qrCode');
     return Uint8List.fromList(_png);
   }
 }
@@ -195,11 +217,21 @@ class _Api extends ApiClient {
   bool busy = false;
   List<SeenDevice> devices = [];
   int asked = 0;
+
+  /// Keys made for devices, and what asking for one is refused with.
+  int keys = 0;
+  int? keyError;
+  final asks = <String>[];
   Map<String, dynamic> lookups = {};
   int lookupsAsked = 0;
   @override
   Future<dynamic> requestJson(String method, String path,
       {Object? body, Duration timeout = const Duration(seconds: 60)}) async {
+    if (path.startsWith('/devices/keys')) {
+      asks.add('$method $path');
+      if (keyError case final code?) throw ApiException(code, 'no');
+      return method == 'POST' ? {'id': 'k${++keys}', 'key': 'lcs-key$keys'} : null;
+    }
     expect('$method $path', 'GET /enrichment/status');
     lookupsAsked++;
     return lookups;
@@ -226,9 +258,37 @@ class _Api extends ApiClient {
         tuckedAnnuals: tucked,
         found: found,
         skippedFolders: skipped,
+        cloudFolders: cloud,
+        stopped: stopped,
+        saysNext: saysNext,
+        nextScanAt: nextScan,
+        waitsForPower: waitsForPower,
+        folderScan: folderScan,
         saysWhy: saysWhy);
   }
 
+  bool stopped = false, saysNext = false, waitsForPower = false;
+  DateTime? nextScan;
+  FolderScan? folderScan;
+
+  /// What each device read last, by its id.
+  Map<String, DeviceRead> reads = {};
+  @override
+  Future<List<SeenDevice>> fetchReadingDevices() async {
+    if (fail) throw ApiException(500, 'no');
+    return [for (final d in devices) d.withRead(reads[d.id])];
+  }
+
+  @override
+  Future<bool> stopScan() async {
+    calls.add('stop scan');
+    return true;
+  }
+
+  @override
+  Future<void> scanFolder(String path) async => calls.add('scan $path');
+
+  List<SkippedFolder> cloud = const [];
   PageCheck? check;
   @override
   Future<PageCheck> pageCheck([String method = 'GET']) async {
@@ -278,6 +338,7 @@ class _FixedStatus extends MacServerNotifier {
   final MacServerStatus? fixed;
   @override
   MacServerStatus? build() => fixed;
+  void now(MacServerStatus s) => state = s;
 }
 
 Future<(_Mac, ProviderContainer)> _pump(WidgetTester t, MacServerStatus? s,
@@ -408,7 +469,7 @@ void main() {
       final p = serverProblems(
           _status(
               state: 'stopped',
-              detail: 'Helper missing from the app bundle.',
+              detail: 'Could not start: no room.',
               problem: 'other',
               folders: const [_on, _off]),
           0);
@@ -485,6 +546,8 @@ void main() {
       expect(find.text('Needs attention'), findsNothing);
       await t.tap(find.text('Restart'));
       await t.tap(find.text('Stop'));
+      await t.pump();
+      expect(find.byType(AlertDialog), findsNothing); // nobody reads
       expect(mac.calls, containsAllInOrder(['restart', 'stop']));
     });
 
@@ -536,6 +599,10 @@ void main() {
       expect(find.textContaining('No comics are being served'), findsOneWidget);
       await t.tap(find.text('Retry'));
       expect(mac.calls, contains('retry'));
+      // Pressed for nothing: it says so.
+      await t.pump(const Duration(seconds: 2));
+      await t.pump();
+      expect(find.text('Comics is still offline.'), findsOneWidget);
     });
 
     testWidgets('port in use: explains, changes it, then shows the new code',
@@ -590,11 +657,11 @@ void main() {
           hasKey: true,
           api: _Api()..lookups = {'problem': 'key', 'total': 9, 'waiting': 9});
       await t.pumpAndSettle();
-      expect(find.text("ComicVine didn't accept your API key"), findsOneWidget);
+      expect(find.text("ComicVine didn't accept your key"), findsOneWidget);
       expect(find.text('Looking up your series'), findsNothing);
       await t.tap(find.text('Change…'));
       await t.pumpAndSettle();
-      expect(find.text('ComicVine API Key'), findsOneWidget);
+      expect(find.text('ComicVine Key'), findsOneWidget);
       await t.tap(find.text('Cancel'));
       await t.pumpAndSettle();
     });
@@ -901,6 +968,23 @@ void main() {
     });
   });
 
+  testWidgets('comics that are only in a cloud are named, with what to do',
+      (t) async {
+    final s = ScanStatus.fromJson({
+      'cloud_folders': [
+        {'path': '/Users/me/iCloud/Saga', 'comics': 3, 'text': 'Keep them.'}
+      ],
+    });
+    final (mac, _) = await _pump(t, _status(),
+        api: _Api()..cloud = s.cloudFolders);
+    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text("Comics in /Users/me/iCloud/Saga aren't on this Mac"),
+        findsOneWidget);
+    expect(find.text('Keep them.'), findsOneWidget);
+    await t.tap(find.text('Show in Finder').first);
+    expect(mac.calls, contains('reveal /Users/me/iCloud/Saga'));
+  });
+
   group('checking every page', () {
     testWidgets('starts after a question, counts, stops and goes on', (t) async {
       final api = _Api()..check = const PageCheck();
@@ -1027,7 +1111,7 @@ void main() {
   });
 
   group('connect a device', () {
-    final withPassword = serverCodeText(_lan, 'secret-pw');
+    final withKey = serverCodeText(_lan, 'lcs-key1');
     Iterable<String> codes(_Mac mac) =>
         mac.calls.where((c) => c.startsWith('qr '));
 
@@ -1043,7 +1127,7 @@ void main() {
       await t.tap(find.text('Show Code'));
       await t.pump();
       await t.pump();
-      expect(codes(mac), ['qr $withPassword']);
+      expect(codes(mac), ['qr $withKey']); // never the password
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('secret-pw'), findsNothing);
 
@@ -1061,6 +1145,16 @@ void main() {
       expect(find.text('Hide Code'), findsOneWidget);
       await t.pump(ConnectDevice.showFor);
       expect(find.text('Hide Code'), findsNothing);
+
+      // The password goes too, also when no code was shown.
+      await t.tap(find.text('Show'));
+      await t.pump();
+      expect(find.text('secret-pw'), findsOneWidget);
+      c.read(navigationProvider.notifier).go(NavDestination.library);
+      await t.pump();
+      expect(find.text('secret-pw'), findsNothing);
+      c.read(navigationProvider.notifier).go(NavDestination.server);
+      await t.pump();
 
       await t.tap(find.text('Show Code'));
       await t.pump();
@@ -1085,7 +1179,7 @@ void main() {
 
       final (again, _) = await _pump(t, _status(), saved: saved);
       expect(codes(again), ['qr $_lan']);
-      await t.tap(find.text('Code with the password'));
+      await t.tap(find.text('Code that lets a device in'));
       await t.pump();
       expect(find.byType(Image), findsNothing);
       expect(find.text('Show Code'), findsOneWidget);
@@ -1124,6 +1218,132 @@ void main() {
       await t.pump(ConnectDevice.askEvery);
       await t.pump();
       expect(find.text('iPad  Connected just now'), findsOneWidget);
+    });
+
+    testWidgets('each code has a key of its own, until an older LCS has none',
+        (t) async {
+      final api = _Api();
+      final (mac, _) = await _pump(t, _status(), api: api);
+      Future<void> show() async {
+        await t.tap(find.text('Show Code'));
+        await t.pump();
+        await t.pump();
+      }
+
+      await show();
+      await t.tap(find.text('Hide Code'));
+      await t.pump();
+      await show();
+      expect(codes(mac), [
+        'qr $withKey',
+        'qr ${serverCodeText(_lan, 'lcs-key2')}',
+      ]);
+      await t.tap(find.text('Hide Code'));
+      await t.pump();
+
+      api.keyError = 404;
+      await show();
+      expect(codes(mac).last, 'qr ${serverCodeText(_lan, 'secret-pw')}');
+      await t.tap(find.text('Hide Code'));
+      await t.pump();
+
+      // Any other trouble says so, and never falls back to the password.
+      api.keyError = 500;
+      final before = codes(mac).length;
+      await show();
+      expect(codes(mac), hasLength(before));
+      expect(find.text("Couldn't draw the code."), findsOneWidget);
+      api.keyError = null;
+      await t.tap(find.text('Try Again'));
+      await t.pump();
+      await t.pump();
+      expect(codes(mac).last, 'qr ${serverCodeText(_lan, 'lcs-key3')}');
+    });
+
+    testWidgets('the code hides when a device it knew takes its key',
+        (t) async {
+      final api = _Api()..devices = [device('a', clock.now())];
+      await _pump(t, _status(), api: api);
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      api.devices = [
+        SeenDevice(id: 'a', name: 'iPad', lastSeen: clock.now(), keyId: 'k1')
+      ];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('Show Code'), findsOneWidget);
+    });
+
+    testWidgets('a device with a key can be removed, and only that one',
+        (t) async {
+      final old = clock.now().subtract(const Duration(days: 90));
+      final api = _Api()
+        ..devices = [
+          SeenDevice(id: 'a', name: 'iPad', lastSeen: clock.now(), keyId: 'k8'),
+          SeenDevice(id: 'b', name: 'Old iPhone', lastSeen: old, keyId: 'k9'),
+          device('c', clock.now(), 'iPad mini'),
+        ];
+      await _pump(t, _status(), api: api);
+      await t.pump();
+      await t.ensureVisible(find.text('All Devices…'));
+      await t.tap(find.text('All Devices…'));
+      await t.pumpAndSettle();
+      final panel = find.byType(Dialog);
+      Finder inPanel(Finder f) => find.descendant(of: panel, matching: f);
+      expect(inPanel(find.text('Old iPhone')), findsOneWidget,
+          reason: 'it can still get in');
+      expect(inPanel(find.text('Remove…')), findsNWidgets(2));
+      expect(inPanel(find.textContaining('Uses the password.')), findsOneWidget);
+
+      api.keyError = 500;
+      await t.tap(inPanel(find.text('Remove…')).first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Remove'));
+      await t.pumpAndSettle();
+      expect(find.textContaining("Couldn't remove “iPad”"), findsOneWidget);
+      expect(inPanel(find.text('Remove…')), findsNWidgets(2));
+
+      api.keyError = null;
+      await t.tap(inPanel(find.text('Remove…')).first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Remove'));
+      await t.pumpAndSettle();
+      expect(api.asks.last, 'DELETE /devices/keys/k8');
+      expect(inPanel(find.text('iPad')), findsNothing);
+      expect(inPanel(find.text('Old iPhone')), findsOneWidget);
+      expect(inPanel(find.text('iPad mini')), findsOneWidget);
+      // Not back with an answer that was on its way.
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(inPanel(find.text('iPad')), findsNothing);
+    });
+
+    testWidgets('AirDrop sends a link with a key, once SpinRack opens it',
+        (t) async {
+      await _pump(t, _status());
+      expect(find.text('AirDrop…'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+
+      spinRackLinks = true;
+      addTearDown(() => spinRackLinks = false);
+      final api = _Api();
+      final (mac, _) = await _pump(t, _status(macName: 'Studio'), api: api);
+      expect(find.textContaining('lets one device into your server, for'),
+          findsOneWidget);
+      await t.ensureVisible(find.text('AirDrop…'));
+      await t.tap(find.text('AirDrop…'));
+      await t.pump();
+      await t.pump();
+      expect(mac.calls,
+          contains('airDrop ${serverCodeText(_lan, 'lcs-key1', name: 'Studio')}'));
+
+      // No keys: the password is never sent in a link.
+      api.keyError = 404;
+      await t.tap(find.text('AirDrop…'));
+      await t.pump();
+      await t.pump();
+      expect(mac.calls.where((c) => c.startsWith('airDrop')), hasLength(1));
+      expect(find.textContaining("AirDrop isn't available"), findsOneWidget);
     });
 
     testWidgets('only SpinRacks of the last month are listed, three at most',
@@ -1197,8 +1417,15 @@ void main() {
           .setMockMethodCallHandler(SystemChannels.platform, null));
       await _pump(t, _status());
       await t.tap(find.text('Copy').at(0));
-      await t.tap(find.text('Copy').at(1));
+      await t.pump();
+      expect(find.text('Copied'), findsOneWidget);
+      await t.tap(find.text('Copy'));
+      await t.pump();
+      expect(find.text('Copied'), findsNWidgets(2));
       expect(copied, [_lan, 'secret-pw']);
+      await t.pump(CopyButton.saidFor);
+      await t.pump();
+      expect(find.text('Copied'), findsNothing);
     });
 
     testWidgets("Get SpinRack swaps the server's code for the App Store's",
@@ -1228,7 +1455,7 @@ void main() {
       }
       expect(find.text(spinRackNeeds), findsOneWidget);
       expect(find.text(_lan), findsNothing);
-      expect(find.text(scanCodeSteps), findsNothing); // they are for the other code
+      expect(find.byType(ScanSteps), findsNothing); // they are for the other code
 
       await t.tap(find.text('Back to My Code'));
       await t.pump();
@@ -1469,7 +1696,7 @@ void main() {
           find.descendant(of: panel, matching: find.text('Show Code')));
       await t.pump();
       await t.pump();
-      expect(codes(mac), ['qr $withPassword']);
+      expect(codes(mac), ['qr $withKey']); // never the password
       await t.tap(find.descendant(of: panel, matching: find.text('Close')));
       await t.pumpAndSettle();
       expect(panel, findsNothing);
@@ -1634,7 +1861,7 @@ void main() {
 
     testWidgets('a series with new issues is first and says which', (t) async {
       NewIssue issue(String name, String at) =>
-          (at: DateTime.parse(at), name: name);
+          (id: name, at: DateTime.parse(at), name: name);
       await _pump(t, _status(), library: [
         _series('Whole', added: '2026-12-20T00:00:00Z'),
         _series('One', added: '1970-01-01T00:00:00Z'),
@@ -1680,7 +1907,7 @@ void main() {
       expect(find.text('/Users/me/Comics'), findsOneWidget);
       expect(find.text('2 series, online'), findsOneWidget);
       expect(find.text('Offline'), findsOneWidget);
-      expect(find.text('No comics found, read-only, online'), findsOneWidget);
+      expect(find.text('No comics found, online'), findsOneWidget);
     });
 
     test("a folder counts only what's in it", () {
@@ -1701,10 +1928,21 @@ void main() {
       await t.pump();
       await t.pump();
       expect(api.calls, ['scan']);
-      expect(find.text('Scanning…'), findsOneWidget);
-      await t.tap(find.text('Scanning…'));
+      expect(find.text('Scan Now'), findsNothing);
+
+      // It can be stopped, once.
+      expect(find.text('Stop Scan'), findsOneWidget);
+      await t.tap(find.text('Stop Scan'));
       await t.pump();
-      expect(api.calls, ['scan']);
+      expect(api.calls, ['scan', 'stop scan']);
+      api
+        ..busy = false
+        ..stopped = true;
+      await t.pump(const Duration(seconds: 2));
+      await t.pump();
+      expect(find.text('Scan Now'), findsOneWidget);
+      expect(find.text('The last scan was stopped. What it found stays.'),
+          findsOneWidget);
       await t.pumpWidget(const SizedBox()); // ends the polling
     });
 
@@ -1908,6 +2146,335 @@ void main() {
       await sync([place('c1', 20, 5), place('c2', 20, 4)]);
       await until(null);
     });
+  });
+
+  SeenDevice seen(String id, String name) => SeenDevice(
+      id: id, name: name, lastSeen: clock.now(), userAgent: 'Dart/3.11');
+  DeviceRead read(DateTime at, {bool reading = false}) =>
+      (at: at, title: 'Saga #12', reading: reading);
+
+  group('stopping while someone reads', () {
+    testWidgets('names the device, and Cancel leaves the server on', (t) async {
+      final api = _Api()
+        ..devices = [seen('a', 'Living Room iPad'), seen('b', 'iPhone')]
+        ..reads = {
+          'a': read(clock.now(), reading: true),
+          'b': read(clock.now()),
+        };
+      final (mac, _) = await _pump(t, _status(), api: api);
+      await t.tap(find.text('Stop'));
+      await t.pumpAndSettle();
+      expect(find.text('Stop the server?'), findsOneWidget);
+      expect(find.textContaining('Someone is reading on “Living Room iPad”.'),
+          findsOneWidget);
+      await t.tap(find.text('Cancel'));
+      await t.pumpAndSettle();
+      expect(mac.calls, isNot(contains('stop')));
+      await t.tap(find.text('Stop'));
+      await t.pumpAndSettle();
+      await t.tap(find.descendant(
+          of: find.byType(AlertDialog), matching: find.text('Stop')));
+      await t.pumpAndSettle();
+      expect(mac.calls, contains('stop'));
+    });
+
+    test('in words, for one, two and more', () {
+      expect(stopQuestion([]), isNull);
+      expect(stopQuestion(['A', 'B']), startsWith('“A” and “B” are being read on.'));
+      expect(stopQuestion(['A', 'B', 'C']), startsWith('3 devices are being read on.'));
+    });
+  });
+
+  group('a slow start', () {
+    testWidgets('without an answer: the log and a restart', (t) async {
+      final (mac, _) =
+          await _pump(t, _status(state: 'starting', slowStart: 'silent'));
+      expect(find.text('The server is taking long to start'), findsOneWidget);
+      await t.tap(find.text('Show Logs'));
+      await t.tap(find.text('Restart'));
+      expect(mac.calls, containsAllInOrder(['showLogs', 'restart']));
+    });
+
+    testWidgets('while it gets the library ready: no restart', (t) async {
+      await _pump(t, _status(state: 'starting', slowStart: 'preparing'));
+      expect(find.text('LCS is getting your library ready'), findsOneWidget);
+      expect(find.text('Restart'), findsNothing);
+    });
+  });
+
+  testWidgets("the app that has LCS's port is named", (t) async {
+    await _pump(
+        t,
+        _status(
+            state: 'stopped',
+            detail: 'Docker Desktop uses port 8081.',
+            suggestedPort: 8082,
+            portApp: 'Docker Desktop'));
+    expect(find.textContaining('Quit Docker Desktop and LCS starts by itself'),
+        findsOneWidget);
+  });
+
+  testWidgets('an offline folder says since when, and when it last worked',
+      (t) async {
+    await withClock(Clock.fixed(DateTime(2026, 12, 31, 9)), () async {
+      MacFolder away(DateTime? since, DateTime? last) => MacFolder(
+          path: '/Volumes/NAS/Comics',
+          online: false,
+          offlineSince: since,
+          lastSeen: last);
+      final ten = DateTime(2026, 12, 31, 2, 10);
+      for (final (f, says) in [
+        (away(null, null), null),
+        (away(ten, ten), 'Offline since 2:10 AM.'),
+        (
+          away(DateTime(2026, 12, 30, 8), DateTime(2026, 12, 29, 23, 5)),
+          'Offline since Dec 30 at 8:00 AM. It last worked on Dec 29 at 11:05 PM.'
+        ),
+      ]) {
+        await _pump(t, _status(folders: [_on, f]));
+        expect(find.textContaining('Offline since'),
+            says == null ? findsNothing : findsOneWidget);
+        if (says != null) expect(find.textContaining(says), findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+      }
+    });
+  });
+
+  group('the scan code', () {
+    testWidgets("carries the Mac's name", (t) async {
+      final (mac, _) = await _pump(t, _status(macName: 'Studio'));
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      final code = mac.calls.firstWhere((c) => c.startsWith('qr '));
+      expect(scannedServer(code.substring(3))?.name, 'Studio');
+    });
+
+    testWidgets("that can't be drawn says so and tries again", (t) async {
+      final (mac, _) = await _pump(t, _status());
+      mac.noCode = true;
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      await t.pump();
+      expect(find.text("Couldn't draw the code."), findsOneWidget);
+      expect(t.takeException(), isNull);
+      mac.noCode = false;
+      await t.tap(find.text('Try Again'));
+      await t.pump();
+      await t.pump();
+      expect(find.text("Couldn't draw the code."), findsNothing);
+      expect(find.byType(Image), findsOneWidget);
+    });
+
+    testWidgets('opens large, fits the smallest window, and hides with the code',
+        (t) async {
+      await _pump(t, _status(), size: const Size(960, 640));
+      await t.ensureVisible(find.text('Show Code'));
+      await t.pump();
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      await t.pump();
+      Future<void> open() async {
+        await t.tap(find.byType(Image));
+        await t.pumpAndSettle();
+        expect(find.byType(Dialog), findsOneWidget);
+      }
+
+      await open();
+      expect(t.getSize(find.byType(Image).last).width, greaterThan(400));
+      expect(t.takeException(), isNull);
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.text('Hide Code'), findsOneWidget);
+
+      await open();
+      await t.pump(ConnectDevice.showFor);
+      await t.pumpAndSettle();
+      expect(find.byType(Dialog), findsNothing);
+      expect(find.byType(Image), findsNothing);
+    });
+
+    testWidgets("its panel has the offline folder's button", (t) async {
+      final (mac, _) = await _pump(
+          t, _status(state: 'offline', problem: 'offline', folders: const [_off]));
+      unawaited(showScanCode(t.element(find.byType(MacServerScreen))));
+      await t.pumpAndSettle();
+      await t.tap(find.descendant(
+          of: find.byType(Dialog), matching: find.text('Retry')));
+      expect(mac.calls, contains('retry'));
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+    });
+
+    testWidgets('Use Another App has the catalog address', (t) async {
+      await _pump(t, _status());
+      await t.tap(find.text('Use Another App'));
+      await t.pumpAndSettle();
+      expect(find.text('$_lan/opds/'), findsOneWidget);
+      expect(find.text('spinrack'), findsOneWidget);
+      expect(find.text('secret-pw'), findsNothing);
+    });
+  });
+
+  group('the connect card', () {
+    testWidgets('is one line once a device has read, from the next visit on',
+        (t) async {
+      final api = _Api()..devices = [seen('a', 'iPad')];
+      final (_, c) = await _pump(t, _status(), api: api);
+      await t.pump();
+      expect(find.text('Connect a Device'), findsNothing); // only connected
+
+      api.reads = {'a': read(clock.now(), reading: true)};
+      // What they read is asked less often than who is there.
+      await withClock(Clock.fixed(clock.now().add(const Duration(seconds: 30))),
+          () => c.read(connectedDevicesProvider.notifier).refresh());
+      await t.pump();
+      expect(find.text('Connect a Device'), findsNothing,
+          reason: 'never while it is looked at');
+
+      c.read(navigationProvider.notifier).go(NavDestination.library);
+      await t.pump();
+      expect(find.textContaining('iPad  Reading Saga #12'), findsOneWidget);
+      expect(find.text('Read on your iPad or iPhone'), findsNothing);
+      expect(find.text('Folders'), findsOneWidget);
+
+      await t.tap(find.text('Connect a Device'));
+      await t.pump();
+      expect(find.text('Show Code'), findsOneWidget);
+      // It stays open while the devices are asked again.
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('Show Code'), findsOneWidget);
+
+      // The next start opens on the one line at once.
+      final prefs = c.read(sharedPrefsProvider);
+      final saved = {for (final k in prefs.getKeys()) k: prefs.get(k)!};
+      await t.pumpWidget(const SizedBox());
+      await _pump(t, _status(), saved: saved, api: api);
+      expect(find.text('Connect a Device'), findsOneWidget);
+      // Nobody came by for a month: the whole card again.
+      api.devices = [];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('Show Code'), findsOneWidget);
+    });
+  });
+
+  group('scans', () {
+    testWidgets('the sign says when the next one is', (t) async {
+      await withClock(Clock.fixed(DateTime(2026, 12, 24, 19)), () async {
+        for (final (next, says) in [
+          (DateTime(2026, 12, 24, 19, 12), 'Next scan 7:12 PM.'),
+          (DateTime(2026, 12, 25, 2), 'Next scan Dec 25, 2:00 AM.'),
+          (DateTime(2026, 12, 24, 18), 'The next scan starts soon.'),
+          (null, 'Scans start by hand.'),
+        ]) {
+          await _pump(t, _status(),
+              api: _Api()
+                ..saysNext = true
+                ..nextScan = next);
+          expect(find.textContaining(says), findsOneWidget);
+          await t.pumpWidget(const SizedBox());
+        }
+        await _pump(t, _status(),
+            api: _Api()
+              ..saysNext = true
+              ..waitsForPower = true
+              ..nextScan = DateTime(2026, 12, 24, 18));
+        expect(find.textContaining('when this Mac is plugged in.'),
+            findsOneWidget);
+        await t.pumpWidget(const SizedBox());
+        await _pump(t, _status());
+        expect(find.textContaining('Next scan'), findsNothing);
+      });
+    });
+
+    testWidgets("one the server did by itself between two looks shows its time",
+        (t) async {
+      final api = _Api()..lastScan = DateTime(2026, 12, 22, 18);
+      final (_, c) = await _pump(t, _status(), api: api);
+      expect(find.textContaining('Last scan Dec 22.'), findsOneWidget);
+      api.lastScan = DateTime(2026, 12, 23, 18);
+      (c.read(macServerProvider.notifier) as _FixedStatus)
+          .now(_status(lastScan: DateTime(2026, 12, 23, 18)));
+      await t.pump();
+      await t.pump();
+      expect(find.textContaining('Last scan Dec 23.'), findsOneWidget);
+    });
+
+    testWidgets('Scan This Folder scans that one and says what it found',
+        (t) async {
+      final api = _Api();
+      await _pump(t, _status(folders: const [_on, _off]), api: api);
+      await t.tap(find.byTooltip('Options for ${_off.path}'));
+      await t.pumpAndSettle();
+      expect(find.text('Scan This Folder'), findsNothing);
+      await t.tapAt(Offset.zero);
+      await t.pumpAndSettle();
+      await t.tap(find.byTooltip('Options for ${_on.path}'));
+      await t.pumpAndSettle();
+      api.folderScan = FolderScan(path: _on.path, newIssues: 2);
+      await t.tap(find.text('Scan This Folder'));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 400));
+      expect(api.calls, ['scan ${_on.path}']);
+      await t.pump(const Duration(seconds: 1));
+      await t.pump();
+    });
+
+    test('of a folder, in words', () {
+      expect(folderScanLine(const FolderScan(path: '/a/Comics', newIssues: 2)),
+          '2 new issues in Comics.');
+      expect(folderScanLine(const FolderScan(path: '/a/Comics')),
+          'Nothing new in Comics.');
+      expect(folderScanLine(const FolderScan(path: '/a/Comics', failed: true)),
+          "Couldn't scan Comics. Is its drive connected?");
+      expect(folderScanLine(const FolderScan(path: '/a/Comics', stopped: true)),
+          startsWith('Scan stopped.'));
+    });
+  });
+
+  testWidgets('read-only is explained', (t) async {
+    await _pump(
+        t,
+        _status(folders: const [
+          MacFolder(
+              path: '/Volumes/RO', online: true, writable: false, hasComics: true)
+        ]));
+    await t.tap(find.text('Read-only'));
+    await t.pumpAndSettle();
+    expect(find.text(readOnlyNote), findsOneWidget);
+  });
+
+  testWidgets('a long folder path keeps its end', (t) async {
+    const long = '/Volumes/Big Archive Disk Number Two/From the old computer in '
+        'the attic/Everything I scanned/Comics';
+    await _pump(
+        t,
+        _status(folders: const [
+          MacFolder(path: long, online: true, hasComics: true)
+        ]));
+    expect(find.text(long), findsNothing);
+    expect(find.textContaining(RegExp(r'….*/Comics$')), findsOneWidget);
+    expect(find.byTooltip(long), findsOneWidget);
+    expect(t.takeException(), isNull);
+  });
+
+  testWidgets('large numbers have a comma', (t) async {
+    await _pump(t, _status(), library: [for (var i = 0; i < 1700; i++) _series('S$i')]);
+    expect(find.textContaining('1,700 series on the shelves.'), findsOneWidget);
+    expect(find.text('1,700 series, online'), findsOneWidget);
+  });
+
+  testWidgets('Just in: names under the pointer, and See All newest first',
+      (t) async {
+    final (_, c) = await _pump(t, _status(),
+        library: [_series('New', added: '2026-12-20T00:00:00Z')]);
+    expect(find.byTooltip('New'), findsOneWidget);
+    await t.tap(find.text('See All'));
+    expect(c.read(navigationProvider), NavDestination.library);
+    final f = c.read(libraryFilterProvider);
+    expect((f.sort, f.order), ('recent', 'desc'));
   });
 }
 

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 
+import '../config/platform.dart';
 import '../providers/providers.dart';
 
 /// Marks an issue's cover on screen so [readerRoute] can fly it into the
@@ -109,6 +110,11 @@ const _backFade = 0.35; // share of the close spent fading the reader out
 // ponytail: if the reader never reports, show it anyway rather than hold the cover.
 const _holdLimit = Duration(seconds: 4);
 
+/// The reader on the Mac: the bars over a page have sizes of their own,
+/// whatever LCS's Text Size.
+Widget readerSized(Widget reader) =>
+    isMac ? MediaQuery.withNoTextScaling(child: reader) : reader;
+
 /// The route into the reader. When the issue's cover is on screen
 /// ([CoverAnchor]) it flies to where the page will sit as the ground goes
 /// black, and holds there while the reader loads underneath; once the reader's
@@ -119,6 +125,10 @@ Route<T> readerRoute<T>(
   required String comicId,
   required WidgetBuilder builder,
 }) {
+  if (isMac) {
+    final inner = builder;
+    builder = (_) => readerSized(Builder(builder: inner));
+  }
   final media = MediaQuery.of(context);
   final reduce = media.disableAnimations;
   final anchor = reduce ? null : CoverAnchor._find(comicId, media.size);

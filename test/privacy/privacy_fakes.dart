@@ -6,6 +6,7 @@ import 'package:comic_reader_app/models/reading_session.dart';
 import 'package:comic_reader_app/models/review_item.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/models/smart_filter.dart';
 import 'package:comic_reader_app/models/stats_summary.dart';
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
@@ -162,6 +163,9 @@ class FakeServer extends ApiClient {
             roles: ['artist'],
             seriesIds: ['saga', 'bone']),
       ];
+  // Answered here: a look for http://test on a slow network outlasts the test.
+  @override
+  Future<List<SmartFilter>> fetchSmartFilters() async => const [];
   @override
   Future<List<Series>> fetchSmartFilterSeries(int id) async => [
         for (final id in const ['saga', 'bone'])
@@ -176,13 +180,14 @@ class FakeServer extends ApiClient {
               updatedAt: DateTime(2026)),
       ];
   @override
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() async =>
+  Future<ReviewAnswer> fetchReviewQueue() async =>
       (
         count: 2,
         items: [_review('saga'), _review('bone')],
         waiting: 0,
-        problem: null
+        problem: null,
+        setAside: 0,
+        matching: null
       );
   @override
   Future<StatsSummary> fetchStatsSummary() async =>

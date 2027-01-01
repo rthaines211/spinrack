@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import '../config/platform.dart';
 import '../config/scheme.dart';
 
 /// The App Store's privacy-policy URL; PRIVACY.md holds the same text.
@@ -36,12 +35,18 @@ const macPrivacyPolicyText =
     '• ComicVine: if you save a ComicVine key, it looks up your series and '
     'issues there.\n'
     '• Claude: if you connect Claude, Claude can read the library and reading '
-    'history on the server you choose.\n\n'
+    'history on the server you choose, and which page you are on. What you ask '
+    'it about goes to Anthropic, the company that makes Claude. Only if you '
+    'turn it on in Settings, Claude can also add series to your queues and '
+    'save which series yours are, which can change the details in your comic '
+    'files. It asks you each time. Another switch there, off at first, lets '
+    'Claude see comic pages: when you ask about a page, a picture of it goes '
+    'to Anthropic too.\n\n'
     'Questions or problems: open an issue at '
     'https://github.com/rthaines211/spinrack/issues';
 
-/// The policy shown in-app (More → Privacy; on the Mac the LCS menu), as App
-/// Review requires.
+/// The policy shown in SpinRack (More → Privacy), as App Review requires. LCS
+/// shows its own in `openMacPrivacy`.
 class PrivacySheet extends StatelessWidget {
   const PrivacySheet({super.key});
 
@@ -56,7 +61,7 @@ class PrivacySheet extends StatelessWidget {
           children: [
             Text('Privacy', style: Theme.of(context).textTheme.titleLarge),
             const SizedBox(height: 12),
-            SelectableText(isMac ? macPrivacyPolicyText : privacyPolicyText),
+            SelectableText(privacyPolicyText),
             const SizedBox(height: 16),
             SelectableText(privacyPolicyUrl, style: context.monoCaption),
           ],

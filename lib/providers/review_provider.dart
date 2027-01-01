@@ -20,12 +20,19 @@ class ReviewQueueState {
   final int waiting;
   final String? problem;
 
+  /// Series a person said have no match, and how far a run through the data
+  /// file was.
+  final int setAside;
+  final MatchingNow? matching;
+
   const ReviewQueueState({
     this.items = const [],
     this.cursor = 0,
     this.busy = false,
     this.waiting = 0,
     this.problem,
+    this.setAside = 0,
+    this.matching,
   });
 
   ReviewItem? get current => items.isEmpty ? null : items[cursor];
@@ -40,6 +47,8 @@ class ReviewQueueState {
     busy: busy ?? this.busy,
     waiting: waiting,
     problem: problem,
+    setAside: setAside,
+    matching: matching,
   );
 }
 
@@ -51,7 +60,11 @@ class ReviewQueueNotifier extends AsyncNotifier<ReviewQueueState> {
     final r = await ref.watch(apiClientProvider).fetchReviewQueue();
     _lookAgain(r.waiting);
     return ReviewQueueState(
-        items: _shown(r.items), waiting: r.waiting, problem: r.problem);
+        items: _shown(r.items),
+        waiting: r.waiting,
+        problem: r.problem,
+        setAside: r.setAside,
+        matching: r.matching);
   }
 
   Timer? _later;
@@ -96,6 +109,8 @@ class ReviewQueueNotifier extends AsyncNotifier<ReviewQueueState> {
         cursor: items.isEmpty ? 0 : cursor.clamp(0, items.length - 1),
         waiting: r.waiting,
         problem: r.problem,
+        setAside: r.setAside,
+        matching: r.matching,
       ),
     );
   }
@@ -130,6 +145,8 @@ class ReviewQueueNotifier extends AsyncNotifier<ReviewQueueState> {
           cursor: items.isEmpty ? 0 : latest.cursor.clamp(0, items.length - 1),
           waiting: latest.waiting,
           problem: latest.problem,
+          setAside: latest.setAside,
+          matching: latest.matching,
         ),
       );
     } catch (_) {
@@ -162,6 +179,51 @@ final matchedByItselfProvider = FutureProvider.autoDispose<List<MatchedItem>>(
           if (!hidden.contains(i.seriesId)) i,
       ];
     },
+    retry: (_, _) => null);
+
+/// How far the run through the data file is, asked every two seconds while the
+/// Inbox is in front and one goes on. The queue is read again when it ends.
+final matchingNowProvider = StreamProvider.autoDispose<MatchingNow?>((ref) {
+  final going = ref.watch(
+      reviewQueueProvider.select((q) => q.value?.matching != null));
+  final seen = ref.watch(navigationProvider
+      .select((d) => d == NavDestination.review));
+  if (!going || !seen) return Stream.value(null);
+  final api = ref.watch(apiClientProvider);
+  final out = StreamController<MatchingNow?>();
+  Timer? next;
+  Future<void> ask() async {
+    try {
+      final now = await api.fetchMatching();
+      if (out.isClosed) return;
+      out.add(now);
+      if (now == null) {
+        ref.read(reviewQueueProvider.notifier).reload().ignore();
+        return;
+      }
+    } catch (_) {
+      // The server stopped or restarts: ask again.
+    }
+    if (!out.isClosed) next = Timer(const Duration(seconds: 2), ask);
+  }
+
+  out.add(ref.read(reviewQueueProvider).value?.matching);
+  next = Timer(const Duration(seconds: 2), ask);
+  ref.onDispose(() {
+    next?.cancel();
+    out.close();
+  });
+  return out.stream;
+}, retry: (_, _) => null);
+
+/// The series a person said have no match. Asked again after each change.
+final setAsideProvider = FutureProvider.autoDispose<List<SetAsideItem>>(
+    (ref) => ref.watch(apiClientProvider).fetchSetAside(),
+    retry: (_, _) => null);
+
+/// The last changes to matches and details.
+final changesProvider = FutureProvider.autoDispose<List<LibraryChange>>(
+    (ref) => ref.watch(apiClientProvider).fetchChanges(),
     retry: (_, _) => null);
 
 /// Where a series' details come from. Null while the Mac's server is down, and

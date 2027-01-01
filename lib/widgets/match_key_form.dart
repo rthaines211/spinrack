@@ -7,11 +7,9 @@ import '../providers/providers.dart';
 import '../services/api_client.dart';
 import '../services/api_error.dart';
 import 'comicvine_key_dialog.dart';
+import 'drawn_steps.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
-
-/// Where anyone with a (free) ComicVine account sees their API key.
-const comicVineKeyUrl = 'https://comicvine.gamespot.com/api/';
 
 /// [MatchKeyForm] by itself, over any page.
 Future<void> showMatchKeyPanel(BuildContext context) => showShopPanel<void>(
@@ -36,7 +34,7 @@ Future<void> showMatchKeyPanel(BuildContext context) => showShopPanel<void>(
       ),
     );
 
-/// Adds a ComicVine API key where a match needs one, and checks that ComicVine
+/// Adds a ComicVine key where a match needs one, and checks that ComicVine
 /// takes it. [query] is what the check looks up, so the lookup isn't wasted.
 class MatchKeyForm extends ConsumerStatefulWidget {
   final String query;
@@ -62,13 +60,22 @@ class _MatchKeyFormState extends ConsumerState<MatchKeyForm>
     if (widget.refused) vineError = "ComicVine didn't accept the saved key.";
   }
 
+  /// The server is taking long to start with the key.
+  bool _starting = false;
+
   Future<void> _save() async {
     if (!await saveVineKey()) return;
     // The server restarts with the key, so the first tries can find it down,
-    // or still the old one, which has no matching (412).
-    for (var i = 0; i < 40; i++) {
+    // or still the old one, which has no matching (412). While it is starting
+    // that is no failure, however long a sleeping drive takes.
+    for (var i = 0, waited = 0; i < 40; waited++) {
       await Future<void>.delayed(const Duration(milliseconds: 500));
       if (!mounted) return;
+      if (ref.read(macServerProvider)?.state != 'starting') {
+        i++;
+      } else if (waited >= 10 && !_starting) {
+        setState(() => _starting = true);
+      }
       try {
         await ref
             .read(apiClientProvider)
@@ -77,12 +84,14 @@ class _MatchKeyFormState extends ConsumerState<MatchKeyForm>
         return;
       } on ApiException catch (e) {
         if (e.statusCode == 502 || e.statusCode == 429) {
+          _starting = false;
           return vineFailed(apiErrorText(e));
         }
       } catch (_) {
         // Not up yet.
       }
     }
+    _starting = false;
     vineFailed("The key is saved, but the server didn't start again. "
         'Check it on the Server page.');
   }
@@ -91,55 +100,25 @@ class _MatchKeyFormState extends ConsumerState<MatchKeyForm>
   Widget build(BuildContext context) {
     final c = ShopColors.watch(ref, context);
     final quiet = TextStyle(fontSize: 13, height: 1.4, color: c.t2);
-    Widget step(String n, String text, Widget action) => Padding(
-          padding: const EdgeInsets.only(top: 16),
-          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            SizedBox(
-                width: 22,
-                child: Text(n,
-                    style: TextStyle(
-                        fontSize: 13,
-                        height: 1.4,
-                        fontWeight: FontWeight.w700,
-                        color: c.tx))),
-            Expanded(
-              child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(text,
-                        style: TextStyle(fontSize: 13, height: 1.4, color: c.tx)),
-                    const SizedBox(height: 8),
-                    action,
-                  ]),
-            ),
-          ]),
-        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(
-            'LCS looks series up on ComicVine, a free comics database, and '
-            'needs a key of your own for it. Without one, your comics read the '
-            'same and show the names and details in their files.',
+            'LCS looks your series up on ComicVine, a free comics database, '
+            'and needs a free key of your own for it. Without one, your comics '
+            'read the same and show what their files say.',
             style: quiet),
-        step(
-            '1.',
-            'Sign in or make a free account at ComicVine, and copy your API key.',
-            ShopButton('Get a Key',
-                onPressed: () => ref
-                    .read(macServerClientProvider)
-                    .openUrl(comicVineKeyUrl))),
-        step(
-          '2.',
-          'Paste it here. The server restarts, which takes a few seconds.',
-          Row(children: [
+        const SizedBox(height: 16),
+        VineKeySteps(
+          field: Row(children: [
             Expanded(
               child: SizedBox(
                 height: 34,
                 child: ShopField(
                   controller: vineKey,
-                  hint: 'ComicVine API key',
+                  hint: 'ComicVine key',
+                  semanticLabel: 'ComicVine key',
                   enabled: !vineBusy,
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _save(),
@@ -153,9 +132,20 @@ class _MatchKeyFormState extends ConsumerState<MatchKeyForm>
                 onPressed: canSaveVineKey ? _save : null),
           ]),
         ),
+        if (_starting)
+          Padding(
+            padding: const EdgeInsets.only(top: 12),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                  'The key is saved. The server is still starting: a drive '
+                  'that has to wake up can take a minute or two.',
+                  style: quiet),
+            ),
+          ),
         if (vineError case final e?)
           Padding(
-            padding: const EdgeInsets.only(top: 12, left: 22),
+            padding: const EdgeInsets.only(top: 12),
             child: Semantics(
               liveRegion: true,
               child: Text(e,

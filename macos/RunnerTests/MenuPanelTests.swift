@@ -64,6 +64,25 @@ final class MenuPanelTests: XCTestCase {
         }
     }
 
+    /// The Mac's Increase Contrast, and the outlines of what can be clicked with and without it.
+    func testOutlinesAndIncreaseContrast() {
+        for name in ["electric", "comic-red", "violet", "amber", "green", "cobalt", "navy"] {
+            let a = ShopPalette.accent(preset: name, hex: nil)
+            for dark in [false, true] {
+                let p = ShopPalette(dark: dark, accent: a), f = ShopPalette(dark: dark, accent: a, firm: true)
+                for on in [\ShopPalette.bg, \.card, \.button] {
+                    XCTAssertGreaterThanOrEqual(p.buttonBorder.contrast(p[keyPath: on]), 3, name)
+                    XCTAssertGreaterThanOrEqual(f.buttonBorder.contrast(f[keyPath: on]), 4.5, name)
+                }
+                XCTAssertEqual(f.bg, p.bg)
+                XCTAssertGreaterThanOrEqual(f.t2.contrast(f.card), 7, name)
+                XCTAssertGreaterThanOrEqual(f.onAccent.contrast(f.accent), 7, name)
+                XCTAssertGreaterThanOrEqual(ShopPalette.onSign.contrast(f.sign), 7, name)
+                XCTAssertGreaterThan(f.hair.contrast(f.card), p.hair.contrast(p.card))
+            }
+        }
+    }
+
     func testAccentFollowsSettings() {
         XCTAssertEqual(ShopPalette.accent(preset: nil, hex: nil).hex, 0x0A84FF)
         XCTAssertEqual(ShopPalette.accent(preset: "custom", hex: "12AB34").hex, 0x12AB34)
@@ -292,7 +311,38 @@ final class MenuPanelTests: XCTestCase {
 
     /// test/config/server_url_test.dart reads such a code back.
     func testCodeWithPassword() {
-        XCTAssertEqual(PanelWords.code(url: "http://192.168.1.20:8081", password: "a b+c&d%é"),
-                       "lcs://connect?url=http%3A%2F%2F192.168.1.20%3A8081&password=a%20b%2Bc%26d%25%C3%A9")
+        XCTAssertEqual(PanelWords.code(url: "http://192.168.1.20:8081", password: "a b+c&d%é", name: "Sam’s Mac"),
+                       "lcs://connect?url=http%3A%2F%2F192.168.1.20%3A8081&password=a%20b%2Bc%26d%25%C3%A9&name=Sam%E2%80%99s%20Mac")
+        XCTAssertFalse(PanelWords.code(url: "http://a", password: "b").contains("name"))
+    }
+
+    /// The window asks the same (test/config/menu_panel_words_test.dart).
+    func testStopAsksWhileSomeoneReads() {
+        func device(_ name: String, _ kind: PanelDevice.Kind = .pad, reading: Bool = true) -> PanelDevice {
+            PanelDevice(id: name, name: name, kind: kind, lastSeen: Date(), comicID: nil, title: nil,
+                        page: 1, total: 20, readAt: Date(), reading: reading)
+        }
+        XCTAssertNil(PanelWords.stopQuestion([]))
+        XCTAssertNil(PanelWords.stopQuestion([device("This Mac", .mac), device("A", reading: false)]))
+        XCTAssertEqual(PanelWords.stopQuestion([device("A"), device("This Mac", .mac)]),
+                       "Someone is reading on “A”. Pages they haven’t loaded yet won’t open until you start the server again.")
+        XCTAssertEqual(PanelWords.stopQuestion([device("A"), device("B")]),
+                       "“A” and “B” are being read on. Pages they haven’t loaded yet won’t open until you start the server again.")
+        XCTAssertEqual(PanelWords.stopQuestion([device("A"), device("B"), device("C")]),
+                       "3 devices are being read on. Pages they haven’t loaded yet won’t open until you start the server again.")
+    }
+
+    func testTheAppOnThePortIsNamed() {
+        let st = status(["state": "stopped", "problem": "port", "suggestedPort": 8082, "portApp": "Docker Desktop"])
+        XCTAssertEqual(st.sign.line, "Docker Desktop is using LCS’s port, 8081.")
+    }
+
+    func testASlowStartIsSaid() {
+        XCTAssertEqual(status(["state": "starting"]).warnings(series: [:]), [])
+        XCTAssertEqual(status(["state": "starting", "slowStart": "silent"]).warnings(series: [:]).map(\.title),
+                       ["The server is taking long to start"])
+        let ready = status(["state": "starting", "slowStart": "preparing"]).warnings(series: [:])
+        XCTAssertEqual(ready.map(\.title), ["LCS is getting your library ready"])
+        XCTAssertNil(ready[0].button)
     }
 }

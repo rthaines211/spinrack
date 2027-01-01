@@ -144,6 +144,10 @@ class SeriesDetail {
   /// The annual series LCS shows in this one, each of which can be taken out.
   final List<SeriesRef> annualSeries;
 
+  /// The series someone made part of this one, each of which can be taken out
+  /// again. Their issues are in [issues], with a [SeriesIssue.joinedSeriesId].
+  final List<SeriesRef> joined;
+
   /// This series is annuals shown by itself, and LCS can put it in another.
   final bool isAnnual;
 
@@ -171,10 +175,15 @@ class SeriesDetail {
     this.creators = const [],
     this.enrichmentStatus,
     this.annualSeries = const [],
+    this.joined = const [],
     this.isAnnual = false,
     this.annualSuggestion,
     this.countAnnuals = true,
+    this.ownCover = false,
   });
+
+  /// Someone gave it a picture of their own as its cover. LCS only.
+  final bool ownCover;
 
   factory SeriesDetail.fromJson(Map<String, dynamic> json,
       {bool countAnnuals = true}) {
@@ -210,9 +219,14 @@ class SeriesDetail {
               .toList() ??
           const [],
       enrichmentStatus: json['enrichment_status'] as String?,
+      ownCover: json['own_cover'] as bool? ?? false,
       annualSeries: [
         for (final a in json['annual_series'] as List<dynamic>? ?? const [])
           ?_seriesRef(a),
+      ],
+      joined: [
+        for (final j in json['joined'] as List<dynamic>? ?? const [])
+          ?_seriesRef(j),
       ],
       isAnnual: json['is_annual'] as bool? ?? false,
       annualSuggestion: _seriesRef(json['annual_suggestion']),
@@ -254,6 +268,7 @@ class SeriesIssue {
   final String? writer;
   final String? penciller;
   final List<String> characters;
+  final List<String> teams;
   final String? writebackStatus;
   final String? writebackError;
 
@@ -271,6 +286,9 @@ class SeriesIssue {
   /// The annual's own series on LCS, when it isn't in this series' folder.
   final String? annualSeriesId;
 
+  /// The series its file is in, when someone joined that one to this.
+  final String? joinedSeriesId;
+
   /// Where the user put this annual in the reading order: the id of the issue
   /// it follows, or [atEnd]. Null goes by when it came out.
   final String? readAfter;
@@ -281,6 +299,10 @@ class SeriesIssue {
 
   /// The folder its file is in, when that isn't in its series' folder.
   final String? libraryFolder;
+
+  /// When LCS first saw it; null for what its first scan found, which could
+  /// have been there for years.
+  final DateTime? addedAt;
 
   static const atEnd = 'end';
 
@@ -299,6 +321,7 @@ class SeriesIssue {
     this.writer,
     this.penciller,
     this.characters = const [],
+    this.teams = const [],
     this.writebackStatus,
     this.writebackError,
     this.seriesId,
@@ -307,10 +330,16 @@ class SeriesIssue {
     this.annualName,
     this.movable = false,
     this.annualSeriesId,
+    this.joinedSeriesId,
     this.readAfter,
     this.filePages,
     this.libraryFolder,
+    this.addedAt,
+    this.ownCover = false,
   });
+
+  /// Someone gave it a picture of their own as its cover. LCS only.
+  final bool ownCover;
 
   SeriesIssue copyWith({String? coverUrl, bool? annual, String? annualName}) =>
       SeriesIssue(
@@ -328,6 +357,7 @@ class SeriesIssue {
         writer: writer,
         penciller: penciller,
         characters: characters,
+        teams: teams,
         writebackStatus: writebackStatus,
         writebackError: writebackError,
         seriesId: seriesId,
@@ -336,9 +366,12 @@ class SeriesIssue {
         annualName: annualName ?? this.annualName,
         movable: movable,
         annualSeriesId: annualSeriesId,
+        joinedSeriesId: joinedSeriesId,
         readAfter: readAfter,
         filePages: filePages,
         libraryFolder: libraryFolder,
+        addedAt: addedAt,
+        ownCover: ownCover,
       );
 
   factory SeriesIssue.fromJson(Map<String, dynamic> json) {
@@ -362,6 +395,10 @@ class SeriesIssue {
         for (final c in json['characters'] as List<dynamic>? ?? const [])
           if (c is String) c,
       ],
+      teams: [
+        for (final t in json['teams'] as List<dynamic>? ?? const [])
+          if (t is String) t,
+      ],
       writebackStatus: json['writeback_status'] as String?,
       writebackError: json['writeback_error'] as String?,
       seriesId: json['series_id'] as String?,
@@ -369,9 +406,12 @@ class SeriesIssue {
       annual: json['annual'] as bool? ?? false,
       movable: json['annual'] as bool? ?? false,
       annualSeriesId: json['annual_series_id'] as String?,
+      joinedSeriesId: json['joined_series_id'] as String?,
       readAfter: json['read_after'] as String?,
       filePages: json['file_pages'] as int?,
       libraryFolder: json['library_folder'] as String?,
+      addedAt: DateTime.tryParse(json['added_at'] as String? ?? '')?.toLocal(),
+      ownCover: json['own_cover'] as bool? ?? false,
     );
   }
 

@@ -1,0 +1,102 @@
+# The app's own tests, on every change. Only GitHub's standard machines, which
+# cost nothing for a public repo. LCS on a Mac is in mac.yml.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, roadmap-next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the run before it pointless.
+concurrency:
+  group: tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.41.9
+
+jobs:
+  # `flutter test` in six parts, side by side: it takes over 20 minutes in one.
+  app:
+    name: app tests ${{ matrix.part }} of 6
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter
+      - run: >
+          flutter test --no-pub --exclude-tags pictures
+          --file-reporter failures-only:failures.txt
+          --total-shards 6 --shard-index $((${{ matrix.part }} - 1))
+      - name: What failed
+        if: failure()
+        run: cat failures.txt
+
+  # Every main page of LCS, light and dark, against the pictures in the repo.
+  pictures:
+    name: LCS's pages look as they did
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/flutter
+      - run: flutter test --no-pub --reporter expanded test/pictures
+      - name: The pages that changed, before and after
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: changed-pages
+          path: test/pictures/failures
+          retention-days: 3
+
+  # The app's own code asks a real LCS server what it asks most.
+  real-server:
+    name: app against the real LCS server
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # The server LCS is built with, when the repo names one.
+      - id: server
+        run: |
+          ref=roadmap-next
+          [ ! -f macos/server-version ] || ref=$(grep -oE '[0-9a-f]{40}' macos/server-version | head -n 1)
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: rthaines211/local-comic-server
+          ref: ${{ steps.server.outputs.ref }}
+          path: lcs-server
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: lcs-server/go.mod
+          cache-dependency-path: lcs-server/go.sum
+      - uses: ./.github/actions/flutter
+      - run: tools/real_server_tests.sh lcs-server
+
+  release-scripts:
+    name: analyzer and release scripts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/flutter
+      - run: flutter analyze --no-pub --no-fatal-infos
+      - run: python3 macos/scripts/test_release.py
+        if: ${{ !cancelled() }}
+      - run: python3 macos/scripts/test_check_download.py
+        if: ${{ !cancelled() }}
+      - run: python3 macos/scripts/test_watch_download.py
+        if: ${{ !cancelled() }}
+      - run: python3 tools/test_check_store_text.py
+        if: ${{ !cancelled() }}
