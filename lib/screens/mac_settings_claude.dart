@@ -17,6 +17,14 @@ const claudeQuestions = [
   "Which comics do I have that I haven't read, by a writer I like?",
 ];
 
+/// To ask once Claude may see pages.
+const claudePageQuestion = "What's happening on the page I have open?";
+
+/// Said beside the switch, before anyone turns it on.
+const claudePages = 'When you ask about a page, a picture of it is sent to '
+    'Anthropic, the company that makes Claude. Nothing is sent until you ask. '
+    "Claude can't look past the page you're on unless you say so.";
+
 /// Read again each time the section opens, on coming back from another app
 /// (Claude, say), for when Claude last used it, and when this Mac's server
 /// starts: its address can be new.
@@ -306,12 +314,29 @@ class _ClaudeRowsState extends ConsumerState<_ClaudeRows> {
       ),
       if (ready && (connected != null || used != null))
         _Row(label: 'Ask Claude', trailing: [
-          for (final q in claudeQuestions)
+          for (final q in [
+            ...claudeQuestions,
+            if (server.pagesAllowed) claudePageQuestion,
+          ])
             _Question(q, onCopy: () {
               Clipboard.setData(ClipboardData(text: q));
               _say('Copied. Paste it in Claude.');
             }),
         ]),
+      _Row(
+        label: 'Pages',
+        sub: why ?? claudePages,
+        trailing: [
+          _Check(
+            label: 'Let Claude see comic pages',
+            value: server?.pagesAllowed ?? false,
+            onChanged: url == null
+                ? null
+                : (on) => _change(() => mac.setPagesAllowed(on),
+                    "Couldn't change that. Try again."),
+          ),
+        ],
+      ),
       _Row(
         label: 'Queues',
         sub: why ?? 'Claude asks you first, one series at a time.',

@@ -149,6 +149,16 @@ class _Mac extends MacServer {
   }
 
   @override
+  Future<void> setPagesAllowed(bool on) async {
+    await _call('pages $on');
+    reading = MacReadingServer(
+        url: reading.url,
+        issuesRead: reading.issuesRead,
+        connectedAt: reading.connectedAt,
+        pagesAllowed: on);
+  }
+
+  @override
   Future<void> connectClaude() => _call('connect');
 
   ({bool ok, String text})? tried;
@@ -1124,6 +1134,7 @@ void main() {
         'Let Claude save matches',
         'Claude asks you first. Saving can also change your comic files.'
       ),
+      ('pages', 'Let Claude see comic pages', claudePages),
     ]) {
       group('the $name switch', () {
         final toggle = find.descendant(
@@ -1171,7 +1182,7 @@ void main() {
       await pump(t, section: SettingsSection.claude);
       expect(inRow('Comic server', find.text('Another Server…')), findsOneWidget);
       expect(inRow('Comic server', find.text('Remove')), findsNothing);
-      expect(find.text('Choose the comic server first.'), findsNWidgets(4),
+      expect(find.text('Choose the comic server first.'), findsNWidgets(5),
           reason: 'everything grey says why');
       expect(enabled(t), isFalse);
     });
@@ -1824,6 +1835,19 @@ void main() {
       expect(copied, claudeQuestions);
       await t.pumpAndSettle();
       expect(find.text('Copied. Paste it in Claude.'), findsOneWidget);
+    });
+
+    testWidgets('the page question comes with the switch, which says where '
+        'pages go', (t) async {
+      await pump(t,
+          section: SettingsSection.claude,
+          reading: MacReadingServer(
+              url: saved.url, issuesRead: 1, connectedAt: DateTime(2026)));
+      expect(find.textContaining('is sent to Anthropic'), findsOneWidget);
+      expect(find.textContaining(claudePageQuestion), findsNothing);
+      await t.tap(find.text('Let Claude see comic pages'));
+      await t.pumpAndSettle();
+      expect(find.textContaining(claudePageQuestion), findsOneWidget);
     });
 
     testWidgets('a long address fits the smallest window', (t) async {

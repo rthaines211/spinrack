@@ -188,6 +188,10 @@ final class ServerChannel {
             result(ReadingServer.standard.setMatchesAllowed(args["on"] as? Bool ?? false)
                 ? nil
                 : FlutterError(code: "switch", message: "could not change the matches switch", details: nil))
+        case "setPagesAllowed":
+            result(ReadingServer.standard.setPagesAllowed(args["on"] as? Bool ?? false)
+                ? nil
+                : FlutterError(code: "switch", message: "could not change the pages switch", details: nil))
         case "connectClaude": connectClaude(result)
         case "tryClaude":
             guard let lcs = Bundle.main.executableURL else { return result(nil) }
