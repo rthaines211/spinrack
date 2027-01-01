@@ -1614,6 +1614,38 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertEqual(matching(s), "/data/localcv.db")
     }
 
+    // MARK: writing details into the comics
+
+    private func writesOff() throws -> String? {
+        ServerSupervisor.configValue(try String(contentsOf: config, encoding: .utf8), key: "writeback_disabled")
+    }
+
+    func testANewSetupWritesNothingIntoComics() throws {
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        XCTAssertNotNil(s.helperPID)
+        XCTAssertEqual(try writesOff(), "true")
+    }
+
+    /// LCS 1.3 turned writing off at each start, whatever its status page had saved. After
+    /// the update that saved answer must not start counting; the switch's own must.
+    func testAnUpdateStartsWithWritingOffAndThenKeepsTheChoice() async throws {
+        let s = make()
+        try "port: 1\nwriteback_disabled: false\n".write(to: config, atomically: true, encoding: .utf8)
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        let first = try XCTUnwrap(s.helperPID)
+        XCTAssertEqual(try writesOff(), "true")
+        // Settings turns it on: the server saves that.
+        let text = try String(contentsOf: config, encoding: .utf8)
+        try text.replacingOccurrences(of: "writeback_disabled: true", with: "writeback_disabled: false")
+            .write(to: config, atomically: true, encoding: .utf8)
+        s.restart()
+        try await until("it started again") { s.helperPID != nil && s.helperPID != first }
+        XCTAssertEqual(try writesOff(), "false")
+    }
+
     func testMatchingDataNeverOverwritesAnUnreadableConfig() throws {
         let s = make()
         let bytes = Data([0x61, 0x3A, 0x20, 0xFF, 0xFE, 0x0A]) // not UTF-8

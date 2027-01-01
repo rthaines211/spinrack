@@ -164,6 +164,8 @@ class LibraryFilter {
         return 'Unread Count';
       case 'progress':
         return 'Progress';
+      case 'stars':
+        return 'Stars';
       default:
         return 'Name';
     }

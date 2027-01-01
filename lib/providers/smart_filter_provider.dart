@@ -14,6 +14,7 @@ import 'lock_provider.dart';
 import 'mirror_provider.dart';
 import 'mac_server_provider.dart';
 import 'providers.dart';
+import 'series_reading_provider.dart';
 import 'saved_lists.dart';
 
 final smartFilterListProvider =
@@ -96,6 +97,7 @@ final shownSmartFilterProvider =
           .find(filter.query);
   return AsyncData(applyLibraryFilter(
       [for (final s in list) known[s.id] ?? MirrorSeries(series: s)], filter,
+      stars: ref.watch(seriesStarsProvider),
       found: here == null || others == null
           ? null
           : (id) => here.has(id) || others.has(id)));

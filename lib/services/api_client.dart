@@ -14,6 +14,7 @@ import '../models/chapter.dart';
 import '../models/reader_settings.dart';
 import '../models/collection.dart';
 import '../models/facet_value.dart';
+import '../models/lending.dart';
 import '../models/smart_filter.dart';
 import '../models/reading_session.dart';
 import '../models/stats_summary.dart';
@@ -425,16 +426,37 @@ class ApiClient {
   /// Delta sync: everything changed since the given server watermark
   /// (unix milliseconds; 0 = full sync). [onSeries] reports per-series
   /// progress where the pull reads series one by one (Komga, Kavita).
+  /// Set to have [fetchSync] bring the directions and stars given to series
+  /// since then too. An older LCS leaves them out.
+  int? readingSince;
+
   Future<SyncResponse> fetchSync(
       {required int since, void Function(int done, int total)? onSeries}) async {
     // The first sync of a fresh mirror is `since=0`: every series with inline
     // issues in one payload, which can take well over the default 60s on a
     // large library. Incremental syncs (since>0) return quickly, so the long
     // ceiling only ever applies to the one-time bootstrap.
-    final data = await _get('/sync?since=$since',
+    final reading = readingSince;
+    final data = await _get(
+        '/sync?since=$since'
+        '${reading == null ? '' : '&with=reading&reading_since=$reading'}',
         timeout: const Duration(minutes: 4)) as Map<String, dynamic>;
     return SyncResponse.fromJson(data);
   }
+
+  /// Keeps the direction or the stars of a series. The later of two wins: [at],
+  /// unix ms, is when it was chosen.
+  Future<void> putSeriesReading(String seriesId,
+          {String? direction, int? stars, required int at}) =>
+      _put('/library/${Uri.encodeComponent(seriesId)}/reading',
+          {'direction': ?direction, 'stars': ?stars, 'at': at});
+
+  /// What a device that LCS hasn't seen starts with.
+  Future<Map<String, String>> fetchStartingSettings() async =>
+      (await _get('/settings/starting') as Map).cast<String, String>();
+
+  Future<void> putStartingSettings(Map<String, String> chosen) =>
+      _put('/settings/starting', chosen);
 
   Future<SeriesDetail> fetchSeriesDetail(String seriesId) async {
     final data = await _get('/library/${Uri.encodeComponent(seriesId)}');
@@ -557,6 +579,56 @@ class ApiClient {
           timeout: const Duration(seconds: 10));
     } on ApiException catch (e) {
       if (e.statusCode != 404) rethrow; // gone already
+    }
+  }
+
+  /// A guest code for one collection, for a week. Its [key] goes in a scan code
+  /// like a device's own. Null from an LCS that can't lend yet.
+  Future<({String id, String key, DateTime endsAt})?> lend(
+      int collectionId) async {
+    try {
+      final data = await requestJson('POST', '/lending',
+          body: {'collection_id': collectionId},
+          timeout: const Duration(seconds: 10)) as Map<String, dynamic>;
+      return (
+        id: data['id'] as String,
+        key: data['key'] as String,
+        endsAt: DateTime.parse(data['ends_at'] as String).toLocal()
+      );
+    } on ApiException catch (e) {
+      // An older LCS has no such address; this one says 404 for a collection
+      // that is gone, with a sentence.
+      if (e.statusCode == 405 ||
+          e.statusCode == 404 && !e.message.startsWith('{')) {
+        return null;
+      }
+      rethrow;
+    }
+  }
+
+  /// What is lent now. Asked every few seconds while a panel shows it.
+  Future<List<Lending>> fetchLendings() async {
+    final response = await _request(
+        method: 'GET',
+        path: '/lending',
+        timeout: const Duration(seconds: 10),
+        quiet: true);
+    if (response.statusCode != 200) {
+      throw ApiException(response.statusCode, response.body);
+    }
+    final data = jsonDecode(response.body) as Map<String, dynamic>;
+    return [
+      for (final l in data['lendings'] as List? ?? const [])
+        Lending.fromJson(l as Map<String, dynamic>),
+    ];
+  }
+
+  Future<void> endLending(String id) async {
+    try {
+      await requestJson('DELETE', '/lending/${Uri.encodeComponent(id)}',
+          timeout: const Duration(seconds: 10));
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow; // ended already
     }
   }
 

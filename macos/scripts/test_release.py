@@ -821,5 +821,39 @@ class BundledLicenses(unittest.TestCase):
             f.write_bytes(good)
 
 
+
+class BuildHelper(unittest.TestCase):
+    def test_a_server_that_keeps_no_originals_stops_the_build(self):
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "server/config").mkdir(parents=True)
+        (tmp / "bin").mkdir()
+        # The build ends here once the server is new enough.
+        (tmp / "bin/go").write_text("#!/bin/sh\necho reached go >&2\nexit 7\n")
+        (tmp / "bin/go").chmod(0o755)
+        git = lambda *a: subprocess.run(["git", "-C", str(tmp / "server"), "-c", "user.name=t", "-c", "user.email=t@example.com",
+                                         "-c", "commit.gpgsign=false", *a], check=True, capture_output=True)
+        git("init", "-q")
+        script = (ROOT / "macos/scripts/build-helper.sh").read_text()
+        # Only the stand-in tools: the script puts the Mac's own places first.
+        script = script.replace("/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:", "")
+        (tmp / "build-helper.sh").write_text(script)
+
+        def build(source):
+            (tmp / "server/config/config.go").write_text(source)
+            git("add", "-A")
+            git("commit", "-qm", "x")
+            return subprocess.run(["sh", str(tmp / "build-helper.sh")], text=True, capture_output=True, env={
+                **os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}", "GUTTER_SERVER_DIR": str(tmp / "server"),
+                "GUTTER_SERVER_REF": "HEAD", "SRCROOT": str(ROOT / "macos"), "DERIVED_FILE_DIR": str(tmp / "derived"), "MACOSX_DEPLOYMENT_TARGET": "13.0"})
+
+        r = build("package config // writeback_disabled\n")
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("too old for this LCS", r.stderr)
+        r = build("package config // writeback_disabled, writeback_originals\n")
+        self.assertEqual(r.returncode, 7, r.stderr)
+        self.assertIn("reached go", r.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
