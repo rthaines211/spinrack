@@ -246,6 +246,15 @@ class _Server {
     '/admin/scan/schedule': {'interval': '1h0m0s', 'quiet_hours': '22:00-07:00'},
     '/admin/match/data': <String, Object>{},
     '/devices/seen': {'devices': <Object>[]},
+    '/lending': {
+      'lendings': [
+        {
+          'id': 'a', 'collection_id': 1, 'collection': 'Rainy Sundays', //
+          'used': true, 'device': "Sam's iPad",
+          'ends_at': _now.add(const Duration(days: 5)).toUtc().toIso8601String(),
+        },
+      ],
+    },
     '/stats/history': {'sessions': <Object>[], 'total': 0},
     '/series/s1/details': {
       'url': 'https://comicvine.gamespot.com/x/4050-1/', //
@@ -546,6 +555,14 @@ void main() {
     await settleImages(t, rounds: 5);
     c.read(desktopSeriesProvider.notifier).open('s1');
   }
+
+  page('lend', (t, c) async {
+    await go(c, NavDestination.library);
+    await settleImages(t, rounds: 5);
+    await t.tap(find.text('Rainy Sundays').first, buttons: kSecondaryButton);
+    await settleImages(t, rounds: 3);
+    await t.tap(find.text('Lend for a Week…'));
+  });
 
   page('one_series', openSeries);
   page('one_series_files', openSeries, saved: {'mac_series_files': true});

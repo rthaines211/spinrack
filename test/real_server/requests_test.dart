@@ -515,4 +515,29 @@ void main() {
     expect(await api.setSeriesCover('saga-2012', null), saga3);
     expect(await chosen(), isNull);
   });
+
+  test('a collection is lent with a guest code, listed, and ended', () async {
+    final id = await api.createCollection(name: 'For Sam', icon: 'star', color: '#112233');
+    await api.addSeriesToCollection(id, 'akira');
+    final made = (await api.lend(id))!;
+    expect(made.endsAt.difference(DateTime.now()).inHours, inInclusiveRange(167, 168));
+    final waiting = (await api.fetchLendings()).single;
+    expect((waiting.id, waiting.collection, waiting.used), (made.id, 'For Sam', false));
+    expect(waiting.useBy, isNotNull);
+
+    final visitor = ApiClient(
+        baseUrl: lcs.url, deviceId: 'sams-ipad', deviceName: "Sam's iPad",
+        authHeaders: lcs.login(made.key));
+    expect([for (final s in await visitor.fetchLibrary()) s.id], ['akira']);
+    final now = (await api.fetchLendings()).single;
+    expect((now.used, now.device), (true, "Sam's iPad"));
+    expect((await api.fetchSeenDevices()).singleWhere((d) => d.id == 'sams-ipad').guestOf, 'For Sam');
+
+    await api.endLending(made.id);
+    await api.endLending(made.id); // twice is fine
+    expect(await api.fetchLendings(), isEmpty);
+    expect(await visitor.probeStatus(), 401);
+    await expectLater(api.lend(99999), throwsA(isA<ApiException>()));
+    await api.deleteCollection(id);
+  });
 }

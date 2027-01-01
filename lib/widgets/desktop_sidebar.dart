@@ -24,6 +24,7 @@ import '../services/mac_server.dart';
 import 'connect_device.dart';
 import 'cut_text.dart';
 import 'lcs_mark.dart';
+import 'lend_collection.dart';
 import 'mac_actions.dart';
 import 'mac_hidden.dart';
 import 'mac_smart_list_editor.dart';
@@ -475,9 +476,11 @@ class DesktopSidebar extends ConsumerWidget {
       BuildContext context, WidgetRef ref, Collection list, Offset at) async {
     final choice = await showShopMenu(context, at, const [
       ShopMenuItem('edit', 'Edit…'),
+      ShopMenuItem('lend', 'Lend for a Week…'),
       ShopMenuItem('delete', 'Delete…'),
     ]);
     if (!context.mounted) return;
+    if (choice == 'lend') return showLend(context, list);
     final collections = ref.read(collectionsProvider.notifier);
     if (choice == 'edit') {
       await askCollection(context,
