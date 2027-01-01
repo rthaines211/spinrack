@@ -43,6 +43,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:image/image.dart' as img;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' as sql;
@@ -473,6 +475,10 @@ void main() {
                 connectivityProvider.overrideWith(_Online.new),
                 macServerClientProvider.overrideWithValue(_Mac(_status(status))),
                 macServerProvider.overrideWith(() => _Status(_status(status))),
+                // Settings, Claude asks whether the other server answers. Asked
+                // for real, a slow "no such name" leaves it at "Checking".
+                readingHttpProvider.overrideWithValue(() =>
+                    MockClient((_) async => throw http.ClientException('no such name'))),
                 activeSourceProvider.overrideWithValue(ServerSource(
                   id: 'mac',
                   name: 'This Mac',

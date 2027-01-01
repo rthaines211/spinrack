@@ -16,6 +16,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [What macOS keeps from LCS, and a start](#what-macos-keeps-from-lcs-and-a-start) | permissions, the firewall, login items, one copy |
 | [Beside a running helper](#beside-a-running-helper) | new comics seen, App Nap, Bonjour |
 | [A good neighbor](#a-good-neighbor) | after a crash, notices, opening comics from Finder, resting while hidden |
+| [In Finder and Shortcuts](#in-finder-and-shortcuts) | covers as icons, Add to LCS, three actions, the icon, opening fast |
 | [The channel between Swift and Dart](#the-channel-between-swift-and-dart) | `app.spinrack/server`, `MacServer` |
 | [Guests, backup and the old LCS](#guests-backup-and-the-old-lcs) | the second password, `-backup`, migration |
 | [Icons and the menu bar item](#icons-and-the-menu-bar-item) | the comic house, the panel |
@@ -43,6 +44,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [Selecting, typing and sorting](#selecting-typing-and-sorting) | ⌘-click, actions on several |
 | [Many series, missing details](#many-series-missing-details) | editing several, the library table, last changes |
 | [A series' page](#a-series-page) | what it remembers, swipes, New stickers |
+| [Shelves that suit the reader](#shelves-that-suit-the-reader) | text and cover size, joined series, New Issues, queues |
 | [Collections and smart lists](#collections-and-smart-lists) | the editors, dragging, own order |
 | [Hidden series](#hidden-series) | not SpinRack's locked series |
 | [The reader: pages](#the-reader-pages) | layouts, pairs, fit |
@@ -246,6 +248,29 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - **iCloud**: `cloud_folders` in the scan's status are folders with comics that are only in the
   cloud; the server never downloads them.
 
+## In Finder and Shortcuts
+
+- **Covers** (`macos/RunnerTests/FinderTests.swift`): two Quick Look extensions in `macos/Covers`
+  (`CoverThumbnail` and `CoverPreview`, sandboxed, no Pods, in `Contents/PlugIns`) show a CBZ's first
+  page as its icon and in Quick Look. CBZ only.
+- `ComicCover.swift` is the Swift twin of the server's page order (`archive/cbz.go`,
+  `pageorder.go`): change them together.
+- macOS knows the extensions once LCS has been opened, and asks them only for the types in their
+  `Info.plist`: a new name for CBZ in `Runner/Info.plist` goes there too.
+- **Add to LCS** in Finder's menu is a Mac service (`NSServices`, `FolderService.swift`). Only a real
+  release offers it (`LCS_FOLDER_TYPE` follows `LCS_COMIC_RANK`), or a build of ours would take the
+  click from the LCS someone uses.
+- **Shortcuts** (`ShortcutActions.swift`): Start Comic Server, Stop Comic Server, Scan Comics Folders.
+  What they answer is written there.
+- **The icon**: macOS 26 draws it from `Runner/AppIcon.icon`, in every look and size, and Xcode 26
+  makes the one for older macOS from it too. Xcode fills shapes and ignores strokes, so
+  `tools/make_lcs_icons.py` writes lines as bars.
+- **Opening**: what the first page doesn't need goes in `whenMacUsable` (Dart) or
+  `AppDelegate.afterOpening` (Swift). helper.log says how long each start took (`LaunchClock`);
+  `tools/measure_launch.sh` measures cold and warm.
+- **Panel finder**: `PanelFinderTests` runs the real model on the sample comic and compares its boxes
+  with the panels as measured on the pages.
+
 ## The channel between Swift and Dart
 
 - **Channel** `app.spinrack/server` (`ServerChannel.swift`): `status`, `setAnnounced`, `start`,
@@ -329,6 +354,10 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   fixed one.
 - `debug-files.sh` keeps what `read_crash.py` needs to name the functions in a crash report;
   `build-helper.sh` leaves the server's (`LCS Server.names`) beside the app. They stay on the Mac.
+- `macos/robot` walks LCS through its first start and an update on a clean Mac (`lcs-robot.yml`, and
+  `lcs-after-release.yml` for a real release). It finds things by the words on screen: change a word of
+  the first run and `start.sh` needs it too.
+- `watch_download.py` checks the public download every day and counts it (`lcs-watch.yml`).
 - Everyday builds aren't affected.
 - **Updates**: `Updater.swift` (Sparkle, the one Swift package in `Runner.xcodeproj`; the
   other plugins are pods) starts only when `SUPublicEDKey` in `Info.plist`
@@ -821,6 +850,31 @@ Needs the server of local-comic-server PR 124.
     rail's Series, clicked again, held or right-clicked, opens a menu of its views. Several comics
     in Finder: `revealAllInFinder`.
 
+## Shelves that suit the reader
+
+- Tests: `test/mac/shelves_test.dart`, over the whole window of `test/mac/window_fakes.dart`.
+- **Text Size** (`mac_sizes.dart`) scales every word through `MacTextSize`, so a fixed height or
+  width that holds words asks `grown(context, n)`. The reader is left out (`readerSized`, in every
+  route to it). **Cover Size** works on a `ShelfGrid` with `sized: true`.
+- **The walk**: `test/mac/whole_window_test.dart` goes through Server, Inbox, Series, a series,
+  Settings and Reading Queues. It fails on a button without a name, and on anything cut off at
+  960×640 with the largest text. Add a new page to its `walk`.
+- **Joined series** (`joined_series.dart`, local-comic-server PR 121): only a link for who reads, as
+  with annuals: files, matches and places keep their own series. An issue from a joined one has
+  `joinedSeriesId` and `libraryFolder`; editing or matching it goes to that series.
+- **Cover**: Use as Series Cover in an issue's menu; `coverChanges` has `ShelfCover` load a replaced
+  file again.
+- **New Issues** is the status `new_issues` (`newIssueSeriesProvider`: an unread comic of the last
+  90 days in a series that was begun). Like `on_device` it is a set of ids from
+  `listedByStatusProvider`.
+- **The iPad card** (`readyCardProvider`, pref `mac_ready_card`) shows once, after the first scan;
+  `expect` marks a library as new.
+- **Reading Queues…** (`mac_queues.dart`) has its own Undo line, because a small note is behind a
+  panel.
+- **Details** beside Files is `IssueDetailsPanel`; `IssueStory` is shared with Space's preview.
+- **View menu**: `MacLook` says what is on; a ticked item in a submenu is sent as "Sort By/Name"
+  (`menuTicks`, `MainFlutterWindow.tick`).
+
 ## Collections and smart lists
 
 - **Collections and smart lists on the Mac**: `editSmartList` opens `MacSmartListEditor` (rules in
@@ -996,11 +1050,19 @@ Needs the server of local-comic-server PR 124.
   says inside Claude (gutter-server's `mcpserver/client.go`): keep the words the same.
 - **Use This Mac** saves this Mac's own server with nothing typed (`own`); `ReadingServer.follow`,
   called at each start of the server, then keeps the address and password right, with the switches
-  as they were.
+  as they were. An address of this Mac that was typed, with its password, counts as Use This Mac.
+  A helper that Claude runs already goes on with the new login by itself (`relogin.go` in
+  gutter-server's `mcpserver/`).
 - The row asks `/healthz` whether the server is on each time the tab opens (`_reachProvider`).
 - `claudeConnectedAt` and `claudeConnectedApp` are written when Claude opened the extension: the row
   says to press Install until Claude has used LCS, then offers `claudeQuestions`, and Connect Again…
   when LCS isn't where it was (`moved`).
+- **Update…** shows when the extension Claude has is an older one (`outdated`): add one to
+  `ClaudeExtension.revision` whenever the manifest or the launcher changes. New tools need no new
+  extension, because they come from the helper.
+- **Test** (`ClaudeTry` in `ClaudeExtension.swift`) starts `LCS --claude` and asks
+  `reading_overview` as the client `lcs-test`, which the helper doesn't note as Claude having used
+  LCS. What is wrong shows in the helper's own words, so each of its messages must say what to do.
 - Everything grey there says why.
 - Settings → Claude (`_ComicServerDialog` in `mac_settings_claude.dart`) runs `normalizeReadingUrl`
   and `checkReadingServer` (`lib/services/reading_server.dart`; one client per check from
@@ -1033,8 +1095,12 @@ Needs the server of local-comic-server PR 124.
   and `allow-matches` (`setMatchesAllowed`), which the helper checks on every call and right before
   writing; a new address or Remove deletes both.
 - **Matches** (`docs/superpowers/specs/2026-12-23-claude-match-metadata-design.md`): `save_match`
-  sends the exact source and id, never `confirm`, and only the server's own guess for a series that
-  has one, because the server keeps the issues it bound to that guess.
+  sends the exact source and id, never `confirm`. It may be the guess, another choice or one from a
+  search, also in the place of a match (`replaces` names the old one).
+- **Pages** (`allow-pages`, `setPagesAllowed`): while it is off the helper refuses `look_at_page`
+  before it asks the server anything. A page goes to Anthropic, so the switch says that beside it
+  (`claudePages`), and the privacy text does in all three places. Claude gets no page past the one
+  the person is on unless they ask for it, and a comic read in private isn't told at all.
 - The prompt also carries the file warning: with writeback on, a saved match is written into the
   comic files, and unconfirm doesn't restore them.
 
@@ -1065,7 +1131,8 @@ Needs the server of local-comic-server PR 124.
 - With Xcode 27 and Flutter 3.41 a universal release fails in `release_unpack_macos` ("does not
   contain architectures"): Flutter runs `lipo <f> -verify_arch arm64 x86_64` and Xcode 27's lipo
   takes one arch.
-- Until Flutter fixes it, `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (and the
+- Flutter 3.50.4 builds both halves (tried Jan 1, 2027; shipping.md, "Choices made here"). Until we use it,
+  `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (and the
   helper with it).
 - Swift tests: `xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination
   'platform=macOS'`.

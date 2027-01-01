@@ -51,6 +51,7 @@ final class ReadingServerTests: XCTestCase {
 
     private var queuesAllowed: Bool { server.status()["queuesAllowed"] as? Bool ?? false }
     private var matchesAllowed: Bool { server.status()["matchesAllowed"] as? Bool ?? false }
+    private var pagesAllowed: Bool { server.status()["pagesAllowed"] as? Bool ?? false }
 
     /// Each switch, with the file name the helper looks for.
     private func checkSwitch(_ file: String, set: (Bool) -> Bool, isOn: () -> Bool, other: () -> Bool) {
@@ -74,17 +75,22 @@ final class ReadingServerTests: XCTestCase {
         checkSwitch("allow-matches", set: server.setMatchesAllowed, isOn: { matchesAllowed }, other: { queuesAllowed })
     }
 
+    func testPagesSwitch() {
+        XCTAssertFalse(pagesAllowed, "off until someone turns it on")
+        checkSwitch("allow-pages", set: server.setPagesAllowed, isOn: { pagesAllowed }, other: { matchesAllowed || queuesAllowed })
+    }
+
     /// The yes was for that server only.
     func testSwitchesGoOffWithTheServer() {
         XCTAssertTrue(server.save(url: "http://nas:8080", password: "reading-pw", issuesRead: 12))
-        XCTAssertTrue(server.setQueuesAllowed(true) && server.setMatchesAllowed(true))
+        XCTAssertTrue(server.setQueuesAllowed(true) && server.setMatchesAllowed(true) && server.setPagesAllowed(true))
         XCTAssertTrue(server.save(url: "http://nas:8080", password: "new-pw", issuesRead: 12))
-        XCTAssertTrue(queuesAllowed && matchesAllowed, "only the password changed")
+        XCTAssertTrue(queuesAllowed && matchesAllowed && pagesAllowed, "only the password changed")
         XCTAssertTrue(server.save(url: "http://other:8080", password: "new-pw", issuesRead: 12))
-        XCTAssertFalse(queuesAllowed || matchesAllowed)
-        XCTAssertTrue(server.setQueuesAllowed(true) && server.setMatchesAllowed(true))
+        XCTAssertFalse(queuesAllowed || matchesAllowed || pagesAllowed)
+        XCTAssertTrue(server.setQueuesAllowed(true) && server.setMatchesAllowed(true) && server.setPagesAllowed(true))
         XCTAssertTrue(server.remove())
-        XCTAssertFalse(queuesAllowed || matchesAllowed)
+        XCTAssertFalse(queuesAllowed || matchesAllowed || pagesAllowed)
     }
 
     func testThisMacsOwnServer() throws {
@@ -106,6 +112,37 @@ final class ReadingServerTests: XCTestCase {
         server.follow(port: 9001, password: "three")
         XCTAssertEqual(server.environment()["LCS_READING_URL"], "http://nas:8080")
         XCTAssertEqual(server.environment()["LCS_READING_PASSWORD"], "nas")
+    }
+
+    /// Typed by hand, as on the iPad: it follows too, once the password shows it's this one.
+    func testAnAddressOfThisMacIsItsOwnServer() {
+        let here = ["http://192.168.1.20:8081", "http://mac.local:8081"]
+        for url in here + ["http://127.0.0.1:8081", "http://localhost:8081"] {
+            XCTAssertTrue(server.save(url: url, password: "one", issuesRead: 12))
+            XCTAssertTrue(server.setMatchesAllowed(true))
+            server.follow(port: 8081, password: "another", addresses: here)
+            XCTAssertNil(server.status()["own"], "another password, so perhaps another server")
+            server.follow(port: 8081, password: "one", addresses: here)
+            XCTAssertEqual(server.status()["own"] as? Bool, true)
+            server.follow(port: 9000, password: "two")
+            XCTAssertEqual(server.environment()["LCS_READING_URL"], "http://127.0.0.1:9000")
+            XCTAssertEqual(server.environment()["LCS_READING_PASSWORD"], "two")
+            XCTAssertTrue(matchesAllowed)
+        }
+        XCTAssertTrue(server.save(url: "http://192.168.1.30:8081", password: "one", issuesRead: 12))
+        server.follow(port: 8081, password: "one", addresses: here)
+        XCTAssertNil(server.status()["own"], "another computer")
+    }
+
+    func testOldExtensionIsNoticedUntilConnectedAgain() throws {
+        XCTAssertNil(server.status()["outdated"], "never connected")
+        let app = tmp.appendingPathComponent("LCS.app")
+        defaults.set(app.path, forKey: "claudeConnectedApp") // as an LCS before the number did
+        XCTAssertEqual(server.status()["outdated"] as? Bool, true)
+        server.connected(app: app)
+        XCTAssertNil(server.status()["outdated"])
+        defaults.set(ClaudeExtension.revision - 1, forKey: "claudeConnectedRevision")
+        XCTAssertEqual(server.status()["outdated"] as? Bool, true)
     }
 
     func testConnectedAndMoved() throws {

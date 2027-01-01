@@ -56,9 +56,10 @@ jobs:
           set -o pipefail
           xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner \
             -destination 'platform=macOS,arch=arm64' -resultBundlePath "$RUNNER_TEMP/mac.xcresult" \
-            2>&1 | tee "$RUNNER_TEMP/mac.log" | grep -E "^Test (Suite|Case).*(failed|started)|error:|\*\* TEST|Executed" || true
+            2>&1 | tee "$RUNNER_TEMP/mac.log" | grep -E "^Test ([Ss]uite|[Cc]ase).*(failed|passed)|error:|\*\* TEST|Executed" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" "$RUNNER_TEMP/mac.log"
       - name: What failed
         if: failure()
         run: |
           grep -E "error:|failed|\*\*" "$RUNNER_TEMP/mac.log" | sort -u | tail -n 80 || true
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/mac.xcresult" | grep -B1 "Failure Message" | cut -c1-1500 || true

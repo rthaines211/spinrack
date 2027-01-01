@@ -116,6 +116,16 @@ void main() {
     // Another server's id, or a folder it isn't in: the old way.
     expect(issuePath('/lib/Saga', _issues.first), '/lib/Saga/Saga 001.cbz');
     expect(issuePath('/lib/Saga', at('Other/Saga 1.cbz')), '/lib/Saga/Saga 1.cbz');
+    // One of a joined series, in a folder of its own.
+    expect(
+        issuePath(
+            '/lib/Saga',
+            SeriesIssue.fromJson({
+              'id': base64Url.encode(utf8.encode('Saga 2012/Saga 9.cbz')),
+              'name': 'Saga 9.cbz', 'cover_url': '', 'status': 'unread',
+              'library_folder': '/two/Saga 2012', 'joined_series_id': 's2',
+            })),
+        '/two/Saga 2012/Saga 9.cbz');
   });
 
   test('natural number compare', () {

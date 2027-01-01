@@ -19,6 +19,7 @@ import 'providers/app_breadcrumbs.dart';
 import 'providers/free_shelf_provider.dart';
 import 'providers/reading_pace_provider.dart';
 import 'providers/mac_first_run_provider.dart';
+import 'providers/mac_sizes.dart';
 import 'providers/new_look_provider.dart';
 import 'screens/mac_first_run_screen.dart';
 import 'providers/scheme_provider.dart';
@@ -113,8 +114,10 @@ class ComicReaderApp extends ConsumerWidget {
         return ReduceMotion(
           child: Theme(
             data: lcsTheme(Theme.of(context), ShopColors.watch(ref, context)),
-            child: MacWindowClass(
-                child: MacMenus(child: MacTitleBar(child: app))),
+            child: MacTextSize(
+              child: MacWindowClass(
+                  child: MacMenus(child: MacTitleBar(child: app))),
+            ),
           ),
         );
       },

@@ -19,6 +19,7 @@ import '../services/table_selection.dart';
 import 'annual_sheets.dart';
 import 'cut_text.dart';
 import 'issue_preview.dart';
+import 'joined_series.dart';
 import 'issue_list_view.dart' show WritebackBadge;
 import 'mac_details_editor.dart';
 import 'mark_with_undo.dart';
@@ -155,20 +156,24 @@ String issueRowSentence(SeriesIssue i,
 /// ("Naruto/Volume 1"), which only the id knows: on a Gutter server it is the
 /// file's path from the library folder ("Naruto/Volume 1/Ch 1.cbz").
 String issuePath(String folderPath, SeriesIssue issue) {
+  // One from a joined series, or kept in another library folder.
+  final away = issue.libraryFolder;
+  final folder = away ?? folderPath;
   try {
     final parts =
         utf8.decode(base64Url.decode(base64Url.normalize(issue.id))).split('/');
     if (parts.last == issue.name) {
       for (var i = parts.length - 1; i > 0; i--) {
-        if (folderPath.endsWith('/${parts.take(i).join('/')}')) {
-          return '$folderPath/${parts.skip(i).join('/')}';
+        if (folder.endsWith('/${parts.take(i).join('/')}')) {
+          return '$folder/${parts.skip(i).join('/')}';
         }
       }
+      if (away != null) return '$away/${parts.join('/')}';
     }
   } on FormatException {
     // Not a path.
   }
-  return '$folderPath/${issue.name}';
+  return '$folder/${issue.name}';
 }
 
 /// The comics of [detail] that are read before [issue] and aren't yet: its
@@ -205,6 +210,12 @@ Future<void> showIssuesMenu(
   final canPick =
       ref.read(detailSourcesProvider(seriesId)).value?.canPick ?? false;
   final own = detail == null ? null : annualSeriesOf(detail, clicked);
+  // The series the comic's file is in: a joined one keeps its own details.
+  final home = clicked.joinedSeriesId ??
+      clicked.annualSeriesId ??
+      detail?.id ??
+      seriesId;
+  final cover = ref.read(detailSourcesProvider(seriesId)).value?.coverComic;
   // For who comes to LCS halfway through a long series.
   final before = detail == null || issues.length > 1
       ? const <SeriesIssue>[]
@@ -222,6 +233,10 @@ Future<void> showIssuesMenu(
     // One at a time: comics don't share a title or a number.
     if (editable) const ShopMenuItem('edit', 'Edit Details…', divided: true),
     if (editable && canPick) const ShopMenuItem('pick', 'Pick Issue…'),
+    if (editable)
+      cover == clicked.id
+          ? const ShopMenuItem('usual', 'Use the Usual Series Cover')
+          : const ShopMenuItem('cover', 'Use as Series Cover'),
     if (detail != null && clicked.movable) ...[
       const ShopMenuItem('order', 'Choose When to Read It…', divided: true),
       if (own != null) const ShopMenuItem('out', 'Show as Its Own Series'),
@@ -242,10 +257,12 @@ Future<void> showIssuesMenu(
     case 'finder':
       await ref.read(macServerClientProvider).revealAllInFinder(files);
     case 'edit':
-      await showIssueEditor(
-          context, clicked, clicked.annualSeriesId ?? detail?.id ?? seriesId);
+      await showIssueEditor(context, clicked, home);
     case 'pick':
-      await showPickIssue(context, clicked, seriesId);
+      await showPickIssue(context, clicked, clicked.joinedSeriesId ?? seriesId);
+    case 'cover' || 'usual':
+      await chooseSeriesCover(
+          context, seriesId, choice == 'cover' ? clicked.id : null);
     case 'order':
       await chooseReadAfter(context, detail!, clicked);
     case 'out':
@@ -268,6 +285,9 @@ class IssuesTable extends ConsumerStatefulWidget {
   final SeriesDetail? detail;
   final void Function(SeriesIssue)? onOpen;
 
+  /// Hears which comic was chosen; null when none is.
+  final ValueChanged<SeriesIssue?>? onChosen;
+
   @visibleForTesting
   final IssueMarker markIssueOverride;
 
@@ -278,6 +298,7 @@ class IssuesTable extends ConsumerStatefulWidget {
     this.folderPath = '',
     this.detail,
     this.onOpen,
+    this.onChosen,
     this.markIssueOverride = markIssues,
   });
 
@@ -293,10 +314,10 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
   final _focus = FocusNode(debugLabel: 'issues table');
   final _scroll = ScrollController();
   final _list = GlobalKey();
-  static const _rowHeight = 32.0;
+  double get _rowHeight => grown(context, 32);
 
   /// The columns of one width; the title shares what is left with the file.
-  static const _widths = {
+  static const _normalWidths = {
     IssueSort.date: 100.0,
     IssueSort.pages: 70.0,
     IssueSort.size: 80.0,
@@ -304,6 +325,9 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
     IssueSort.added: 100.0,
     IssueSort.status: 110.0,
   };
+
+  Map<IssueSort, double> get _widths =>
+      _normalWidths.map((c, w) => MapEntry(c, grown(context, w)));
 
   /// The row the arrow keys go on from.
   int? _at;
@@ -328,6 +352,23 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
       });
     }, fireImmediately: true);
   }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    final tell = widget.onChosen;
+    if (tell == null) return;
+    final at = _at;
+    final now = at != null && at < _rows.length && _sel.selected.contains(at)
+        ? _rows[at]
+        : _selected.firstOrNull;
+    if (now?.id == _told) return;
+    _told = now?.id;
+    tell(now);
+  }
+
+  /// The one [IssuesTable.onChosen] heard of last.
+  String? _told;
 
   List<SeriesIssue> _sorted() =>
       sortIssues(widget.issues, _look.sort, _look.ascending, sizes: _sizes);
@@ -488,7 +529,8 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final look = ref.watch(filesLookProvider);
     // The number, some of the file's name, and the button for the columns.
-    var room = width - 24 - 48 - 150 - 28;
+    final widths = _widths, number = grown(context, 48);
+    var room = width - 24 - number - 150 - 28;
     final shown = <IssueSort>{};
     for (final column in look.columns) {
       // Without titles that column would only repeat the number or the file.
@@ -496,14 +538,14 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
           !widget.issues.any((i) => i.title?.isNotEmpty ?? false)) {
         continue;
       }
-      room -= _widths[column] ?? 200;
+      room -= widths[column] ?? 200;
       if (room < 0) break;
       shown.add(column);
     }
     final titles = shown.contains(IssueSort.title);
     final fixed = [
       for (final column in fileColumns.keys)
-        if (_widths[column] != null && shown.contains(column)) column,
+        if (widths[column] != null && shown.contains(column)) column,
     ];
     String words(SeriesIssue i, IssueSort column) => switch (column) {
           IssueSort.date => i.coverDate ?? '',
@@ -578,7 +620,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
               onDoubleTap: () => widget.onOpen?.call(i),
               child: Container(
                 key: ValueKey('issue-row-${i.id}'),
-                height: 32,
+                height: _rowHeight,
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 color: selected
                     ? accent.withValues(alpha: 0.22)
@@ -587,7 +629,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
                         : Colors.transparent,
                 child: Row(children: [
                   SizedBox(
-                      width: 48,
+                      width: number,
                       child: Text(
                           i.annual ? 'A${i.number ?? ''}' : i.number ?? '',
                           maxLines: 1,
@@ -614,7 +656,7 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
                   ),
                   for (final column in fixed)
                     SizedBox(
-                        width: _widths[column],
+                        width: widths[column],
                         child: Text(words(i, column),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -672,11 +714,11 @@ class _IssuesTableState extends ConsumerState<IssuesTable> {
                 child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 child: Row(children: [
-                  header('#', IssueSort.number, width: 48),
+                  header('#', IssueSort.number, width: number),
                   if (titles) header('Title', IssueSort.title, flex: 2),
                   header('File', IssueSort.file, flex: 3),
                   for (final column in fixed)
-                    header(fileColumns[column]!, column, width: _widths[column]),
+                    header(fileColumns[column]!, column, width: widths[column]),
                   SizedBox(
                     width: 28,
                     height: 28,

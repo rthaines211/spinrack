@@ -73,6 +73,28 @@ void main() {
     expect(auth, 'Bearer k');
   });
 
+  test('on the Mac a cover that was replaced is drawn again', () async {
+    addTearDown(() => isMac = false);
+    final path = '${tempDir.path}/s1.jpg';
+    var told = 0;
+    void hear() => told++;
+    coverChanges.addListener(hear);
+    addTearDown(() => coverChanges.removeListener(hear));
+    final syncer = CoverSyncer(
+        db: db, baseUrl: 'http://t', coversDir: tempDir.path, httpClient: mockCovers());
+    isMac = true;
+    await seed('s1');
+    await syncer.syncCovers();
+    expect((told, coverChanges.of(path)), (0, 0)); // the first one
+    await seed('s1', updatedAt: '2026-02-01T00:00:00Z');
+    await syncer.syncCovers();
+    expect((told, coverChanges.of(path)), (1, 1));
+    isMac = false;
+    await seed('s1', updatedAt: '2026-03-01T00:00:00Z');
+    await syncer.syncCovers();
+    expect(told, 1);
+  });
+
   group('a series that left the library', () {
     tearDown(() => isMac = false);
     File cover(String id) => File('${tempDir.path}/$id.jpg');

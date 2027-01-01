@@ -190,7 +190,7 @@ void main() {
         _all([go]).skip(1).where((i) => i is! PlatformMenuItemGroup).map((i) => i.label),
         [
           'Back', 'Forward', 'Quick Open…', 'Server', 'Inbox', 'Series', //
-          'In Progress', 'Unread', 'Read'
+          'In Progress', 'Unread', 'Read', 'New Issues'
         ]);
     _item('Read').onSelected!();
     expect(_opened, contains('completed'));
@@ -299,11 +299,16 @@ void main() {
     tearDown(() => isMac = false);
 
     testWidgets('cmd-F focuses library search', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
       t.view.physicalSize = const Size(1280, 800);
       t.view.devicePixelRatio = 1.0;
       addTearDown(t.view.reset);
       await t.pumpWidget(ProviderScope(
-        overrides: [isCustomSourceProvider.overrideWithValue(true)],
+        overrides: [
+          isCustomSourceProvider.overrideWithValue(true),
+          sharedPrefsProvider.overrideWithValue(prefs),
+        ],
         child: MaterialApp(
           builder: (context, child) =>
               MacMenus(useMenuBar: false, child: child!),
@@ -478,8 +483,13 @@ void main() {
     });
 
     testWidgets('cmd-F does nothing over a pushed route', (t) async {
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
       await t.pumpWidget(ProviderScope(
-        overrides: [isCustomSourceProvider.overrideWithValue(true)],
+        overrides: [
+          isCustomSourceProvider.overrideWithValue(true),
+          sharedPrefsProvider.overrideWithValue(prefs),
+        ],
         child: MaterialApp(
           navigatorKey: navigatorKey,
           builder: (context, child) =>

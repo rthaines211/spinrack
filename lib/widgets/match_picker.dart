@@ -436,7 +436,7 @@ class MatchPickerState extends ConsumerState<MatchPicker> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          height: 30,
+          height: grown(context, 30),
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(
               child: ShopField(
@@ -650,7 +650,7 @@ class _HitCard extends ConsumerWidget {
     return ShopCard(
       padding: const EdgeInsets.all(10),
       child: SizedBox(
-        height: tall ? 142 : 104,
+        height: grown(context, tall ? 142 : 104),
         child: h.url.isEmpty
             ? card
             : Row(crossAxisAlignment: CrossAxisAlignment.start, children: [

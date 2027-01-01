@@ -96,5 +96,7 @@ jobs:
         if: ${{ !cancelled() }}
       - run: python3 macos/scripts/test_check_download.py
         if: ${{ !cancelled() }}
+      - run: python3 macos/scripts/test_watch_download.py
+        if: ${{ !cancelled() }}
       - run: python3 tools/test_check_store_text.py
         if: ${{ !cancelled() }}

@@ -91,13 +91,40 @@ class MissingFramesNotifier extends Notifier<bool> {
 final missingFramesProvider =
     NotifierProvider<MissingFramesNotifier, bool>(MissingFramesNotifier.new);
 
+const _detailsKey = 'mac_details_panel';
+
+/// Whether the list of files has the details of the chosen one beside it. Null
+/// until someone says: then it has where there is room.
+class DetailsPanelNotifier extends Notifier<bool?> {
+  @override
+  bool? build() => ref.watch(sharedPrefsProvider).getBool(_detailsKey);
+
+  void show(bool on) {
+    state = on;
+    ref.read(sharedPrefsProvider).setBool(_detailsKey, on);
+  }
+}
+
+final detailsPanelProvider =
+    NotifierProvider<DetailsPanelNotifier, bool?>(DetailsPanelNotifier.new);
+
 /// A file with several issues: "Saga 007-008".
 final _several = RegExp(r'(?:^|\D)(\d{1,4})\s*[-–+&]\s*#?(\d{1,4})(?:\D|$)');
 
 /// The issues [d] lacks: as its match knows them ([sources]), or else, without
 /// a match or while the server is off, the holes in its numbers.
 List<int> missingFrom(SeriesDetail d, DetailSources? sources) {
-  if (sources != null && sources.isMatched) return sources.missing;
+  if (sources != null && sources.isMatched) {
+    // The match knows this series' own comics, not those of one joined to it.
+    final joined = {
+      for (final i in d.regular)
+        if (i.joinedSeriesId != null) int.tryParse(i.number?.trim() ?? ''),
+    };
+    return [
+      for (final n in sources.missing)
+        if (!joined.contains(n)) n,
+    ];
+  }
   final inside = <int>{};
   for (final i in d.regular) {
     final n = int.tryParse(i.number?.trim() ?? '');

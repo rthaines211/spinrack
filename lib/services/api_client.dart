@@ -1211,6 +1211,26 @@ class ApiClient {
       _putNoContent('/library/${Uri.encodeComponent(annualId)}/annual-of',
           {'series_id': seriesId});
 
+  /// Shows the series [seriesId] as part of [into], or by itself again when
+  /// null. No file moves, and both keep their match. LCS only.
+  Future<void> setJoinedTo(String seriesId, String? into) {
+    final path = '/library/${Uri.encodeComponent(seriesId)}/joined-to';
+    return into == null
+        ? requestJson('DELETE', path)
+        : requestJson('PUT', path, body: {'series_id': into});
+  }
+
+  /// Makes the cover of [comicId] the series' own, or has LCS pick it again when
+  /// null. Answers the comic chosen before, or null. LCS only.
+  Future<String?> setSeriesCover(String seriesId, String? comicId) async {
+    final path = '/library/${Uri.encodeComponent(seriesId)}/cover';
+    final answer = comicId == null
+        ? await requestJson('DELETE', path)
+        : await requestJson('PUT', path, body: {'comic_id': comicId});
+    final was = answer is Map ? answer['was'] as String? : null;
+    return (was ?? '').isEmpty ? null : was;
+  }
+
   /// Puts an annual after another issue in the reading order: that issue's
   /// id, [SeriesIssue.atEnd], or '' to go by when it came out. LCS only.
   Future<void> setReadAfter(String comicId, String after) =>

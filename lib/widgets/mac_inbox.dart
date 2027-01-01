@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
@@ -457,7 +458,12 @@ class _MacInboxState extends ConsumerState<MacInbox> {
       const SizedBox(width: 12),
       Expanded(
         child: _OnCard(
-          child: Column(
+          // With large text in a small window, what is beside the list scrolls.
+          child: LayoutBuilder(
+            builder: (context, box) => SingleChildScrollView(
+              child: SizedBox(
+                height: math.max(box.maxHeight, grown(context, 400)),
+                child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -514,6 +520,9 @@ class _MacInboxState extends ConsumerState<MacInbox> {
                 ),
               ),
             ],
+                ),
+              ),
+            ),
           ),
         ),
       ),

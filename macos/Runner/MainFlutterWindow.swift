@@ -101,6 +101,15 @@ class MainFlutterWindow: NSWindow {
         self?.menuTicks = call.arguments as? [String] ?? []
         return result(nil)
       }
+      if call.method == "launched" {
+        LaunchClock.mark("page code")
+        return result(nil)
+      }
+      if call.method == "usable" {
+        if let line = LaunchClock.finish() { ServerSupervisor.shared.note(line) }
+        AppDelegate.afterOpening()
+        return result(nil)
+      }
       if call.method == "title" {
         self?.say(comic: call.arguments as? String)
         return result(nil)
@@ -271,10 +280,17 @@ class MainFlutterWindow: NSWindow {
     Self.tick(menuTicks, in: NSApp.mainMenu)
   }
 
-  /// Flutter's menu items have no tick of their own.
+  /// Flutter's menu items have no tick of their own. One in a menu in View is
+  /// named with that menu: "Sort By/Name".
   static func tick(_ titles: [String], in menu: NSMenu?) {
     let view = menu?.items.first { ($0.submenu?.title ?? $0.title) == "View" }?.submenu
-    for item in view?.items ?? [] { item.state = titles.contains(item.title) ? .on : .off }
+    for item in view?.items ?? [] {
+      item.state = titles.contains(item.title) ? .on : .off
+      guard let inner = item.submenu else { continue }
+      for choice in inner.items {
+        choice.state = titles.contains("\(inner.title)/\(choice.title)") ? .on : .off
+      }
+    }
   }
 
   static func nameFullScreenItem(in menu: NSMenu?, fullScreen: Bool) {

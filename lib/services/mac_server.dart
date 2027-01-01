@@ -348,6 +348,9 @@ class MacReadingServer {
   /// Whether Claude may save matches on it.
   final bool matchesAllowed;
 
+  /// Whether Claude may be shown comic pages, which then go to Anthropic.
+  final bool pagesAllowed;
+
   /// It is this Mac's own server. The Mac then keeps the saved address and
   /// password right when they change.
   final bool own;
@@ -357,8 +360,12 @@ class MacReadingServer {
 
   /// LCS isn't where it was then, so Claude can't start it.
   final bool moved;
+
+  /// What Claude has of LCS is from before an update, and a newer one is ready.
+  final bool outdated;
   const MacReadingServer(
       {this.own = false,
+      this.outdated = false,
       this.connectedAt,
       this.moved = false,
       this.url,
@@ -366,7 +373,8 @@ class MacReadingServer {
       this.lastUsed,
       this.passwordReadable = true,
       this.queuesAllowed = false,
-      this.matchesAllowed = false});
+      this.matchesAllowed = false,
+      this.pagesAllowed = false});
 
   factory MacReadingServer.fromMap(Map map) => MacReadingServer(
         url: map['url'] as String?,
@@ -377,11 +385,13 @@ class MacReadingServer {
         passwordReadable: map['passwordReadable'] as bool? ?? true,
         queuesAllowed: map['queuesAllowed'] as bool? ?? false,
         matchesAllowed: map['matchesAllowed'] as bool? ?? false,
+        pagesAllowed: map['pagesAllowed'] as bool? ?? false,
         own: map['own'] as bool? ?? false,
         connectedAt: map['connectedAt'] == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch(map['connectedAt'] as int),
         moved: map['moved'] as bool? ?? false,
+        outdated: map['outdated'] as bool? ?? false,
       );
 }
 
@@ -636,9 +646,21 @@ class MacServer {
   Future<void> setMatchesAllowed(bool on) =>
       _channel.invokeMethod('setMatchesAllowed', {'on': on});
 
+  /// Like [setQueuesAllowed], for looking at comic pages. Off until someone who
+  /// was told where the pages go turns it on.
+  Future<void> setPagesAllowed(bool on) =>
+      _channel.invokeMethod('setPagesAllowed', {'on': on});
+
   /// Has Claude open the extension that lets it ask LCS. Throws a [PlatformException] if Claude
   /// can't be set up (codes `noClaude`, `moveLCS`, `extension`).
   Future<void> connectClaude() => _channel.invokeMethod('connectClaude');
+
+  /// Starts LCS as Claude does and asks it what Claude asks first: the answer, as
+  /// JSON, or when not `ok` the sentence Claude would get. Null when none came.
+  Future<({bool ok, String text})?> tryClaude() async {
+    final m = await _channel.invokeMethod('tryClaude') as Map?;
+    return m == null ? null : (ok: m['ok'] as bool, text: m['text'] as String);
+  }
 
   /// Checks for a newer LCS, or shows the update already found.
   Future<void> checkForUpdates() => _channel.invokeMethod('checkForUpdates');

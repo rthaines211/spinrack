@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -17,6 +19,7 @@ import '../providers/mac_lookups_provider.dart';
 import '../providers/mac_data_file_provider.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/mac_sizes.dart';
 import '../providers/providers.dart';
 import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
@@ -316,8 +319,8 @@ class _Tabs extends ConsumerWidget {
                       : c.accent.withValues(alpha: 0.2),
                   onTap: () => onSelect(s),
                   child: SizedBox(
-                    width: 78,
-                    height: 50,
+                    width: grown(context, 78),
+                    height: grown(context, 50),
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
@@ -524,6 +527,13 @@ class _Section extends ConsumerWidget {
               SchemeId.oledBlack: 'Ink',
             },
             onChanged: ref.read(schemeProvider.notifier).select,
+          ),
+          _Choice(
+            label: 'Text size',
+            sub: 'For the words in LCS. SpinRack has its own.',
+            value: ref.watch(textSizeProvider),
+            options: {for (final t in TextSize.values) t: t.label},
+            onChanged: ref.read(textSizeProvider.notifier).set,
           ),
           _Row(label: 'Accent color', trailing: [
             for (final e in AppTheme.accentPresets.entries)
@@ -1211,7 +1221,14 @@ class _Row extends ConsumerWidget {
   final String label;
   final String? sub;
   final List<Widget> trailing;
-  const _Row({required this.label, this.sub, this.trailing = const []});
+
+  /// [sub] is the answer to a press: VoiceOver says it when it changes.
+  final bool live;
+  const _Row(
+      {required this.label,
+      this.sub,
+      this.trailing = const [],
+      this.live = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1220,7 +1237,7 @@ class _Row extends ConsumerWidget {
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
         SizedBox(
-          width: 150,
+          width: grown(context, 150),
           child: Padding(
             padding: EdgeInsets.only(top: trailing.isEmpty ? 0 : 5),
             child: Text('$label:',
@@ -1235,7 +1252,8 @@ class _Row extends ConsumerWidget {
             children: [
               if (trailing.isNotEmpty)
                 ConstrainedBox(
-                  constraints: const BoxConstraints(minHeight: 28),
+                  constraints:
+                      BoxConstraints(minHeight: grown(context, 28)),
                   child: Wrap(
                     spacing: 6,
                     runSpacing: 6,
@@ -1246,8 +1264,12 @@ class _Row extends ConsumerWidget {
               if (sub case final sub?)
                 Padding(
                   padding: EdgeInsets.only(top: trailing.isEmpty ? 0 : 4),
-                  child: Text(sub,
-                      style: TextStyle(fontSize: 12, height: 1.45, color: c.t2)),
+                  child: Semantics(
+                    liveRegion: live,
+                    child: Text(sub,
+                        style:
+                            TextStyle(fontSize: 12, height: 1.45, color: c.t2)),
+                  ),
                 ),
             ],
           ),
@@ -1289,7 +1311,7 @@ class _Check extends ConsumerWidget {
         child: Row(mainAxisSize: MainAxisSize.min, children: [
           SizedBox(
             width: 18,
-            height: 28,
+            height: grown(context, 28),
             child: Checkbox(
               value: value,
               onChanged: change == null ? null : (v) => change(v!),

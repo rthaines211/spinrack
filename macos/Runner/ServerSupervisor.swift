@@ -89,7 +89,7 @@ final class ServerSupervisor {
     private var poller: Timer?
     /// Who can see what the server does: nobody while only the menu bar icon is there. Then
     /// LCS looks less often, and the Mac's processor can rest.
-    enum Viewer { case window, panel }
+    enum Viewer { case window, panel, shortcut }
     private var viewers: Set<Viewer> = [.window]
     var isWatched: Bool { !viewers.isEmpty }
     /// How often the server has stopped by itself, since LCS opened.
@@ -978,10 +978,11 @@ final class ServerSupervisor {
             unanswered = 0; hasAnswered = false; slowStart = nil
             macName = SCDynamicStoreCopyComputerName(nil, nil) as String? ?? ""
             activePort = p
-            ReadingServer(defaults: defaults, keychainService: keychainService,
-                          dir: support.appendingPathComponent("claude")).follow(port: p, password: password ?? "")
             startedAt = Date()
             networks = Self.lanNetworks(port: p)
+            ReadingServer(defaults: defaults, keychainService: keychainService,
+                          dir: support.appendingPathComponent("claude"))
+                .follow(port: p, password: password ?? "", addresses: urls)
             scanned = 0; total = 0; tuckedAnnuals = nil
             note("helper pid \(pr.processIdentifier) on port \(p); addresses: \(urls.joined(separator: " "))")
             if !offline.isEmpty { note("serving without offline \(offline.joined(separator: ", "))") }

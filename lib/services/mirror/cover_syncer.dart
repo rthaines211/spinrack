@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
@@ -97,12 +98,14 @@ class CoverSyncer {
         final path = p.join(coversDir, '${row.id}.jpg');
         await Directory(coversDir).create(recursive: true);
         // Temp + rename so a tile never renders a half-written cover.
+        final replaced = isMac && await File(path).exists();
         final tmp = File('$path.tmp');
         await tmp.writeAsBytes(resp.bodyBytes, flush: true);
         await tmp.rename(path);
         // A replaced cover keeps its path, so drop the old decode from the
         // in-memory cache or tiles keep showing it until the app restarts.
         evictCover(path);
+        if (replaced) coverChanges._add(path);
         await db.markCoverSynced(row.id, row.updatedAt);
         onProgress?.call((p) => p.next(coversDone: p.coversDone + 1));
       } catch (_) {
@@ -111,6 +114,21 @@ class CoverSyncer {
     }
   }
 }
+
+/// How often each cover's file was replaced: what shows one on the Mac loads it
+/// again then, as the picture's name says nothing.
+class CoverChanges extends ChangeNotifier {
+  final _times = <String, int>{};
+
+  int of(String path) => _times[path] ?? 0;
+
+  void _add(String path) {
+    _times[path] = of(path) + 1;
+    notifyListeners();
+  }
+}
+
+final coverChanges = CoverChanges();
 
 /// Decode width tiles use for local covers ([SeriesGridTile]).
 const coverDecodeWidth = 700;

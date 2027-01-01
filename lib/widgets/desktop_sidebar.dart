@@ -69,13 +69,17 @@ class SidebarVisibleNotifier extends Notifier<bool> {
 final sidebarVisibleProvider =
     NotifierProvider<SidebarVisibleNotifier, bool>(SidebarVisibleNotifier.new);
 
+/// With words of the normal size.
 const desktopSidebarWidth = 196.0;
+
+double _sidebarWidth(BuildContext context) =>
+    grown(context, desktopSidebarWidth);
 
 /// How wide the ink at the window's left is, sidebar or rail, once it has
 /// stopped moving ([macInkWidth]).
 double macSidebarWidth(BuildContext context, WidgetRef ref) =>
     LayoutBreakpoint.isDesktop(context) && ref.watch(sidebarVisibleProvider)
-        ? desktopSidebarWidth
+        ? _sidebarWidth(context)
         : DesktopRail.width;
 
 /// How wide the ink is right now: between the two while one turns into the
@@ -102,7 +106,8 @@ class _DesktopSideState extends ConsumerState<DesktopSide>
   bool? _wide;
 
   double get _width =>
-      DesktopRail.width + (desktopSidebarWidth - DesktopRail.width) * _eased.value;
+      DesktopRail.width +
+      (_sidebarWidth(context) - DesktopRail.width) * _eased.value;
 
   void _tick() {
     setState(() {});
@@ -127,6 +132,15 @@ class _DesktopSideState extends ConsumerState<DesktopSide>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Another text size makes the sidebar wider: the title bar follows.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _wide != null) macInkWidth.value = _width;
+    });
+  }
+
+  @override
   void dispose() {
     _open.dispose();
     WidgetsBinding.instance
@@ -142,7 +156,7 @@ class _DesktopSideState extends ConsumerState<DesktopSide>
     final still = _open.value == 0 || _open.value == 1;
     Widget layer(Widget child, double width, bool on, double opacity) =>
         Positioned(
-          key: ValueKey(width),
+          key: ValueKey(child.runtimeType),
           left: 0,
           top: 0,
           bottom: 0,
@@ -175,7 +189,7 @@ class _DesktopSideState extends ConsumerState<DesktopSide>
               layer(const DesktopRail(), DesktopRail.width, !wide,
                   (1 - 2 * t).clamp(0, 1)),
             if (!still || wide)
-              layer(const DesktopSidebar(), desktopSidebarWidth, wide,
+              layer(const DesktopSidebar(), _sidebarWidth(context), wide,
                   (2 * t - 1).clamp(0, 1)),
           ]),
         ),
@@ -308,7 +322,7 @@ class DesktopSidebar extends ConsumerWidget {
     // Ink, not Container: the colour goes on the Material, so the rows'
     // InkWell hover and focus highlights show above it.
     return Ink(
-      width: desktopSidebarWidth,
+      width: _sidebarWidth(context),
       color: c.side,
       child: Column(children: [
         const Padding(
@@ -375,6 +389,8 @@ class DesktopSidebar extends ConsumerWidget {
                   .go(NavDestination.review)),
             ),
           view(Icons.auto_stories_outlined, 'Series', 'all', all.length),
+          view(Icons.new_releases_outlined, 'New Issues', 'new_issues',
+              ref.watch(newIssueSeriesProvider).value?.length ?? 0),
           view(Icons.contrast_rounded, 'In Progress', 'in_progress',
               all.where((s) => s.isInProgress).length),
           view(Icons.circle_outlined, 'Unread', 'unread',
@@ -714,7 +730,7 @@ class _Row extends ConsumerWidget {
             hoverColor: Colors.white.withValues(alpha: 0.05),
             focusColor: c.sideAccent.withValues(alpha: 0.35),
             child: Ink(
-              height: 34,
+              height: grown(context, 34),
               // The border takes its own room.
               padding: EdgeInsets.symmetric(horizontal: lit ? 8.5 : 10),
               decoration: BoxDecoration(
@@ -946,6 +962,7 @@ Future<void> _viewsMenu(BuildContext context, WidgetRef ref, Offset at) async {
   final go = await showShopMenu<VoidCallback>(context, at, [
     for (final (label, value) in const [
       ('All Series', 'all'),
+      ('New Issues', 'new_issues'),
       ('In Progress', 'in_progress'),
       ('Unread', 'unread'),
       ('Read', 'completed'),

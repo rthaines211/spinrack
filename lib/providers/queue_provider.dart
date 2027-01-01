@@ -119,6 +119,10 @@ class QueueActions {
     }
   }
 
+  /// Brings a deleted queue back as it was.
+  Future<void> restore(ReadingQueue q) =>
+      _commit(q.copyWith(updatedAt: DateTime.now()));
+
   Future<void> delete(ReadingQueue q) async {
     await db.deleteQueueLocal(q.id);
     await outbox?.enqueue({
