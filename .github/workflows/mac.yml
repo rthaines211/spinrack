@@ -63,3 +63,4 @@ jobs:
         if: failure()
         run: |
           grep -E "error:|failed|\*\*" "$RUNNER_TEMP/mac.log" | sort -u | tail -n 80 || true
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/mac.xcresult" | grep -B1 "Failure Message" | cut -c1-1500 || true

@@ -348,6 +348,9 @@ class MacReadingServer {
   /// Whether Claude may save matches on it.
   final bool matchesAllowed;
 
+  /// Whether Claude may be shown comic pages, which then go to Anthropic.
+  final bool pagesAllowed;
+
   /// It is this Mac's own server. The Mac then keeps the saved address and
   /// password right when they change.
   final bool own;
@@ -370,7 +373,8 @@ class MacReadingServer {
       this.lastUsed,
       this.passwordReadable = true,
       this.queuesAllowed = false,
-      this.matchesAllowed = false});
+      this.matchesAllowed = false,
+      this.pagesAllowed = false});
 
   factory MacReadingServer.fromMap(Map map) => MacReadingServer(
         url: map['url'] as String?,
@@ -381,6 +385,7 @@ class MacReadingServer {
         passwordReadable: map['passwordReadable'] as bool? ?? true,
         queuesAllowed: map['queuesAllowed'] as bool? ?? false,
         matchesAllowed: map['matchesAllowed'] as bool? ?? false,
+        pagesAllowed: map['pagesAllowed'] as bool? ?? false,
         own: map['own'] as bool? ?? false,
         connectedAt: map['connectedAt'] == null
             ? null
@@ -640,6 +645,11 @@ class MacServer {
   /// Like [setQueuesAllowed], for saving matches.
   Future<void> setMatchesAllowed(bool on) =>
       _channel.invokeMethod('setMatchesAllowed', {'on': on});
+
+  /// Like [setQueuesAllowed], for looking at comic pages. Off until someone who
+  /// was told where the pages go turns it on.
+  Future<void> setPagesAllowed(bool on) =>
+      _channel.invokeMethod('setPagesAllowed', {'on': on});
 
   /// Has Claude open the extension that lets it ask LCS. Throws a [PlatformException] if Claude
   /// can't be set up (codes `noClaude`, `moveLCS`, `extension`).

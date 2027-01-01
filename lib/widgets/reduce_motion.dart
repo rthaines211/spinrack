@@ -39,8 +39,9 @@ Future<void> followMacDisplay() async {
     }
   }
 
+  final contrast = ask('increaseContrast');
   macReduceMotion.value = await ask('reduceMotion');
-  macIncreaseContrast.value = await ask('increaseContrast');
+  macIncreaseContrast.value = await contrast;
 }
 
 /// Makes iOS's and the Mac's Reduce Motion read as [MediaQueryData.disableAnimations], the

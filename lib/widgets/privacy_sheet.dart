@@ -35,11 +35,13 @@ const macPrivacyPolicyText =
     '• ComicVine: if you save a ComicVine key, it looks up your series and '
     'issues there.\n'
     '• Claude: if you connect Claude, Claude can read the library and reading '
-    'history on the server you choose. What you ask it about goes to '
-    'Anthropic, the company that makes Claude. Only if you turn it on in '
-    'Settings, Claude can also add series to your queues and save which '
-    'series yours are, which can change the details in your comic files. It '
-    'asks you each time.\n\n'
+    'history on the server you choose, and which page you are on. What you ask '
+    'it about goes to Anthropic, the company that makes Claude. Only if you '
+    'turn it on in Settings, Claude can also add series to your queues and '
+    'save which series yours are, which can change the details in your comic '
+    'files. It asks you each time. Another switch there, off at first, lets '
+    'Claude see comic pages: when you ask about a page, a picture of it goes '
+    'to Anthropic too.\n\n'
     'Questions or problems: open an issue at '
     'https://github.com/rthaines211/spinrack/issues';
 

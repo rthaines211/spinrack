@@ -181,6 +181,16 @@ Three jobs on GitHub, free for a public repo. The first two run only once they a
 If the alarm comes: run `python3 macos/scripts/check_download.py` on the Mac. BAD at the site only: the site. BAD at
 GitHub: see githubstatus.com first, then the release's page. Before anything was ever published they say so and
 stay calm. GitHub stops a daily job after 60 days without a change in the repo, and mails about it.
+## The two cover extensions
+
+`LCS.app/Contents/PlugIns` holds LCS Cover Thumbnail and LCS Cover Preview, which show a comic's first page in Finder and
+Quick Look. `sign-app.sh` signs both with the same Developer ID as the rest and `macos/Covers/Covers.entitlements` (a sandbox:
+macOS runs no extension without one), before the app around them, and `check-release.sh` refuses a release without it. They
+need no provisioning profile, App ID, app group or other change in the Apple account. Seen working on macOS 15 and 26 in an app
+signed for this Mac only; a build signed with the Developer ID and notarized hasn't been tried. In the next `make lcs-trial`:
+open LCS once, look at a folder of CBZs as icons, and press Space on one.
+
+A test copy needs none of this: take `Contents/PlugIns` and `NSServices` out before signing it, or it competes with the real LCS.
 
 ## Choices made here
 

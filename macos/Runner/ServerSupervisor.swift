@@ -89,7 +89,7 @@ final class ServerSupervisor {
     private var poller: Timer?
     /// Who can see what the server does: nobody while only the menu bar icon is there. Then
     /// LCS looks less often, and the Mac's processor can rest.
-    enum Viewer { case window, panel }
+    enum Viewer { case window, panel, shortcut }
     private var viewers: Set<Viewer> = [.window]
     var isWatched: Bool { !viewers.isEmpty }
     /// How often the server has stopped by itself, since LCS opened.

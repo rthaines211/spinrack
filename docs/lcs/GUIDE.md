@@ -16,6 +16,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [What macOS keeps from LCS, and a start](#what-macos-keeps-from-lcs-and-a-start) | permissions, the firewall, login items, one copy |
 | [Beside a running helper](#beside-a-running-helper) | new comics seen, App Nap, Bonjour |
 | [A good neighbor](#a-good-neighbor) | after a crash, notices, opening comics from Finder, resting while hidden |
+| [In Finder and Shortcuts](#in-finder-and-shortcuts) | covers as icons, Add to LCS, three actions, the icon, opening fast |
 | [The channel between Swift and Dart](#the-channel-between-swift-and-dart) | `app.spinrack/server`, `MacServer` |
 | [Guests, backup and the old LCS](#guests-backup-and-the-old-lcs) | the second password, `-backup`, migration |
 | [Icons and the menu bar item](#icons-and-the-menu-bar-item) | the comic house, the panel |
@@ -245,6 +246,29 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   can be made again goes there.
 - **iCloud**: `cloud_folders` in the scan's status are folders with comics that are only in the
   cloud; the server never downloads them.
+
+## In Finder and Shortcuts
+
+- **Covers** (`macos/RunnerTests/FinderTests.swift`): two Quick Look extensions in `macos/Covers`
+  (`CoverThumbnail` and `CoverPreview`, sandboxed, no Pods, in `Contents/PlugIns`) show a CBZ's first
+  page as its icon and in Quick Look. CBZ only.
+- `ComicCover.swift` is the Swift twin of the server's page order (`archive/cbz.go`,
+  `pageorder.go`): change them together.
+- macOS knows the extensions once LCS has been opened, and asks them only for the types in their
+  `Info.plist`: a new name for CBZ in `Runner/Info.plist` goes there too.
+- **Add to LCS** in Finder's menu is a Mac service (`NSServices`, `FolderService.swift`). Only a real
+  release offers it (`LCS_FOLDER_TYPE` follows `LCS_COMIC_RANK`), or a build of ours would take the
+  click from the LCS someone uses.
+- **Shortcuts** (`ShortcutActions.swift`): Start Comic Server, Stop Comic Server, Scan Comics Folders.
+  What they answer is written there.
+- **The icon**: macOS 26 draws it from `Runner/AppIcon.icon`, in every look and size, and Xcode 26
+  makes the one for older macOS from it too. Xcode fills shapes and ignores strokes, so
+  `tools/make_lcs_icons.py` writes lines as bars.
+- **Opening**: what the first page doesn't need goes in `whenMacUsable` (Dart) or
+  `AppDelegate.afterOpening` (Swift). helper.log says how long each start took (`LaunchClock`);
+  `tools/measure_launch.sh` measures cold and warm.
+- **Panel finder**: `PanelFinderTests` runs the real model on the sample comic and compares its boxes
+  with the panels as measured on the pages.
 
 ## The channel between Swift and Dart
 
@@ -1063,6 +1087,10 @@ Needs the server of local-comic-server PR 124.
 - **Matches** (`docs/superpowers/specs/2026-12-23-claude-match-metadata-design.md`): `save_match`
   sends the exact source and id, never `confirm`. It may be the guess, another choice or one from a
   search, also in the place of a match (`replaces` names the old one).
+- **Pages** (`allow-pages`, `setPagesAllowed`): while it is off the helper refuses `look_at_page`
+  before it asks the server anything. A page goes to Anthropic, so the switch says that beside it
+  (`claudePages`), and the privacy text does in all three places. Claude gets no page past the one
+  the person is on unless they ask for it, and a comic read in private isn't told at all.
 - The prompt also carries the file warning: with writeback on, a saved match is written into the
   comic files, and unconfirm doesn't restore them.
 

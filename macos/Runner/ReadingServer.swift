@@ -28,6 +28,8 @@ struct ReadingServer {
     /// There while Claude may make that change. Files, so a helper that is already running sees them.
     private var allowQueuesURL: URL { dir.appendingPathComponent("allow-queues") }
     private var allowMatchesURL: URL { dir.appendingPathComponent("allow-matches") }
+    /// There while Claude may be shown comic pages, which then go to Anthropic.
+    private var allowPagesURL: URL { dir.appendingPathComponent("allow-pages") }
 
     /// `url` is already normalised by the caller (no trailing slash).
     /// False if a step failed. The keychain before the address: if it refuses, the old
@@ -96,6 +98,7 @@ struct ReadingServer {
     /// False if it couldn't be changed, or if there's no server to turn it on for.
     func setQueuesAllowed(_ on: Bool) -> Bool { setSwitch(allowQueuesURL, on) }
     func setMatchesAllowed(_ on: Bool) -> Bool { setSwitch(allowMatchesURL, on) }
+    func setPagesAllowed(_ on: Bool) -> Bool { setSwitch(allowPagesURL, on) }
 
     private func setSwitch(_ file: URL, _ on: Bool) -> Bool {
         if !on { return unlink(file.path) == 0 || errno == ENOENT }
@@ -103,7 +106,9 @@ struct ReadingServer {
         return (try? Data().write(to: file)) != nil
     }
 
-    private func turnSwitchesOff() -> Bool { setQueuesAllowed(false) && setMatchesAllowed(false) }
+    private func turnSwitchesOff() -> Bool {
+        setPagesAllowed(false) && setQueuesAllowed(false) && setMatchesAllowed(false)
+    }
 
     /// The switches, password, then stamp, then address and count, stopping at the first failure: the
     /// server stays listed until all is gone, so Remove can be pressed again.
@@ -127,6 +132,7 @@ struct ReadingServer {
         }
         if FileManager.default.fileExists(atPath: allowQueuesURL.path) { out["queuesAllowed"] = true }
         if FileManager.default.fileExists(atPath: allowMatchesURL.path) { out["matchesAllowed"] = true }
+        if FileManager.default.fileExists(atPath: allowPagesURL.path) { out["pagesAllowed"] = true }
         if isOwn { out["own"] = true }
         out["connectedAt"] = defaults.object(forKey: Self.connectedAtKey) as? Int
         // Claude's extension starts LCS where it was when it was made.
