@@ -315,7 +315,9 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   (keychain `com.ryanhaines.gutter.server`), not the DB (the server rescans), then sets
   `migratedFromLCS`;
   - it never mounts, so an offline old folder sets `lcsFolderPending` and later launches retry just
-    the folder.
+    the folder;
+  - it stays (looked at Jan 1, 2027): no release ever had that older app, but its code is on the
+    server repo's public `main`, so somebody could have built it, and nobody can show that none did.
 
 ## Icons and the menu bar item
 
@@ -366,6 +368,9 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   (`bundled_licenses.dart`); a module without a license file stops the build, and so does a license
   that isn't UTF-8 (`check-release.sh` looks again): one Latin-1 "©" once left that page with only
   an error.
+- **A new font, picture, sound, comic or model** goes in `NOTICE` with who made it and its license,
+  read at its source (`test/notice_test.dart` fails until then); someone else's also in the app's
+  own list (`assets/licenses.txt`, or `main.dart`).
 - `bundledLicenses` never throws, because Flutter's page shows an error instead of the whole list.
 - **Privacy**: LCS has its own text, `macPrivacyPolicyText`, also in `PRIVACY.md`; a new thing that
   goes online belongs in it.
