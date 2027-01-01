@@ -284,6 +284,11 @@ final class ServerChannel {
     /// Selects the files in Finder, all of them at once. Asks for them off the main thread:
     /// on a drive that is gone that waits.
     static func reveal(_ paths: [String]) {
+        // Finder can't point at a hidden folder (.lcs-originals), but it can open it.
+        if let first = paths.first, first.hasSuffix("/.lcs-originals") {
+            NSWorkspace.shared.open(URL(fileURLWithPath: first))
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             let targets = finderTargets(paths) { FileManager.default.fileExists(atPath: $0) }
             guard !targets.isEmpty else { return }
