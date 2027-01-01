@@ -1,0 +1,61 @@
+name: try
+on:
+  push:
+    branches: [claude/project-thread-6w1wmn]
+permissions: { contents: read, actions: read }
+concurrency: { group: 'try-${{ github.sha }}' }
+env:
+  GUTTER_SERVER_DIR: ${{ github.workspace }}/lcs-server
+  GUTTER_SERVER_REF: origin/roadmap-next
+jobs:
+  build:
+    if: contains(github.event.head_commit.message, '[build]')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: xcode-27, flutter: 3.50.4, archs: '', kind: both-new }
+          - { os: xcode-27, flutter: 3.41.9, archs: '', kind: both-old }
+          - { os: macos-15, flutter: 3.41.9, archs: arm64, kind: arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: { FLUTTER_VERSION: '${{ matrix.flutter }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { repository: rthaines211/local-comic-server, ref: roadmap-next, fetch-depth: 0, path: lcs-server }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: lcs-server/go.mod, cache-dependency-path: lcs-server/go.sum }
+      # Another Flutter pins other packages: not enforced here.
+      - run: sed -i '' 's/ --enforce-lockfile//' .github/actions/flutter/action.yml
+      - uses: ./.github/actions/flutter
+      - run: xcodebuild -version; sw_vers; uname -m; git diff --stat
+      - run: |
+          [ -z "${{ matrix.archs }}" ] || export FLUTTER_XCODE_ARCHS=${{ matrix.archs }}
+          flutter build macos --release 2>&1 | tail -60; exit ${PIPESTATUS[0]}
+      - run: |
+          A=build/macos/Build/Products/Release/LCS.app; git status --short
+          find $A -type f | while read -r f; do file -b "$f" | grep -q Mach-O && echo "$(lipo -archs "$f")  ${f#$A/}"; done; du -sh $A
+          ls build/macos/Build/Products/Release; find build/macos/Build/Products/Release -name '*.dSYM' -maxdepth 3
+          mkdir -p out; ditto -c -k --keepParent $A out/LCS.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: 'app-${{ matrix.kind }}', path: out, compression-level: 0 }
+  look:
+    needs: build
+    if: ${{ !cancelled() && contains(github.event.head_commit.message, '[look]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, kind: both-new }
+          - { os: xcode-27, kind: both-new }
+          - { os: macos-15, kind: arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: run
+        run: echo "id=$(cat .github/try-run 2>/dev/null || echo ${{ github.run_id }})" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with: { name: 'app-${{ matrix.kind }}', path: new, run-id: '${{ steps.run.outputs.id }}', github-token: '${{ github.token }}' }
+      - run: ditto -x -k new/LCS.zip new && bash .github/try.sh new/LCS.app
