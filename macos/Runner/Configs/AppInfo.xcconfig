@@ -28,3 +28,7 @@ LCS_FOLDER_TYPE_Alternate = public.folder
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2026 Ryan Haines. All rights reserved.
+
+// Another name, bundle id and port, only in a test copy: macos/scripts/test-copy.sh writes
+// this file in its own checkout. Last, so that it wins.
+#include? "TestCopy.xcconfig"

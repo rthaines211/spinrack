@@ -90,17 +90,18 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 ## The helper, its server
 
 - **Helper**: the Xcode phase `macos/scripts/build-helper.sh` builds gutter-server from
-  `GUTTER_SERVER_REF` (default the last-fetched `origin/main`: it never fetches, so `git -C
-  ~/Projects/gutter-server fetch` first for the latest) of `GUTTER_SERVER_DIR` (default
-  `~/Projects/gutter-server`) via `git archive`, never its working tree, as a universal CGO binary
-  at `Contents/MacOS/LCS Server` (`helperName`;
+  the commit in `macos/server-version` (an app change that needs a newer server changes it too:
+  `macos/scripts/server-version.sh origin/roadmap-next`; `GUTTER_SERVER_REF` builds another one to
+  try, which a release refuses) of `GUTTER_SERVER_DIR` (default `~/Projects/gutter-server`; it never
+  fetches) via `git archive`, never its working tree, for the app's own kinds of Mac and stripped,
+  as a CGO binary at `Contents/MacOS/LCS Server` (`helperName`;
   - that is the name in Activity Monitor and firewall questions;
   - `gutter-server` until 1.3, so whatever looks for a running one takes both, `helperNames`),
     signed hardened runtime with only `macos/Runner/Helper.entitlements` (machine code for the
     server's PDF engine;
   - without it PDF pages take 3-40 s);
-  - `macos/scripts/check-helper.sh <app>` checks universal, `codesign --verify --strict` and the
-    `-bookmark`, `-offline` and `-mcp` flags.
+  - `macos/scripts/check-helper.sh <app>` checks that it has the app's kinds of Mac,
+    `codesign --verify --strict` and the `-bookmark`, `-offline`, `-mcp` and `-unpack` flags.
 - **Supervisor** (`ServerSupervisor.swift`, `.shared`, started from `AppDelegate`, not Dart): comics
   folders are security-scoped bookmarks (UserDefaults `folderBookmarks`) resolved `.withoutUI,
   .withoutMounting`; a folder that doesn't resolve is passed as `-offline <path>` (the path in its
@@ -287,7 +288,9 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
     couldn't be added), `removeFolder`, `setPort`, `setPassword`, `setLaunchAtLogin`
     (`SMAppService`), `showLogs`, `chooseMatchingData` (file panel, SQLite header checked, cancel is
     a no-op), `clearMatchingData` (both can fail with a message to show) and `copyDiagnostics`
-    (`ServerSupervisor.diagnostics()`, secrets blanked by `redact`);
+    (`ServerSupervisor.diagnostics()`, secrets blanked by `redact`, and folders, drives, people and
+    addresses named by `ReportNames.swift` as `‹folder 1›`, `‹name›`: a line that says a path or a
+    name another way needs a case there; `tools/check_report_names.sh`);
   - every change is pushed back as `status`.
 - Dart: `MacServer` (`lib/services/mac_server.dart`) behind `macServerClientProvider`, never
   `MacServer()` (a second instance steals the channel's one handler);
@@ -351,14 +354,19 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 ## LCS for download
 
 - **LCS for download** (`docs/lcs/shipping.md`): `make lcs-release-check`, `lcs-trial`,
-  `lcs-release`, `lcs-publish` run `macos/scripts/release.sh` and `publish.sh`; `python3
-  macos/scripts/test_release.py` tests them with stand-in tools on any OS.
+  `lcs-release`, `lcs-publish` run `macos/scripts/release.sh` (the server's, the app's and the Mac
+  app's tests first) and `publish.sh`; `python3 macos/scripts/test_release.py` tests them with
+  stand-in tools on any OS.
+- `lcs-rehearse` publishes and takes back on a made-up GitHub on the Mac (`rehearse.sh`; only
+  `github.sh` says where GitHub is), and `lcs-take-back` takes a bad release down and starts the
+  fixed one.
 - `macos/robot` walks LCS through its first start and an update on a clean Mac (`lcs-robot.yml`, and
   `lcs-after-release.yml` for a real release). It finds things by the words on screen: change a word of
   the first run and `start.sh` needs it too.
 - `watch_download.py` checks the public download every day and counts it (`lcs-watch.yml`).
 - Everyday builds aren't affected.
-- **Updates**: `Updater.swift` (Sparkle, a pod) starts only when `SUPublicEDKey` in `Info.plist`
+- **Updates**: `Updater.swift` (Sparkle, the one Swift package in `Runner.xcodeproj`; the
+  other plugins are pods) starts only when `SUPublicEDKey` in `Info.plist`
   holds a key; the private half is Ryan's, in his keychain.
 - The feed (`SUFeedURL`) is an asset of the latest GitHub release, so this repo must have no other
   release marked latest, and the address can't change once people have LCS.
@@ -1194,32 +1202,21 @@ Needs the server of local-comic-server PR 124.
 
 - Mac: `make mac` (release) / `make mac-debug` build
   `build/macos/Build/Products/<Release|Debug>/LCS.app` (the helper phase needs Go and a
-  gutter-server clone); then `macos/scripts/check-helper.sh <app>`.
+  gutter-server clone that has the commit in `macos/server-version`); then `macos/scripts/check-helper.sh <app>`.
 - With Xcode 27 and Flutter 3.41 a universal release fails in `release_unpack_macos` ("does not
   contain architectures"): Flutter runs `lipo <f> -verify_arch arm64 x86_64` and Xcode 27's lipo
   takes one arch.
 - Flutter 3.50.4 builds both halves (tried Jan 1, 2027; shipping.md, "Choices made here"). Until we use it,
-  `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (the helper
-  stays universal).
+  `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (and the
+  helper with it).
 - Swift tests: `xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination
   'platform=macOS'`.
 - Dev/test runs must never touch the real LCS on 8081.
-- `defaults write com.ryanhaines.spinrack …` changes the installed app, so run a copy with its own
-  bundle id: preferences ignore `CFFIXED_USER_HOME`, and only the id keeps them apart.
-- (1) Copy the built app, set `CFBundleIdentifier` to `com.ryanhaines.spinrack.lcstest` and re-sign
-  (helper with `-o runtime`, then the app).
-- (2) Make a scratch home with `Library/Preferences` and `Library/Keychains`, and in it a new,
-  unlocked default keychain (run `security` with `HOME` and `CFFIXED_USER_HOME` set to it).
-- Use a new one per build: a re-signed build blocks on a keychain prompt for an item an earlier
-  build made.
-- (3) `defaults write com.ryanhaines.spinrack.lcstest` `port -int 18081`, `migratedFromLCS -bool
-  true` and `keychainService -string com.ryanhaines.spinrack.server.lcstest`.
-- (4) `open -n -g --env HOME=$H --env CFFIXED_USER_HOME=$H <app>`, with a throwaway library
-  (gutter-server's `scripts/mk-dev-library.sh`).
-- Untick "Start LCS when I log in" in first run.
-- To try Claude with the test copy, don't press Connect…: Claude starts the launcher with the real
-  home, where the scratch keychain isn't.
-- Install a copy of `lcs-reading.mcpb` whose launcher ends in `exec /usr/bin/env HOME=$H
-  CFFIXED_USER_HOME=$H "$APP/Contents/MacOS/LCS" --claude`, and remove it in Claude before the real
-  one goes in (same name).
-- Afterwards `defaults delete com.ryanhaines.spinrack.lcstest`.
+- `make lcs-test-copy` builds what is committed as "LCS Dev Test" and opens it (port 18090), and
+  `make lcs-test-copy-remove` deletes every trace of it (`macos/scripts/test-copy.sh`;
+  `LCS_TEST_NAME`, `LCS_TEST_PORT`).
+- Its name, id, folder, keychain services and port come from `TestCopy.swift` and, in Dart,
+  `macTestCopy`/`macKeychainAccount` (`flavor.dart`): never write `com.ryanhaines.spinrack`,
+  `SpinRack` as a support folder or 8081 anywhere else, or a copy would use the real LCS's (the
+  script refuses to build then).
+- It isn't the Mac mini's "LCS Test". A test copy doesn't connect to Claude.
