@@ -649,7 +649,7 @@ class BuildHelper(unittest.TestCase):
             git("commit", "-qm", "x")
             return subprocess.run(["sh", str(tmp / "build-helper.sh")], text=True, capture_output=True, env={
                 **os.environ, "PATH": f"{tmp}/bin:{os.environ['PATH']}", "GUTTER_SERVER_DIR": str(tmp / "server"),
-                "GUTTER_SERVER_REF": "HEAD", "DERIVED_FILE_DIR": str(tmp / "derived"), "MACOSX_DEPLOYMENT_TARGET": "13.0"})
+                "GUTTER_SERVER_REF": "HEAD", "SRCROOT": str(ROOT / "macos"), "DERIVED_FILE_DIR": str(tmp / "derived"), "MACOSX_DEPLOYMENT_TARGET": "13.0"})
 
         r = build("package config // writeback_disabled\n")
         self.assertEqual(r.returncode, 1, r.stderr)
