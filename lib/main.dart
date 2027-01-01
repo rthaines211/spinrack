@@ -37,6 +37,8 @@ import 'services/push_service.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   if (isMac) sayMacLaunched();
+  // Asked now and waited for below, while the rest gets ready.
+  final display = isMac ? followMacDisplay() : Future<void>.value();
   // The bundled sample comic is CC BY: credit it in the licenses list.
   LicenseRegistry.addLicense(() => Stream.value(const LicenseEntryWithLineBreaks(
       ['Pepper&Carrot (sample comic)'],
@@ -72,9 +74,10 @@ void main() async {
   // Tuned for iPad memory budget. Prefetcher only holds ~5-8 pages ahead;
   // the rest is LRU-cached recently-viewed pages which can be evicted safely.
   PaintingBinding.instance.imageCache.maximumSize = 100;
-  // The Mac has more memory, and shows larger scans.
+  // The Mac has more memory, and shows larger scans. How much more is asked once
+  // the window is up (whenMacUsable): no page is open before that.
   PaintingBinding.instance.imageCache.maximumSizeBytes =
-      isMac ? macPageCacheBytes(macMemoryBytes()) : 256 * 1024 * 1024;
+      isMac ? macPageCacheBytes(null) : 256 * 1024 * 1024;
   // Every CachedNetworkImage fetches through the source's credentials.
   CachedNetworkImageProvider.defaultCacheManager = SourceImageCacheManager();
 
@@ -126,7 +129,7 @@ void main() async {
   if (isMac) {
     // The pictures on screen stay, so the window comes back without blanks.
     onMacWindowClosed = PaintingBinding.instance.imageCache.clear;
-    await followMacDisplay();
+    await display;
   }
 
   runApp(
@@ -137,7 +140,9 @@ void main() async {
   );
 
   if (isMac) {
-    whenMacUsable(container, () {
+    whenMacUsable(container, () async {
+      PaintingBinding.instance.imageCache.maximumSizeBytes =
+          macPageCacheBytes(await macMemoryBytes());
       deleteOldPageCopies(
           prefs, CachedNetworkImageProvider.defaultCacheManager);
     });

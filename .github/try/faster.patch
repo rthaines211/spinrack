@@ -1,0 +1,145 @@
+diff --git a/lib/main.dart b/lib/main.dart
+index 554bba3..fea81e9 100644
+--- a/lib/main.dart
++++ b/lib/main.dart
+@@ -37,6 +37,8 @@ import 'services/push_service.dart';
+ void main() async {
+   WidgetsFlutterBinding.ensureInitialized();
+   if (isMac) sayMacLaunched();
++  // Asked now and waited for below, while the rest gets ready.
++  final display = isMac ? followMacDisplay() : Future<void>.value();
+   // The bundled sample comic is CC BY: credit it in the licenses list.
+   LicenseRegistry.addLicense(() => Stream.value(const LicenseEntryWithLineBreaks(
+       ['Pepper&Carrot (sample comic)'],
+@@ -72,9 +74,10 @@ void main() async {
+   // Tuned for iPad memory budget. Prefetcher only holds ~5-8 pages ahead;
+   // the rest is LRU-cached recently-viewed pages which can be evicted safely.
+   PaintingBinding.instance.imageCache.maximumSize = 100;
+-  // The Mac has more memory, and shows larger scans.
++  // The Mac has more memory, and shows larger scans. How much more is asked once
++  // the window is up (whenMacUsable): no page is open before that.
+   PaintingBinding.instance.imageCache.maximumSizeBytes =
+-      isMac ? macPageCacheBytes(macMemoryBytes()) : 256 * 1024 * 1024;
++      isMac ? macPageCacheBytes(null) : 256 * 1024 * 1024;
+   // Every CachedNetworkImage fetches through the source's credentials.
+   CachedNetworkImageProvider.defaultCacheManager = SourceImageCacheManager();
+ 
+@@ -126,7 +129,7 @@ void main() async {
+   if (isMac) {
+     // The pictures on screen stay, so the window comes back without blanks.
+     onMacWindowClosed = PaintingBinding.instance.imageCache.clear;
+-    await followMacDisplay();
++    await display;
+   }
+ 
+   runApp(
+@@ -137,7 +140,9 @@ void main() async {
+   );
+ 
+   if (isMac) {
+-    whenMacUsable(container, () {
++    whenMacUsable(container, () async {
++      PaintingBinding.instance.imageCache.maximumSizeBytes =
++          macPageCacheBytes(await macMemoryBytes());
+       deleteOldPageCopies(
+           prefs, CachedNetworkImageProvider.defaultCacheManager);
+     });
+diff --git a/lib/providers/source_provider.dart b/lib/providers/source_provider.dart
+index 1b05ad6..ca57421 100644
+--- a/lib/providers/source_provider.dart
++++ b/lib/providers/source_provider.dart
+@@ -88,13 +88,12 @@ Future<Map<String, SourceCredentials>> readSourceCredentials(
+ /// keychain must not stop the app launching.
+ Future<SourceCredentials?> _readSecrets(String id) async {
+   try {
+-    return (
+-      password:
+-          await _secureStorage.read(key: '$_credentialPrefix${id}_password'),
+-      apiKey: await _secureStorage.read(key: '$_credentialPrefix${id}_apiKey'),
+-      catalogPath:
+-          await _secureStorage.read(key: '$_credentialPrefix${id}_catalogPath'),
+-    );
++    // All three at once: the app's first page waits for them.
++    final read = await Future.wait([
++      for (final part in const ['password', 'apiKey', 'catalogPath'])
++        _secureStorage.read(key: '$_credentialPrefix${id}_$part')
++    ]);
++    return (password: read[0], apiKey: read[1], catalogPath: read[2]);
+   } catch (e) {
+     debugPrint('reading the login of $id failed: $e');
+     return null;
+diff --git a/lib/services/mac_memory.dart b/lib/services/mac_memory.dart
+index 822b89a..1f7feb8 100644
+--- a/lib/services/mac_memory.dart
++++ b/lib/services/mac_memory.dart
+@@ -1,9 +1,9 @@
+ import 'dart:io';
+ 
+ /// This Mac's memory in bytes; null when it can't be asked.
+-int? macMemoryBytes() {
++Future<int?> macMemoryBytes() async {
+   try {
+-    final r = Process.runSync('/usr/sbin/sysctl', ['-n', 'hw.memsize']);
++    final r = await Process.run('/usr/sbin/sysctl', ['-n', 'hw.memsize']);
+     return int.tryParse('${r.stdout}'.trim());
+   } catch (_) {
+     return null;
+diff --git a/lib/widgets/reduce_motion.dart b/lib/widgets/reduce_motion.dart
+index 67abb51..029c234 100644
+--- a/lib/widgets/reduce_motion.dart
++++ b/lib/widgets/reduce_motion.dart
+@@ -39,8 +39,9 @@ Future<void> followMacDisplay() async {
+     }
+   }
+ 
++  final contrast = ask('increaseContrast');
+   macReduceMotion.value = await ask('reduceMotion');
+-  macIncreaseContrast.value = await ask('increaseContrast');
++  macIncreaseContrast.value = await contrast;
+ }
+ 
+ /// Makes iOS's and the Mac's Reduce Motion read as [MediaQueryData.disableAnimations], the
+diff --git a/macos/Runner/AppDelegate.swift b/macos/Runner/AppDelegate.swift
+index bb9468e..fceb63b 100644
+--- a/macos/Runner/AppDelegate.swift
++++ b/macos/Runner/AppDelegate.swift
+@@ -56,7 +56,6 @@ class AppDelegate: FlutterAppDelegate {
+     }
+     statusMenu = StatusMenu(supervisor: .shared, openWindow: openWindow)
+     notifier = Notifier(supervisor: .shared, openWindow: openWindow)
+-    OutOfBackups.keep()
+     // Once, before the first start: folder, port and password from the old LCS app.
+     LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
+                      oldPassword: { Keychain.password(service: LCSMigration.oldKeychainService) },
+@@ -68,8 +67,18 @@ class AppDelegate: FlutterAppDelegate {
+     launchComic = nil
+     // Started here, not from Dart, so the server runs before Flutter asks.
+     ServerSupervisor.shared.boot()
+-    Updater.shared.start()
+     Self.isReady = true
++    // What can wait until the window can be used; without a window, a moment later.
++    DispatchQueue.main.asyncAfter(deadline: .now() + (quiet ? 1 : 5)) { Self.afterOpening() }
++  }
++
++  @MainActor private static var opened = false
++  /// Started when the first page is on screen (MainFlutterWindow), or after a few seconds.
++  @MainActor static func afterOpening() {
++    if opened || underTest { return }
++    opened = true
++    OutOfBackups.keep()
++    Updater.shared.start()
+   }
+ 
+   /// macOS says so in the event that starts the app.
+diff --git a/macos/Runner/MainFlutterWindow.swift b/macos/Runner/MainFlutterWindow.swift
+index 048473f..e820589 100644
+--- a/macos/Runner/MainFlutterWindow.swift
++++ b/macos/Runner/MainFlutterWindow.swift
+@@ -107,6 +107,7 @@ class MainFlutterWindow: NSWindow {
+       }
+       if call.method == "usable" {
+         if let line = LaunchClock.finish() { ServerSupervisor.shared.note(line) }
++        AppDelegate.afterOpening()
+         return result(nil)
+       }
+       if call.method == "title" {

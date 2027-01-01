@@ -47,6 +47,7 @@ class AppDelegate: FlutterAppDelegate {
     if !quiet {
       if reopened { mainFlutterWindow?.orderFront(nil) } else { mainFlutterWindow?.makeKeyAndOrderFront(nil) }
       Reopening.windowIs(open: true, .standard)
+      LaunchClock.mark("window")
     }
     if reopened { ServerSupervisor.shared.note("LCS had stopped by itself and was opened again") }
     let openWindow: (MenuPanelModel.Place?) -> Void = { [weak self] place in
@@ -56,7 +57,6 @@ class AppDelegate: FlutterAppDelegate {
     }
     statusMenu = StatusMenu(supervisor: .shared, openWindow: openWindow)
     notifier = Notifier(supervisor: .shared, openWindow: openWindow)
-    OutOfBackups.keep()
     // Once, before the first start: folder, port and password from the old LCS app.
     LCSMigration.run(supervisor: .shared, defaults: .standard, dirs: LCSMigration.oldSupportDirs,
                      oldPassword: { Keychain.password(service: LCSMigration.oldKeychainService) },
@@ -68,8 +68,19 @@ class AppDelegate: FlutterAppDelegate {
     launchComic = nil
     // Started here, not from Dart, so the server runs before Flutter asks.
     ServerSupervisor.shared.boot()
-    Updater.shared.start()
     Self.isReady = true
+    LaunchClock.mark("server asked to start")
+    // What can wait until the window can be used; without a window, a moment later.
+    DispatchQueue.main.asyncAfter(deadline: .now() + (quiet ? 1 : 5)) { Self.afterOpening() }
+  }
+
+  @MainActor private static var opened = false
+  /// Started when the first page is on screen (MainFlutterWindow), or after a few seconds.
+  @MainActor static func afterOpening() {
+    if opened || underTest { return }
+    opened = true
+    OutOfBackups.keep()
+    Updater.shared.start()
   }
 
   /// macOS says so in the event that starts the app.
@@ -185,7 +196,7 @@ class AppDelegate: FlutterAppDelegate {
   }
 
   /// From Finder's menu, maybe with LCS nowhere on screen: the Server page shows that it worked.
-  private func addFromFinder(_ folders: [URL]) {
+  @MainActor private func addFromFinder(_ folders: [URL]) {
     showMainWindow()
     (mainFlutterWindow as? MainFlutterWindow)?.serverChannel?.open(.server)
     if launchFolders != nil { launchFolders! += folders } else { addFolders(folders) }

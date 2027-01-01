@@ -107,6 +107,7 @@ class MainFlutterWindow: NSWindow {
       }
       if call.method == "usable" {
         if let line = LaunchClock.finish() { ServerSupervisor.shared.note(line) }
+        AppDelegate.afterOpening()
         return result(nil)
       }
       if call.method == "title" {

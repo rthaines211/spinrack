@@ -28,6 +28,7 @@ jobs:
             > "$RUNNER_TEMP/mac.log" 2>&1 || true
           grep -E "^Test (Suite|Case).*failed|error:|\*\* TEST|Executed|PANEL" "$RUNNER_TEMP/mac.log" | sort -u | tail -80
   app:
+    strategy: { fail-fast: false, matrix: { kind: [new, old] } }
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -37,6 +38,8 @@ jobs:
       - uses: actions/setup-go@v5
         with: { go-version-file: lcs-server/go.mod, cache-dependency-path: lcs-server/go.sum }
       - uses: ./.github/actions/flutter
+      - if: matrix.kind == 'old'
+        run: git apply -R --recount -C1 .github/try/faster.patch && cp .github/try/old_main.dart.txt lib/main.dart && git diff --stat
       - run: FLUTTER_XCODE_LCS_COMIC_RANK=Alternate flutter build macos --release
       - run: |
           A=build/macos/Build/Products/Release/LCS.app
@@ -44,4 +47,32 @@ jobs:
           for p in $A/Contents/PlugIns/*; do plutil -p "$p/Contents/Info.plist"; codesign -d --entitlements - "$p"; otool -L "$p"/Contents/MacOS/*; done
           mkdir -p out; ditto -c -k --keepParent $A out/LCS.zip
       - uses: actions/upload-artifact@v4
-        with: { name: app, path: out, compression-level: 0 }
+        with: { name: 'app-${{ matrix.kind }}', path: out, compression-level: 0 }
+  look:
+    needs: app
+    strategy: { fail-fast: false, matrix: { os: [macos-26, macos-15] } }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app-new, path: new }
+      - run: ditto -x -k new/LCS.zip new && .github/try/look.sh new/LCS.app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'look-${{ matrix.os }}', path: out }
+  times:
+    needs: app
+    runs-on: macos-26
+    timeout-minutes: 25
+    permissions: { contents: read, actions: read }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app-new, path: new }
+      - uses: actions/download-artifact@v4
+        with: { name: app-old, path: old }
+      - run: |
+          ditto -x -k new/LCS.zip new; ditto -x -k old/LCS.zip old
+          .github/try/times.sh

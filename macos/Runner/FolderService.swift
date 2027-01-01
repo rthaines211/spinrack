@@ -4,9 +4,9 @@ import AppKit
 /// service needs no extension and no signing of its own. Only a download offers it: other builds
 /// would take the click from the LCS someone uses (`LCS_FOLDER_TYPE` in AppInfo.xcconfig).
 final class FolderService: NSObject {
-    private let add: ([URL]) -> Void
+    private let add: @MainActor ([URL]) -> Void
 
-    init(add: @escaping ([URL]) -> Void) { self.add = add }
+    init(add: @escaping @MainActor ([URL]) -> Void) { self.add = add }
 
     /// macOS calls it by the `NSMessage` in Info.plist.
     @objc func addToLCS(_ board: NSPasteboard, userData: String?, error: AutoreleasingUnsafeMutablePointer<NSString>) {
