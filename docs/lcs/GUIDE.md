@@ -48,6 +48,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [Shelves that suit the reader](#shelves-that-suit-the-reader) | text and cover size, joined series, New Issues, queues |
 | [Collections and smart lists](#collections-and-smart-lists) | the editors, dragging, own order |
 | [Hidden series](#hidden-series) | not SpinRack's locked series |
+| [Stars, and what LCS keeps of a series](#stars-and-what-lcs-keeps-of-a-series) | stars, right to left, how a new iPad starts |
 | [The reader: pages](#the-reader-pages) | layouts, pairs, fit |
 | [The reader: its own look](#the-reader-its-own-look) | the bar, side panel, Rotate Page, sharp PDFs |
 | [The reader: keys, mouse and bars](#the-reader-keys-mouse-and-bars) | keys, clicks, right to left |
@@ -935,6 +936,23 @@ Needs the server of local-comic-server PR 124.
 - Not SpinRack's locked series (`hiddenSeriesProvider`), which are about one device.
 - Copies already downloaded on an iPad stay there.
 - The server's "Why isn't a comic here?" names the Hidden row: rename both together.
+
+## Stars, and what LCS keeps of a series
+
+- `series_reading_provider.dart` (needs the server of local-comic-server PR 134): the stars and the
+  direction of a series live in LCS. Mac only until `keepsSeriesReadingProvider` says otherwise:
+  that is the one switch for SpinRack.
+- They come with `/sync` (`with=reading`; `reading_since=0` the first time), sit as one JSON value in
+  the mirror's `sync_state` (no table, so no new schema), and go out through `setSeriesReading`, or
+  the outbox (`series_reading`) with the time they were chosen. A series with one waiting there isn't
+  overwritten by a sync.
+- `seriesDirectionProvider` is still what the reader asks: LCS's word goes before the Mac's own.
+  `picked: false` is for what a book says about itself, which isn't sent. Directions from before go
+  up once (`carryDirectionsUp`), dated 2000 so that any choice made since wins.
+- Stars: `SeriesStars` on the series' page, Stars in a cover's menu (several at once too), before the
+  line under a cover, and a sort, where a series without any comes last both ways.
+- Settings → Reader → New iPads and iPhones is `/settings/starting`: only what is free in SpinRack.
+- Tests run without it (`seriesReadingInLcs`); `test/mac/series_reading_test.dart` turns it on.
 
 ## The reader: pages
 

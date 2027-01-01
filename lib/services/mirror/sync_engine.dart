@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../../models/series_reading.dart';
 import '../api_client.dart';
 import '../sync_queue.dart';
 import '../sync_queue_drainer.dart';
@@ -33,6 +34,10 @@ class SyncEngine {
   /// Told which LCS answered, at every pull.
   final void Function(String serverId)? onServerId;
 
+  /// Set where directions and stars are kept in LCS: called after the first
+  /// pull that had them.
+  final Future<void> Function()? onSeriesReading;
+
   SyncEngine({
     required this.db,
     required this.client,
@@ -40,6 +45,7 @@ class SyncEngine {
     this.minPullInterval = Duration.zero,
     this.onProgress,
     this.onServerId,
+    this.onSeriesReading,
   });
 
   void _report(SyncProgress Function(SyncProgress) f) => onProgress?.call(f);
@@ -91,6 +97,7 @@ class SyncEngine {
     final pending = <String>{};
     final pendingQueues = <String>{};
     final pendingSeries = <String>{};
+    final pendingReading = <String>{};
     for (final entry in await queue.readAll()) {
       final payload = entry['payload'] as Map<String, dynamic>?;
       switch (entry['type']) {
@@ -110,12 +117,18 @@ class SyncEngine {
           // the PATCH is still pending in the outbox.
           final seriesId = payload?['series_id'] as String?;
           if (seriesId != null) pendingSeries.add(seriesId);
+        case 'series_reading':
+          if (payload?['series_id'] case final String id) pendingReading.add(id);
       }
     }
 
     final since =
         int.tryParse(await db.getSyncState('last_server_time') ?? '') ?? 0;
     _report((p) => p.next(stage: SyncStage.fetching, initial: since == 0));
+    final firstReading = onSeriesReading != null &&
+        await db.getSyncState('reading_synced') == null;
+    client.readingSince =
+        onSeriesReading == null ? null : (firstReading ? 0 : since);
     final resp = await client.fetchSync(
         since: since,
         onSeries: (done, total) =>
@@ -128,11 +141,20 @@ class SyncEngine {
         protectedComicIds: pending,
         protectedQueueIds: pendingQueues,
         protectedSeriesIds: pendingSeries);
+    await db.saveSeriesReading({
+      for (final r in resp.seriesReading)
+        if (!pendingReading.contains(r['series_id']))
+          r['series_id'] as String: SeriesReading.fromJson(r),
+    });
     await db.setSyncState('last_server_time', resp.serverTime.toString());
     _lastPull = DateTime.now();
     _report((p) => p.next(seriesDone: p.seriesTotal));
 
     await _healMissingSeries(resp.seriesIds);
+    if (firstReading) {
+      await onSeriesReading?.call();
+      await db.setSyncState('reading_synced', '1');
+    }
   }
 
   /// Delta sync only inserts the *changed* set, but the keep-list

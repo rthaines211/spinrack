@@ -20,6 +20,7 @@ import 'package:clock/clock.dart';
 import 'package:comic_reader_app/app.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/server_source.dart';
+import 'package:comic_reader_app/models/series_reading.dart';
 import 'package:comic_reader_app/models/sync_response.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
@@ -30,6 +31,7 @@ import 'package:comic_reader_app/providers/mirror_provider.dart';
 import 'package:comic_reader_app/providers/navigation_provider.dart';
 import 'package:comic_reader_app/providers/providers.dart';
 import 'package:comic_reader_app/providers/remote_provider.dart';
+import 'package:comic_reader_app/providers/series_reading_provider.dart';
 import 'package:comic_reader_app/providers/source_provider.dart';
 import 'package:comic_reader_app/screens/mac_settings_screen.dart';
 import 'package:comic_reader_app/screens/reader_screen.dart';
@@ -191,6 +193,7 @@ class _Server {
   late final _json = <String, Object>{
     '/browse': {'entries': <Object>[]},
     '/settings': <String, Object>{},
+    '/settings/starting': {'reading_direction': 'rtl'},
     '/collections': [
       {
         'id': 1, 'name': 'Rainy Sundays', 'color': '#64B5F6', //
@@ -380,6 +383,7 @@ void main() {
   late Directory temp;
 
   setUpAll(() async {
+    seriesReadingInLcs = true;
     goldenFileComparator = _Pictures(testFile.resolve('lcs_pages_test.dart'));
     temp = await initReaderTestEnv();
     await server.start();
@@ -476,7 +480,15 @@ void main() {
             databases.add(sql.sqlite3.openInMemory());
             final db = MirrorDatabase(NativeDatabase.opened(databases.last));
             addTearDown(db.close);
-            if (!empty) await t.runAsync(() => db.applySync(_library()));
+            if (!empty) {
+              await t.runAsync(() async {
+                await db.applySync(_library());
+                await db.saveSeriesReading(const {
+                  's0': SeriesReading(stars: 5),
+                  's1': SeriesReading(stars: 4),
+                });
+              });
+            }
             await t.pumpWidget(ProviderScope(
               retry: (_, _) => null,
               overrides: [

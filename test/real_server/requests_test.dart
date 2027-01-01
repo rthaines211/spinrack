@@ -447,6 +447,34 @@ void main() {
     }
   });
 
+  test('a series keeps its direction and stars, and the later ones win',
+      () async {
+    final at = DateTime.now().millisecondsSinceEpoch;
+    await api.putSeriesReading('bone', direction: 'rtl', stars: 4, at: at);
+    await api.putSeriesReading('bone', stars: 1, at: at - 60000);
+    api.readingSince = 0;
+    final later = DateTime.now().millisecondsSinceEpoch + 60000;
+    final got = await api.fetchSync(since: later);
+    expect([
+      for (final r in got.seriesReading) (r['series_id'], r['direction'], r['stars'])
+    ], [('bone', 'rtl', 4)]);
+    api.readingSince = later;
+    expect((await api.fetchSync(since: later)).seriesReading, isEmpty);
+    api.readingSince = null;
+    // SpinRack from before it knew: the comic says so.
+    expect((await api.getComicInfo(bone)).rightToLeft, isTrue);
+    await api.putSeriesReading('bone', direction: '', stars: 0, at: at + 1);
+  });
+
+  test('a device LCS has not seen starts as chosen', () async {
+    await api.putStartingSettings(
+        {'reading_direction': 'rtl', 'page_fit': 'fitWidth'});
+    expect(await api.fetchStartingSettings(),
+        {'reading_direction': 'rtl', 'page_fit': 'fitWidth'});
+    await api.putStartingSettings({});
+    expect(await api.fetchStartingSettings(), isEmpty);
+  });
+
   test('a rename keeps the place, under the comic\'s new id', () async {
     await api.updateProgress(comicId: bone, currentPage: 3, totalPages: 4);
     final renamed = await api.renameComic(bone, 'Bone 001 (1991).cbz');
