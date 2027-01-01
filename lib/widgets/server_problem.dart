@@ -17,6 +17,7 @@ import '../services/mac_server.dart';
 import '../services/mac_sleep.dart';
 import 'comicvine_key_dialog.dart';
 import 'connect_device.dart';
+import 'mac_actions.dart' show copyReport;
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
@@ -37,12 +38,14 @@ enum ServerProblemKind {
   firewall,
   sleep,
   settings,
+  space,
   other,
   froze,
   repaired,
   damaged,
   scan,
   key,
+  keyBlocked,
   review
 }
 
@@ -187,6 +190,11 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
           line: 'Open Firewall → Options and allow incoming connections for '
               'LCS and LCS Server. If “Block all incoming connections” is '
               'on, turn it off.'),
+    if (s.lowSpace case final free?)
+      ServerProblem(ServerProblemKind.space, "This Mac's disk is almost full",
+          line: "Only $free is free. Once it's full, LCS can't save reading "
+              'places or matches. Empty the Trash, or delete what you no longer '
+              'need.'),
     if (s.isUp && sleep != null && sleep.sleeps)
       ServerProblem(ServerProblemKind.sleep,
           'This Mac goes to sleep while plugged in',
@@ -210,7 +218,12 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
     if (scan != null && !scan.isBusy && scan.lastScanError.isNotEmpty)
       ServerProblem(ServerProblemKind.scan, 'The last scan failed',
           line: scan.lastScanError),
-    if (keyRefused)
+    if (s.keyBlocked)
+      const ServerProblem(ServerProblemKind.keyBlocked,
+          "Your Mac's keychain won't give LCS your ComicVine key",
+          line: "New series aren't looked up. Choose Try Again, and Always "
+              "Allow if macOS asks. If that doesn't help, save the key again.")
+    else if (keyRefused)
       const ServerProblem(
           ServerProblemKind.key, "ComicVine didn't accept your key",
           line: "New series aren't looked up until you change it."),
@@ -341,7 +354,7 @@ class ServerProblemRow extends ConsumerWidget {
     final messenger = ScaffoldMessenger.maybeOf(context);
     var said = 'Diagnostics copied.';
     try {
-      await ref.read(macServerClientProvider).copyDiagnostics();
+      await copyReport(ref);
     } catch (e) {
       debugPrint('diagnostics: $e');
       said = "Couldn't copy the diagnostics. Try again.";
@@ -407,6 +420,15 @@ class ServerProblemRow extends ConsumerWidget {
           'Change…',
           () => showShopDialog<void>(context,
               builder: (_) => const ComicVineKeyDialog())
+        ),
+      ServerProblemKind.keyBlocked => (
+          'Save Key Again…',
+          () => showShopDialog<void>(context,
+              builder: (_) => const ComicVineKeyDialog())
+        ),
+      ServerProblemKind.space => (
+          'Open Storage',
+          () => mac.openSettings(MacSettingsPane.storage)
         ),
       ServerProblemKind.privacy => (
           'Open Settings',
@@ -518,6 +540,7 @@ class ServerProblemRow extends ConsumerWidget {
         ShopButton('Restart', onPressed: mac.restart),
       ],
       if (p.kind == ServerProblemKind.password ||
+          p.kind == ServerProblemKind.keyBlocked ||
           tryAgain &&
               (p.kind == ServerProblemKind.crash ||
                   p.kind == ServerProblemKind.other)) ...[

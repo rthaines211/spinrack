@@ -15,6 +15,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [Where things are kept](#where-things-are-kept) | files, the keychain |
 | [What macOS keeps from LCS, and a start](#what-macos-keeps-from-lcs-and-a-start) | permissions, the firewall, login items, one copy |
 | [Beside a running helper](#beside-a-running-helper) | new comics seen, App Nap, Bonjour |
+| [Problems made easy to solve](#problems-made-easy-to-solve) | reports, a full disk, Start Over, file panels, what's new |
 | [A good neighbor](#a-good-neighbor) | after a crash, notices, opening comics from Finder, resting while hidden |
 | [In Finder and Shortcuts](#in-finder-and-shortcuts) | covers as icons, Add to LCS, three actions, the icon, opening fast |
 | [The channel between Swift and Dart](#the-channel-between-swift-and-dart) | `app.spinrack/server`, `MacServer` |
@@ -230,6 +231,26 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - `lastScan` in `status()` is how the window learns of a scan it didn't start (`macServerProvider`
   then syncs).
 
+## Problems made easy to solve
+
+- **Reports** (`ProblemReport.swift`, Foundation only; `tools/check_problem_tools.sh` runs its tests
+  and Start Over's without Xcode): chip, memory, free space, counts and at least 200 log lines, from
+  `helper.log.1` too. Use `copyReport(ref)`, never `copyDiagnostics` itself. LCS's own log lines
+  carry the server's clock (`ProblemReport.stamp`).
+- **A full disk** is asked about every minute (`lowSpace`, `DiskSpace`).
+- **The keychain**: items get a name people can read (`Keychain.label`; lookups don't use it). A
+  ComicVine key that the keychain keeps back is `keyBlocked`.
+- **Start Over** (`StartOver.swift`): the window sets `startOverAsked` and LCS opens again;
+  `main.swift` then moves everything to `Before Starting Over/<date>` before anything is opened, and
+  puts it back when that fails. A file or setting that should outlive it must be named in
+  `StartOver`, as the devices' own keys are (`device_keys.json`).
+- **File panels** go through `FilePanel.show`: a sheet on the window, one at a time. A menu item
+  that opens something else calls `cancelFilePanel` first (`inFront` in `mac_menus.dart`).
+- **What's new** (`whats_new.dart`): `build-helper.sh` puts `docs/lcs/releases/<version>.md` in the
+  app, and `WhatsNewOnce` shows its list once per newer version (pref `mac_whats_new_seen`), never
+  at a first run. A waiting update is `update` in the status the channel sends (from `Updater`, not
+  the supervisor), one line on the Server page.
+
 ## A good neighbor
 
 - **A good neighbor on the Mac** (`macos/RunnerTests/NeighborTests.swift`): **Crash**: the helper
@@ -291,7 +312,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   - `listed` = the picked folders that were here already, `refused` = title and text when some
     couldn't be added), `removeFolder`, `setPort`, `setPassword`, `setLaunchAtLogin`
     (`SMAppService`), `showLogs`, `chooseMatchingData` (file panel, SQLite header checked, cancel is
-    a no-op), `clearMatchingData` (both can fail with a message to show) and `copyDiagnostics`
+    a no-op), `clearMatchingData` (both can fail with a message to show), `startOver`,
+    `showStartOverCopies`, `cancelFilePanel` and `copyDiagnostics`
     (`ServerSupervisor.diagnostics()`, secrets blanked by `redact`, and folders, drives, people and
     addresses named by `ReportNames.swift` as `‹folder 1›`, `‹name›`: a line that says a path or a
     name another way needs a case there; `tools/check_report_names.sh`);

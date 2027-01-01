@@ -82,7 +82,18 @@ class AppDelegate: FlutterAppDelegate {
     if opened || underTest { return }
     opened = true
     OutOfBackups.keep()
+    Keychain.nameItems(service: Keychain.appService)
     Updater.shared.start()
+    startOverFailed()
+  }
+
+  @MainActor private static func startOverFailed() {
+    guard let why = UserDefaults.standard.string(forKey: StartOver.failedKey) else { return }
+    UserDefaults.standard.removeObject(forKey: StartOver.failedKey)
+    let alert = NSAlert()
+    alert.messageText = "LCS couldn't start over"
+    alert.informativeText = "Your library and settings are as they were. \(why)"
+    alert.runModal()
   }
 
   /// macOS says so in the event that starts the app.

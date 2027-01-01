@@ -347,7 +347,7 @@ class _ReportState extends ConsumerState<_Report> {
 
   Future<void> _send() async {
     final mac = ref.read(macServerClientProvider);
-    await mac.copyDiagnostics();
+    await copyReport(ref);
     if (mounted) setState(() => _copied = true);
     await mac.openUrl(macProblemUrl);
   }

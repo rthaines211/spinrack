@@ -156,7 +156,9 @@ class _Mac extends MacServer {
   @override
   Future<void> restart() async => calls.add('restart');
   @override
-  Future<void> copyDiagnostics() async => calls.add('diagnostics');
+  Future<void> checkForUpdates() async => calls.add('update');
+  @override
+  Future<void> copyDiagnostics({int? series, int? issues}) async => calls.add('diagnostics');
   @override
   Future<String?> restoreBackup({required bool keepPlaces}) async {
     calls.add('restore $keepPlaces');
@@ -405,11 +407,48 @@ void main() {
   setUp(() => isMac = true);
   tearDown(() => isMac = false);
 
+  testWidgets('an update that waits is one line, which opens it', (t) async {
+    final (mac, _) = await _pump(t,
+        MacServerStatus.fromMap({'state': 'running', 'update': '1.4.0'}));
+    expect(find.text('LCS 1.4.0 is ready to install.'), findsOneWidget);
+    await t.tap(find.text('Update…'));
+    expect(mac.calls, contains('update'));
+  });
+
+  testWidgets('a full disk and a blocked key have their buttons', (t) async {
+    final (mac, _) = await _pump(
+        t,
+        MacServerStatus.fromMap(
+            {'state': 'running', 'lowSpace': '800 MB', 'keyBlocked': true}));
+    expect(find.textContaining('is ready to install'), findsNothing);
+    await t.tap(find.text('Open Storage'));
+    expect(mac.calls, contains('settings storage'));
+    await t.tap(find.text('Try Again'));
+    expect(mac.calls, contains('restart'));
+    await t.tap(find.text('Save Key Again…'));
+    await t.pumpAndSettle();
+    expect(find.byType(TextField), findsOneWidget);
+  });
+
   group('serverProblems', () {
     List<ServerProblemKind> kinds(MacServerStatus s, [int review = 0]) =>
         [for (final p in serverProblems(s, review)) p.kind];
 
     test('healthy has none', () => expect(kinds(_status()), isEmpty));
+
+    test('a full disk and a blocked key', () {
+      final p = serverProblems(
+          MacServerStatus.fromMap({
+            'state': 'running',
+            'lowSpace': '800 MB',
+            'keyBlocked': true,
+          }),
+          0,
+          keyRefused: true);
+      expect([for (final x in p) x.kind],
+          [ServerProblemKind.space, ServerProblemKind.keyBlocked]);
+      expect(p.first.line, contains('Only 800 MB is free'));
+    });
 
     test('one per offline folder', () {
       final p = serverProblems(

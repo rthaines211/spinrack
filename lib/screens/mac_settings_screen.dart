@@ -33,7 +33,7 @@ import '../services/reading_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
 import '../widgets/mac_devices.dart';
-import '../widgets/mac_actions.dart' show diagnosticsHold;
+import '../widgets/mac_actions.dart' show copyReport, diagnosticsHold;
 import '../widgets/save_details.dart';
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
@@ -392,6 +392,7 @@ class _Section extends ConsumerWidget {
     final badFile = section == SettingsSection.advanced
         ? ref.watch(macDataFileProvider).value
         : null;
+    final blocked = s?.keyBlocked ?? false;
     final refused = hasKey && ref.watch(macKeyRefusedProvider);
 
     String? shortPassword(String v) => v.trim().length < 6
@@ -475,6 +476,27 @@ class _Section extends ConsumerWidget {
       await _run(context, () => mac.setComicVineKey(''),
           failed: "Couldn't remove the key. Try again.");
       ref.invalidate(macHasKeyProvider);
+    }
+
+    Future<void> startOver() async {
+      if (!await confirmShop(context,
+          overWindow: true,
+          title: 'Start over with an empty LCS?',
+          body: 'LCS forgets your series and matches, your collections and '
+              'other lists, its folders and settings, and where you are in '
+              'each comic, on your iPad and iPhone too.\n\n'
+              'Your comics stay as they are, and so do your password and '
+              'ComicVine key. LCS keeps a copy of the rest, and Restore '
+              'brings it back. LCS then opens again, empty.',
+          action: 'Start Over',
+          danger: true,
+          onReturn: false)) {
+        return;
+      }
+      if (context.mounted) {
+        await _run(context, mac.startOver,
+            failed: "Couldn't start over. Nothing was changed.");
+      }
     }
 
     // From the latest settings, so a change made meanwhile isn't undone.
@@ -626,7 +648,10 @@ class _Section extends ConsumerWidget {
       SettingsSection.metadata => [
           _Row(
             label: 'ComicVine key',
-            sub: refused
+            sub: blocked
+                ? "Your Mac's keychain has the key and won't give it to LCS, "
+                    "so new series aren't looked up. Save it again to go on."
+                : refused
                 ? "ComicVine didn't accept this key, so new series aren't "
                     'looked up. Change it to go on.'
                 : hasKey
@@ -634,16 +659,23 @@ class _Section extends ConsumerWidget {
                     'to check.'
                 : 'Free. LCS uses it to look up what your series are.',
             trailing: [
-              _Value(refused
+              _Value(blocked
+                  ? 'Blocked'
+                  : refused
                   ? 'Refused'
                   : hasKey
                       ? 'Set'
                       : 'Not set'),
-              ShopButton(hasKey ? 'Change…' : 'Add…',
+              ShopButton(
+                  blocked
+                      ? 'Save Again…'
+                      : hasKey
+                          ? 'Change…'
+                          : 'Add…',
                   onPressed: () => showShopDialog<void>(context,
                       overWindow: true,
                       builder: (_) => const ComicVineKeyDialog())),
-              if (hasKey) ShopButton('Remove', onPressed: removeKey),
+              if (hasKey || blocked) ShopButton('Remove', onPressed: removeKey),
             ],
           ),
           if (s?.isUp ?? false)
@@ -792,12 +824,23 @@ class _Section extends ConsumerWidget {
                 'Copy Diagnostics',
                 onPressed: () async {
                   final messenger = ScaffoldMessenger.of(context);
-                  if (await _run(context, mac.copyDiagnostics)) {
+                  if (await _run(context, () => copyReport(ref))) {
                     messenger.showSnackBar(
                         const SnackBar(content: Text('Diagnostics copied.')));
                   }
                 },
               ),
+            ],
+          ),
+          _Row(
+            label: 'Start over',
+            sub: 'Empties LCS and shows the first setup again. Your comics stay '
+                'as they are.',
+            trailing: [
+              if (s?.startedOver ?? false)
+                ShopButton('Show Copies',
+                    onPressed: () => _run(context, mac.showStartOverCopies)),
+              ShopButton('Start Over…', onPressed: startOver),
             ],
           ),
         ],

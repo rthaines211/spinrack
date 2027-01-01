@@ -20,14 +20,20 @@ final class ServerChannel {
     init(messenger: FlutterBinaryMessenger, supervisor: ServerSupervisor) {
         channel = FlutterMethodChannel(name: "app.spinrack/server", binaryMessenger: messenger)
         self.supervisor = supervisor
-        supervisor.observe { [weak self] in
+        let push = { [weak self] in
             guard let self, self.listening else { return }
-            self.channel.invokeMethod("status", arguments: self.supervisor.status())
+            self.channel.invokeMethod("status", arguments: self.status())
         }
+        supervisor.observe(push)
+        Updater.shared.observe(push)
         channel.setMethodCallHandler { [weak self] call, result in
             // Flutter delivers platform-channel calls on the main thread.
             MainActor.assumeIsolated { self?.handle(call, result) }
         }
+    }
+
+    private func status() -> [String: Any] {
+        supervisor.status().merging(["update": Updater.shared.available.map { $0 as Any } ?? NSNull()]) { a, _ in a }
     }
 
     /// Opens a place in the window, for the menu bar panel.
@@ -50,7 +56,7 @@ final class ServerChannel {
         switch call.method {
         case "status":
             listening = true
-            result(supervisor.status())
+            result(status())
             if let args = held {
                 held = nil
                 channel.invokeMethod("open", arguments: args)
@@ -161,7 +167,7 @@ final class ServerChannel {
             do { try supervisor.setMatchingData(nil); result(nil) } catch { result(Self.matchingError(error)) }
         case "copyDiagnostics":
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(supervisor.diagnostics(), forType: .string)
+            NSPasteboard.general.setString(supervisor.diagnostics(series: args["series"] as? Int, issues: args["issues"] as? Int), forType: .string)
             result(nil)
         case "showLogs": NSWorkspace.shared.open(supervisor.logURL); result(nil)
         case "qrCode":
@@ -209,6 +215,14 @@ final class ServerChannel {
                 DispatchQueue.main.async { result(got.map { ["ok": $0.ok, "text": $0.text] as [String: Any] }) }
             }
         case "checkForUpdates": Updater.shared.check(); result(nil)
+        case "cancelFilePanel": FilePanel.cancel(); result(nil)
+        case "startOver":
+            supervisor.startOverNext()
+            result(nil)
+            DispatchQueue.main.async { Self.reopen() }
+        case "showStartOverCopies":
+            NSWorkspace.shared.open(supervisor.support.appendingPathComponent(StartOver.copies))
+            result(nil)
         case "updates": result(Updater.shared.settings)
         case "setUpdatesAutomatic": Updater.shared.setAutomatic(args["on"] as? Bool ?? true); result(nil)
         case "share":
@@ -269,6 +283,7 @@ final class ServerChannel {
         switch pane {
         case "login": SMAppService.openSystemSettingsLoginItems()
         case "folders": open("com.apple.preference.security?Privacy_FilesAndFolders")
+        case "storage": open("com.apple.settings.Storage")
         case "firewall": open("com.apple.Network-Settings.extension?Firewall")
         case "notifications":
             open("com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")
@@ -279,6 +294,17 @@ final class ServerChannel {
         func open(_ page: String) {
             if let u = URL(string: "x-apple.systempreferences:\(page)") { NSWorkspace.shared.open(u) }
         }
+    }
+
+    /// Quits, and opens LCS again once it is gone: the next one mustn't meet this one's
+    /// files and settings.
+    private static func reopen() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", #"while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; exec /usr/bin/open "$2""#,
+                       "sh", "\(ProcessInfo.processInfo.processIdentifier)", Bundle.main.bundlePath]
+        try? p.run() // or the user opens it: what was asked for waits
+        NSApp.terminate(nil)
     }
 
     /// Error correction M, scaled ×10 with nearest sampling so the modules stay sharp.
@@ -366,7 +392,7 @@ final class ServerChannel {
         BroadFolder.ask(urls) { [weak self] urls in
             guard let self, !urls.isEmpty else { return result(nil) }
             let picked = self.supervisor.addFolders(urls)
-            result(self.supervisor.status().merging([
+            result(self.status().merging([
                 "added": picked.added.count,
                 "listed": picked.listed.map { ["path": $0.path, "online": $0.online] as [String: Any] },
                 "refused": picked.refused.isEmpty ? NSNull()
@@ -455,14 +481,12 @@ final class ServerChannel {
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
         panel.message = "Choose the matching data file (localcv.db)."
-        panel.begin { [supervisor] response in
-            MainActor.assumeIsolated {
-                do {
-                    try Self.useMatchingData(response == .OK ? panel.url : nil, supervisor: supervisor)
-                    result(nil)
-                } catch {
-                    result(Self.matchingError(error))
-                }
+        FilePanel.show(panel) { [supervisor] chosen in
+            do {
+                try Self.useMatchingData(chosen ? panel.url : nil, supervisor: supervisor)
+                result(nil)
+            } catch {
+                result(Self.matchingError(error))
             }
         }
     }
@@ -475,9 +499,7 @@ final class ServerChannel {
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
         panel.message = "Choose the comic, or the folder, that isn't in your library."
-        panel.begin { response in
-            MainActor.assumeIsolated { result(response == .OK ? panel.url?.path : nil) }
-        }
+        FilePanel.show(panel) { result($0 ? panel.url?.path : nil) }
     }
 
     /// Where the nightly copies go too.
@@ -489,9 +511,7 @@ final class ServerChannel {
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
         panel.message = "Choose a folder on another disk, or in iCloud Drive, for the nightly copies."
-        panel.begin { response in
-            MainActor.assumeIsolated { result(response == .OK ? panel.url?.path : nil) }
-        }
+        FilePanel.show(panel) { result($0 ? panel.url?.path : nil) }
     }
 
     /// A picture for a cover, another app's library, or a reading list. What is in the file is
@@ -510,9 +530,7 @@ final class ServerChannel {
         default:
             panel.message = "Choose a ComicRack reading list (a file that ends in .cbl)."
         }
-        panel.begin { response in
-            MainActor.assumeIsolated { result(response == .OK ? panel.url?.path : nil) }
-        }
+        FilePanel.show(panel) { result($0 ? panel.url?.path : nil) }
     }
 
     private static func matchingError(_ e: Error) -> FlutterError {
@@ -541,8 +559,6 @@ final class ServerChannel {
         panel.allowsMultipleSelection = true
         panel.prompt = "Add"
         panel.message = "Choose the folders your comics are in."
-        panel.begin { response in
-            MainActor.assumeIsolated { done(response == .OK ? panel.urls : []) }
-        }
+        FilePanel.show(panel) { done($0 ? panel.urls : []) }
     }
 }

@@ -52,3 +52,9 @@ mkdir -p "$RES"
 SPARKLE="${BUILD_DIR%/Build/*}/SourcePackages/artifacts/sparkle/Sparkle"
 "$SRCROOT/scripts/bundled-licenses.sh" "$SRC" "$COMMIT" \
 	"$RES/bundled-licenses.txt" "Sparkle=$SPARKLE/LICENSE"
+
+# What LCS shows once after an update (lib/services/whats_new.dart). A version whose notes
+# aren't written yet shows nothing.
+NOTES="$SRCROOT/../docs/lcs/releases/${FLUTTER_BUILD_NAME:-dev}.md"
+rm -f "$RES/whats-new.md"
+[ ! -f "$NOTES" ] || cp "$NOTES" "$RES/whats-new.md"
