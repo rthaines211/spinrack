@@ -97,9 +97,9 @@ class Count(unittest.TestCase):
         rows = w.note([], {"1.3.0": (3, 0)}, none, "1.3.0", "2027-01-10")
         rows = w.note(rows, {"1.3.0": (25, 11)}, daily, "1.3.0", "2027-01-11")
         rows = w.note(rows, {"1.3.0": (26, 11)}, none, "1.3.0", "2027-01-11")  # twice on one day
-        rows = w.note(rows, {"1.3.1": (10, 31), "1.3.0": (26, 11)}, daily, "1.3.1", "2027-01-12")
+        rows = w.note(rows, {"1.3.1": (11, 31), "1.3.0": (27, 11)}, daily, "1.3.1", "2027-01-12")
         self.assertEqual(rows, w.read("\n".join([",".join(w.FIELDS)] + [",".join(str(r[f]) for f in w.FIELDS) for r in rows])))
-        out = "\n".join(w.table(rows, {"1.3.1": (10, 31), "1.3.0": (26, 11)}))
+        out = "\n".join(w.table(rows, {"1.3.1": (11, 31), "1.3.0": (27, 11)}))
         for line in ("1.3.1              5             30", "1.3.0             21             10",
                      "2027-01-12  1.3.1              5             30", "2027-01-12  1.3.0              0              0",
                      "2027-01-11  1.3.0             21             10", "2027-01-10  1.3.0              0              0"):

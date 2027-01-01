@@ -1,0 +1,57 @@
+# Every day: can people still download LCS, does its update feed offer the newest one, and how
+# many did? Only GitHub's own public numbers; LCS tells nobody anything (docs/lcs/shipping.md,
+# "Watch it"). Something wrong opens an issue, which GitHub mails to the repo's owner.
+name: LCS download watch
+
+on:
+  schedule:
+    - cron: '23 14 * * *' # runs only from the main branch
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/lcs-watch.yml
+      - macos/scripts/watch_download.py
+      - macos/scripts/check_download.py
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lcs-watch-${{ github.event.pull_request.number || 'daily' }}
+
+jobs:
+  watch:
+    name: The download answers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write # the branch lcs-numbers
+      issues: write # the alarm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Does everything answer with the right version?
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # A pull request only tries the check: no alarm, nothing written.
+          ALARM: ${{ github.event_name != 'pull_request' && '--alarm' || '' }}
+        run: python3 macos/scripts/watch_download.py check $ALARM --ours "$RUNNER_TEMP/ours.json"
+      - name: How many downloads?
+        if: ${{ !cancelled() }}
+        run: |
+          if git fetch -q --depth=1 origin lcs-numbers; then
+            git worktree add -q --detach "$RUNNER_TEMP/numbers" FETCH_HEAD
+          else
+            git worktree add -q --detach "$RUNNER_TEMP/numbers"
+            git -C "$RUNNER_TEMP/numbers" checkout -q --orphan lcs-numbers
+            git -C "$RUNNER_TEMP/numbers" rm -rfq .
+          fi
+          python3 macos/scripts/watch_download.py note "$RUNNER_TEMP/numbers/lcs-downloads.csv" --ours "$RUNNER_TEMP/ours.json"
+          cd "$RUNNER_TEMP/numbers"
+          [ -f lcs-downloads.csv ] || exit 0
+          git add lcs-downloads.csv
+          git diff --cached --quiet && exit 0
+          [ "$GITHUB_EVENT_NAME" != pull_request ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -qm "LCS downloads, $(date -u +%F)"
+          git push -q origin HEAD:refs/heads/lcs-numbers

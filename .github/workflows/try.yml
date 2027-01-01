@@ -67,3 +67,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: bash .github/dmg.sh
+  robot:
+    if: contains(github.event.head_commit.message, '[robot]')
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: app-arm, path: new, run-id: 53069089765, github-token: '${{ github.token }}' }
+      - run: |
+          ditto -x -k new/LCS.zip new
+          v=$(sed -n 's/.*Sparkle (\([0-9.]*\)).*/\1/p' macos/Podfile.lock | head -1)
+          mkdir -p $RUNNER_TEMP/stand-in/sparkle
+          curl -fsSL https://github.com/sparkle-project/Sparkle/releases/download/$v/Sparkle-$v.tar.xz | tar xJ -C $RUNNER_TEMP/stand-in/sparkle
+      - run: |
+          macos/robot/stand-in.sh new/LCS.app 0.9.1 1 $RUNNER_TEMP/older
+          macos/robot/stand-in.sh new/LCS.app 0.9.2 2 $RUNNER_TEMP/newer
+      - run: |
+          export LCS_BEFORE_UPDATE="macos/robot/stand-in.sh --trust $RUNNER_TEMP/older $RUNNER_TEMP/newer"
+          macos/robot/update.sh $RUNNER_TEMP/older/LCS.dmg $RUNNER_TEMP/newer
+      - if: always()
+        run: |
+          for f in build/lcs-robot/*.png; do [ -f "$f" ] || continue
+            sips -Z 1100 -s format jpeg "$f" --out /tmp/p.jpg >/dev/null; echo "PICTURE $(basename $f .png).jpg $(base64 -i /tmp/p.jpg | tr -d '\n')"; done

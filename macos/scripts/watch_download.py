@@ -31,8 +31,13 @@ API = f"https://api.github.com/repos/{REPO}"
 NUMBERS = f"https://raw.githubusercontent.com/{REPO}/lcs-numbers/lcs-downloads.csv"
 FIELDS = ["day", "version", "downloads", "update_checks", "our_downloads", "our_checks"]
 ISSUE = "LCS can't be downloaded or updated"
-# What lcs-after-release.yml fetches of every new release: one LCS.dmg for each of its Macs.
-AFTER_RELEASE = 3
+
+
+def after_release(first):
+    """What lcs-after-release.yml fetches of a new release: LCS.dmg on each of its three Macs, and
+    once more by the LCS before it that updates itself."""
+    return 3 if first else 4
+
 
 
 def get(url):
@@ -126,10 +131,13 @@ def note(rows, now, ours, newest, day):
     """rows with a line for each version on `day`; what we fetched ourselves is always of the newest."""
     before = {r["version"]: r for r in rows}  # the last line of each version
     rows = [r for r in rows if r["day"] != day]
+    older = list(now)[1:]
     for v, (downloads, checks) in now.items():
         b = before.get(v)
+        # The LCS before a new one was fetched once more then, to be updated.
+        again = 1 if newest not in before and older and v == older[0] else 0
         rows.append({"day": day, "version": v, "downloads": downloads, "update_checks": checks,
-                     "our_downloads": (b["our_downloads"] if b else AFTER_RELEASE) + (ours["LCS.dmg"] if v == newest else 0),
+                     "our_downloads": (b["our_downloads"] if b else after_release(v == list(now)[-1])) + again + (ours["LCS.dmg"] if v == newest else 0),
                      "our_checks": (b["our_checks"] if b else 0) + (ours["appcast.xml"] if v == newest else 0)})
     return rows
 
@@ -142,7 +150,7 @@ def table(rows, now):
     last = {r["version"]: r for r in rows}
     out = ["Since each version came out:", f"  {'version':<10}{'downloads':>10}{'update checks':>15}"]
     for v, (d, c) in now.items():
-        b = last.get(v, {"our_downloads": AFTER_RELEASE, "our_checks": 0})
+        b = last.get(v, {"our_downloads": after_release(v == list(now)[-1]), "our_checks": 0})
         d, c = people({**b, "downloads": d, "update_checks": c})
         out.append(f"  {v:<10}{d:>10}{c:>15}")
     days, seen = {}, {}
