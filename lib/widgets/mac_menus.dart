@@ -32,7 +32,9 @@ import 'desktop_series_detail.dart' show openSeriesIssue, resumeIssueOf;
 import 'desktop_sidebar.dart';
 import 'mac_actions.dart';
 import 'mac_changes.dart';
+import 'mac_comic_list.dart';
 import 'mac_hidden.dart';
+import 'mac_places.dart';
 import 'mac_queues.dart';
 import 'mac_missing.dart';
 import 'mac_details_editor.dart';
@@ -117,6 +119,9 @@ class MacMenuActions {
   /// Null dims it: the server is off.
   final VoidCallback? hiddenSeries, missingDetails, changes, saveTable;
 
+  /// Null dims them: the server is off.
+  final VoidCallback? saveHistory, bringPlaces, comicList;
+
   /// Null dims it: nowhere to go.
   final VoidCallback? back, forward;
 
@@ -164,6 +169,9 @@ class MacMenuActions {
     this.missingDetails,
     this.changes,
     this.saveTable,
+    this.saveHistory,
+    this.bringPlaces,
+    this.comicList,
     this.back,
     this.forward,
     this.scan,
@@ -295,6 +303,11 @@ List<PlatformMenuItem> macMenus(MacMenuActions a) {
       ),
       PlatformMenuItem(
           label: 'Save Library as a Table…', onSelected: a.saveTable),
+      PlatformMenuItem(
+          label: 'Save Reading History as a Table…', onSelected: a.saveHistory),
+      PlatformMenuItem(
+          label: 'Bring Places From Another App…', onSelected: a.bringPlaces),
+      PlatformMenuItem(label: 'Open Reading List…', onSelected: a.comicList),
       PlatformMenuItem(
         label: a.covered ? 'Close' : 'Close Window',
         shortcut: const SingleActivator(LogicalKeyboardKey.keyW, meta: true),
@@ -677,6 +690,9 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
       missingDetails: organizes && pages ? () => _inFront(openMacMissing) : null,
       changes: organizes && pages ? () => _inFront(openMacChanges) : null,
       saveTable: organizes && pages ? () => _inFront(saveLibraryTable) : null,
+      saveHistory: organizes && pages ? () => _inFront(saveHistoryTable) : null,
+      bringPlaces: organizes && pages ? () => _inFront(openMacPlaces) : null,
+      comicList: organizes && pages ? () => _inFront(openMacComicList) : null,
       back: pages && canGoBack
           ? () => _atRoot() ? ref.read(macHistoryProvider.notifier).back() : null
           : null,

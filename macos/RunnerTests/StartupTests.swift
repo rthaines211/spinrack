@@ -152,6 +152,31 @@ final class StartupTests: XCTestCase {
         XCTAssertEqual(FolderDrop.files(board).map(\.path), ["/tmp/A"])
         let drop = FolderDrop(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
         XCTAssertNil(drop.hitTest(NSPoint(x: 50, y: 50)))
-        XCTAssertEqual(drop.registeredDraggedTypes, [.fileURL])
+        XCTAssertTrue(Set(drop.registeredDraggedTypes).isSuperset(of: [.fileURL, .png, .tiff]))
+    }
+
+    /// A picture goes to a cover; a comic, a folder and two pictures don't.
+    @MainActor
+    func testAPictureIsToldFromOtherFiles() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        func holds(_ paths: String...) -> Bool {
+            board.clearContents()
+            board.writeObjects(paths.map { URL(fileURLWithPath: $0) as NSURL })
+            return FolderDrop.holdsPicture(board)
+        }
+        for name in ["a.jpg", "a.PNG", "a.webp", "a.heic", "a.tiff"] { XCTAssertTrue(holds("/tmp/\(name)"), name) }
+        for name in ["Saga 001.cbz", "Saga", "a.pdf", "a.txt"] { XCTAssertFalse(holds("/tmp/\(name)"), name) }
+        XCTAssertFalse(holds("/tmp/a.jpg", "/tmp/b.jpg"))
+        XCTAssertTrue(holds("/tmp/a.jpg"))
+        XCTAssertEqual(FolderDrop.picture(board), .file(URL(fileURLWithPath: "/tmp/a.jpg")))
+
+        board.clearContents()
+        board.setData(Data([1, 2]), forType: .png)
+        XCTAssertTrue(FolderDrop.holdsPicture(board))
+        XCTAssertEqual(FolderDrop.picture(board), .data(Data([1, 2])))
+        board.clearContents()
+        board.setString("words", forType: .string)
+        XCTAssertFalse(FolderDrop.holdsPicture(board))
     }
 }

@@ -17,6 +17,7 @@ import '../providers/review_provider.dart';
 import '../providers/source_provider.dart';
 import '../services/table_selection.dart';
 import 'annual_sheets.dart';
+import 'cover_picture.dart';
 import 'cut_text.dart';
 import 'issue_preview.dart';
 import 'joined_series.dart';
@@ -220,6 +221,11 @@ Future<void> showIssuesMenu(
   final before = detail == null || issues.length > 1
       ? const <SeriesIssue>[]
       : unreadBefore(detail, clicked);
+  final picture = (
+    id: clicked.id,
+    name: clicked.enrichedDisplayTitle ?? clicked.displayName,
+    series: false,
+  );
   final choice = await showShopMenu<String>(context, at, [
     if (onOpen != null) const ShopMenuItem('open', 'Open'),
     if (onPreview != null) const ShopMenuItem('preview', 'Preview'),
@@ -237,6 +243,9 @@ Future<void> showIssuesMenu(
       cover == clicked.id
           ? const ShopMenuItem('usual', 'Use the Usual Series Cover')
           : const ShopMenuItem('cover', 'Use as Series Cover'),
+    if (editable) const ShopMenuItem('picture', 'Choose a Cover…'),
+    if (editable && clicked.ownCover)
+      const ShopMenuItem('no picture', 'Take My Cover Away'),
     if (detail != null && clicked.movable) ...[
       const ShopMenuItem('order', 'Choose When to Read It…', divided: true),
       if (own != null) const ShopMenuItem('out', 'Show as Its Own Series'),
@@ -263,6 +272,11 @@ Future<void> showIssuesMenu(
     case 'cover' || 'usual':
       await chooseSeriesCover(
           context, seriesId, choice == 'cover' ? clicked.id : null);
+    case 'picture':
+      await chooseOwnCover(context, picture);
+    case 'no picture':
+      await setOwnCover(ProviderScope.containerOf(context, listen: false),
+          ScaffoldMessenger.maybeOf(context), picture, null);
     case 'order':
       await chooseReadAfter(context, detail!, clicked);
     case 'out':

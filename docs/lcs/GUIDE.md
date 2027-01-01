@@ -43,6 +43,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [Memory and disk](#memory-and-disk) | what LCS keeps, and for how long |
 | [Selecting, typing and sorting](#selecting-typing-and-sorting) | ⌘-click, actions on several |
 | [Many series, missing details](#many-series-missing-details) | editing several, the library table, last changes |
+| [From other apps, and covers of your own](#from-other-apps-and-covers-of-your-own) | YACReader, ComicRack, reading lists, a dropped picture |
 | [A series' page](#a-series-page) | what it remembers, swipes, New stickers |
 | [Shelves that suit the reader](#shelves-that-suit-the-reader) | text and cover size, joined series, New Issues, queues |
 | [Collections and smart lists](#collections-and-smart-lists) | the editors, dragging, own order |
@@ -649,7 +650,7 @@ Needs the server of local-comic-server PR 124.
   Problem by Email… and Report on GitHub…, which copy the diagnostics and open a mail draft
   (`macProblemEmail`) or GitHub; Check for Updates…, Privacy…, Licenses…, Show Scan Code…, Settings…
   ⌘,),
-  - File (Add Folder… ⇧⌘O, New Collection…, New Smart List…, Scan for New Comics, Close Window: the
+  - File (Add Folder… ⇧⌘O, New Collection…, New Smart List…, Scan for New Comics, the two tables, Bring Places…, Open Reading List…, Close Window: the
     server keeps running),
   - Edit (Undo/Redo/Cut/Copy/Paste/Select All as intents to the focused widget: a Flutter menu bar
     replaces the default one; Find ⌘F),
@@ -812,6 +813,31 @@ Needs the server of local-comic-server PR 124.
 - `matchingNowProvider` counts up while a data-file run goes on.
 - File → Save Library as a Table… saves the server's .xlsx with the reader channel's `savePage`,
   which takes any file.
+
+## From other apps, and covers of your own
+
+- Needs the server of local-comic-server PR 128 and the one after it. An older one answers 404 or
+  405, and `otherAppsError` says "This needs a newer LCS." Tests: `test/mac/other_apps_test.dart`,
+  and the requests in `test/real_server`.
+- File → Save Reading History as a Table… is `saveHistoryTable`. Comics of hidden series are left
+  out, and the note says how many (`X-Left-Out`).
+- File → Bring Places From Another App… (`mac_places.dart`): YACReader's `library.ydb` or
+  ComicRack's `ComicDb.xml`. The server reads the file and answers what would change; nothing is
+  changed before Bring In, and each time can be undone from the same panel. The rules (a newer or
+  further place in LCS stays, one comic that fits or none) are the server's `otherapps/`.
+- YACReader's library is in a hidden folder inside the comics folder, so a folder can be picked too.
+  The server lists the comics folders that have one.
+- A place whose day the other app doesn't know is dated 1970: show no date before 2000.
+- File → Open Reading List… (`mac_comic_list.dart`): a ComicRack `.cbl`, with what is there and what
+  is missing. Nothing is saved: story arcs, where it could go, show in no public app yet.
+- **A cover of someone's own** (`cover_picture.dart`): `CoverDrop` round a cover takes a picture
+  dropped on it; Choose a Cover… and Take My Cover Away are in a comic's menu
+  and the series page's (… beside its buttons). It is in the server's
+  library, never in the comic, and `own_cover` says there is one.
+- A dragged picture: `FolderDrop.swift` tells Dart where it is (`pictureOver`), Dart answers whether
+  a cover is under it, by a real hit test, so a cover behind a box or a header isn't one. It is on
+  only while a page with covers is in front (`takePictures`). Browsers and Photos only promise a
+  file; it is asked for, read and removed.
 
 ## A series' page
 
