@@ -450,15 +450,15 @@ void main() {
   testWidgets('Read on your iPad opens the scan code, and can be hidden',
       (t) async {
     await pumpDetail(t, series(threeIssues), mac: _NoMac.new);
-    await t.ensureVisible(find.text('Read on your iPad'));
-    await t.tap(find.text('Read on your iPad'));
+    await t.ensureVisible(find.text('Read on your iPad or iPhone'));
+    await t.tap(find.text('Read on your iPad or iPhone'));
     await t.pumpAndSettle();
     expect(find.text('Connect your iPad or iPhone'), findsOneWidget);
     await t.tap(find.text('Close'));
     await t.pumpAndSettle();
     await t.tap(find.byTooltip('Hide this line'));
     await t.pumpAndSettle();
-    expect(find.text('Read on your iPad'), findsNothing);
+    expect(find.text('Read on your iPad or iPhone'), findsNothing);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool('mac_ipad_line'), isFalse);
   });

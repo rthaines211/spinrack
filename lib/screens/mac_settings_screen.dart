@@ -30,6 +30,8 @@ import '../widgets/mac_actions.dart' show diagnosticsHold;
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
 
+part 'mac_settings_claude.dart';
+
 /// When the server scans, as it reports it: the interval ('' = only by hand),
 /// and the hours without scans ('23:00-07:00', '' = none, null = an older
 /// server, which has none to choose).
@@ -58,18 +60,6 @@ final _storageProvider =
   }
 }, retry: (_, _) => null);
 
-/// Read again each time the screen opens, and on coming back from another app
-/// (Claude, say), for when Claude last used it.
-final _readingServerProvider = FutureProvider.autoDispose((ref) {
-  final back = AppLifecycleListener(onResume: ref.invalidateSelf);
-  ref.onDispose(back.dispose);
-  return ref.watch(macServerClientProvider).readingServer();
-}, retry: (_, _) => null);
-
-/// Makes the client for one check of a reading server. Tests override it.
-final readingHttpProvider =
-    Provider<http.Client Function()>((_) => http.Client.new);
-
 /// The only intervals the server takes; '' is sent as 'off'.
 const _intervals = {
   '': 'Only when I ask',
@@ -92,6 +82,27 @@ enum SettingsSection {
   final IconData icon;
   const SettingsSection(this.title, this.icon);
 }
+
+/// The section on show: the one looked at last, also after a restart, or the
+/// one a link asked for.
+class SettingsSectionNotifier extends Notifier<SettingsSection> {
+  static const _key = 'mac_settings_tab';
+
+  @override
+  SettingsSection build() {
+    final saved = ref.watch(sharedPrefsProvider).getString(_key);
+    return SettingsSection.values.asNameMap()[saved] ?? SettingsSection.general;
+  }
+
+  void show(SettingsSection section) {
+    state = section;
+    ref.read(sharedPrefsProvider).setString(_key, section.name);
+  }
+}
+
+final settingsSectionProvider =
+    NotifierProvider<SettingsSectionNotifier, SettingsSection>(
+        SettingsSectionNotifier.new);
 
 /// Settings over the window it was opened from, like a Mac settings window: the
 /// page behind stays lit, and Esc, ⌘W or a click outside closes it.
@@ -137,10 +148,9 @@ class MacSettingsScreen extends ConsumerStatefulWidget {
 }
 
 class _MacSettingsScreenState extends ConsumerState<MacSettingsScreen> {
-  var _section = SettingsSection.general;
-
   @override
   Widget build(BuildContext context) {
+    final section = ref.watch(settingsSectionProvider);
     final c = ShopColors.watch(ref, context);
     final panel = Material(
       color: c.bg,
@@ -155,20 +165,20 @@ class _MacSettingsScreenState extends ConsumerState<MacSettingsScreen> {
         children: [
           const _TitleRow(),
           _Tabs(
-            section: _section,
-            onSelect: (s) => setState(() => _section = s),
+            section: section,
+            onSelect: ref.read(settingsSectionProvider.notifier).show,
           ),
           Flexible(
             child: SingleChildScrollView(
-              key: ValueKey(_section),
+              key: ValueKey(section),
               padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
               child: ShopCard(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    ShopHeading(_section.title),
+                    ShopHeading(section.title),
                     const SizedBox(height: 10),
-                    _Section(_section),
+                    _Section(section),
                   ],
                 ),
               ),
@@ -277,7 +287,7 @@ class _Tabs extends ConsumerWidget {
                 color: s == section ? c.sign : Colors.transparent,
                 borderRadius: BorderRadius.circular(8),
                 child: InkWell(
-                  autofocus: s == SettingsSection.general,
+                  autofocus: s == section,
                   borderRadius: BorderRadius.circular(8),
                   focusColor: s == section
                       ? ShopColors.onSign.withValues(alpha: 0.18)
@@ -332,12 +342,10 @@ class _Section extends ConsumerWidget {
     final accent = ref.watch(accentProvider).value ?? AppTheme.accent;
     final reader = ref.watch(settingsProvider).value;
     final hasKey = ref.watch(macHasKeyProvider).value ?? false;
-    final badFile = section == SettingsSection.metadata
+    final badFile = section == SettingsSection.advanced
         ? ref.watch(macDataFileProvider).value
         : null;
     final refused = hasKey && ref.watch(macKeyRefusedProvider);
-    final readingState = ref.watch(_readingServerProvider);
-    final reading = readingState.hasError ? null : readingState.value;
 
     String? shortPassword(String v) => v.trim().length < 6
         ? 'That is short, so someone on your network could guess it.'
@@ -419,45 +427,6 @@ class _Section extends ConsumerWidget {
       await _run(context, () => mac.setComicVineKey(''),
           failed: "Couldn't remove the key. Try again.");
       ref.invalidate(macHasKeyProvider);
-    }
-
-    Future<void> removeReading() async {
-      await _run(context, mac.removeReadingServer,
-          failed: "Couldn't remove the reading server. Try again.");
-      if (context.mounted) ref.invalidate(_readingServerProvider);
-    }
-
-    Future<void> flip(Future<void> Function() change) async {
-      await _run(context, change,
-          failed: "Couldn't change that. Try again.");
-      if (context.mounted) ref.invalidate(_readingServerProvider);
-    }
-
-    Future<void> connectClaude() async {
-      final messenger = ScaffoldMessenger.of(context);
-      try {
-        await mac.connectClaude();
-      } catch (e) {
-        debugPrint('mac settings: $e');
-        final code = e is PlatformException ? e.code : null;
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(code == 'noClaude'
-              ? SnackBar(
-                  content: const Text("Claude isn't installed on this Mac."),
-                  // Not kept until pressed: it would hold back later messages.
-                  persist: false,
-                  duration: const Duration(seconds: 10),
-                  action: SnackBarAction(
-                      label: 'Get Claude',
-                      onPressed: () =>
-                          mac.openUrl('https://claude.ai/download')),
-                )
-              : SnackBar(
-                  content: Text(
-                      (code == 'moveLCS' ? (e as PlatformException).message : null) ??
-                          "Couldn't connect Claude. Try again.")));
-      }
     }
 
     // From the latest settings, so a change made meanwhile isn't undone.
@@ -543,6 +512,7 @@ class _Section extends ConsumerWidget {
                     ref.read(accentProvider.notifier).selectPreset(e.key),
               ),
           ]),
+          const _UpdatesRow(),
           _Row(
               label: 'Setup',
               sub: 'Goes through the first steps again. Your folders, password '
@@ -621,20 +591,6 @@ class _Section extends ConsumerWidget {
               if (hasKey) ShopButton('Remove', onPressed: removeKey),
             ],
           ),
-          _Row(
-            label: 'Matching data',
-            sub: badFile?.text ??
-                s?.matchingData ??
-                'Optional. A matching data file knows many comics by their '
-                    'pages.',
-            trailing: [
-              ShopButton(badFile == null ? 'Choose…' : 'Choose Again…',
-                  onPressed: () => _run(context, mac.chooseMatchingData)),
-              if (s?.matchingData != null)
-                ShopButton('Remove',
-                    onPressed: () => _run(context, mac.clearMatchingData)),
-            ],
-          ),
           if (s?.isUp ?? false)
             ...const [_ScheduleRow(), _QuietRow()]
           else
@@ -642,67 +598,7 @@ class _Section extends ConsumerWidget {
                 label: _ScheduleRow.label,
                 sub: 'Available while the server is running.'),
         ],
-      SettingsSection.claude => [
-          _Row(
-            label: 'Reading server',
-            sub: readingState.hasError
-                ? "Couldn't read the reading server."
-                : reading?.url == null
-                    ? null
-                    : '${reading!.url}\n${_connected(reading)}',
-            trailing: [
-              if (reading?.url == null && !readingState.hasError)
-                const _Value('Not set'),
-              ShopButton('Change…',
-                  onPressed: () => showShopDialog<void>(context,
-                      overWindow: true,
-                      builder: (_) =>
-                          _ReadingServerDialog(initial: reading?.url ?? ''))),
-              if (reading?.url != null)
-                ShopButton('Remove', onPressed: removeReading),
-            ],
-          ),
-          _Row(
-            label: 'Connect Claude',
-            // LCS can't tell whether Claude installed it, so it never says so.
-            sub: [
-              'Claude asks before it installs.',
-              if (!readingState.hasError) _lastUsed(context, reading?.lastUsed),
-            ].join('\n'),
-            trailing: [
-              ShopButton('Connect…',
-                  onPressed: reading?.url != null && reading!.passwordReadable
-                      ? connectClaude
-                      : null),
-            ],
-          ),
-          _Row(
-            label: 'Queues',
-            sub: 'Claude asks you first, one series at a time.',
-            trailing: [
-              _Check(
-                label: 'Let Claude add to your queues',
-                value: reading?.queuesAllowed ?? false,
-                onChanged: reading?.url == null
-                    ? null
-                    : (on) => flip(() => mac.setQueuesAllowed(on)),
-              ),
-            ],
-          ),
-          _Row(
-            label: 'Matches',
-            sub: 'Claude asks you first. Saving can also change your comic files.',
-            trailing: [
-              _Check(
-                label: 'Let Claude save matches',
-                value: reading?.matchesAllowed ?? false,
-                onChanged: reading?.url == null
-                    ? null
-                    : (on) => flip(() => mac.setMatchesAllowed(on)),
-              ),
-            ],
-          ),
-        ],
+      SettingsSection.claude => const [_ClaudeRows()],
       SettingsSection.reader => [
           _Row(
               label: 'Annuals',
@@ -798,6 +694,23 @@ class _Section extends ConsumerWidget {
         ],
       SettingsSection.advanced => [
           const BackupRow(),
+          _Row(
+            label: 'Matching data',
+            sub: badFile?.text ??
+                [
+                  'Most people don\'t need this. It is a copy of a comics '
+                      'database in one file. If you have one, LCS finds out '
+                      'what your series are without the internet or a key.',
+                  ?s?.matchingData,
+                ].join('\n'),
+            trailing: [
+              ShopButton(badFile == null ? 'Choose…' : 'Choose Again…',
+                  onPressed: () => _run(context, mac.chooseMatchingData)),
+              if (s?.matchingData != null)
+                ShopButton('Remove',
+                    onPressed: () => _run(context, mac.clearMatchingData)),
+            ],
+          ),
           if (s?.isUp ?? false)
             const _StorageRow()
           else
@@ -835,21 +748,63 @@ int? _port(String text) {
   return p != null && p >= 1 && p <= 65535 ? p : null;
 }
 
-String _connected(MacReadingServer s) => s.passwordReadable
-    ? 'Connected. ${s.issuesRead ?? 0} '
-        '${s.issuesRead == 1 ? 'issue' : 'issues'} read.'
-    : "LCS can't read the saved password. Save it again.";
-
-String _lastUsed(BuildContext context, DateTime? used) {
-  if (used == null) return 'Not used yet.';
+/// "today at 3:14 PM", "yesterday at …", "on Jan 5, 2027 at …".
+String _when(BuildContext context, DateTime at) {
   final now = clock.now();
-  final day = DateUtils.isSameDay(used, now)
+  final day = DateUtils.isSameDay(at, now)
       ? 'today'
-      : DateUtils.isSameDay(used, DateUtils.addDaysToDate(now, -1))
+      : DateUtils.isSameDay(at, DateUtils.addDaysToDate(now, -1))
           ? 'yesterday'
-          : 'on ${MaterialLocalizations.of(context).formatShortDate(used)}';
-  return 'Claude last used this $day at '
-      '${TimeOfDay.fromDateTime(used).format(context)}.';
+          : 'on ${MaterialLocalizations.of(context).formatShortDate(at)}';
+  return '$day at ${TimeOfDay.fromDateTime(at).format(context)}';
+}
+
+/// Whether LCS looks for a newer LCS by itself. Null in a copy that doesn't
+/// update itself.
+final _updatesProvider = FutureProvider.autoDispose((ref) {
+  final back = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(back.dispose);
+  return ref.watch(macServerClientProvider).updates();
+}, retry: (_, _) => null);
+
+class _UpdatesRow extends ConsumerWidget {
+  const _UpdatesRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = ref.watch(_updatesProvider);
+    if (!state.hasValue) return const SizedBox.shrink();
+    final mac = ref.read(macServerClientProvider);
+    final updates = state.value;
+    if (updates == null) {
+      return const _Row(
+          label: 'Updates', sub: "This copy of LCS doesn't update itself.");
+    }
+    return _Row(
+      label: 'Updates',
+      sub: switch (updates.lastCheck) {
+        final at? => 'Last checked ${_when(context, at)}.',
+        null => 'Not checked yet.',
+      },
+      trailing: [
+        _Check(
+          label: 'Check for updates by itself',
+          value: updates.automatic,
+          onChanged: (on) async {
+            await MacSettingsScreen._run(
+                context, () => mac.setUpdatesAutomatic(on));
+            if (context.mounted) ref.invalidate(_updatesProvider);
+          },
+        ),
+        ShopButton('Check Now…', onPressed: () async {
+          await MacSettingsScreen._run(context, mac.checkForUpdates);
+          // The answer comes from GitHub, in a window of its own.
+          await Future<void>.delayed(const Duration(seconds: 5));
+          if (context.mounted) ref.invalidate(_updatesProvider);
+        }),
+      ],
+    );
+  }
 }
 
 /// Who reads from this Mac, the last one first.
@@ -1521,213 +1476,4 @@ class _AskDialogState extends State<_AskDialog> {
               child: Text(_warned == null ? widget.action : 'Use It Anyway')),
         ],
       );
-}
-
-/// Asks for the reading server's address and password, and saves them only once
-/// that server took them. Closing it, or Cancel, ends a running check.
-class _ReadingServerDialog extends ConsumerStatefulWidget {
-  final String initial;
-  const _ReadingServerDialog({required this.initial});
-
-  @override
-  ConsumerState<_ReadingServerDialog> createState() =>
-      _ReadingServerDialogState();
-}
-
-class _ReadingServerDialogState extends ConsumerState<_ReadingServerDialog> {
-  late final _url = TextEditingController(text: widget.initial);
-  final _password = TextEditingController();
-  final _urlFocus = FocusNode(), _passwordFocus = FocusNode();
-  String? _error;
-
-  /// The running check's; null when none is. An answer for another is ignored.
-  http.Client? _client;
-  bool _saving = false;
-  bool get _busy => _client != null || _saving;
-
-  @override
-  void dispose() {
-    _endCheck();
-    _url.dispose();
-    _password.dispose();
-    _urlFocus.dispose();
-    _passwordFocus.dispose();
-    super.dispose();
-  }
-
-  /// Back to the form, saying [error], with the cursor in [field].
-  void _edit(FocusNode field, [String? error]) {
-    setState(() {
-      _client = null;
-      _saving = false;
-      _error = error;
-    });
-    // The fields can take focus again only once they're rebuilt.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      // Not from under a screen the menu bar opened.
-      if (mounted && (ModalRoute.of(context)?.isCurrent ?? false)) {
-        field.requestFocus();
-      }
-    });
-  }
-
-  void _endCheck() {
-    _client?.close();
-    _client = null;
-  }
-
-  void _cancelCheck() {
-    if (_saving) return;
-    _endCheck();
-    _edit(_urlFocus);
-  }
-
-  Future<void> _check() async {
-    if (_busy) return;
-    final url = normalizeReadingUrl(_url.text);
-    final password = _password.text;
-    if (url == null) {
-      return _edit(_urlFocus, 'Enter an address like http://homelab:8080.');
-    }
-    if (password.isEmpty) return _edit(_passwordFocus, 'Enter a password.');
-    final client = ref.read(readingHttpProvider)();
-    setState(() {
-      _client = client;
-      _error = null;
-    });
-    final result = await checkReadingServer(client, url, password);
-    if (_client != client) return; // cancelled, which closed it
-    client.close();
-    switch (result.problem) {
-      case ReadingProblem.password:
-        return _edit(_passwordFocus, 'The reading server refused the password.');
-      case ReadingProblem.tooManyTries:
-        return _edit(
-            _passwordFocus,
-            'Too many wrong passwords from this Mac. Wait a few minutes, then '
-            'try again.');
-      case ReadingProblem.unreachable:
-        return _edit(
-            _urlFocus,
-            "Can't reach your reading server at $url. Is the Mac on your home "
-            'network or Tailscale?');
-      case ReadingProblem.notComics:
-        return _edit(_urlFocus, "$url answered, but it isn't a comic server.");
-      case null:
-    }
-    setState(() {
-      _client = null;
-      _saving = true;
-    });
-    var saved = false;
-    try {
-      await ref
-          .read(macServerClientProvider)
-          .setReadingServer(url, password, result.issuesRead!);
-      saved = true;
-    } catch (e) {
-      debugPrint('mac settings: $e');
-    }
-    if (!mounted) return;
-    // After a failure too: the old server may have lost its password.
-    ref.invalidate(_readingServerProvider);
-    // The menu bar stays live: it can have opened a screen over this form, or
-    // closed the form.
-    final route = ModalRoute.of(context);
-    if (route == null || !route.isActive) return;
-    if (!saved) {
-      return _edit(_urlFocus, "Couldn't save the reading server. Try again.");
-    }
-    route.isCurrent
-        ? Navigator.pop(context)
-        : Navigator.of(context).removeRoute(route);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final note = TextStyle(fontSize: 13, color: context.scheme.t2);
-    void typed(String _) => setState(() => _error = null);
-    return PopScope(
-      // Esc cancels a running check first, then closes.
-      canPop: !_busy,
-      onPopInvokedWithResult: (popped, _) {
-        // Closed by a menu command: before the fade out ends.
-        popped ? _endCheck() : _cancelCheck();
-      },
-      child: AlertDialog(
-        backgroundColor: context.scheme.s1,
-        scrollable: true,
-        title: const Text('Reading server'),
-        content: SizedBox(
-          width: 360,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                  'The comic server your iPad reads from. Claude will see your '
-                  "series, issues and reading history. They're sent to "
-                  'Anthropic when you ask Claude about them.',
-                  style: note),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _url,
-                focusNode: _urlFocus,
-                enabled: !_busy,
-                autofocus: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                keyboardType: TextInputType.url,
-                textInputAction: TextInputAction.next,
-                style: TextStyle(color: context.scheme.tx),
-                decoration: const InputDecoration(labelText: 'Address'),
-                onChanged: typed,
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: _password,
-                focusNode: _passwordFocus,
-                enabled: !_busy,
-                obscureText: true,
-                autocorrect: false,
-                enableSuggestions: false,
-                style: TextStyle(color: context.scheme.tx),
-                decoration: const InputDecoration(labelText: 'Password'),
-                onChanged: typed,
-                onSubmitted: (_) => _check(),
-              ),
-              if (normalizeReadingUrl(_url.text)?.startsWith('http:') ??
-                  false) ...[
-                const SizedBox(height: 12),
-                Text("The password isn't encrypted on the network.",
-                    style: note),
-              ],
-              if (_error case final error?) ...[
-                const SizedBox(height: 12),
-                Semantics(
-                  liveRegion: true,
-                  child: Text(error,
-                      style: TextStyle(
-                          fontSize: 13,
-                          color: Theme.of(context).colorScheme.error)),
-                ),
-              ],
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-              onPressed: _saving
-                  ? null
-                  : _client != null
-                      ? _cancelCheck
-                      : () => Navigator.pop(context),
-              child: const Text('Cancel')),
-          FilledButton(
-              onPressed: _busy ? null : _check,
-              child: Text(_busy ? 'Checking…' : 'Check and Save')),
-        ],
-      ),
-    );
-  }
 }

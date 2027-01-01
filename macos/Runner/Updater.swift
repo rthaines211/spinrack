@@ -35,6 +35,22 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate {
             startingUpdater: true, updaterDelegate: nil, userDriverDelegate: self)
     }
 
+    /// Whether LCS looks for updates by itself, and when it last looked; nil in a copy that
+    /// doesn't update itself.
+    var settings: [String: Any]? {
+        guard let updater = controller?.updater else { return nil }
+        return Self.settings(automatic: updater.automaticallyChecksForUpdates, last: updater.lastUpdateCheckDate)
+    }
+
+    nonisolated static func settings(automatic: Bool, last: Date?) -> [String: Any] {
+        var out: [String: Any] = ["automatic": automatic]
+        if let last { out["lastCheck"] = Int(last.timeIntervalSince1970 * 1000) }
+        return out
+    }
+
+    /// Sparkle keeps the answer, and then doesn't ask it itself.
+    func setAutomatic(_ on: Bool) { controller?.updater.automaticallyChecksForUpdates = on }
+
     /// Checks now, or brings the update Sparkle already found to the front.
     func check() {
         NSApp.activate(ignoringOtherApps: true) // from the menu bar the app is in the background

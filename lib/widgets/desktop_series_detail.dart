@@ -708,7 +708,7 @@ class _OnIPad extends ConsumerWidget {
         Expanded(
           child: Align(
             alignment: Alignment.centerLeft,
-            child: ShopLink('Read on your iPad',
+            child: ShopLink('Read on your iPad or iPhone',
                 tooltip: 'Get SpinRack, or show the code to connect',
                 onTap: () => showScanCode(context)),
           ),

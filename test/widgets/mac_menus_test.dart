@@ -353,9 +353,15 @@ void main() {
       expect(find.byType(MacSettingsScreen), findsNothing);
       actions.privacy();
       await t.pumpAndSettle();
-      expect(find.byType(PrivacySheet), findsOneWidget);
-      navigatorKey.currentState!.pop();
+      actions.privacy(); // again: still one
       await t.pumpAndSettle();
+      expect(find.text(macPrivacyPolicyText), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      // In the middle of the window.
+      expect(t.getCenter(find.byType(Dialog)).dy, closeTo(300, 1));
+      await t.sendKeyEvent(LogicalKeyboardKey.escape);
+      await t.pumpAndSettle();
+      expect(find.text(macPrivacyPolicyText), findsNothing);
       actions.licenses();
       await t.pump();
       await t.pump(const Duration(seconds: 1));

@@ -19,6 +19,10 @@ import 'connect_device.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
+/// Where LCS is downloaded: the newest one on GitHub.
+const lcsDownloadUrl =
+    'https://github.com/rthaines211/spinrack/releases/latest';
+
 enum ServerProblemKind {
   offline,
   port,
@@ -28,6 +32,7 @@ enum ServerProblemKind {
   privacy,
   permissions,
   password,
+  missing,
   firewall,
   settings,
   other,
@@ -154,6 +159,11 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
           "Your Mac's keychain won't give LCS the server's password",
           line: 'Choose Try Again, and Always Allow if macOS asks. If that '
               "doesn't help, make a new password.")
+    else if (s.problem == 'missing')
+      const ServerProblem(ServerProblemKind.missing, 'A part of LCS is missing',
+          line: "The server can't start without it. Quit LCS and open it "
+              "again. If that doesn't help, download LCS again: your library, "
+              'settings and comics stay.')
     else if (stopped && s.detail.isNotEmpty)
       ServerProblem(ServerProblemKind.other, s.detail)
     else if (s.state == 'starting' && s.slowStart != null)
@@ -168,7 +178,7 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
               restart: true),
     if (firewall && s.isUp)
       const ServerProblem(ServerProblemKind.firewall,
-          "This Mac's firewall keeps your iPad out",
+          "This Mac's firewall keeps your iPad and iPhone out",
           line: 'Open Firewall → Options and allow incoming connections for '
               'LCS and LCS Server. If “Block all incoming connections” is '
               'on, turn it off.'),
@@ -395,6 +405,10 @@ class ServerProblemRow extends ConsumerWidget {
       ServerProblemKind.password => (
           'New Password…',
           () => _newPassword(context, ref)
+        ),
+      ServerProblemKind.missing => (
+          'Download LCS',
+          () => mac.openUrl(lcsDownloadUrl)
         ),
       ServerProblemKind.settings => ('OK', mac.forgetSettingsAside),
       ServerProblemKind.crash ||

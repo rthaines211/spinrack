@@ -565,7 +565,7 @@ void main() {
       await t.pump();
       expect(c.read(navigationProvider), dest);
     }
-    for (final label in ['Connect iPad', 'Settings', 'About LCS', 'Quit LCS…']) {
+    for (final label in ['iPad and iPhone', 'Settings', 'About LCS', 'Quit LCS…']) {
       expect(find.byTooltip(label), findsOneWidget, reason: label);
     }
   });
@@ -710,7 +710,7 @@ void main() {
     await pump(t);
     final c = ProviderScope.containerOf(t.element(find.byType(DesktopSidebar)));
     final mac = c.read(macServerClientProvider) as _Quits;
-    await t.tap(row('Connect iPad'));
+    await t.tap(row('iPad and iPhone'));
     await settle(t);
     expect(find.descendant(
         of: find.byType(Dialog), matching: find.byType(ConnectDevice)),
