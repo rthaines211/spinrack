@@ -69,6 +69,9 @@ elif name == "atos": print("\n".join("name_of_" + x for x in a[6:]))
 elif name == "flutter":
     if a[:3] == ["build", "macos", "--release"]: app()
     elif flag("bad-" + a[0]): sys.exit(1)
+elif name == "go" and a[:2] == ["tool", "addr2line"]:
+    for x in sys.stdin.read().split(): print("?\n?:0" if x == "0x100000020" else f"main.at_{x}\n/src/main.go:7")
+elif name == "nm": print("0000000100000000 T __mh_execute_header\n0000000100000018 t _sqlite3_step\n0000000100000030 t _other")
 elif name == "go": sys.exit(1 if a[0] == "test" and flag("bad-server") else 0)
 elif name == "xcodebuild": sys.exit(1 if flag("bad-mac") else 0)
 elif name == "ditto":
@@ -125,7 +128,7 @@ elif name == "gh":
     if a[:2] == ["release", "create"]: shutil.copy(a[-1], fake / "live.xml")
 ''' % (sys.executable, KEY)
 
-TOOLS = ("uname flutter ditto xattr plutil security lipo file codesign xcrun hdiutil spctl curl gh go xcodebuild dwarfdump atos").split()
+TOOLS = ("uname flutter ditto xattr plutil security lipo file codesign xcrun hdiutil spctl curl gh go xcodebuild dwarfdump atos nm").split()
 
 
 def git(cwd, *args):
@@ -314,13 +317,17 @@ class Release(unittest.TestCase):
 
         report = self.tmp / "LCS.ips"
         report.write_text(json.dumps({"app_name": "LCS", "app_version": "1.1.1", "build_version": "16"}) + "\n" + json.dumps({
-            "usedImages": [{"uuid": "cccc-3", "base": 4096, "name": "LCS"}, {"uuid": "eeee-5", "base": 8192, "name": "AppKit"}],
+            "usedImages": [{"uuid": "cccc-3", "base": 4096, "name": "LCS"}, {"uuid": "eeee-5", "base": 8192, "name": "AppKit"},
+                           {"uuid": "aaaa-1", "base": 65536, "name": "LCS Server"}],
             "threads": [{"frames": []}, {"triggered": True, "frames": [
-                {"imageIndex": 1, "imageOffset": 1, "symbol": "-[NSApplication run]"}, {"imageIndex": 0, "imageOffset": 16}]}]}))
+                {"imageIndex": 1, "imageOffset": 1, "symbol": "-[NSApplication run]"}, {"imageIndex": 0, "imageOffset": 16},
+                {"imageIndex": 2, "imageOffset": 16}, {"imageIndex": 2, "imageOffset": 32}]}]}))
         code, out = self.run_script("read_crash.py", str(report))
         self.assertEqual(code, 0, out)
         self.assertIn("-[NSApplication run]", out)
         self.assertIn("name_of_0x1010", out)
+        self.assertIn("main.at_0x100000010 (main.go:7)", out)  # the server, in Go
+        self.assertIn("sqlite3_step", out)  # and the C in it
         shutil.rmtree(kept)
         code, out = self.run_script("read_crash.py", str(report))
         self.assertEqual(code, 1, out)

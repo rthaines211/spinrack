@@ -6,14 +6,16 @@
 A report is in ~/Library/Logs/DiagnosticReports, or is what someone sent. The names come from
 the debugging files that publish.sh keeps of each LCS (debug-files.sh); --files looks in another
 folder too, such as build/lcs-release/debug. --all shows every thread, not only the one that
-crashed. Works on a Mac with Xcode. Nothing is sent anywhere.
+crashed. Works on a Mac with Xcode and Go. Nothing is sent anywhere.
 """
 import argparse
+import bisect
 import json
 import os
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -32,6 +34,29 @@ def names(file, arch, base, addresses):
     out = subprocess.run(["atos", "-arch", arch, "-o", file, "-l", hex(base), *map(hex, addresses)],
                          capture_output=True, text=True, check=True).stdout.splitlines()
     return dict(zip(addresses, out))
+
+
+def server_names(file, arch, base, addresses):
+    """atos finds no names in a Go program; Go's own tool does, with the line. The C in it
+    (SQLite) is a "?" to Go, and gets the nearest name before it from nm."""
+    start = 0x100000000  # where every 64-bit program says it begins
+    with tempfile.TemporaryDirectory() as t:
+        if len(subprocess.run(["lipo", "-archs", file], capture_output=True, text=True, check=True).stdout.split()) > 1:
+            one = f"{t}/server"
+            subprocess.run(["lipo", file, "-thin", arch, "-output", one], check=True)
+            file = one
+        out = subprocess.run(["go", "tool", "addr2line", file], capture_output=True, text=True, check=True,
+                             input="".join(f"{a - base + start:#x}\n" for a in addresses)).stdout.splitlines()
+        said = {a: f"{name} ({line.rsplit('/', 1)[-1]})" for a, name, line in zip(addresses, out[::2], out[1::2]) if name != "?"}
+        if len(said) < len(addresses):
+            table = re.findall(r"^([0-9a-f]+) [tT] (\S+)$", subprocess.run(
+                ["nm", "-n", file], capture_output=True, text=True, check=True).stdout, re.M)
+            starts = [int(at, 16) for at, _ in table]
+            for a in addresses:
+                n = bisect.bisect_right(starts, a - base + start)
+                if a not in said and n:
+                    said[a] = table[n - 1][1].removeprefix("_")
+    return said
 
 
 def read(text):
@@ -69,7 +94,8 @@ def main():
         for i, addresses in asked.items():
             file = files.get(str(images[i].get("uuid", "")).lower())
             if file:
-                said[i] = names(*file, images[i]["base"], addresses)
+                ask = server_names if ".names" in file[0] else names
+                said[i] = ask(*file, images[i]["base"], addresses)
         for k, f in enumerate(t["frames"]):
             i, image = f["imageIndex"], images[f["imageIndex"]]
             address = image.get("base", 0) + f["imageOffset"]
