@@ -22,6 +22,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+# Git wants a name for the commits the scripts make, and a test machine has none.
+os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
 KEY = base64.b64encode(b"k" * 32).decode()
 
 # One stand-in for every tool: logs its call, then acts by name. State is in $FAKE.

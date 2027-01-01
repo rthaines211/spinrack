@@ -49,6 +49,8 @@ echo "2. Hide ${BAD#lcs-v}. Nothing is deleted."
 echo "3. Check what people get."
 echo "4. Start LCS $NEXT ($BUILD), the fixed one, in a new folder. Nothing in this one changes."
 echo "People who already have ${BAD#lcs-v} keep it until $NEXT is out."
+# Asked now, so that it doesn't stop halfway.
+git var GIT_COMMITTER_IDENT >/dev/null || { echo "Git doesn't know who you are, and step 4 commits. Nothing changed." >&2; exit 1; }
 [ "$MODE" != --check ] || exit 0
 printf 'Type the version to take back: '
 read -r answer
