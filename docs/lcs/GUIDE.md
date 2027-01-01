@@ -345,6 +345,10 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - **LCS for download** (`docs/lcs/shipping.md`): `make lcs-release-check`, `lcs-trial`,
   `lcs-release`, `lcs-publish` run `macos/scripts/release.sh` and `publish.sh`; `python3
   macos/scripts/test_release.py` tests them with stand-in tools on any OS.
+- `macos/robot` walks LCS through its first start and an update on a clean Mac (`lcs-robot.yml`, and
+  `lcs-after-release.yml` for a real release). It finds things by the words on screen: change a word of
+  the first run and `start.sh` needs it too.
+- `watch_download.py` checks the public download every day and counts it (`lcs-watch.yml`).
 - Everyday builds aren't affected.
 - **Updates**: `Updater.swift` (Sparkle, a pod) starts only when `SUPublicEDKey` in `Info.plist`
   holds a key; the private half is Ryan's, in his keychain.
@@ -1117,7 +1121,8 @@ Needs the server of local-comic-server PR 124.
 - With Xcode 27 and Flutter 3.41 a universal release fails in `release_unpack_macos` ("does not
   contain architectures"): Flutter runs `lipo <f> -verify_arch arm64 x86_64` and Xcode 27's lipo
   takes one arch.
-- Until Flutter fixes it, `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (the helper
+- Flutter 3.50.4 builds both halves (tried Jan 1, 2027; shipping.md, "Choices made here"). Until we use it,
+  `FLUTTER_XCODE_ARCHS=arm64 make mac` builds an arm64-only app (the helper
   stays universal).
 - Swift tests: `xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination
   'platform=macOS'`.
