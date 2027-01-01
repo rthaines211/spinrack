@@ -806,7 +806,7 @@ Needs the server of local-comic-server PR 124.
   (`ShopMenuItem.submenu`, `checked`), and each change says how it went through `sayDone`, with
   Undo.
 - ⌘A and Esc are handled in `MacMenus`, because after a click in the sidebar nothing on the page has
-  focus.
+  focus. A text field lets an action around it win: `_ShelfSelectAll` hands ⌘A back to it.
 - **Typing** a name goes to that series: `LibraryScreen._onKey`, an early key handler, because the
   shelves often have no focus either; new text fields are left alone by themselves.
 - **Save as Smart List…** beside the filter chips opens the editor with a `draft`.

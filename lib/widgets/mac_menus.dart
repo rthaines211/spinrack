@@ -783,6 +783,20 @@ class MacMenus extends ConsumerStatefulWidget {
   ConsumerState<MacMenus> createState() => _MacMenusState();
 }
 
+/// A text field lets whatever is around it answer ⌘A in its place, so this hands
+/// it back: in the search field ⌘A is for the words in it.
+class _ShelfSelectAll extends Action<SelectAllTextIntent> {
+  _ShelfSelectAll(this.onShelves);
+  final VoidCallback onShelves;
+
+  @override
+  Object? invoke(SelectAllTextIntent intent) {
+    if (callingAction case final text?) return text.invoke(intent);
+    onShelves();
+    return null;
+  }
+}
+
 class _MacMenusState extends ConsumerState<MacMenus> {
   late final StreamSubscription<MacPlaceAsked> _asked;
   late MacMenuActions _actions;
@@ -793,13 +807,12 @@ class _MacMenusState extends ConsumerState<MacMenus> {
   /// ⌘A on the shelves. Here, not on them: right after a click in the sidebar
   /// nothing on the page has focus. A text field and a list of files have
   /// their own.
-  late final _selectAll = CallbackAction<SelectAllTextIntent>(onInvoke: (_) {
+  late final _selectAll = _ShelfSelectAll(() {
     if (_onShelves(context, ref)) {
       ref.read(seriesSelectionProvider.notifier).all([
         for (final s in ref.read(shelfSeriesProvider) ?? const <Series>[]) s.id,
       ]);
     }
-    return null;
   });
 
   @override

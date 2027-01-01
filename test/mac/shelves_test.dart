@@ -20,7 +20,9 @@ import 'package:comic_reader_app/widgets/issue_details.dart';
 import 'package:comic_reader_app/widgets/joined_series.dart';
 import 'package:comic_reader_app/widgets/mac_menus.dart';
 import 'package:comic_reader_app/widgets/shop_parts.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'window_fakes.dart';
@@ -332,6 +334,29 @@ void main() {
     expect(covers.fetched, 2);
     await closeWindow(t);
   });
+
+  testWidgets('⌘A in the search field takes its words, not the series', (t) async {
+    await fill(db, [seriesJson('s1', 'Saga', run('s1', 'Saga', 3))]);
+    final w = await pumpWindow(t, db, saved: {'mac_ready_card': 'done'});
+    go(w);
+    await settle(t);
+    Future<void> all() async {
+      await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await t.sendKeyEvent(LogicalKeyboardKey.keyA);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      await settle(t);
+    }
+
+    final field = find.byType(EditableText).first;
+    await t.tap(field);
+    await t.enterText(field, 'sag');
+    await settle(t);
+    await all();
+    final words = t.widget<EditableText>(field).controller;
+    expect(words.selection.textInside(words.text), 'sag');
+    expect(w.c.read(seriesSelectionProvider), isEmpty);
+    await closeWindow(t);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
   group('reading queues', () {
     Future<Window> open(WidgetTester t) async {
