@@ -16,7 +16,7 @@ final class FinderTests: XCTestCase {
     override func tearDown() async throws { try? FileManager.default.removeItem(at: tmp) }
 
     /// The comic LCS comes with.
-    static func sample() throws -> URL {
+    nonisolated static func sample() throws -> URL {
         let u = Bundle.main.bundleURL.appendingPathComponent(
             "Contents/Frameworks/App.framework/Resources/flutter_assets/assets/sample/pepper_carrot_001.cbz")
         guard FileManager.default.fileExists(atPath: u.path) else { throw XCTSkip("no sample comic in the app") }

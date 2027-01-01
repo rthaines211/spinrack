@@ -4,7 +4,7 @@ on:
     branches: [claude/project-thread-oglpyq]
 permissions:
   contents: read
-concurrency: { group: try, cancel-in-progress: true }
+concurrency: { group: 'try-${{ github.sha }}' }
 env:
   FLUTTER_VERSION: 3.41.9
   GUTTER_SERVER_DIR: ${{ github.workspace }}/lcs-server
@@ -12,6 +12,7 @@ env:
   FLUTTER_XCODE_ARCHS: arm64
 jobs:
   tests:
+    if: contains(github.event.head_commit.message, '[tests]')
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -28,6 +29,7 @@ jobs:
             > "$RUNNER_TEMP/mac.log" 2>&1 || true
           grep -E "^Test (Suite|Case).*failed|error:|\*\* TEST|Executed|PANEL" "$RUNNER_TEMP/mac.log" | sort -u | tail -80
   app:
+    if: contains(github.event.head_commit.message, '[app]')
     strategy: { fail-fast: false, matrix: { kind: [new, old] } }
     runs-on: macos-26
     timeout-minutes: 60
