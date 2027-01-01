@@ -27,6 +27,7 @@ import '../services/mac_server.dart';
 import '../services/reading_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
 import '../widgets/connect_device.dart';
+import '../widgets/mac_devices.dart';
 import '../widgets/mac_actions.dart' show diagnosticsHold;
 import '../widgets/shop_dialog.dart';
 import '../widgets/shop_parts.dart';
@@ -376,8 +377,9 @@ class _Section extends ConsumerWidget {
     Future<void> changePassword() async {
       final v = (await _ask(context,
           title: 'Change the password?',
-          note: 'Every connected device needs the new password before it can '
-              'read again. The server restarts.',
+          note: 'Devices that use the password need the new one before they '
+              'can read again. Those with a key of their own stay connected. '
+              'The server restarts.',
           action: 'Change Password',
           check: (v) => v.trim().isEmpty
               ? 'Enter a password.'
@@ -861,6 +863,10 @@ class _DevicesRowState extends ConsumerState<_DevicesRow> {
     final more = devices.length - _DevicesRow._most;
     return _Row(
       label: 'Devices',
+      trailing: [
+        if (devices.isNotEmpty)
+          ShopButton('Manage Devices…', onPressed: () => showDevices(context)),
+      ],
       sub: [
         for (final d in byLastRead(devices).take(_DevicesRow._most))
           '${d.shownName}: ${lastReadLine(context, d)}',
@@ -868,7 +874,7 @@ class _DevicesRowState extends ConsumerState<_DevicesRow> {
         if (devices.isEmpty)
           'No iPad or iPhone has connected in the last month.'
         else
-          "One you don't know? Change the password.",
+          "One you don't know? Remove it there, or change the password.",
       ].join('\n'),
     );
   }

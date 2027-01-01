@@ -528,6 +528,11 @@ private struct DevicesTab: View {
                     .foregroundColor(p.t2.color)
                     .fixedSize(horizontal: false, vertical: true)
                 if model.passwordInCode {
+                    Text(model.codeFailed ? "Couldn’t make the code. Hide it, then try again."
+                         : "One scan lets one device in. Until then, anyone who sees the code can get in.")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(p.t2.color)
+                        .fixedSize(horizontal: false, vertical: true)
                     PanelButton(model.codeShown ? "Hide Code" : "Show Code", p) {
                         model.codeShown ? model.hideCode() : model.showCode()
                     }

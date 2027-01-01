@@ -666,6 +666,11 @@ class MacServer {
         'rect': [from.left, from.top, from.width, from.height],
       });
 
+  /// Opens AirDrop with [link] (`lcs://connect?…`), for one's own iPad. False
+  /// when this Mac can't send by AirDrop now.
+  Future<bool> airDrop(String link) async =>
+      await _channel.invokeMethod<bool>('airDrop', {'link': link}) ?? false;
+
   /// Closes the window; the server keeps running.
   Future<void> closeWindow() => _channel.invokeMethod('closeWindow');
 

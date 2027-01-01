@@ -4,6 +4,7 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/config/server_url.dart';
+import 'package:comic_reader_app/config/spinrack_links.dart';
 import 'package:comic_reader_app/models/scan_status.dart';
 import 'package:comic_reader_app/models/seen_device.dart';
 import 'package:comic_reader_app/models/series.dart';
@@ -176,6 +177,12 @@ class _Mac extends MacServer {
   Future<void> removeFolder(String path) async => calls.add('remove $path');
   @override
   Future<void> revealInFinder(String path) async => calls.add('reveal $path');
+  @override
+  Future<bool> airDrop(String link) async {
+    calls.add('airDrop $link');
+    return true;
+  }
+
   bool noCode = false;
   String? picked;
   @override
@@ -208,11 +215,21 @@ class _Api extends ApiClient {
   bool busy = false;
   List<SeenDevice> devices = [];
   int asked = 0;
+
+  /// Keys made for devices, and what asking for one is refused with.
+  int keys = 0;
+  int? keyError;
+  final asks = <String>[];
   Map<String, dynamic> lookups = {};
   int lookupsAsked = 0;
   @override
   Future<dynamic> requestJson(String method, String path,
       {Object? body, Duration timeout = const Duration(seconds: 60)}) async {
+    if (path.startsWith('/devices/keys')) {
+      asks.add('$method $path');
+      if (keyError case final code?) throw ApiException(code, 'no');
+      return method == 'POST' ? {'id': 'k${++keys}', 'key': 'lcs-key$keys'} : null;
+    }
     expect('$method $path', 'GET /enrichment/status');
     lookupsAsked++;
     return lookups;
@@ -1055,7 +1072,7 @@ void main() {
   });
 
   group('connect a device', () {
-    final withPassword = serverCodeText(_lan, 'secret-pw');
+    final withKey = serverCodeText(_lan, 'lcs-key1');
     Iterable<String> codes(_Mac mac) =>
         mac.calls.where((c) => c.startsWith('qr '));
 
@@ -1071,7 +1088,7 @@ void main() {
       await t.tap(find.text('Show Code'));
       await t.pump();
       await t.pump();
-      expect(codes(mac), ['qr $withPassword']);
+      expect(codes(mac), ['qr $withKey']); // never the password
       expect(find.byType(Image), findsOneWidget);
       expect(find.text('secret-pw'), findsNothing);
 
@@ -1123,7 +1140,7 @@ void main() {
 
       final (again, _) = await _pump(t, _status(), saved: saved);
       expect(codes(again), ['qr $_lan']);
-      await t.tap(find.text('Code with the password'));
+      await t.tap(find.text('Code that lets a device in'));
       await t.pump();
       expect(find.byType(Image), findsNothing);
       expect(find.text('Show Code'), findsOneWidget);
@@ -1162,6 +1179,132 @@ void main() {
       await t.pump(ConnectDevice.askEvery);
       await t.pump();
       expect(find.text('iPad  Connected just now'), findsOneWidget);
+    });
+
+    testWidgets('each code has a key of its own, until an older LCS has none',
+        (t) async {
+      final api = _Api();
+      final (mac, _) = await _pump(t, _status(), api: api);
+      Future<void> show() async {
+        await t.tap(find.text('Show Code'));
+        await t.pump();
+        await t.pump();
+      }
+
+      await show();
+      await t.tap(find.text('Hide Code'));
+      await t.pump();
+      await show();
+      expect(codes(mac), [
+        'qr $withKey',
+        'qr ${serverCodeText(_lan, 'lcs-key2')}',
+      ]);
+      await t.tap(find.text('Hide Code'));
+      await t.pump();
+
+      api.keyError = 404;
+      await show();
+      expect(codes(mac).last, 'qr ${serverCodeText(_lan, 'secret-pw')}');
+      await t.tap(find.text('Hide Code'));
+      await t.pump();
+
+      // Any other trouble says so, and never falls back to the password.
+      api.keyError = 500;
+      final before = codes(mac).length;
+      await show();
+      expect(codes(mac), hasLength(before));
+      expect(find.text("Couldn't draw the code."), findsOneWidget);
+      api.keyError = null;
+      await t.tap(find.text('Try Again'));
+      await t.pump();
+      await t.pump();
+      expect(codes(mac).last, 'qr ${serverCodeText(_lan, 'lcs-key3')}');
+    });
+
+    testWidgets('the code hides when a device it knew takes its key',
+        (t) async {
+      final api = _Api()..devices = [device('a', clock.now())];
+      await _pump(t, _status(), api: api);
+      await t.tap(find.text('Show Code'));
+      await t.pump();
+      api.devices = [
+        SeenDevice(id: 'a', name: 'iPad', lastSeen: clock.now(), keyId: 'k1')
+      ];
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(find.text('Show Code'), findsOneWidget);
+    });
+
+    testWidgets('a device with a key can be removed, and only that one',
+        (t) async {
+      final old = clock.now().subtract(const Duration(days: 90));
+      final api = _Api()
+        ..devices = [
+          SeenDevice(id: 'a', name: 'iPad', lastSeen: clock.now(), keyId: 'k8'),
+          SeenDevice(id: 'b', name: 'Old iPhone', lastSeen: old, keyId: 'k9'),
+          device('c', clock.now(), 'iPad mini'),
+        ];
+      await _pump(t, _status(), api: api);
+      await t.pump();
+      await t.ensureVisible(find.text('All Devices…'));
+      await t.tap(find.text('All Devices…'));
+      await t.pumpAndSettle();
+      final panel = find.byType(Dialog);
+      Finder inPanel(Finder f) => find.descendant(of: panel, matching: f);
+      expect(inPanel(find.text('Old iPhone')), findsOneWidget,
+          reason: 'it can still get in');
+      expect(inPanel(find.text('Remove…')), findsNWidgets(2));
+      expect(inPanel(find.textContaining('Uses the password.')), findsOneWidget);
+
+      api.keyError = 500;
+      await t.tap(inPanel(find.text('Remove…')).first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Remove'));
+      await t.pumpAndSettle();
+      expect(find.textContaining("Couldn't remove “iPad”"), findsOneWidget);
+      expect(inPanel(find.text('Remove…')), findsNWidgets(2));
+
+      api.keyError = null;
+      await t.tap(inPanel(find.text('Remove…')).first);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Remove'));
+      await t.pumpAndSettle();
+      expect(api.asks.last, 'DELETE /devices/keys/k8');
+      expect(inPanel(find.text('iPad')), findsNothing);
+      expect(inPanel(find.text('Old iPhone')), findsOneWidget);
+      expect(inPanel(find.text('iPad mini')), findsOneWidget);
+      // Not back with an answer that was on its way.
+      await t.pump(ConnectDevice.askEvery);
+      await t.pump();
+      expect(inPanel(find.text('iPad')), findsNothing);
+    });
+
+    testWidgets('AirDrop sends a link with a key, once SpinRack opens it',
+        (t) async {
+      await _pump(t, _status());
+      expect(find.text('AirDrop…'), findsNothing);
+      await t.pumpWidget(const SizedBox());
+
+      spinRackLinks = true;
+      addTearDown(() => spinRackLinks = false);
+      final api = _Api();
+      final (mac, _) = await _pump(t, _status(macName: 'Studio'), api: api);
+      expect(find.textContaining('lets one device into your server, for'),
+          findsOneWidget);
+      await t.ensureVisible(find.text('AirDrop…'));
+      await t.tap(find.text('AirDrop…'));
+      await t.pump();
+      await t.pump();
+      expect(mac.calls,
+          contains('airDrop ${serverCodeText(_lan, 'lcs-key1', name: 'Studio')}'));
+
+      // No keys: the password is never sent in a link.
+      api.keyError = 404;
+      await t.tap(find.text('AirDrop…'));
+      await t.pump();
+      await t.pump();
+      expect(mac.calls.where((c) => c.startsWith('airDrop')), hasLength(1));
+      expect(find.textContaining("AirDrop isn't available"), findsOneWidget);
     });
 
     testWidgets('only SpinRacks of the last month are listed, three at most',
@@ -1514,7 +1657,7 @@ void main() {
           find.descendant(of: panel, matching: find.text('Show Code')));
       await t.pump();
       await t.pump();
-      expect(codes(mac), ['qr $withPassword']);
+      expect(codes(mac), ['qr $withKey']); // never the password
       await t.tap(find.descendant(of: panel, matching: find.text('Close')));
       await t.pumpAndSettle();
       expect(panel, findsNothing);

@@ -33,6 +33,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [The Server page: Read on your iPad](#the-server-page-read-on-your-ipad) | the scan code, networks, Check Connection |
 | [The Server page: Folders, Just in](#the-server-page-folders-just-in) | scans, "Why?", what is new |
 | [The Server page: more helpful](#the-server-page-more-helpful) | the folded connect card, who reads, words |
+| [A key for each device](#a-key-for-each-device) | codes and links that let a device in, Remove… |
 | [The menu bar](#the-menu-bar) | each menu and its keys |
 | [First run](#first-run) | the steps |
 | [A series on the desktop](#a-series-on-the-desktop) | cover, buttons, Covers and Files |
@@ -327,6 +328,10 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   release marked latest, and the address can't change once people have LCS.
 - Sparkle compares the build number (after `+` in `pubspec.yaml`, shared with SpinRack).
 - A waiting update shows in the menu bar item.
+- **An update waits** (`UpdateHold.swift`): Sparkle asks before it restarts LCS, and `hold` lets it
+  go on only once `GET /now` says it isn't `busy` (a page went to another device in the last 3
+  minutes, or a scan runs), asked every 15 s.
+  It says why once, with Update Now; Check for Updates… asks that again while it waits.
 - **Licenses**: `build-helper.sh` runs `bundled-licenses.sh`, which writes
   `Resources/bundled-licenses.txt` (server, its Go modules, Sparkle) for LCS → Licenses
   (`bundled_licenses.dart`); a module without a license file stops the build, and so does a license
@@ -592,6 +597,26 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   Suggest One asks Swift for words (`suggestPassword`).
 - **A new device** is a notification (`DeviceNotices`, switch `notifyNewDevices`): the devices of
   the first look count as known, and nothing is said while the window is looked at.
+
+## A key for each device
+
+Needs the server of local-comic-server PR 124.
+
+- A code or link that lets a device in holds a key made for it (`ApiClient.makeDeviceKey`,
+  `POST /devices/keys`) in the place of the password, so every SpinRack can use it.
+- A 404 (an older server) puts the password in the code; any other trouble shows Try Again, never
+  the password.
+- The server gives the key to the first device that uses it, and forgets one nobody used in 15
+  minutes.
+- `ConnectDevice` makes one per Show Code, `MenuPanelModel.makeAccess` the panel's.
+- `showDevices` (`mac_devices.dart`, from All Devices… and Settings → Devices) lists all devices;
+  `SeenDevice.keyId` is there only for one with a key, and only those have Remove….
+- Never log a key or put one in a picture.
+- **Links that open SpinRack** (`spinRackLinks`, `--dart-define=SPINRACK_LINKS=true`, off): AirDrop…
+  on the connect card (`lcs://connect`, only through `NSSharingService`'s AirDrop, never the share
+  menu) and Open on iPad… in a series' menu (`series_code.dart`: server id, series id and name
+  behind the `#` of getspinrack.app/open, no address or key).
+- Turn it on only once the SpinRack in the store registers `lcs://` and that page is online.
 
 ## The menu bar
 
