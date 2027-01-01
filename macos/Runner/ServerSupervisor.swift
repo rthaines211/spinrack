@@ -1870,17 +1870,24 @@ final class ServerSupervisor {
     /// What macOS says about its firewall and this app, as its tool prints it. Dart reads it.
     /// Empty when it says nothing.
     nonisolated static func firewallReport(_ apps: [String]) -> String {
-        ([["--getglobalstate"]] + apps.map { ["--getappblocked", $0] }).map { arguments in
-            let p = Process(), out = Pipe()
-            p.executableURL = URL(fileURLWithPath: "/usr/libexec/ApplicationFirewall/socketfilterfw")
-            p.arguments = arguments
-            p.standardOutput = out
-            p.standardError = FileHandle.nullDevice
-            guard (try? p.run()) != nil else { return "" }
-            let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-            p.waitUntilExit()
-            return text
-        }.joined(separator: "\n")
+        ([["--getglobalstate"]] + apps.map { ["--getappblocked", $0] })
+            .map { says("/usr/libexec/ApplicationFirewall/socketfilterfw", $0) }.joined(separator: "\n")
+    }
+
+    /// When this Mac goes to sleep, on power and on battery. Only asks. Dart reads it.
+    nonisolated static func sleepReport() -> String { says("/usr/bin/pmset", ["-g", "custom"]) }
+
+    /// What one of macOS's own tools prints; empty when it doesn't run.
+    private nonisolated static func says(_ tool: String, _ arguments: [String]) -> String {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: tool)
+        p.arguments = arguments
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        return text
     }
 
     /// The programs a firewall rule can be about: the server and LCS itself.

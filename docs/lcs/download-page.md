@@ -3,11 +3,15 @@
 The page is `lcs.html` in the site's repo ([spinrack-site](https://github.com/rthaines211/spinrack-site)), at
 `/lcs`. Its text began here on December 23, 2026; edit it there now.
 
-Before it goes live, and again when LCS changes, check it against the code that ships:
+Before it goes live, and again when LCS changes, compare it with the code that ships:
 
-- file types (CBZ, CBR and PDF; comic ePUBs only from a build that lists them)
-- macOS version (`MACOSX_DEPLOYMENT_TARGET`) and chip (`LCS_ARCHS` in `macos/scripts/release.sh`)
-- the SpinRack and iOS version it asks for
+```sh
+python3 macos/scripts/check_claims.py ../spinrack-site/lcs.html   # before; without a file: the page people see
+```
+
+It names each line that is wrong about the kinds of comics, the oldest macOS, the chip, the SpinRack and iOS it
+asks for, or the version, date and size. Look at these two yourself:
+
 - the number of free downloads (`freeDownloads`)
 - the privacy text (`macPrivacyPolicyText`), which the site's privacy page repeats
 

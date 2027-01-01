@@ -51,6 +51,8 @@ jobs:
         run: flutter build macos --debug
       - name: Its server is whole
         run: macos/scripts/check-helper.sh build/macos/Build/Products/Debug/LCS.app
+      - name: It is for the Macs its notes promise
+        run: macos/scripts/check-promise.sh build/macos/Build/Products/Debug/LCS.app
       - name: Mac tests
         run: |
           set -o pipefail

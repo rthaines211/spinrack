@@ -1,0 +1,7 @@
+# What LCS is made with, exactly. `make lcs-release-check` says when this Mac has another
+# one, and each release writes down what it was really made with (release.env and its notes).
+# Go needs nothing installed: a release has Go fetch this one by itself.
+# A new one on purpose: change it here, and Flutter also in .github/workflows.
+Flutter 3.41.9
+Go 1.26.12
+Xcode 27.2

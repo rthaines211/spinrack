@@ -68,6 +68,8 @@ if [ ! -s "$NOTES" ]; then
 	need "No release notes for $VERSION." "Write $NOTES"
 elif grep -q TODO "$NOTES"; then
 	need "The release notes for $VERSION aren't finished." "Replace the TODO in $NOTES"
+elif ! said="$("$S/check-promise.sh" --notes)"; then
+	need "${said#FAIL: }." "The finished app is compared with it."
 fi
 # Asked now and not by publish.sh an hour later. GitHub answers with a draft of some notes only to
 # someone who may publish, and makes nothing. A trial is never published.
@@ -111,6 +113,22 @@ case "$(curl -sSL -o "$LIVE" -w '%{http_code}' "$FEED" || true)" in
 *) need "Can't read the published feed." "$FEED" ;;
 esac
 
+# Other tools can be fine, but never by accident.
+TOOLS="$(mktemp -d)"; trap 'rm -rf "$LIVE" "$TOOLS"' EXIT
+[ -z "$COMMIT" ] || git -C "$SERVER_DIR" show "$COMMIT:go.mod" >"$TOOLS/go.mod" 2>/dev/null || rm -f "$TOOLS/go.mod"
+# Go fetches the version in the file by itself: with whatever is installed, a server that the
+# tests never saw, maybe with known holes, would go out.
+GO="$(sed -n 's/^Go //p' macos/tool-versions)"
+export GOTOOLCHAIN="go$GO"
+asks="$(sed -n 's/^go //p' "$TOOLS/go.mod" 2>/dev/null || true)"
+[ "$(printf '%s\n' "$GO" "$asks" | sort -t. -k1,1n -k2,2n -k3,3n | tail -1)" = "$GO" ] ||
+	need "The server needs Go $asks, and macos/tool-versions says $GO." "Change it there."
+MADE_WITH="$("$S/tool-versions.sh" "$TOOLS")"
+while read -r tool version; do
+	want="$(sed -n "s/^$tool //p" macos/tool-versions)"
+	[ "$version" = "$want" ] || echo "Note: this Mac has $tool $version, and macos/tool-versions says $want. Use that one, or change the file if you meant it."
+done <<<"$MADE_WITH"
+
 if [ "$problems" -gt 0 ]; then echo; echo "Not ready: $problems to fix."; exit 1; fi
 echo "Ready. Server $COMMIT, signed by \"$ID\"."
 [ "$MODE" != --check ] || exit 0
@@ -149,6 +167,9 @@ GUTTER_SERVER_DIR="$SERVER_DIR" GUTTER_SERVER_REF="$COMMIT" FLUTTER_XCODE_ARCHS=
 	FLUTTER_XCODE_LCS_COMIC_RANK="$RANK" \
 	flutter build macos --release
 [ -z "$(git status --porcelain)" ] || { git status --short; echo "The build changed files in the repo. Commit them and start again." >&2; exit 1; }
+
+inside="$(go version "build/macos/Build/Products/Release/LCS.app/Contents/MacOS/LCS Server" | sed 's/.*go//')"
+[ "$inside" = "$GO" ] || { echo "The server was built with Go ${inside:-unknown}, not $GO as macos/tool-versions says." >&2; exit 1; }
 
 step "Signing"
 mkdir -p "$OUT/work" "$OUT/feed"
@@ -221,7 +242,8 @@ mv "$DMG" "$OUT/feed/appcast.xml" "$OUT/"
 	echo "For Macs with Apple silicon, macOS $(plutil -extract LSMinimumSystemVersion raw -o - "$APP/Contents/Info.plist") or later."
 	echo
 	echo "Source: [LCS server](https://github.com/rthaines211/local-comic-server/tree/$COMMIT) (AGPL-3.0)," \
-		"[Mac app](https://github.com/$REPO/tree/$(git rev-parse HEAD)) (PolyForm Noncommercial)."
+		"[Mac app](https://github.com/$REPO/tree/$(git rev-parse HEAD)) (PolyForm Noncommercial)." \
+		"Made with $(paste -sd, - <<<"$MADE_WITH" | sed 's/,/, /g')."
 } >"$OUT/notes.md"
 cat >"$OUT/release.env" <<EOF
 MODE=${MODE#--}
@@ -233,6 +255,7 @@ FEED=$FEED
 APP_COMMIT=$(git rev-parse HEAD)
 SERVER_COMMIT=$COMMIT
 DMG_SHA256=$(shasum -a 256 "$OUT/LCS.dmg" | cut -d' ' -f1)
+$(sed 's/ /=/' <<<"$MADE_WITH" | tr '[:lower:]' '[:upper:]')
 APPCAST_SHA256=$(shasum -a 256 "$OUT/appcast.xml" | cut -d' ' -f1)
 EOF
 echo

@@ -121,6 +121,11 @@ final class ServerChannel {
                 let report = ServerSupervisor.firewallReport(apps)
                 await MainActor.run { result(report) }
             }
+        case "sleepSettings":
+            Task.detached {
+                let report = ServerSupervisor.sleepReport()
+                await MainActor.run { result(report) }
+            }
         case "replacePassword":
             result(supervisor.replacePassword()
                 ? nil
@@ -138,6 +143,7 @@ final class ServerChannel {
             }
         case "chooseMatchingData": pickMatchingData(result)
         case "chooseComic": pickComic(result)
+        case "chooseCopiesFolder": pickCopiesFolder(result)
         case "unpackComic":
             unpacker.unpack(supervisor.helperURL, path: args["path"] as? String ?? "", into: args["dir"] as? String ?? "") {
                 [channel] in channel.invokeMethod("unpacked", arguments: ["done": $0, "total": $1])
@@ -281,6 +287,8 @@ final class ServerChannel {
         case "firewall": open("com.apple.Network-Settings.extension?Firewall")
         case "notifications":
             open("com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")
+        // One page with two names: Energy on a Mac without a battery.
+        case "energy": open("com.apple.Battery-Settings.extension")
         default: break
         }
         func open(_ page: String) {
@@ -491,6 +499,18 @@ final class ServerChannel {
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
         panel.message = "Choose the comic, or the folder, that isn't in your library."
+        FilePanel.show(panel) { result($0 ? panel.url?.path : nil) }
+    }
+
+    /// Where the nightly copies go too.
+    private func pickCopiesFolder(_ result: @escaping FlutterResult) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "Choose a folder on another disk, or in iCloud Drive, for the nightly copies."
         FilePanel.show(panel) { result($0 ? panel.url?.path : nil) }
     }
 

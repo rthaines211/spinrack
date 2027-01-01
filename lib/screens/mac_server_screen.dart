@@ -42,11 +42,15 @@ class MacServerScreen extends ConsumerWidget {
     final s = ref.watch(macServerProvider);
     final c = ShopColors.watch(ref, context);
     final scan = ref.watch(macScanProvider).value;
+    // Watched also when it's fine: a change of the setting ends that.
+    final sleep = ref.watch(macSleepProvider).value;
+    final sleepIsFine = ref.watch(sleepIsFineProvider);
     final problems = s == null
         ? const <ServerProblem>[]
         : serverProblems(s, ref.watch(reviewCountProvider),
             scan: scan, keyRefused: ref.watch(macKeyRefusedProvider),
-            firewall: ref.watch(macFirewallBlocksProvider).value ?? false);
+            firewall: ref.watch(macFirewallBlocksProvider).value ?? false,
+            sleep: sleepIsFine ? null : sleep);
     // The row about the failed scan names its folder already.
     final skipped = [
       for (final f in scan?.skippedFolders ?? const <SkippedFolder>[])

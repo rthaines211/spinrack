@@ -12,6 +12,7 @@ import json
 import base64
 import os
 import plistlib
+import re
 import shutil
 import socket
 import subprocess
@@ -24,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 # Git wants a name for the commits the scripts make, and a test machine has none.
 os.environ.update(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t")
+NOTES = "First release. You need a Mac with Apple silicon (M1 or later) and macOS 13 or later.\n"
 KEY = base64.b64encode(b"k" * 32).decode()
 
 # One stand-in for every tool: logs its call, then acts by name. State is in $FAKE.
@@ -49,8 +51,11 @@ def app():
     h.write_text("#!/bin/sh\n# MACHO\necho ' -bookmark x'; echo ' -offline x'; echo ' -mcp'; echo ' -unpack'\n"); h.chmod(0o755)
     info = plistlib.loads(Path("macos/Runner/Info.plist").read_bytes())
     if not flag("no-rank"): info["CFBundleDocumentTypes"][1]["LSHandlerRank"] = os.environ["FLUTTER_XCODE_LCS_COMIC_RANK"]
+    v, n = Path("pubspec.yaml").read_text().split("version: ")[1].split()[0].split("+")
+    says = lambda what, usual: (fake / what).read_text() if flag(what) else usual
     info.update(CFBundleIdentifier="com.ryanhaines.spinrack", CFBundleExecutable="LCS",
-                LCSTestCopy="LCS Dev Test" if flag("test-copy") else "", LSMinimumSystemVersion="13.0")
+                CFBundleShortVersionString=says("is-version", v), CFBundleVersion=says("is-build", n),
+                LCSTestCopy="LCS Dev Test" if flag("test-copy") else "", LSMinimumSystemVersion=says("is-macos", "13.0"))
     (b / "Info.plist").write_bytes(plistlib.dumps(info))
     (b / "Resources").mkdir(exist_ok=True)
     (b / "Resources/bundled-licenses.txt").write_text(
@@ -68,13 +73,19 @@ elif name == "dwarfdump":
     print("UUID: %%s (arm64) %%s" %% ({"Server": "AAAA-1", "App.framework": "BBBB-2", "LCS": "CCCC-3"}[who] if not (flag("old-names") and "dSYM" in a[-1]) else "DDDD-4", a[-1]))
 elif name == "atos": print("\n".join("name_of_" + x for x in a[6:]))
 elif name == "flutter":
-    if a[:3] == ["build", "macos", "--release"]: app()
+    if a == ["--version", "--machine"]: print('{\n  "frameworkVersion": "%%s",\n  "channel": "stable"\n}' %% ((fake / "flutter-is").read_text() if flag("flutter-is") else "3.41.9"))
+    elif a[:3] == ["build", "macos", "--release"]:
+        app()
+        if flag("dirty-build"): Path("macos/Podfile.lock").write_text("changed by the build")
     elif flag("bad-" + a[0]): sys.exit(1)
 elif name == "go" and a[:2] == ["tool", "addr2line"]:
     if Path(a[2]).read_bytes()[:4] == b"\xca\xfe\xba\xbe": sys.exit("unrecognized object file")
     for x in sys.stdin.read().split(): print("?\n?:0" if x == "0x100000020" else f"main.at_{x}\n/src/main.go:7")
 elif name == "nm": print("0000000100000000 T __mh_execute_header\n0000000100000018 t _sqlite3_step\n0000000100000030 t _other")
+elif name == "go" and a[:2] == ["env", "GOVERSION"]: print(os.environ.get("GOTOOLCHAIN", "go1.27.2"))
+elif name == "go" and a[0] == "version": print(a[1] + ": " + ("go1.27.2" if flag("other-go") else os.environ.get("GOTOOLCHAIN", "go1.27.2")))
 elif name == "go": sys.exit(1 if a[0] == "test" and flag("bad-server") else 0)
+elif name == "xcodebuild" and a == ["-version"]: print("Xcode 27.2\nBuild version 27B1")
 elif name == "xcodebuild": sys.exit(1 if flag("bad-mac") else 0)
 elif name == "ditto":
     if a[0] == "-c": Path(a[-1]).write_text("zip")
@@ -89,9 +100,11 @@ elif name == "plutil":
         except (KeyError, IndexError): sys.exit(1)
     print({True: "true", False: "false"}.get(v, v) if isinstance(v, bool) else v)
 elif name == "security":
-    if not flag("no-cert"): print('  1) ABC "Developer ID Application: Test (TEAM123456)"\n     1 valid identities found')
+    if flag("two-certs"): print('  1) ABC "Developer ID Application: Test (TEAM123456)"\n  2) DEF "Developer ID Application: Other (TEAM654321)"\n     2 valid identities found')
+    elif not flag("no-cert"): print('  1) ABC "Developer ID Application: Test (TEAM123456)"\n     1 valid identities found')
 elif name == "lipo" and "-thin" in a: Path(a[-1]).write_text("one half")
-elif name == "lipo": print("arm64 x86_64" if flag("two-halves") and a[-1].endswith("LCS Server") else "arm64")
+elif name == "lipo": print("arm64 x86_64" if flag("two-halves") and a[-1].endswith("LCS Server") or flag("intel-too") else "x86_64" if flag("intel-only") else "arm64")
+elif name == "vtool": print(a[-1] + ":\nLoad command 10\n      cmd LC_BUILD_VERSION\n  cmdsize 32\n platform MACOS\n    minos %%s\n      sdk 27.1\n   ntools 1\n     tool LD\n  version 1267.0" %% ((fake / "needs-macos").read_text() if flag("needs-macos") and a[-1].endswith("Server") else "13.0"))
 elif name == "file": print("Mach-O 64-bit" if "MACHO" in Path(a[-1]).read_text(errors="ignore") else "ASCII text")
 elif name == "codesign":
     if "--sign" in a:
@@ -119,10 +132,11 @@ elif name == "generate_keys":
 elif name == "generate_appcast":
     pre = a[a.index("--download-url-prefix") + 1]
     build = Path("pubspec.yaml").read_text().split("+")[1].split()[0]
-    Path(a[a.index("-o") + 1]).write_text('<item><sparkle:version>%%s</sparkle:version><enclosure url="%%sLCS.dmg" sparkle:edSignature="x"/></item>' %% (build, pre))
+    Path(a[a.index("-o") + 1]).write_text('<item><sparkle:version>%%s</sparkle:version><enclosure url="%%sLCS.dmg" %%s/></item>' %% (build, pre, "" if flag("no-signature") else 'sparkle:edSignature="x"'))
 elif name == "curl":
     out = a[a.index("-o") + 1]; live = fake / "live.xml"
     if live.exists(): shutil.copy(live, out)
+    if "-w" in a and flag("feed-down"): print("000", end=""); sys.exit(6)
     if "-w" in a: print(200 if live.exists() else 404, end="")
     elif not live.exists(): sys.exit(22)
 elif name == "gh":
@@ -131,7 +145,7 @@ elif name == "gh":
     if a[:2] == ["release", "create"]: shutil.copy(a[-1], fake / "live.xml")
 ''' % (sys.executable, KEY)
 
-TOOLS = ("uname flutter ditto xattr plutil security lipo file codesign xcrun hdiutil spctl curl gh go xcodebuild dwarfdump atos nm").split()
+TOOLS = ("uname flutter ditto xattr plutil security lipo file codesign xcrun hdiutil spctl curl gh go xcodebuild dwarfdump atos nm vtool").split()
 
 
 def git(cwd, *args):
@@ -161,8 +175,11 @@ class Release(unittest.TestCase):
         self.set_key(KEY)
         (self.repo / "pubspec.yaml").write_text("name: x\nversion: 1.1.1+16\n")
         (self.repo / "docs/lcs/releases").mkdir(parents=True)
-        (self.repo / "docs/lcs/releases/1.1.1.md").write_text("First release.\n")
+        (self.repo / "docs/lcs/releases/1.1.1.md").write_text(NOTES)
         (self.repo / ".gitignore").write_text("/build/\n")
+        shutil.copy(ROOT / "macos/tool-versions", self.repo / "macos/tool-versions")
+        (self.repo / "macos/Podfile.lock").write_text("as committed")
+        (self.server / "go.mod").write_text("module gutter-server\n\ngo 1.26.12\n")
         (self.server / "scripts").mkdir()
         (self.server / "scripts/check-server.sh").write_text('#!/bin/sh\n[ ! -e "$FAKE/bad-comic" ] && echo "All passed."\n')
         (self.server / "scripts/check-server.sh").chmod(0o755)
@@ -198,7 +215,8 @@ class Release(unittest.TestCase):
                "GUTTER_SERVER_DIR": str(self.server), "SPARKLE_BIN": str(self.bin),
                "LCS_DEBUG_FILES": str(self.tmp / "kept"), **more}
         for k in (() if ref else ("GUTTER_SERVER_REF",)) + ("LCS_SKIP_TESTS", "LCS_SIGN_IDENTITY", "LCS_ARCHS", "NOTARY_PROFILE"):
-            env.pop(k, None)
+            if k not in more:
+                env.pop(k, None)
         r = subprocess.run([str(self.repo / "macos/scripts" / name), *args], env=env, input=stdin,
                            text=True, capture_output=True)
         return r.returncode, r.stdout + r.stderr
@@ -216,7 +234,7 @@ class Release(unittest.TestCase):
         for s in ("uncommitted", "No release notes", "No Developer ID certificate", "notary login",
                   "No update key", "gh isn't signed in", "Not ready: 6 to fix."):
             self.assertIn(s, out)
-        self.assertFalse(self.calls("flutter"))
+        self.assertFalse(self.calls("flutter build"))
 
     def test_an_empty_or_other_key_is_refused(self):
         self.set_key("")
@@ -234,7 +252,7 @@ class Release(unittest.TestCase):
         code, out = self.run_script("release.sh")
         self.assertEqual(code, 1, out)
         self.assertIn("isn't the latest main", out)
-        self.assertFalse(self.calls("flutter"))
+        self.assertFalse(self.calls("flutter build"))
 
     def test_a_trial_works_from_a_branch_and_cant_be_published(self):
         git(self.repo, "switch", "-qc", "other")
@@ -254,7 +272,7 @@ class Release(unittest.TestCase):
         code, out = self.run_script("release.sh", "--check")
         self.assertEqual(code, 0, out)
         self.assertIn("this is the first LCS", out)
-        self.assertFalse(self.calls("flutter"))
+        self.assertFalse(self.calls("flutter build"))
 
     def test_makes_a_release_and_publishes_nothing(self):
         code, out = self.run_script("release.sh")
@@ -298,7 +316,7 @@ class Release(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("may not publish in rthaines211/spinrack", out)
         self.assertIn("Not ready: 1 to fix.", out)
-        self.assertFalse(self.calls("flutter") + self.calls("go"))
+        self.assertFalse(self.calls("flutter build") + self.calls("go test"))
         self.assertEqual(self.run_script("release.sh", "--trial")[0], 0)  # never published
 
     def test_debugging_files_are_of_this_build_and_kept_when_published(self):
@@ -410,6 +428,114 @@ class Release(unittest.TestCase):
         self.commit(self.repo)
         git(self.repo, "push", "-q", "origin", "main")
         self.assertIn("aren't finished", self.run_script("release.sh", "--check")[1])
+
+    def push_notes(self, text):
+        (self.repo / "docs/lcs/releases/1.1.1.md").write_text(text)
+        self.commit(self.repo)
+        git(self.repo, "push", "-q", "origin", "main")
+
+    def test_an_app_that_isnt_what_its_notes_promise_is_refused(self):
+        for flag, text, said in (
+                ("is-version", "1.1.0", "the app is version 1.1.0, not 1.1.1"),
+                ("is-build", "15", "the app is build 15, not 16"),
+                ("is-macos", "14.0", "the app asks for macOS 14.0, its notes promise macOS 13"),
+                ("needs-macos", "13.3", "MacOS/LCS Server needs macOS 13.3, its notes promise macOS 13"),
+                ("intel-only", "", "MacOS/LCS is for x86_64, its notes promise arm64"),
+                ("intel-too", "", "MacOS/LCS is for arm64 x86_64, its notes promise arm64")):
+            with self.subTest(flag):
+                (self.fake / flag).write_text(text)
+                code, out = self.run_script("release.sh", "--trial", LCS_SKIP_TESTS="1")
+                self.assertEqual(code, 1, out)
+                self.assertIn("FAIL: " + said, out)
+                self.assertFalse(self.calls("xcrun notarytool submit"))
+                self.assertFalse((self.out / "LCS.dmg").exists())
+                (self.fake / flag).unlink()
+        (self.fake / "needs-macos").write_text("12.0")  # an older one is fine
+        code, out = self.run_script("release.sh", "--trial", LCS_SKIP_TESTS="1")
+        self.assertEqual(code, 0, out)
+        self.assertIn("PASS: LCS 1.1.1 (16) for arm64, macOS 13 or later, as its notes say", out)
+
+    def test_notes_that_promise_intel_need_both_halves(self):
+        self.push_notes("For a Mac with Apple silicon or Intel, and macOS 13 or later.\n")
+        code, out = self.run_script("release.sh", "--trial", LCS_SKIP_TESTS="1")
+        self.assertEqual(code, 1, out)
+        self.assertIn("MacOS/LCS is for arm64, its notes promise arm64 x86_64", out)
+        (self.fake / "intel-too").touch()
+        self.assertEqual(self.run_script("release.sh", "--trial", LCS_SKIP_TESTS="1")[0], 0)
+
+    def test_notes_that_promise_nothing_are_refused_before_the_build(self):
+        self.push_notes("First release.\n")
+        code, out = self.run_script("release.sh", "--check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("1.1.1.md doesn't say for which Macs it is", out)
+        self.assertIn("Not ready: 1 to fix.", out)
+
+    def test_two_certificates_stop_it_until_one_is_chosen(self):
+        (self.fake / "two-certs").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("More than one Developer ID certificate.", out)
+        self.assertIn("Not ready: 1 to fix.", out)
+        self.assertFalse(self.calls("flutter build") + self.calls("codesign"))
+        code, out = self.run_script("release.sh", "--check", LCS_SIGN_IDENTITY="Developer ID Application: Test (TEAM123456)")
+        self.assertEqual(code, 0, out)
+
+    def test_an_update_file_that_cant_be_read_stops_it(self):
+        (self.fake / "feed-down").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Can't read the published feed.", out)
+        (self.fake / "feed-down").unlink()
+        (self.fake / "live.xml").write_text("<html>Please try again later</html>")
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("isn't newer than the published one (unreadable)", out)
+        self.assertFalse(self.calls("flutter build"))
+
+    def test_a_build_that_changes_the_code_stops_it(self):
+        (self.fake / "dirty-build").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("M macos/Podfile.lock", out)
+        self.assertIn("The build changed files in the repo.", out)
+        self.assertFalse(self.calls("codesign") + self.calls("xcrun notarytool submit"))
+
+    def test_an_unsigned_update_stops_it(self):
+        (self.fake / "no-signature").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn('appcast.xml has no sparkle:edSignature="', out)
+        self.assertFalse((self.out / "LCS.dmg").exists())
+        code, out = self.run_script("publish.sh", stdin="1.1.1\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("Nothing to publish", out)
+
+    def test_other_tools_are_named_and_every_release_says_its_own(self):
+        self.assertNotIn("Note:", self.run_script("release.sh", "--check")[1])
+        (self.fake / "flutter-is").write_text("3.50.4")
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 0, out)  # a note, never a refusal
+        self.assertIn("Note: this Mac has Flutter 3.50.4, and macos/tool-versions says 3.41.9.", out)
+        self.assertIn("Made with Flutter 3.50.4, Go 1.26.12, Xcode 27.2.", (self.out / "notes.md").read_text())
+        made = (self.out / "release.env").read_text()
+        for line in ("FLUTTER=3.50.4", "GO=1.26.12", "XCODE=27.2"):
+            self.assertIn(line + "\n", made)
+
+    def test_the_server_is_built_with_the_go_in_the_file(self):
+        (self.fake / "other-go").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("The server was built with Go 1.27.2, not 1.26.12", out)
+        self.assertFalse(self.calls("codesign"))
+        (self.server / "go.mod").write_text("module gutter-server\n\ngo 1.27.5\n")
+        self.commit(self.server)
+        git(self.server, "push", "-q", "origin", "main")
+        self.assertEqual(self.pin("HEAD")[0], 0)
+        self.commit(self.repo)
+        git(self.repo, "push", "-q", "origin", "main")
+        code, out = self.run_script("release.sh", "--check")
+        self.assertEqual(code, 1, out)
+        self.assertIn("The server needs Go 1.27.5, and macos/tool-versions says 1.26.12.", out)
 
     def test_an_unsigned_program_stops_it_before_apple(self):
         (self.fake / "skip").write_text("Autoupdate")
@@ -648,6 +774,15 @@ class Rehearsal(Release):
 # Only its own tests, not Release's once more.
 for name in [n for n in dir(Release) if n.startswith("test_")]:
     setattr(Rehearsal, name, None)
+
+
+class ToolVersions(unittest.TestCase):
+    def test_github_tests_with_the_same_flutter(self):
+        want = re.search(r"^Flutter (.+)$", (ROOT / "macos/tool-versions").read_text(), re.M)[1]
+        named = {f.name: v for f in (ROOT / ".github/workflows").glob("*.yml")
+                 for v in re.findall(r"FLUTTER_VERSION: *(\S+)", f.read_text())}
+        self.assertTrue(named)
+        self.assertEqual({f: v for f, v in named.items() if v != want}, {})
 
 
 class BundledLicenses(unittest.TestCase):

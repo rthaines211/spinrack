@@ -2,7 +2,8 @@
 # Usage: check-release.sh <LCS.app> <server commit>
 # Fails unless the app is one Apple will notarize and Sparkle can update: every program in
 # it signed by the same Developer ID with the hardened runtime and a secure timestamp, none
-# debuggable, an update key, the licenses, and the server built from that commit.
+# debuggable, an update key, the licenses, the server built from that commit, and the version,
+# kinds of Mac and oldest macOS its release notes promise.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="${1:?usage: check-release.sh <app> <server commit>}"
@@ -11,6 +12,7 @@ bad=0
 fail() { echo "FAIL: $*"; bad=1; }
 
 "$HERE/check-helper.sh" "$APP" || bad=1
+"$HERE/check-promise.sh" "$APP" || bad=1
 codesign --verify --deep --strict "$APP" || fail "codesign --verify"
 
 n=0; team=""

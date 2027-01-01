@@ -33,6 +33,7 @@ import 'package:comic_reader_app/widgets/mac_actions.dart';
 import 'package:comic_reader_app/services/connection_check.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:comic_reader_app/widgets/other_ways_in.dart';
 import 'package:comic_reader_app/widgets/page_check.dart';
 import 'package:comic_reader_app/widgets/scan_report.dart';
 import 'package:comic_reader_app/widgets/server_problem.dart';
@@ -125,9 +126,15 @@ class _Mac extends MacServer {
   /// The picked folders LCS has already.
   List<MacFolder> listed = [];
 
+  @override
+  Future<void> openUrl(String url) async => calls.add('open $url');
+
   String firewallSays = '';
   @override
   Future<String> firewall() async => firewallSays;
+  String sleepSays = '';
+  @override
+  Future<String> sleepSettings() async => sleepSays;
   @override
   Future<void> useNetwork(String id) async => calls.add('network $id');
   @override
@@ -221,6 +228,10 @@ class _Api extends ApiClient {
   /// Keys made for devices, and what asking for one is refused with.
   int keys = 0;
   int? keyError;
+
+  /// Six digit codes made, and what the server says of the last one.
+  int codes = 0;
+  String codeState = 'waiting';
   final asks = <String>[];
   Map<String, dynamic> lookups = {};
   int lookupsAsked = 0;
@@ -231,6 +242,18 @@ class _Api extends ApiClient {
       asks.add('$method $path');
       if (keyError case final code?) throw ApiException(code, 'no');
       return method == 'POST' ? {'id': 'k${++keys}', 'key': 'lcs-key$keys'} : null;
+    }
+    if (path == '/devices/code') {
+      asks.add('$method $path');
+      if (keyError case final code?) throw ApiException(code, 'no');
+      return switch (method) {
+        'POST' => {
+            'code': '04271${++codes}',
+            'expires_at': DateTime(2026, 12, 31, 15, 14).toIso8601String()
+          },
+        'GET' => {'state': codeState},
+        _ => null,
+      };
     }
     expect('$method $path', 'GET /enrichment/status');
     lookupsAsked++;
@@ -790,6 +813,55 @@ void main() {
       t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await t.pumpAndSettle();
       expect(find.textContaining('firewall keeps your iPad out'), findsNothing);
+    });
+
+    const sleepy = 'Battery Power:\n sleep                1\n'
+        'AC Power:\n sleep                10 (sleep prevented by coreaudiod)\n';
+    Future<void> comeBack(WidgetTester t) async {
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+    }
+
+    testWidgets('a Mac that sleeps while plugged in: until the setting changes',
+        (t) async {
+      final (mac, _) = await _pump(t, _status());
+      final row = find.text('This Mac goes to sleep while plugged in');
+      expect(row, findsNothing);
+      mac.sleepSays = sleepy;
+      await comeBack(t);
+      expect(row, findsOneWidget);
+      expect(find.textContaining('In Battery → Options'), findsOneWidget);
+      await t.tap(find.text('Open Settings'));
+      expect(mac.calls, contains('settings energy'));
+      mac.sleepSays = 'AC Power:\n sleep                15\n';
+      await comeBack(t);
+      expect(find.textContaining('In Energy, turn on'), findsOneWidget);
+      mac.sleepSays = sleepy.replaceAll('10 (', '0 (');
+      await comeBack(t);
+      expect(row, findsNothing);
+    });
+
+    testWidgets('someone who wants it to sleep is asked once', (t) async {
+      final (mac, c) = await _pump(t, _status());
+      final row = find.text('This Mac goes to sleep while plugged in');
+      mac.sleepSays = sleepy;
+      await comeBack(t);
+      await t.tap(find.text('Let It Sleep'));
+      await t.pumpAndSettle();
+      expect(row, findsNothing);
+      await comeBack(t);
+      expect(row, findsNothing);
+      mac.sleepSays = ''; // no answer changes nothing
+      await comeBack(t);
+      expect(c.read(sleepIsFineProvider), isTrue);
+      // Set to stay awake and then to sleep again: that is new.
+      mac.sleepSays = 'AC Power:\n sleep 0\n';
+      await comeBack(t);
+      expect(c.read(sleepIsFineProvider), isFalse);
+      mac.sleepSays = sleepy;
+      await comeBack(t);
+      expect(row, findsOneWidget);
     });
 
     testWidgets('a password the keychain keeps: a new one, after a question',
@@ -1516,7 +1588,7 @@ void main() {
         (t) async {
       const wifi = MacNetwork(id: 'en0', name: 'Wi-Fi', url: _lan, used: true);
       const vpn = MacNetwork(
-          id: 'utun4', name: 'VPN', url: 'http://100.90.1.2:18081', vpn: true);
+          id: 'utun4', name: 'VPN', url: 'http://10.8.0.2:18081', vpn: true);
       await _pump(t, _status(networks: const [wifi]));
       expect(find.text('Wi-Fi'), findsNothing);
       await t.pumpWidget(const SizedBox());
@@ -1622,6 +1694,120 @@ void main() {
           of: find.byType(Dialog), matching: find.text("Can't connect?")));
       await t.pumpAndSettle();
       expect(find.text('A VPN'), findsOneWidget);
+      await closeAll(t);
+    });
+
+    testWidgets('No camera? six digits, gone when the panel closes', (t) async {
+      final api = _Api();
+      await _pump(t, _status(), api: api);
+      expect(api.codes, 0); // none until someone asks
+      await t.tap(find.text('No camera?'));
+      await t.pumpAndSettle();
+      expect(find.text('042 711'), findsOneWidget);
+      expect(find.text('$_lan/connect'), findsOneWidget);
+      expect(find.textContaining('until 3:14 PM'), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(api.asks.last, 'DELETE /devices/code');
+      await closeAll(t);
+    });
+
+    testWidgets('the digits go once they are used, guessed at or too old',
+        (t) async {
+      final api = _Api();
+      await _pump(t, _status(), api: api);
+      await t.tap(find.text('No camera?'));
+      await t.pumpAndSettle();
+      for (final (i, (state, line)) in const [
+        ('used', 'The digits were used.'),
+        ('too_many_tries', 'wrong digits five times'),
+        ('expired', 'five minutes are over'),
+      ].indexed) {
+        expect(find.text('042 71${i + 1}'), findsOneWidget);
+        api.codeState = state;
+        await t.pump(SixDigits.askEvery);
+        await t.pump();
+        expect(find.textContaining('042 71'), findsNothing);
+        expect(find.textContaining(line), findsOneWidget);
+        api.codeState = 'waiting';
+        await t.tap(find.text('New Digits'));
+        await t.pumpAndSettle();
+      }
+      await closeAll(t);
+    });
+
+    testWidgets('an older server has no digits, and one in trouble says so',
+        (t) async {
+      final api = _Api()..keyError = 404;
+      await _pump(t, _status(), api: api);
+      await t.tap(find.text('No camera?'));
+      await t.pumpAndSettle();
+      expect(find.textContaining("can't do that yet"), findsOneWidget);
+      await t.tap(find.text('Close'));
+      await t.pumpAndSettle();
+      expect(api.asks, isNot(contains('DELETE /devices/code')));
+      api.keyError = 500;
+      await t.tap(find.text('No camera?'));
+      await t.pumpAndSettle();
+      api.keyError = null;
+      await t.tap(find.text('Try Again'));
+      await t.pumpAndSettle();
+      expect(find.text('042 711'), findsOneWidget);
+      await closeAll(t);
+    });
+
+    const wifi = MacNetwork(id: 'en0', name: 'Wi-Fi', url: _lan, used: true);
+    const tail = MacNetwork(
+        id: 'utun4', name: 'VPN', url: 'http://100.101.2.3:18081', vpn: true);
+
+    test('Tailscale is a tunnel with one of its numbers', () {
+      MacNetwork net(String id, String ip, {bool vpn = true}) =>
+          MacNetwork(id: id, name: 'VPN', url: 'http://$ip:8081', vpn: vpn);
+      expect(tail.tailscale, isTrue);
+      expect(tail.shownName, 'Tailscale');
+      expect(net('utun3', '10.8.0.2').tailscale, isFalse); // a work VPN
+      expect(net('utun3', '100.63.0.1').tailscale, isFalse);
+      expect(net('utun3', '100.128.0.1').tailscale, isFalse);
+      // A hotspot of a mobile carrier uses the same numbers.
+      expect(net('en0', '100.72.0.9').tailscale, isFalse);
+      expect(net('name', 'Mac-mini.local', vpn: false).tailscale, isFalse);
+    });
+
+    testWidgets('Away from Home without Tailscale says how to get it',
+        (t) async {
+      final (mac, _) = await _pump(t, _status(networks: const [wifi]));
+      await t.tap(find.text('Away from Home'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('another VPN'), findsNothing);
+      expect(find.byType(Dialog), findsOneWidget);
+      await t.tap(find.text('Get Tailscale'));
+      expect(mac.calls, contains('open $tailscaleUrl'));
+      await closeAll(t);
+    });
+
+    testWidgets('with Tailscale: its address, and a code with its own key',
+        (t) async {
+      final api = _Api();
+      final (mac, _) =
+          await _pump(t, _status(networks: const [wifi, tail]), api: api);
+      mac.sleepSays = 'AC Power:\n sleep 10\n';
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      t.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await t.pumpAndSettle();
+      await t.tap(find.text('Away from Home'));
+      await t.pumpAndSettle();
+      final panel = find.byType(AwayFromHome);
+      Finder inPanel(Finder f) => find.descendant(of: panel, matching: f);
+      expect(inPanel(find.text(tail.url)), findsOneWidget);
+      expect(inPanel(find.textContaining('In Energy, turn on')), findsOneWidget);
+      expect(codes(mac), isEmpty);
+      await t.tap(inPanel(find.text('Show Code')));
+      await t.pumpAndSettle();
+      expect(codes(mac), ['qr ${serverCodeText(tail.url, 'lcs-key1')}']);
+      await t.pump(ConnectDevice.showFor);
+      expect(inPanel(find.byType(Image)), findsNothing);
+      // Nothing of the Mac was changed: the home address is still the one used.
+      expect(mac.calls.where((c) => c.startsWith('network')), isEmpty);
       await closeAll(t);
     });
 
