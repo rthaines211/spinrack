@@ -352,6 +352,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   `lcs-release`, `lcs-publish` run `macos/scripts/release.sh` (the server's, the app's and the Mac
   app's tests first) and `publish.sh`; `python3 macos/scripts/test_release.py` tests them with
   stand-in tools on any OS.
+- `check-promise.sh` compares a built app with its release notes (version, chip, oldest macOS),
+  `check_claims.py` the download page with the app, and `macos/tool-versions` names the tools.
 - `lcs-rehearse` publishes and takes back on a made-up GitHub on the Mac (`rehearse.sh`; only
   `github.sh` says where GitHub is), and `lcs-take-back` takes a bad release down and starts the
   fixed one.
