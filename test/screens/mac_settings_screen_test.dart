@@ -262,7 +262,7 @@ class _Api extends ApiClient {
   };
 
   /// Null: a server that keeps its copies on one disk.
-  Map<String, dynamic>? copies = {'dir': '', 'folder': ''};
+  Map<String, dynamic>? otherDisk = {'dir': '', 'folder': ''};
   String? refuseCopies;
 
   List<SeenDevice> devices = [];
@@ -339,20 +339,20 @@ class _Api extends ApiClient {
       };
     }
     if (path == '/library/copies') {
-      if (copies == null) throw ApiException(404, 'not found');
+      if (otherDisk == null) throw ApiException(404, 'not found');
       if (body is Map) {
         if (refuseCopies case final why?) {
           throw ApiException(400, jsonEncode({'error': why}));
         }
         final dir = body['dir'] as String;
-        copies = {
+        otherDisk = {
           'dir': dir,
           'folder': dir.isEmpty ? '' : 'LCS copies 999d2341',
           if (dir.isNotEmpty)
             'last': DateTime(2027, 1, 2, 3, 30).toUtc().toIso8601String(),
         };
       }
-      return copies;
+      return otherDisk;
     }
     if (path == '/library/storage') {
       if (storage == null) throw ApiException(404, 'not found');
@@ -1064,14 +1064,14 @@ void main() {
     await pump(t,
         section: SettingsSection.advanced,
         api: _Api()
-          ..copies = {
+          ..otherDisk = {
             'dir': '/Volumes/Spare',
             'folder': 'LCS copies 999d2341',
             'problem': 'The disk with your copies is not connected.',
           });
     expect(find.textContaining('not connected. LCS keeps'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
-    await pump(t, section: SettingsSection.advanced, api: _Api()..copies = null);
+    await pump(t, section: SettingsSection.advanced, api: _Api()..otherDisk = null);
     expect(find.text('Copies on another disk:'), findsNothing);
   });
 
