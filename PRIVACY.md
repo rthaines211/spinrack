@@ -20,6 +20,6 @@ LCS goes online for these things only:
 
 • Updates: it asks GitHub whether there is a newer LCS, by itself only if you allow it.
 • ComicVine: if you save a ComicVine key, it looks up your series and issues there.
-• Claude: if you connect Claude, Claude can read the library and reading history on the server you choose.
+• Claude: if you connect Claude, Claude can read the library and reading history on the server you choose. What you ask it about goes to Anthropic, the company that makes Claude. Only if you turn it on in Settings, Claude can also add series to your queues and save which series yours are, which can change the details in your comic files. It asks you each time.
 
 Questions or problems: open an issue at https://github.com/rthaines211/spinrack/issues

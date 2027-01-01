@@ -6,7 +6,6 @@ import 'package:package_info_plus/package_info_plus.dart';
 
 import '../config/flavor.dart';
 import '../config/list_colors.dart';
-import '../config/scheme.dart';
 import '../config/shop_colors.dart';
 import '../providers/collection_provider.dart';
 import '../providers/connected_devices_provider.dart';
@@ -63,18 +62,65 @@ Future<void> stopServer(BuildContext context, WidgetRef ref) async {
   await mac.stop();
 }
 
-/// Opens Settings, unless it's already in front.
-void openMacSettings(BuildContext context) {
+/// Opens Settings, unless it's already in front: at [section], or where it was
+/// left.
+void openMacSettings(BuildContext context, {SettingsSection? section}) {
+  if (section != null) {
+    ProviderScope.containerOf(context, listen: false)
+        .read(settingsSectionProvider.notifier)
+        .show(section);
+  }
   final nav = Navigator.of(context, rootNavigator: true);
   if (!inMacSettings(nav)) nav.push(macSettingsRoute());
 }
 
-void openMacPrivacy(BuildContext context) => showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: context.scheme.s2,
-      builder: (_) => const PrivacySheet(),
+bool _privacyOpen = false;
+
+/// What LCS keeps and where it goes online, as a panel like About's.
+Future<void> openMacPrivacy(BuildContext context) async {
+  if (_privacyOpen) return; // once
+  _privacyOpen = true;
+  try {
+    await showShopPanel<void>(context, child: const _MacPrivacy());
+  } finally {
+    _privacyOpen = false;
+  }
+}
+
+class _MacPrivacy extends ConsumerWidget {
+  const _MacPrivacy();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Padding(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ShopHeading('Privacy', size: 20),
+          const SizedBox(height: 12),
+          Flexible(
+            child: SingleChildScrollView(
+              child: SelectableText(macPrivacyPolicyText,
+                  style: TextStyle(fontSize: 13, height: 1.45, color: c.tx)),
+            ),
+          ),
+          const SizedBox(height: 18),
+          Row(children: [
+            ShopLink('The same text online',
+                onTap: () => ref
+                    .read(macServerClientProvider)
+                    .openUrl(privacyPolicyUrl)),
+            const Spacer(),
+            ShopButton('Close', onPressed: () => Navigator.pop(context)),
+          ]),
+        ],
+      ),
     );
+  }
+}
 
 void openMacLicenses(BuildContext context) => showMacLicenses(context);
 

@@ -147,6 +147,14 @@ class _GetSpinRackState extends ConsumerState<GetSpinRack> {
             Wrap(spacing: 6, runSpacing: 6, children: [
               ShopButton(widget.back, onPressed: widget.onBack, primary: true),
               const CopyButton(spinRackStoreUrl, label: 'Copy Link'),
+              // The Mac's own menu: Messages, AirDrop, Mail, Notes.
+              Builder(
+                builder: (button) => ShopButton('Share…', onPressed: () {
+                  final box = button.findRenderObject()! as RenderBox;
+                  ref.read(macServerClientProvider).share(spinRackStoreUrl,
+                      box.localToGlobal(Offset.zero) & box.size);
+                }),
+              ),
             ]),
           ]),
         ),

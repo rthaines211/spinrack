@@ -15,6 +15,18 @@ final class UpdaterTests: XCTestCase {
         XCTAssertEqual(Updater.menuTitle(available: "1.2.0"), "Update to LCS 1.2.0…")
     }
 
+    func testSettings() {
+        XCTAssertEqual(Updater.settings(automatic: true, last: nil) as NSDictionary, ["automatic": true])
+        XCTAssertEqual(Updater.settings(automatic: false, last: Date(timeIntervalSince1970: 5)) as NSDictionary,
+                       ["automatic": false, "lastCheck": 5000])
+    }
+
+    func testSharePlace() {
+        let page = NSRect(x: 0, y: 0, width: 400, height: 300)
+        XCTAssertEqual(ServerChannel.place([10, 20, 80, 30], in: page, flipped: true), NSRect(x: 10, y: 20, width: 80, height: 30))
+        XCTAssertEqual(ServerChannel.place([10, 20, 80, 30], in: page, flipped: false), NSRect(x: 10, y: 250, width: 80, height: 30))
+    }
+
     /// Installed copies only ever ask this address, and only take signed answers.
     func testFeed() {
         let info = Bundle.main.infoDictionary ?? [:]

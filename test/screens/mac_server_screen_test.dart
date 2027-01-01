@@ -413,7 +413,7 @@ void main() {
       final p = serverProblems(
           _status(
               state: 'stopped',
-              detail: 'Helper missing from the app bundle.',
+              detail: 'Could not start: no room.',
               problem: 'other',
               folders: const [_on, _off]),
           0);
@@ -2153,7 +2153,7 @@ void main() {
       c.read(navigationProvider.notifier).go(NavDestination.library);
       await t.pump();
       expect(find.textContaining('iPad  Reading Saga #12'), findsOneWidget);
-      expect(find.text('Read on your iPad'), findsNothing);
+      expect(find.text('Read on your iPad or iPhone'), findsNothing);
       expect(find.text('Folders'), findsOneWidget);
 
       await t.tap(find.text('Connect a Device'));

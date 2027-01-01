@@ -283,7 +283,7 @@ void main() {
       await mac.removeReadingServer();
       expect(calls.map((c) => c.method), ['setReadingServer', 'removeReadingServer']);
       expect(calls[0].arguments,
-          {'url': 'http://nas:8080', 'password': 'pw', 'issuesRead': 12});
+          {'url': 'http://nas:8080', 'password': 'pw', 'issuesRead': 12, 'own': false});
       messenger.setMockMethodCallHandler(channel, (call) async {
         throw PlatformException(code: 'keychain', message: 'could not save');
       });

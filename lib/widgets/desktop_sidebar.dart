@@ -191,7 +191,8 @@ List<({IconData icon, String label, VoidCallback open})> _foot(
     [
       (
         icon: Icons.qr_code_2_rounded,
-        label: 'Connect iPad',
+        // Short: "Connect iPad or iPhone" is cut off at the sidebar's width.
+        label: 'iPad and iPhone',
         open: () => showScanCode(context)
       ),
       (

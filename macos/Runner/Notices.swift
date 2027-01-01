@@ -75,6 +75,7 @@ struct ProblemNotices {
         case "port": return "Another app uses LCS’s port. Open LCS to use a free one."
         case "password": return "Your Mac’s keychain won’t give LCS the server’s password. Open LCS to fix it."
         case "crash": return "The server keeps stopping. Open LCS to see why."
+        case "missing": return "A part of LCS is missing. Open LCS to put it right."
         default: return "The server can’t start. Open LCS to see why."
         }
     }

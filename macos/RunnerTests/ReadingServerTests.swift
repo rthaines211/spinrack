@@ -87,6 +87,40 @@ final class ReadingServerTests: XCTestCase {
         XCTAssertFalse(queuesAllowed || matchesAllowed)
     }
 
+    func testThisMacsOwnServer() throws {
+        XCTAssertTrue(server.save(url: "http://127.0.0.1:8081", password: "one", issuesRead: 12, own: true))
+        XCTAssertEqual(server.status()["own"] as? Bool, true)
+        XCTAssertTrue(server.setQueuesAllowed(true))
+        let first = try XCTUnwrap(stamp)
+        server.follow(port: 8081, password: "one")
+        XCTAssertEqual(stamp, first, "nothing changed, so a helper that runs goes on")
+        server.follow(port: 9000, password: "two")
+        XCTAssertNotEqual(stamp, first)
+        XCTAssertEqual(server.environment()["LCS_READING_URL"], "http://127.0.0.1:9000")
+        XCTAssertEqual(server.environment()["LCS_READING_PASSWORD"], "two")
+        XCTAssertTrue(queuesAllowed, "still the same server")
+        // Another server: this Mac's goes its own way, and the switches go off.
+        XCTAssertTrue(server.save(url: "http://nas:8080", password: "nas", issuesRead: 1))
+        XCTAssertNil(server.status()["own"])
+        XCTAssertFalse(queuesAllowed)
+        server.follow(port: 9001, password: "three")
+        XCTAssertEqual(server.environment()["LCS_READING_URL"], "http://nas:8080")
+        XCTAssertEqual(server.environment()["LCS_READING_PASSWORD"], "nas")
+    }
+
+    func testConnectedAndMoved() throws {
+        let app = tmp.appendingPathComponent("LCS.app")
+        try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)
+        server.connected(app: app, at: Date(timeIntervalSince1970: 1000))
+        XCTAssertEqual(server.status()["connectedAt"] as? Int, 1_000_000)
+        XCTAssertNil(server.status()["moved"])
+        let elsewhere = tmp.appendingPathComponent("Moved.app")
+        try FileManager.default.moveItem(at: app, to: elsewhere)
+        XCTAssertEqual(server.status()["moved"] as? Bool, true)
+        server.connected(app: elsewhere)
+        XCTAssertNil(server.status()["moved"])
+    }
+
     func testNothingSaved() {
         XCTAssertEqual(server.environment(), ["LCS_READING_STAMP": "", "LCS_CLAUDE_DIR": server.dir.path])
     }

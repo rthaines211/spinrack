@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/flavor.dart';
+import '../config/scheme.dart';
 import '../config/shop_colors.dart';
+import '../providers/connected_devices_provider.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../providers/providers.dart';
+import '../screens/mac_settings_screen.dart' show SettingsSection;
+import '../services/review_prompt.dart';
 import 'connect_device.dart';
 import 'get_spinrack.dart';
 import 'mac_actions.dart';
@@ -45,8 +50,33 @@ Future<void> openMacShortcuts(BuildContext context) =>
 Future<void> openMacReport(BuildContext context) =>
     _show(context, 'report', const _Report(), width: 420);
 
-Future<void> openGetSpinRack(BuildContext context) =>
-    _show(context, 'spinrack', const _GetSpinRackPanel(), width: 460);
+Future<void> openGetSpinRack(BuildContext context, {String? intro}) =>
+    _show(context, 'spinrack', _GetSpinRackPanel(intro), width: 460);
+
+const _mentionedKey = 'mac_spinrack_mentioned';
+
+/// After the third finished comic on this Mac: tells of SpinRack, once ever, and
+/// only when no iPad or iPhone has connected. [window] is where the reader was
+/// opened from; it has just closed.
+Future<void> mentionSpinRack(NavigatorState window, ProviderContainer c) async {
+  final prefs = c.read(sharedPrefsProvider);
+  if (prefs.getBool(_mentionedKey) ?? false) return;
+  if (ReviewPrompt.finishedCount(prefs) < 3 || !c.read(iPadLineProvider)) return;
+  await c.read(connectedDevicesProvider.notifier).refresh();
+  // Not known, while the server doesn't answer: another time.
+  if (c.read(connectedDevicesProvider)?.isNotEmpty ?? true) return;
+  // After the closing cover flight (420ms) lands.
+  await Future<void>.delayed(const Duration(milliseconds: 600));
+  final host = window.overlay?.context;
+  // Something else was opened meanwhile: not over that.
+  if (host == null || !host.mounted || window.canPop()) return;
+  await prefs.setBool(_mentionedKey, true);
+  if (!host.mounted) return;
+  await openGetSpinRack(host,
+      intro: "You've finished three comics on this Mac. You can read them on "
+          'an iPad or iPhone too, each from the page you left. This shows only '
+          'once.');
+}
 
 /// A panel with a heading, and its Close button at the end of [foot].
 class _Panel extends StatelessWidget {
@@ -151,6 +181,13 @@ class _Help extends ConsumerWidget {
             canSay ? () => askWhyNotListed(context, ref) : null),
         answer(Icons.edit_outlined, 'A wrong name or cover',
             'Open the series, then choose Edit Details… or find another match.'),
+        answer(
+            Icons.chat_bubble_outline_rounded,
+            'Ask Claude what to read',
+            'The Claude app on this Mac can suggest comics from your own '
+                'library.',
+            'Set Up…',
+            () => openMacSettings(context, section: SettingsSection.claude)),
         answer(
             Icons.power_settings_new_rounded,
             'Closing the window',
@@ -349,12 +386,19 @@ class _ReportState extends ConsumerState<_Report> {
 }
 
 class _GetSpinRackPanel extends StatelessWidget {
-  const _GetSpinRackPanel();
+  final String? intro;
+  const _GetSpinRackPanel(this.intro);
 
   @override
   Widget build(BuildContext context) => _Panel(
         title: 'Get SpinRack',
         children: [
+          if (intro case final intro?) ...[
+            Text(intro,
+                style: TextStyle(
+                    fontSize: 13, height: 1.4, color: context.scheme.t2)),
+            const SizedBox(height: 14),
+          ],
           GetSpinRack(
             back: 'I Have It',
             onBack: () {

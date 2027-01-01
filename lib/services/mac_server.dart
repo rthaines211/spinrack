@@ -169,7 +169,8 @@ class MacServerStatus {
   final String? portApp;
 
   /// Why comics can't be served: 'offline', 'port', 'crash',
-  /// 'password' (the keychain won't give it) or 'other'; null
+  /// 'password' (the keychain won't give it), 'missing' (a part of LCS isn't in
+  /// the app) or 'other'; null
   /// when they can, or when the user stopped the server.
   final String? problem;
 
@@ -329,7 +330,7 @@ class MacServerStatus {
   bool get isUp => state == 'running' || state == 'scanning';
 }
 
-/// What the Mac has saved of the reading server Claude suggests from; the
+/// What the Mac has saved of the comic server Claude reads from; the
 /// password stays in the keychain. All null when none is saved.
 class MacReadingServer {
   final String? url;
@@ -346,8 +347,21 @@ class MacReadingServer {
 
   /// Whether Claude may save matches on it.
   final bool matchesAllowed;
+
+  /// It is this Mac's own server. The Mac then keeps the saved address and
+  /// password right when they change.
+  final bool own;
+
+  /// When Connect… last had Claude open LCS's extension.
+  final DateTime? connectedAt;
+
+  /// LCS isn't where it was then, so Claude can't start it.
+  final bool moved;
   const MacReadingServer(
-      {this.url,
+      {this.own = false,
+      this.connectedAt,
+      this.moved = false,
+      this.url,
       this.issuesRead,
       this.lastUsed,
       this.passwordReadable = true,
@@ -363,6 +377,11 @@ class MacReadingServer {
         passwordReadable: map['passwordReadable'] as bool? ?? true,
         queuesAllowed: map['queuesAllowed'] as bool? ?? false,
         matchesAllowed: map['matchesAllowed'] as bool? ?? false,
+        own: map['own'] as bool? ?? false,
+        connectedAt: map['connectedAt'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(map['connectedAt'] as int),
+        moved: map['moved'] as bool? ?? false,
       );
 }
 
@@ -593,10 +612,16 @@ class MacServer {
 
   /// [url] comes from `normalizeReadingUrl`. Throws a [PlatformException] if the
   /// keychain or the folder refused. After a failure the old server can still be
-  /// listed without a working password; save again.
-  Future<void> setReadingServer(String url, String password, int issuesRead) =>
-      _channel.invokeMethod('setReadingServer',
-          {'url': url, 'password': password, 'issuesRead': issuesRead});
+  /// listed without a working password; save again. [own]: see
+  /// [MacReadingServer.own].
+  Future<void> setReadingServer(String url, String password, int issuesRead,
+          {bool own = false}) =>
+      _channel.invokeMethod('setReadingServer', {
+        'url': url,
+        'password': password,
+        'issuesRead': issuesRead,
+        'own': own,
+      });
 
   /// Throws a [PlatformException] if it couldn't all be removed; try again.
   Future<void> removeReadingServer() =>
@@ -611,12 +636,35 @@ class MacServer {
   Future<void> setMatchesAllowed(bool on) =>
       _channel.invokeMethod('setMatchesAllowed', {'on': on});
 
-  /// Adds the LCS reading server to Claude. Throws a [PlatformException] if Claude
+  /// Has Claude open the extension that lets it ask LCS. Throws a [PlatformException] if Claude
   /// can't be set up (codes `noClaude`, `moveLCS`, `extension`).
   Future<void> connectClaude() => _channel.invokeMethod('connectClaude');
 
   /// Checks for a newer LCS, or shows the update already found.
   Future<void> checkForUpdates() => _channel.invokeMethod('checkForUpdates');
+
+  /// Whether LCS looks for updates by itself, and when it last looked; null in
+  /// a copy that doesn't update itself.
+  Future<({bool automatic, DateTime? lastCheck})?> updates() async {
+    final m = await _channel.invokeMethod('updates') as Map?;
+    if (m == null) return null;
+    final last = m['lastCheck'] as int?;
+    return (
+      automatic: m['automatic'] as bool? ?? false,
+      lastCheck:
+          last == null ? null : DateTime.fromMillisecondsSinceEpoch(last)
+    );
+  }
+
+  Future<void> setUpdatesAutomatic(bool on) =>
+      _channel.invokeMethod('setUpdatesAutomatic', {'on': on});
+
+  /// The Mac's share menu for [url], under the button at [from] (in the
+  /// window's own coordinates).
+  Future<void> share(String url, Rect from) => _channel.invokeMethod('share', {
+        'url': url,
+        'rect': [from.left, from.top, from.width, from.height],
+      });
 
   /// Closes the window; the server keeps running.
   Future<void> closeWindow() => _channel.invokeMethod('closeWindow');

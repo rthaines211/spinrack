@@ -242,7 +242,7 @@ class FirstRunPicture extends ConsumerWidget {
       child: Semantics(
         image: true,
         label: 'Your comics are on this Mac, LCS sends them over your Wi-Fi, '
-            'and SpinRack shows them on your iPad.',
+            'and SpinRack shows them on your iPad or iPhone.',
         excludeSemantics: true,
         child: Column(children: [
           SizedBox(
@@ -268,7 +268,7 @@ class FirstRunPicture extends ConsumerWidget {
           Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
             caption('LCS on this Mac'),
             caption('Your own Wi-Fi'),
-            caption('SpinRack on your iPad'),
+            caption('SpinRack on your iPad or iPhone'),
           ]),
         ]),
       ),

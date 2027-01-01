@@ -61,6 +61,9 @@ class _Kept {
   /// Whether LCS starts at login; null until the checkbox is touched.
   bool? launchAtLogin;
 
+  /// macOS didn't let LCS start at login.
+  bool loginRefused = false;
+
   /// Whether they have SpinRack; null until they say.
   bool? hasApp;
 }
@@ -102,7 +105,7 @@ class _MacFirstRunScreenState extends ConsumerState<MacFirstRunScreen> {
           place: place, kept: _kept, onContinue: _next, onBack: _back),
       MacFirstRunStep.metadata => _MetadataStep(
           place: place, kept: _kept, onContinue: _next, onBack: _back),
-      MacFirstRunStep.ready => _ReadyStep(onBack: _back),
+      MacFirstRunStep.ready => _ReadyStep(kept: _kept, onBack: _back),
     };
     return Theme(
       data: shopTheme(Theme.of(context), c),
@@ -147,9 +150,9 @@ class _WelcomeStep extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => FirstRunPage(
-        title: "Read your Mac's comics on your iPad",
-        line: 'LCS is a free app that sends the comics on this Mac to your iPad '
-            'or iPhone.',
+        title: "Read your Mac's comics on your iPad or iPhone",
+        line: 'LCS is a free app that sends the comics on this Mac to them over '
+            'your own Wi-Fi.',
         body: const FirstRunPicture(),
         note: 'It takes about ten minutes.',
         main: (label: 'Get Started', onPressed: onContinue),
@@ -866,15 +869,17 @@ class _IpadStepState extends ConsumerState<_IpadStep> {
           )
         : switch (hasApp) {
             null => (
-                'Read on your iPad',
-                'SpinRack is the app that shows these comics on an iPad or '
-                    'iPhone.'
+                'Read on your iPad or iPhone',
+                'SpinRack is the app that shows these comics there.'
               ),
             false => (
                 'Get SpinRack',
                 "It's free. Once it's on your device, you connect it here."
               ),
-            true => ('Connect your iPad', 'An iPhone works the same way.'),
+            true => (
+                'Connect your iPad or iPhone',
+                'Both connect the same way.'
+              ),
           };
     return FirstRunPage(
       place: widget.place,
@@ -983,12 +988,15 @@ class _MetadataStepState extends ConsumerState<_MetadataStep>
   }
 
   /// Applies the login checkbox and goes on. macOS can refuse the login
-  /// item; that mustn't keep anyone here, since Settings can turn it on later.
+  /// item; that mustn't keep anyone here: the last page says how to do it.
   Future<void> _finish() async {
     setState(() => _saving = true);
+    final on = _launchAtLogin;
+    widget.kept.loginRefused = false;
     try {
-      await ref.read(macServerClientProvider).setLaunchAtLogin(_launchAtLogin);
+      await ref.read(macServerClientProvider).setLaunchAtLogin(on);
     } catch (e) {
+      widget.kept.loginRefused = on;
       debugPrint('MacFirstRun: setting launch at login failed: $e');
     }
     if (mounted) widget.onContinue();
@@ -1067,12 +1075,16 @@ class _MetadataStepState extends ConsumerState<_MetadataStep>
 
 /// The last page: where LCS is once this window is gone.
 class _ReadyStep extends ConsumerWidget {
+  final _Kept kept;
   final VoidCallback onBack;
-  const _ReadyStep({required this.onBack});
+  const _ReadyStep({required this.kept, required this.onBack});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
+    final s = ref.watch(macServerProvider);
+    final waits = s?.loginNeedsApproval ?? false;
+    final refused = kept.loginRefused && !(s?.launchAtLogin ?? false);
     Widget point(Widget mark, String title, String line, [Widget? button]) =>
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -1116,12 +1128,17 @@ class _ReadyStep extends ConsumerWidget {
             'It keeps serving your comics',
             'Your devices can read while this Mac is awake, until you choose '
                 'Quit LCS.'),
-        if (ref.watch(macServerProvider)?.loginNeedsApproval ?? false)
+        if (waits || refused)
           point(
               Icon(Icons.lock_outline_rounded, size: 26, color: c.accent),
-              'Allow LCS to start when you log in',
-              'macOS is waiting for you. Turn on LCS under Open at Login or '
-                  'Allow in the Background.',
+              waits
+                  ? 'Allow LCS to start when you log in'
+                  : "macOS didn't let LCS start when you log in",
+              waits
+                  ? 'macOS is waiting for you. Turn on LCS under Open at Login '
+                      'or Allow in the Background.'
+                  : 'In Login Items, press + under Open at Login and choose '
+                      'LCS.',
               ShopButton('Open Login Items',
                   onPressed: () => ref
                       .read(macServerClientProvider)
