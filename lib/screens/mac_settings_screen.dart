@@ -46,6 +46,27 @@ final _scheduleProvider =
   );
 }, retry: (_, _) => null);
 
+/// The language whose editions the server looks for first ('' = the originals), and
+/// the ones to choose from by code. Null from an older server.
+final _languageProvider = FutureProvider.autoDispose<
+    ({String language, Map<String, String> names})?>((ref) async {
+  try {
+    final r = await ref
+        .watch(apiClientProvider)
+        .requestJson('GET', '/admin/language') as Map;
+    return (
+      language: r['language'] as String? ?? '',
+      names: {
+        for (final l in (r['languages'] as List).cast<Map>())
+          l['code'] as String: l['name'] as String,
+      },
+    );
+  } on ApiException catch (e) {
+    if (e.statusCode == 404) return null;
+    rethrow;
+  }
+}, retry: (_, _) => null);
+
 /// The disk space the server takes for what it can make again. Null from an
 /// older server.
 final _storageProvider =
@@ -592,7 +613,7 @@ class _Section extends ConsumerWidget {
             ],
           ),
           if (s?.isUp ?? false)
-            ...const [_ScheduleRow(), _QuietRow()]
+            ...const [_LanguageRow(), _ScheduleRow(), _QuietRow()]
           else
             const _Row(
                 label: _ScheduleRow.label,
@@ -841,6 +862,37 @@ class _DevicesRowState extends ConsumerState<_DevicesRow> {
         else
           "One you don't know? Change the password.",
       ].join('\n'),
+    );
+  }
+}
+
+/// Which editions come first when a series is looked up. Absent with a server that
+/// can't say.
+class _LanguageRow extends ConsumerWidget {
+  const _LanguageRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final now = ref.watch(_languageProvider).value;
+    if (now == null) return const SizedBox.shrink();
+    return _Choice(
+      label: 'Editions in',
+      sub: now.language.isEmpty
+          ? 'Read in another language? LCS can look for those editions first.'
+          : 'LCS looks for these first. Series that are matched already stay '
+              'as they are.',
+      value: now.language,
+      options: {'': 'Original language', ...now.names},
+      onChanged: (v) async {
+        final saved = await MacSettingsScreen._run(
+          context,
+          () => ref
+              .read(apiClientProvider)
+              .requestJson('PUT', '/admin/language', body: {'language': v}),
+          failed: "Couldn't change the language.",
+        );
+        if (saved && context.mounted) ref.invalidate(_languageProvider);
+      },
     );
   }
 }
