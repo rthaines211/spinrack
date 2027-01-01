@@ -435,8 +435,9 @@ void main() {
       await t.tap(cover('Bone'), buttons: kSecondaryButton);
       await settle(t);
       expect(find.text('List 1'), findsNothing);
+      // Nine with Join With Another Series…: none of them is a list.
       expect(find.byType(PopupMenuItem<Future<void> Function()>).evaluate().length,
-          lessThan(9));
+          lessThan(10));
       await choose(t, 'Collections');
       expect(find.text('List 1').hitTestable(), findsOneWidget);
       expect(find.byIcon(Icons.check_rounded), findsOneWidget);
