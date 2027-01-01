@@ -48,7 +48,13 @@ fi
 if [ "$1" = --trust ]; then
 	shift
 	hashes="$(for d in "$@"; do codesign -d --verbose=4 "$d/LCS.app" 2>&1 | sed -n 's/^CDHash=/cdhash:/p'; done | paste -sd, -)"
-	security set-generic-password-partition-list -s com.ryanhaines.spinrack.server -a GUTTER_PASSWORD -S "$hashes" -k robot "$CHAIN" >/dev/null
+	# LCS keeps the server's password, and the app its logins: everything in this keychain.
+	security dump-keychain "$CHAIN" | sed -n -e 's/^ *"acct"<blob>="\(.*\)"$/\1/p' -e 's/^ *"svce"<blob>="\(.*\)"$/\1/p' -e '/^class:/p' |
+		awk '/^class: "genp"/ { n = 2; next } /^class:/ { n = 0; next } n == 2 { a = $0; n = 1; next } n == 1 { print a "\t" $0; n = 0 }' |
+		while IFS=$'\t' read -r account service; do
+			echo "both may read: $service"
+			security set-generic-password-partition-list -s "$service" -a "$account" -S "$hashes" -k robot "$CHAIN" >/dev/null </dev/null
+		done
 	exit
 fi
 

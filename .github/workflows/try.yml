@@ -39,6 +39,25 @@ jobs:
           mkdir -p out; ditto -c -k --keepParent $A out/LCS.zip
       - uses: actions/upload-artifact@v4
         with: { name: 'app-${{ matrix.kind }}', path: out, compression-level: 0 }
+  old:
+    if: contains(github.event.head_commit.message, '[old]')
+    runs-on: macos-15
+    timeout-minutes: 60
+    env: { FLUTTER_VERSION: 3.41.9, FLUTTER_XCODE_ARCHS: arm64, GUTTER_SERVER_REF: 559d58d }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/checkout@v4
+        with: { repository: rthaines211/local-comic-server, ref: roadmap-next, fetch-depth: 0, path: lcs-server }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: lcs-server/go.mod, cache-dependency-path: lcs-server/go.sum }
+      - uses: ./.github/actions/flutter
+      - run: |
+          git worktree add -q --detach "$RUNNER_TEMP/old" 8308bbe; cd "$RUNNER_TEMP/old"
+          flutter pub get | tail -1; flutter build macos --release 2>&1 | tail -3
+          mkdir -p $GITHUB_WORKSPACE/out; ditto -c -k --keepParent build/macos/Build/Products/Release/LCS.app $GITHUB_WORKSPACE/out/LCS.zip
+      - uses: actions/upload-artifact@v4
+        with: { name: app-old, path: out, compression-level: 0 }
   look:
     needs: build
     if: ${{ !cancelled() && contains(github.event.head_commit.message, '[look]') }}
@@ -66,20 +85,26 @@ jobs:
       - uses: actions/checkout@v4
       - run: bash .github/dmg.sh
   robot:
+    needs: old
     if: ${{ !cancelled() && contains(github.event.head_commit.message, '[robot]') }}
     runs-on: macos-15
     timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { from: [same, old] } }
     steps:
       - uses: actions/checkout@v4
+      - if: matrix.from == 'old'
+        uses: actions/download-artifact@v4
+        with: { name: app-old, path: old }
       - uses: actions/download-artifact@v4
         with: { name: app-arm, path: new, run-id: 53070949175, github-token: '${{ github.token }}' }
       - run: |
           ditto -x -k new/LCS.zip new
+          if [ -d old ]; then ditto -x -k old/LCS.zip old; else ln -s new old; fi
           v=$(sed -n 's/.*Sparkle (\([0-9.]*\)).*/\1/p' macos/Podfile.lock | head -1)
           mkdir -p $RUNNER_TEMP/stand-in/sparkle
           curl -fsSL https://github.com/sparkle-project/Sparkle/releases/download/$v/Sparkle-$v.tar.xz | tar xJ -C $RUNNER_TEMP/stand-in/sparkle
       - run: |
-          macos/robot/stand-in.sh new/LCS.app 0.9.1 1 $RUNNER_TEMP/older
+          macos/robot/stand-in.sh old/LCS.app 0.9.1 1 $RUNNER_TEMP/older
           macos/robot/stand-in.sh new/LCS.app 0.9.2 2 $RUNNER_TEMP/newer
       - run: |
           export LCS_BEFORE_UPDATE="macos/robot/stand-in.sh --trust $RUNNER_TEMP/older $RUNNER_TEMP/newer"

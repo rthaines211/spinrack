@@ -63,10 +63,10 @@ after="$(version)"
 echo "LCS $before is now LCS $after"
 codesign --verify --deep --strict "$APP"
 serving
-sleep 5
+lcs see "/Robot Comics|^Series" 60 # its window too: no question of the keychain is in the way
+sleep 3
 facts after
 picture after
 python3 "$HERE/library.py" same "$TMP/before.json" "$TMP/after.json"
 cmp "$TMP/before.login" "$TMP/after.login" && echo "The password and the port are the same."
-lcs see "Robot Comics|Series"
 echo; echo "The update from $before to $after lost nothing. Pictures: $PICTURES"

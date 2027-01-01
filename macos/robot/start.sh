@@ -19,44 +19,61 @@ install "$LCS"
 defaults write "$ID" port -int "$PORT"
 open "$APP"
 
+choose_folder() {
+	lcs press "Add Folder"
+	lcs see "Choose the folders your comics are in"
+	lcs key cmd-shift-g
+	sleep 2
+	lcs type "$COMICS"
+	sleep 1
+	lcs key return
+	sleep 2
+	picture choosing
+	lcs key return
+	lcs see "Robot Comics"
+	picture folder
+	lcs press "^Continue"
+}
+
 step "Welcome"
-lcs see "Get Started" 60
+lcs see "Get Started|Choose your comics folders" 60 | tee "$TMP/first"
 picture welcome
-lcs press "Get Started"
+if grep -q "Choose your" "$TMP/first"; then
+	# LCS 1.3.0, for update.sh: another first start, with fewer pages.
+	step "The first start of LCS 1.3.0"
+	choose_folder
+	lcs see "Found 4 series" 120
+	picture covers
+	lcs press "^Continue"
+	lcs see "Read on your iPad"
+	picture code
+	lcs press "^Continue"
+	lcs press "^Skip"
+else
+	lcs press "Get Started"
 
-step "Choosing a folder"
-lcs press "Add Folder"
-lcs see "Choose the folders your comics are in"
-lcs key cmd-shift-g
-sleep 2
-lcs type "$COMICS"
-sleep 1
-lcs key return
-sleep 2
-picture choosing
-lcs key return
-lcs see "Robot Comics"
-picture folder
-lcs press "^Continue"
+	step "Choosing a folder"
+	choose_folder
 
-step "Waiting for the covers"
-lcs see "Your comics are in" 120
-lcs see "LCS found"
-picture covers
-lcs press "^Continue"
+	step "Waiting for the covers"
+	lcs see "Your comics are in" 120
+	lcs see "LCS found"
+	picture covers
+	lcs press "^Continue"
 
-step "The code for the iPad"
-lcs press "Yes, connect it"
-lcs press "Show Code"
-sleep 3
-picture code
-lcs press "^Continue"
+	step "The code for the iPad"
+	lcs press "Yes, connect it"
+	lcs press "Show Code"
+	sleep 3
+	picture code
+	lcs press "^Continue"
 
-step "The rest of setup"
-lcs press "^Skip"
-lcs see "You're ready"
-picture ready
-lcs press "Start Reading"
+	step "The rest of setup"
+	lcs press "^Skip"
+	lcs see "You're ready"
+	picture ready
+	lcs press "Start Reading"
+fi
 
 step "Opening a comic"
 sleep 3
@@ -64,7 +81,7 @@ picture series
 lcs press "Robot Patrol"
 sleep 2
 picture one-series
-lcs press "^Read #1"
+lcs press "^Read (#1|Robot Patrol)"
 sleep 5
 lcs key right
 sleep 2
