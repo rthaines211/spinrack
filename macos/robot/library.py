@@ -113,10 +113,10 @@ def use(s):
     lib = s.library()
     series = lambda part: next(v for k, v in lib.items() if part in k)
     comic = lambda part, n: next(i for name, i in series(part)[1].items() if f"{n:03}" in name)
-    at = int(time.time() * 1000) - 3600_000
+    at = int(time.time() * 1000)  # after what start.sh read a moment ago
     for part, n, place, marks in (("Robot Patrol", 1, PAGES, []), ("Robot Patrol", 2, 3, [{"page_num": 2, "note": "The cat"}]),
                                   ("Moon Diner", 1, 1, []), ("Odd Jobs", 2, 4, [{"page_num": 4, "note": ""}])):
-        at += 60_000
+        at += 1
         s.ask("PUT", "/reading/" + comic(part, n), {"current_page": place, "total_pages": PAGES, "read_at": at, "bookmarks": marks})
     made = s.ask("POST", "/collections", {"name": "Favourites", "icon": "star", "color": "#112233"})
     for part in ("Moon Diner", "Robot Patrol"):
