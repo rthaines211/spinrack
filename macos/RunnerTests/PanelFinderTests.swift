@@ -21,14 +21,14 @@ final class PanelFinderTests: XCTestCase {
             let out = model.detect(try Self.letterbox(page))
             let raw = try XCTUnwrap(out as? FlutterStandardTypedData, "page \(n): \(out)").data
             let found = Self.panels(raw.withUnsafeBytes { Array($0.bindMemory(to: Float32.self)) }, page: page)
-            print("PANELS \(n): \(found.map { [$0.minX, $0.minY, $0.maxX, $0.maxY].map { Int(($0 * 1000).rounded()) } })")
+            let boxes = "found \(found.map { [$0.minX, $0.minY, $0.maxX, $0.maxY].map { Int(($0 * 1000).rounded()) } })"
             let want = (known[n] ?? []).map { b in
                 CGRect(x: b[0], y: b[1], width: b[2] - b[0], height: b[3] - b[1]).applying(.init(scaleX: 0.001, y: 0.001))
             }
-            XCTAssertEqual(found.count, want.count, "page \(n)")
+            XCTAssertEqual(found.count, want.count, "page \(n): \(boxes)")
             for w in want {
                 // 0.95: an edge may move by about a hundredth of the page.
-                XCTAssertGreaterThan(found.map { Self.overlap($0, w) }.max() ?? 0, 0.95, "page \(n), \(w)")
+                XCTAssertGreaterThan(found.map { Self.overlap($0, w) }.max() ?? 0, 0.95, "page \(n), \(w): \(boxes)")
             }
         }
     }

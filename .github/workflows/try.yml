@@ -25,9 +25,9 @@ jobs:
       - run: flutter build macos --debug
       - run: |
           set -o pipefail
-          xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination 'platform=macOS,arch=arm64' \
+          xcodebuild test -workspace macos/Runner.xcworkspace -scheme Runner -destination 'platform=macOS,arch=arm64' -resultBundlePath /tmp/r.xcresult \
             > "$RUNNER_TEMP/mac.log" 2>&1 || true
-          grep -E "^Test (Suite|Case).*failed|error:|\*\* TEST|Executed|PANEL" "$RUNNER_TEMP/mac.log" | sort -u | tail -80; grep -n "rror\|rash\|ailed\|ailure" "$RUNNER_TEMP/mac.log" | grep -v "warning:\|^.*-o /" | cut -c1-400 | tail -40; tail -30 "$RUNNER_TEMP/mac.log" | cut -c1-400
+          grep -E "^Test (Suite|Case).*failed|error:|\*\* TEST|Executed|PANEL" "$RUNNER_TEMP/mac.log" | sort -u | tail -80; xcrun xcresulttool get test-results tests --path /tmp/r.xcresult | grep -B1 -A1 'Failure Message\|found \[' | cut -c1-1500
   app:
     if: contains(github.event.head_commit.message, '[app]')
     strategy: { fail-fast: false, matrix: { kind: [new, old] } }
