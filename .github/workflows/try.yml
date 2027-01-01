@@ -78,16 +78,16 @@ jobs:
         if: always()
         with: { name: 'look-${{ matrix.os }}', path: out }
   times:
-    needs: app
+    if: contains(github.event.head_commit.message, '[times]')
     runs-on: macos-26
     timeout-minutes: 25
     permissions: { contents: read, actions: read }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
-        with: { name: app-new, path: new }
+        with: { name: app-new, path: new, run-id: '53065666690', github-token: '${{ github.token }}' }
       - uses: actions/download-artifact@v4
-        with: { name: app-old, path: old }
+        with: { name: app-old, path: old, run-id: '53065666690', github-token: '${{ github.token }}' }
       - run: |
           ditto -x -k new/LCS.zip new; ditto -x -k old/LCS.zip old
           .github/try/times.sh

@@ -1,19 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <g transform="translate(51.2 51.2) scale(7.68)">
-<rect x="36" y="64" width="9" height="24" rx="1.5" fill="#FFFFFF"/>
-<rect x="75" y="64" width="9" height="24" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(36 94) rotate(0)" x="-1.5" y="-1.5" width="51" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(52 34) rotate(-42.5576)" x="-1.5" y="-1.5" width="4.49335" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(53.1 32.99) rotate(-35.1807)" x="-1.5" y="-1.5" width="4.49265" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(54.32 32.13) rotate(-27.2553)" x="-1.5" y="-1.5" width="4.48486" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(55.64 31.45) rotate(-19.525)" x="-1.5" y="-1.5" width="4.49603" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(57.05 30.95) rotate(-11.6115)" x="-1.5" y="-1.5" width="4.4905" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(58.51 30.65) rotate(-3.8396)" x="-1.5" y="-1.5" width="4.49335" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(60 30.55) rotate(3.8396)" x="-1.5" y="-1.5" width="4.49335" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(61.49 30.65) rotate(11.6115)" x="-1.5" y="-1.5" width="4.4905" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(62.95 30.95) rotate(19.525)" x="-1.5" y="-1.5" width="4.49603" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(64.36 31.45) rotate(27.2553)" x="-1.5" y="-1.5" width="4.48486" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(65.68 32.13) rotate(35.1807)" x="-1.5" y="-1.5" width="4.49265" height="3" rx="1.5" fill="#FFFFFF"/>
-<rect transform="translate(66.9 32.99) rotate(42.5576)" x="-1.5" y="-1.5" width="4.49335" height="3" rx="1.5" fill="#FFFFFF"/>
+<rect x="33" y="63" width="9.5" height="28" rx="1.5" fill="#FFFFFF"/>
+<rect x="77.5" y="63" width="9.5" height="28" rx="1.5" fill="#FFFFFF"/>
 </g>
 </svg>

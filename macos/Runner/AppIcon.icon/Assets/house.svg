@@ -1,10 +1,10 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
 <g transform="translate(51.2 51.2) scale(7.68)">
-<rect transform="translate(18 56) rotate(-40.6013)" x="-3" y="-3" width="61.3173" height="6" rx="3" fill="#FFFFFF"/>
-<rect transform="translate(60 20) rotate(40.6013)" x="-3" y="-3" width="61.3173" height="6" rx="3" fill="#FFFFFF"/>
-<rect transform="translate(28 48) rotate(90)" x="-3" y="-3" width="60" height="6" rx="3" fill="#FFFFFF"/>
-<rect transform="translate(28 102) rotate(0)" x="-3" y="-3" width="70" height="6" rx="3" fill="#FFFFFF"/>
-<rect transform="translate(92 102) rotate(-90)" x="-3" y="-3" width="60" height="6" rx="3" fill="#FFFFFF"/>
-<circle cx="60" cy="42" r="4.5" fill="#FFFFFF"/>
+<rect transform="translate(14 58) rotate(-41.0091)" x="-4.25" y="-4.25" width="69.459" height="8.5" rx="4.25" fill="#FFFFFF"/>
+<rect transform="translate(60 18) rotate(41.0091)" x="-4.25" y="-4.25" width="69.459" height="8.5" rx="4.25" fill="#FFFFFF"/>
+<rect transform="translate(24 50) rotate(90)" x="-4.25" y="-4.25" width="62.5" height="8.5" rx="4.25" fill="#FFFFFF"/>
+<rect transform="translate(24 104) rotate(0)" x="-4.25" y="-4.25" width="80.5" height="8.5" rx="4.25" fill="#FFFFFF"/>
+<rect transform="translate(96 104) rotate(-90)" x="-4.25" y="-4.25" width="62.5" height="8.5" rx="4.25" fill="#FFFFFF"/>
+<circle cx="60" cy="40" r="5" fill="#FFFFFF"/>
 </g>
 </svg>

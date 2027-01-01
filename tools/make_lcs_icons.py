@@ -195,8 +195,9 @@ def render_icon(px):
 
 def write_layers(folder):
     """The icon macOS 26 draws itself (Icon Composer's format): the tile is macOS's own, so
-    these are only the parts on it. They are heavier than the plain icon's, because macOS also
-    makes the small sizes from them."""
+    these are only the parts on it. They are fewer, larger and heavier than the plain icon's,
+    because macOS makes the small sizes from them too (nothing else can be given for those): at
+    16 pixels the house's walls are then one pixel wide and lie on one."""
     def svg(parts):
         # The tile of 100 is macOS's whole square of 1024.
         k = 10.24 * ART_SCALE
@@ -227,13 +228,11 @@ def write_layers(folder):
             out.append({'appearance': 'tinted', 'value': tinted})
         return out
 
-    half = math.asin(8 / ARC_R)
-    glow = [(round(60 + ARC_R * math.sin(half * i / 6), 2), round(ARC_CY - ARC_R * math.cos(half * i / 6), 2))
-            for i in range(-6, 7)]
     files = {
-        'comic.svg': [box(*DOOR_COMIC)],
-        'house.svg': [line(ROOF, 6), line(WALLS, 6), f'<circle cx="{LIGHT[0]}" cy="{LIGHT[1]}" r="4.5" fill="#FFFFFF"/>'],
-        'shelf.svg': [box(*b) for b in SIDE_COMICS] + [line(FLOOR, 3), line(glow, 3)],
+        'comic.svg': [box(46, 55, 28, 36, 2.5)],
+        'house.svg': [line([(14, 58), (60, 18), (106, 58)], 8.5), line([(24, 50), (24, 104), (96, 104), (96, 50)], 8.5),
+                      '<circle cx="60" cy="40" r="5" fill="#FFFFFF"/>'],
+        'shelf.svg': [box(33, 63, 9.5, 28, 1.5), box(77.5, 63, 9.5, 28, 1.5)],
     }
     shutil.rmtree(folder, ignore_errors=True)
     os.makedirs(f'{folder}/Assets')
@@ -245,7 +244,7 @@ def write_layers(folder):
         # Tinted is one colour in several strengths: the comic is the brightest there.
         'comic': looks(colour(BLUE), colour((0x3D, 0xA0, 0xFF)), colour(white)),
         'house': looks(colour(PAPER), colour(PAPER), colour(white, 0.8)),
-        'shelf': looks(colour(PAPER, 0.5), colour(PAPER, 0.4), colour(white, 0.35)),
+        'shelf': looks(colour(PAPER, 0.45), colour(PAPER, 0.4), colour(white, 0.35)),
     }
     icon = {
         'fill-specializations': looks(colour(INK), colour((0x0D, 0x0B, 0x10)), colour((0x1A, 0x1A, 0x1A))),
