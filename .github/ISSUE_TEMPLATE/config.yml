@@ -1,0 +1,9 @@
+# A plain issue stays possible: SpinRack has no form of its own.
+blank_issues_enabled: true
+contact_links:
+  - name: A security hole
+    url: https://github.com/rthaines211/spinrack/security/advisories/new
+    about: Tell it privately, so that nobody can use it before there is a fix.
+  - name: Help without a GitHub account
+    url: https://getspinrack.app/support
+    about: Answers to common questions, and an address to write to.

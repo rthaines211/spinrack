@@ -126,8 +126,10 @@ class _MacPrivacy extends ConsumerWidget {
 
 void openMacLicenses(BuildContext context) => showMacLicenses(context);
 
-/// Where a problem with LCS is reported, as the privacy text says.
-const macProblemUrl = 'https://github.com/rthaines211/spinrack/issues/new';
+/// Where a problem with LCS is reported, as the privacy text says: the form in
+/// .github/ISSUE_TEMPLATE. Until that is on `main`, GitHub shows an empty issue.
+const macProblemUrl =
+    'https://github.com/rthaines211/spinrack/issues/new?template=lcs-problem.yml';
 
 /// Where it goes by email; the address on getspinrack.app's support page.
 const macProblemEmail = 'ryan@getspinrack.app';
