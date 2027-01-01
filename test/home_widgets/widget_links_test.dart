@@ -107,8 +107,8 @@ void main() {
     c.dispose();
     await t.pump(const Duration(seconds: 1));
     unawaited(t.runAsync(db.close));
-    // The pages opened ask a server that never answers, for ten seconds.
-    await t.pump(const Duration(seconds: 11));
+    // The pages opened ask a server that never answers, for a minute at most.
+    await t.pump(const Duration(seconds: 61));
     // The first cover asked for has the image cache clean up ten seconds later,
     // and that waits up to ten more for its database.
     await t.pump(const Duration(seconds: 11));
