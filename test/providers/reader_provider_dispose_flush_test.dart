@@ -110,14 +110,22 @@ void main() {
     sub.close();
     // Dispose with the timer still pending — onDispose must flush.
     container.dispose();
-    // The flush is fire-and-forget; let its async work complete.
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+  }
+
+  /// The flush is fire-and-forget: wait for what it leaves, however busy the
+  /// computer is.
+  Future<void> until(Future<bool> Function() done) async {
+    for (var i = 0; i < 500 && !await done(); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
   }
 
   test('dispose-flush writes progress to the mirror and PUTs to the server',
       () async {
     final container = makeContainer(failPuts: false);
     await scheduleSaveThenDispose(container);
+    await until(() async => putCalls.isNotEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
 
     final rows = await db.select(db.progressRows).get();
     expect(rows, hasLength(1));
@@ -139,7 +147,7 @@ void main() {
     notifier.holdProgressAt(1);
     sub.close();
     container.dispose();
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await until(() async => putCalls.isNotEmpty);
 
     final rows = await db.select(db.progressRows).get();
     expect(rows.single.currentPage, 1);
@@ -149,6 +157,7 @@ void main() {
       () async {
     final container = makeContainer(failPuts: true);
     await scheduleSaveThenDispose(container);
+    await until(() async => (await queue.readAll()).isNotEmpty);
 
     // Mirror still gets the local-first write.
     final rows = await db.select(db.progressRows).get();
@@ -156,13 +165,8 @@ void main() {
     expect(rows.single.currentPage, 3);
 
     // And the failed PUT lands in the outbox so the next sync pull
-    // can't revert the local row. It is written last, to a file: a busy
-    // machine needs longer for that than the wait above.
-    var entries = await queue.readAll();
-    for (var i = 0; entries.isEmpty && i < 100; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
-      entries = await queue.readAll();
-    }
+    // can't revert the local row.
+    final entries = await queue.readAll();
     expect(entries, hasLength(1));
     expect(entries.single['type'], 'progress');
     final payload = entries.single['payload'] as Map<String, dynamic>;
