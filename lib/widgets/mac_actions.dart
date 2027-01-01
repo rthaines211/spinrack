@@ -8,6 +8,7 @@ import '../config/flavor.dart';
 import '../config/list_colors.dart';
 import '../config/shop_colors.dart';
 import '../providers/collection_provider.dart';
+import '../providers/mac_library_provider.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
 import '../providers/providers.dart';
@@ -19,6 +20,7 @@ import 'mark_with_undo.dart';
 import 'privacy_sheet.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
+import 'whats_new.dart';
 
 // What the Mac's menu bar and its sidebar both open.
 
@@ -145,6 +147,13 @@ const diagnosticsHold =
     'LCS leaves out your name, where your folders are, your passwords and your '
     'ComicVine key. It can name your comics. Reports on GitHub are public.';
 
+/// Puts a problem report on the clipboard.
+Future<void> copyReport(WidgetRef ref) {
+  final all = ref.read(allSeriesProvider);
+  return ref.read(macServerClientProvider).copyDiagnostics(
+      series: all.length, issues: all.fold<int>(0, (n, s) => n + s.issueCount));
+}
+
 bool _aboutOpen = false;
 
 /// Asks where to save the library as a table and saves it there.
@@ -221,7 +230,7 @@ class _MacAboutState extends ConsumerState<_MacAbout> {
   /// sent stays up to the person.
   Future<void> _report({required bool email}) async {
     final mac = ref.read(macServerClientProvider);
-    await mac.copyDiagnostics();
+    await copyReport(ref);
     if (mounted) {
       setState(() => _copied = email
           ? 'Your diagnostics are on the clipboard. Paste them into the email. '
@@ -277,6 +286,14 @@ class _MacAboutState extends ConsumerState<_MacAbout> {
         Divider(height: 1, color: c.hair),
         const SizedBox(height: 12),
         Row(children: [
+          if (ref.watch(whatsNewProvider).value case final news?
+              when news.isNotEmpty) ...[
+            ShopLink("What's New", onTap: () async {
+              final version = (await _info).version;
+              if (context.mounted) await showWhatsNew(context, news, version);
+            }),
+            const SizedBox(width: 16),
+          ],
           ShopLink('Privacy', onTap: () => openMacPrivacy(context)),
           const SizedBox(width: 16),
           ShopLink('Licenses', onTap: () => openMacLicenses(context)),

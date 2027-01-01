@@ -580,7 +580,7 @@ void main() {
       c.read(libraryFilterProvider.notifier).setSort(sort);
       await t.pump();
       await t.pump(const Duration(milliseconds: 100));
-      expect(find.text('120 of 583'), findsWidgets, reason: sort);
+      expect(find.text('120 of 583 series'), findsWidgets, reason: sort);
       expect(find.textContaining('fits'), findsNothing);
     }
     await t.pumpWidget(const SizedBox());

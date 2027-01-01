@@ -57,7 +57,7 @@ void main() {
             phase: ScanPhase.scanning,
             status: ScanStatus(isScanning: true, scanned: 3, total: 10)));
     expect(find.text('Scanning your library…'), findsOneWidget);
-    expect(find.text('3 of 10'), findsOneWidget);
+    expect(find.text('3 of 10 series'), findsOneWidget);
     expect(find.textContaining('No comics in progress'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });

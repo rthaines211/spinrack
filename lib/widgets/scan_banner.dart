@@ -115,7 +115,7 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
         final label = !status.isScanning && status.pipelineRunning
             ? 'Matching new comics...'
             : status.total > 0
-                ? 'Scanning library... ${status.scanned} / ${status.total}'
+                ? 'Scanning library... ${status.scanned} of ${status.total} series'
                 : 'Scanning library...';
         content = Column(
           mainAxisSize: MainAxisSize.min,
@@ -379,7 +379,7 @@ class FirstScanProgress extends StatelessWidget {
     return SyncCard(
       title: scanning ? 'Scanning your library…' : 'Loading your library…',
       line: counted
-          ? '${status.scanned} of ${status.total}'
+          ? '${status.scanned} of ${status.total} series'
           : scanning
               ? 'Reading folders…'
               : 'Almost there…',

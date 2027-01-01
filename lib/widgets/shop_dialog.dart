@@ -68,6 +68,9 @@ Future<T?> showShopPanel<T>(BuildContext context,
       ),
     );
 
+/// A long text goes on more lines, instead of making its box as wide as the window.
+const _questionWidth = BoxConstraints(minWidth: 280, maxWidth: 460);
+
 /// Asks before something that can't be taken back; true for [action], which
 /// Return does too. [danger] is for what takes something away: its button is
 /// red. Not [onReturn] when a Return pressed too soon would lose work.
@@ -75,12 +78,15 @@ Future<bool> confirmShop(BuildContext context,
         {required String title,
         required String body,
         required String action,
+        bool overWindow = false,
         bool danger = false,
         bool onReturn = true}) async =>
     await showShopDialog<bool>(
       context,
+      overWindow: overWindow,
       builder: (ctx) => AlertDialog(
         backgroundColor: ctx.scheme.s1,
+        constraints: _questionWidth,
         title: Text(title),
         content: Text(body),
         actions: [
@@ -104,6 +110,7 @@ Future<void> tellShop(BuildContext context,
       context,
       builder: (ctx) => AlertDialog(
         backgroundColor: ctx.scheme.s1,
+        constraints: _questionWidth,
         title: Text(title),
         content: Text(body),
         actions: [

@@ -60,6 +60,7 @@ def app():
     (b / "Resources").mkdir(exist_ok=True)
     (b / "Resources/bundled-licenses.txt").write_text(
         "=== LCS server\nhttps://github.com/rthaines211/local-comic-server/tree/" + os.environ["GUTTER_SERVER_REF"] + "\n")
+    if not flag("no-notes"): (b / "Resources/whats-new.md").write_text("- New.\n")
     if flag("bad-byte"):
         with open(b / "Resources/bundled-licenses.txt", "ab") as f: f.write(b"\xa9 FreeType\n")
     built = Path("build/macos/Build/Products/Release")
@@ -556,6 +557,12 @@ class Release(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("bundled-licenses.txt isn't UTF-8", out)
         self.assertFalse(self.calls("xcrun notarytool submit"))
+
+    def test_an_app_without_its_notes_is_refused(self):
+        (self.fake / "no-notes").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no whats-new.md", out)
 
     def test_macos_refusing_stops_it(self):
         (self.fake / "unnotarized").touch()
