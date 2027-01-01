@@ -61,53 +61,97 @@ On the Mac mini, in `~/Projects/gutter`. No session should do these or see what 
    It also asks for your Apple Account email: the one that owns the developer team, and the password must
    come from that account. If it first asks for an API key, press Return.
 
-3. **Update key.** This makes the key and prints its public half:
+3. **Update key.** Run `make mac` first, which fetches Sparkle. This makes the key and prints its public half:
 
    ```sh
-   macos/Pods/Sparkle/bin/generate_keys
+   build/macos/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys
    ```
 
    Then save a copy of the private half in your password manager and delete the file. Without it,
    a lost Mac means that installed copies can't be updated:
 
    ```sh
-   macos/Pods/Sparkle/bin/generate_keys -x ~/Desktop/lcs-update-key.txt
+   build/macos/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_keys -x ~/Desktop/lcs-update-key.txt
    ```
 
 The public half goes in `macos/Runner/Info.plist` as `SUPublicEDKey` and is committed. It isn't secret.
 
 ## Each release
 
-```sh
-make lcs-release-check   # says what's missing
-make lcs-release         # tests, builds, signs, notarizes: build/lcs-release/LCS.dmg
-make lcs-publish         # asks for the version, then puts it on GitHub for everyone
-```
-
-After publishing, and again after the site changes, run this. It downloads LCS through both site
-addresses and the update feed, and says GOOD or BAD for each:
-
-```sh
-python3 macos/scripts/check_download.py
-```
-
 Before: raise the version in `pubspec.yaml` (LCS and SpinRack share it; the number after `+` must
 go up) and write `docs/lcs/releases/<version>.md`. People see it in the update window.
 
-`make lcs-trial` makes the same thing from any branch, and `make lcs-publish` refuses it.
+```sh
+make lcs-release-check   # says what's missing
+make lcs-release         # tests, builds, signs, notarizes: build/lcs-release/LCS.dmg
+make lcs-rehearse        # publishes it to a made-up GitHub on this Mac, and takes it back
+make lcs-publish         # asks for the version, then puts it on GitHub for everyone
+python3 macos/scripts/check_download.py --expect lcs-v<version>
+```
 
-If a release is bad, publish a fixed one with a higher build number. Sparkle never goes back to an
-older version. Deleting the GitHub release only stops new downloads and takes the feed back to the
-release before it.
+The last one downloads LCS through both site addresses and the update feed, and says GOOD or BAD for
+each. Run it again after the site changes. `make lcs-trial` makes the same thing from any branch, and
+`make lcs-publish` refuses it.
+
+**Tests come first.** `make lcs-release` runs the server's tests, the app's and the Mac app's before it
+builds anything, and stops at the first that fails. It then has the finished app's own server open one comic of
+every kind (`scripts/check-server.sh` in the server's repo, which works on any server or LCS.app). Only a trial can
+skip the first part: `LCS_SKIP_TESTS=1 make lcs-trial`.
+
+**Which server is inside** is `macos/server-version`: one commit, so the same LCS always has the same
+server. `macos/scripts/server-version.sh origin/roadmap-next` changes it; commit the file with the app change
+that needs it. A release stops when that commit isn't on the server's `main`, or when
+`GUTTER_SERVER_REF` asks for another.
+
+**Size.** Only the Apple silicon half is in the server, without its debug tables. Someone reading a crash
+of the server still gets its function names.
+
+After each release, add its library to the server's update tests, so that every later change is
+tried on it: build the released server and run, in the server's repo,
+`OLD_SERVER=<program> OLD_VERSION=<version> go test ./internal/wholeserver -run MakeOldLibrary`.
+
+## Rehearse it
+
+`make lcs-rehearse` runs the real `publish.sh`, `take-back.sh`, `check_download.py` and `gh` with the
+files `make lcs-trial` or `make lcs-release` made. `gh` and `curl` are sent to a small web server on this Mac
+(`rehearsal_github.py`), which plays GitHub at `github.localhost`, an address that never leaves the Mac. It has
+a login of its own, so yours isn't used, and it fails if anything asked for another address. It takes a few seconds.
+
+What it can't show: how fast the real GitHub changes "latest", and the website's own two addresses.
+
+## Take a release back
+
+```sh
+macos/scripts/take-back.sh --check   # says what it would do, changes nothing
+make lcs-take-back                   # asks for the version, then does it
+```
+
+| Step | What happens | Why |
+|---|---|---|
+| 1 | The release before it is "latest" again | Downloads and update checks both go to "latest". It's done first, so there is always something to download |
+| 2 | The bad release becomes a draft | Only you see a draft. Its files and notes stay, to find out what was wrong |
+| 3 | LCS.dmg and the update feed are downloaded, and must be the older ones, byte for byte | GitHub can take a minute, so it looks five times. BAD means look at the releases page |
+| 4 | The fixed release starts in a new folder beside this one: branch `lcs-<next version>`, from the bad one's code, with a higher build number and a note that says TODO | Newer unfinished work stays out of the fix. A release with TODO in its note stops |
+
+Then fix it, write the note, bring the branch into `main`, `make lcs-release`, `make lcs-publish`.
+
+- **It can't take LCS back from people who have it.** Sparkle never goes back to an older version. They're offered
+  the fixed one when it's out, which is why its build number is higher.
+- **The first release has none before it.** Then step 1 stops all downloads, and the site's button leads
+  nowhere: take the button off too.
+- Run it from a checkout of `roadmap-next` or `main` that has it; which branch doesn't matter.
 
 Someone who has to go back does it by hand, with the copy LCS made of their library before the
 update: [docs/GOING-BACK.md](https://github.com/rthaines211/local-comic-server/blob/roadmap-next/docs/GOING-BACK.md)
 in the server's repo. From the first version after 1.3.0 on, an older LCS that finds a newer
 library stops and changes nothing.
 
-After each release, add its library to the server's update tests, so that every later change is
-tried on it: build the released server and run, in the server's repo,
-`OLD_SERVER=<program> OLD_VERSION=<version> go test ./internal/wholeserver -run MakeOldLibrary`.
+## A test copy
+
+`make lcs-test-copy` builds this commit as "LCS Dev Test" and opens it beside your own LCS, with its own
+name, id, port (18090), library, settings and keychain items. `make lcs-test-copy-remove` quits it and deletes all of
+that; your comics stay. It never starts at login or updates itself. For a comics folder, run
+`macos/scripts/test-copy.sh open <folder>`.
 
 ## Try it
 
@@ -122,12 +166,13 @@ port 8081. With the real LCS running, the test also shows what a taken port look
 4. Quit and open it again: no keychain question, same password.
 5. LCS > Licenses lists "LCS server", "LCS server (pdfium)" and "Sparkle", and each opens. LCS > Privacy is about LCS.
    Do this for every build that goes out: the 1.2.0 of Dec 30, 2026 had only an error there, and nobody had looked.
-6. **An update, before the first release:** on a throwaway branch raise the build number, then run
-   `LCS_DOWNLOAD_PREFIX=http://127.0.0.1:8765/ make lcs-trial` and serve that folder. In the test account run
-   `defaults write com.ryanhaines.spinrack SUFeedURL http://127.0.0.1:8765/appcast.xml`, then
-   Check for Updates. It installs, comes back, serves comics, and doesn't ask for the keychain.
-   (Sparkle documents that saved address as an old way to set the feed. Sparkle 2.9.6 still reads it.)
-7. Change one byte of the served LCS.dmg and try again: Sparkle must refuse it. Do this before the
+6. **An update:** in one folder run `make lcs-trial` and install that LCS in the test account. Raise the build
+   number on a throwaway branch, run `make lcs-trial` again, then `macos/scripts/rehearse.sh --serve`: it publishes
+   to the made-up GitHub, keeps serving, and prints the feed's address. In the test account run
+   `defaults write com.ryanhaines.spinrack SUFeedURL <that address>`, then Check for Updates. It
+   installs, comes back, serves comics, and doesn't ask for the keychain.
+   (Sparkle documents that saved address as an old way to set the feed. Sparkle 2.9.6 still read it; 2.10 is untried.)
+7. Change one byte of the served LCS.dmg (in `build/lcs-rehearsal/files`) and try again: Sparkle must refuse it. Do this before the
    good update in step 6: once that is installed, nothing newer is offered.
 
 **Passed on Dec 29, 2026**, by hand in a separate "LCS Test" account on the Mac mini, builds 16 and 17:
@@ -212,9 +257,10 @@ A test copy needs none of this: take `Contents/PlugIns` and `NSServices` out bef
   SpinRack shares the Flutter version, so decide it with SpinRack, not before its 1.3 is out; go through the app
   tests that fail with 3.50 (14 of about 3,470 in one run on Linux); then set `LCS_ARCHS="arm64 x86_64"`, and change "For Macs with Apple silicon" in `release.sh`
   and on the site.
-- **Sparkle through CocoaPods**, like every other Mac plugin here. CocoaPods planned to stop taking
-  new versions on Dec 2, 2026; what's there keeps installing. A later Sparkle has to come
-  through Swift Package Manager.
+- **Sparkle comes from its own repo through Swift Package Manager**, at one exact version
+  (`Runner.xcodeproj` and `Package.resolved` in `Runner.xcworkspace`; the one Xcode also writes in the project is ignored). CocoaPods takes no new versions since December 2, 2026, and Sparkle
+  2.10 isn't there. The other Mac plugins still come through CocoaPods, one of them (OrderedSet) from its frozen
+  list, which keeps installing. A new Sparkle: change the version in Xcode, run the update try above, commit both files.
 
 ## Libraries laid out for Komga or Kavita
 

@@ -237,6 +237,8 @@ final class ServerChannel {
     /// comes from the open's completion. A FlutterError carries the reason.
     private func connectClaude(_ result: @escaping FlutterResult) {
         func fail(_ code: String, _ message: String) { result(FlutterError(code: code, message: message, details: nil)) }
+        // Claude keeps one extension of this name: a test copy's would replace the real one.
+        if TestCopy.isOne { return fail("extension", TestCopy.Refused().localizedDescription) }
         guard ClaudeExtension.claudeApp != nil else { return fail("noClaude", "Claude isn't installed.") }
         let app = Bundle.main.bundleURL
         guard !ClaudeExtension.mustMove(app) else { return fail("moveLCS", "Move LCS to your Applications folder first.") }
