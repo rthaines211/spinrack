@@ -44,6 +44,7 @@ import 'say_found.dart';
 import 'series_menu.dart';
 import 'series_shelves.dart' show placeName;
 import 'series_over_reader.dart';
+import 'series_stars.dart';
 import 'shelf_grid.dart';
 import 'shop_parts.dart';
 
@@ -622,6 +623,7 @@ class _About extends ConsumerWidget {
           ),
           const SizedBox(height: 6),
           Text('${d.readCount} of ${d.issueCount} read', style: quiet),
+          SeriesStars(d.id),
           if (missing.isNotEmpty) ...[
             const SizedBox(height: 2),
             Text(missingLineOf(missing), style: quiet),

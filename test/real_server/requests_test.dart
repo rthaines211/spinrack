@@ -26,6 +26,7 @@ import 'package:comic_reader_app/services/download_manager.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/services/mirror/sync_engine.dart';
 import 'package:comic_reader_app/services/sync_queue.dart';
+import 'package:comic_reader_app/widgets/save_details.dart';
 
 import 'lcs.dart';
 
@@ -447,6 +448,34 @@ void main() {
     }
   });
 
+  test('a series keeps its direction and stars, and the later ones win',
+      () async {
+    final at = DateTime.now().millisecondsSinceEpoch;
+    await api.putSeriesReading('bone', direction: 'rtl', stars: 4, at: at);
+    await api.putSeriesReading('bone', stars: 1, at: at - 60000);
+    api.readingSince = 0;
+    final later = DateTime.now().millisecondsSinceEpoch + 60000;
+    final got = await api.fetchSync(since: later);
+    expect([
+      for (final r in got.seriesReading) (r['series_id'], r['direction'], r['stars'])
+    ], [('bone', 'rtl', 4)]);
+    api.readingSince = later;
+    expect((await api.fetchSync(since: later)).seriesReading, isEmpty);
+    api.readingSince = null;
+    // SpinRack from before it knew: the comic says so.
+    expect((await api.getComicInfo(bone)).rightToLeft, isTrue);
+    await api.putSeriesReading('bone', direction: '', stars: 0, at: at + 1);
+  });
+
+  test('a device LCS has not seen starts as chosen', () async {
+    await api.putStartingSettings(
+        {'reading_direction': 'rtl', 'page_fit': 'fitWidth'});
+    expect(await api.fetchStartingSettings(),
+        {'reading_direction': 'rtl', 'page_fit': 'fitWidth'});
+    await api.putStartingSettings({});
+    expect(await api.fetchStartingSettings(), isEmpty);
+  });
+
   test('a rename keeps the place, under the comic\'s new id', () async {
     await api.updateProgress(comicId: bone, currentPage: 3, totalPages: 4);
     final renamed = await api.renameComic(bone, 'Bone 001 (1991).cbz');
@@ -511,5 +540,41 @@ void main() {
     expect(await visitor.probeStatus(), 401);
     await expectLater(api.lend(99999), throwsA(isA<ApiException>()));
     await api.deleteCollection(id);
+  });
+
+  // Last, because it changes the comics themselves.
+  test('details go into the comics only once that is on, each comic kept first',
+      () async {
+    final comic = File('${lcs.dir.path}/comics/Bone/Bone 001.cbz');
+    final before = comic.readAsBytesSync();
+    var saving = await fetchSaving(api);
+    expect((saving.on, saving.writable, saving.originals), (false, true, 0));
+
+    await api.patchComicMetadata(bone, {'title': 'Out from Boneville'});
+    saving = await fetchSaving(api);
+    expect((saving.on, saving.writing), (false, false));
+    expect(saving.waiting, greaterThan(0));
+    expect(
+        await api.requestJson('GET', '/admin/writeback/preview/$bone'),
+        containsPair('changes', contains(containsPair('new', 'Out from Boneville'))));
+    expect(comic.readAsBytesSync(), before);
+
+    await setSaving(api, true);
+    for (var i = 0; i < 300; i++) {
+      saving = await fetchSaving(api);
+      if (!saving.writing) break;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    expect((saving.on, saving.waiting, saving.failed, saving.keepsOriginals),
+        (true, 0, 0, true));
+    expect(saving.originals, greaterThan(0));
+    expect(comic.readAsBytesSync(), isNot(before));
+    expect(
+        File('${saving.originalFolders.single}/Bone/Bone 001.cbz')
+            .readAsBytesSync(),
+        before);
+
+    await setSaving(api, false);
+    expect((await fetchSaving(api)).on, isFalse);
   });
 }

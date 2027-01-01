@@ -3343,7 +3343,9 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     if (ref.read(seriesDirectionProvider).containsKey(sid)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || ref.read(seriesDirectionProvider).containsKey(sid)) return;
-      ref.read(seriesDirectionProvider.notifier).set(sid, 'rtl');
+      ref
+          .read(seriesDirectionProvider.notifier)
+          .set(sid, 'rtl', picked: false);
     });
   }
 
