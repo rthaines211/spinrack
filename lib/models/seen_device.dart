@@ -12,12 +12,16 @@ class SeenDevice {
   /// Names its own key, for a device that scanned a code with one. Null for
   /// one that signs in with the password.
   final String? keyId;
+
+  /// The collection it was lent, for a visitor's device with a guest code.
+  final String? guestOf;
   const SeenDevice(
       {required this.id,
       required this.name,
       required this.lastSeen,
       this.userAgent = '',
       this.keyId,
+      this.guestOf,
       this.read});
 
   factory SeenDevice.fromJson(Map<String, dynamic> j) => SeenDevice(
@@ -26,6 +30,7 @@ class SeenDevice {
         userAgent: j['user_agent'] as String? ?? '',
         lastSeen: DateTime.parse(j['last_seen'] as String).toLocal(),
         keyId: j['key_id'] as String?,
+        guestOf: j['guest_of'] as String?,
         read: switch (j['read']) {
           {'at': final String at} && final Map r => (
               at: DateTime.parse(at).toLocal(),
@@ -42,6 +47,7 @@ class SeenDevice {
       lastSeen: lastSeen,
       userAgent: userAgent,
       keyId: keyId,
+      guestOf: guestOf,
       read: read);
 
   /// Whether it said what it is. Older SpinRacks don't, and the server
