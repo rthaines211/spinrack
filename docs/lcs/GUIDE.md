@@ -1066,6 +1066,14 @@ Needs the server of local-comic-server PR 124.
 - More → Read on iPad… and one line on the end page (unless `iPadLineProvider` is off) lead to
   SpinRack.
 
+## The clip and pictures of the Mac's reader
+
+- `python3 tools/lcs_clip/make_clip.py <folder>` makes the download page's ten second clip, its still
+  and two pictures, in about 30 seconds on Linux or a Mac. `clip_test.dart` beside it drives the real
+  `ReaderScreen` with the bundled Pepper&Carrot (CC BY 4.0: say so where they are shown).
+- The panels are typed in there (`_found`), because the model runs only on a Mac.
+- Make them again when the Mac's reader looks different, from the code of the release the page is about.
+
 ## Claude
 
 - **Claude** (Mac only; design in
