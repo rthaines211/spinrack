@@ -327,6 +327,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - `lcs-rehearse` publishes and takes back on a made-up GitHub on the Mac (`rehearse.sh`; only
   `github.sh` says where GitHub is), and `lcs-take-back` takes a bad release down and starts the
   fixed one.
+- `debug-files.sh` keeps what `read_crash.py` needs to name the functions in a crash report;
+  `build-helper.sh` leaves the server's (`LCS Server.names`) beside the app. They stay on the Mac.
 - Everyday builds aren't affected.
 - **Updates**: `Updater.swift` (Sparkle, the one Swift package in `Runner.xcodeproj`; the
   other plugins are pods) starts only when `SUPublicEDKey` in `Info.plist`

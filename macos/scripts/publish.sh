@@ -24,6 +24,9 @@ printf 'Type the version to publish: '
 read -r answer
 [ "$answer" = "$VERSION" ] || { echo "Not published."; exit 1; }
 
+# Kept on this Mac before anyone can have it: they are made once and can't be made again.
+[ -n "${LCS_REHEARSAL:-}" ] || macos/scripts/debug-files.sh keep "$OUT/debug" "$VERSION ($BUILD)"
+
 # gh uploads both files to a draft and publishes last, so the feed never names a missing file.
 gh release create "$TAG" --repo "$HUB" --target "$(value APP_COMMIT)" --title "LCS $VERSION" \
 	--notes-file "$OUT/notes.md" --latest "$OUT/LCS.dmg" "$OUT/appcast.xml"

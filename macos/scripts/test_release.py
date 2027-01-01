@@ -8,6 +8,7 @@ run anywhere (the rehearsal with the real gh, where there is one):
 They prove the order, the refusals and what gets written. They can't prove that Apple or
 Sparkle accept the result: only a real run on a Mac does.
 """
+import json
 import base64
 import os
 import plistlib
@@ -51,7 +52,15 @@ def app():
         "=== LCS server\nhttps://github.com/rthaines211/local-comic-server/tree/" + os.environ["GUTTER_SERVER_REF"] + "\n")
     if flag("bad-byte"):
         with open(b / "Resources/bundled-licenses.txt", "ab") as f: f.write(b"\xa9 FreeType\n")
+    built = Path("build/macos/Build/Products/Release")
+    for p in ("LCS.app.dSYM", "App.framework.dSYM"): (built / p).mkdir(exist_ok=True)
+    (built / "LCS Server.names").write_text("names")
+    if flag("no-names"): (built / "LCS Server.names").unlink()
 if name == "uname": print("Darwin")
+elif name == "dwarfdump":
+    who = next(w for w in ("Server", "App.framework", "LCS") if w in a[-1])
+    print("UUID: %%s (arm64) %%s" %% ({"Server": "AAAA-1", "App.framework": "BBBB-2", "LCS": "CCCC-3"}[who] if not (flag("old-names") and "dSYM" in a[-1]) else "DDDD-4", a[-1]))
+elif name == "atos": print("\n".join("name_of_" + x for x in a[6:]))
 elif name == "flutter":
     if a[:3] == ["build", "macos", "--release"]: app()
     elif flag("bad-" + a[0]): sys.exit(1)
@@ -104,11 +113,12 @@ elif name == "curl":
     if "-w" in a: print(200 if live.exists() else 404, end="")
     elif not live.exists(): sys.exit(22)
 elif name == "gh":
-    if a[0] == "api": sys.exit(0 if flag("published") else 1)
+    if a[0] == "api" and "/tags/" in a[3]: sys.exit(0 if flag("published") else 1)
+    if a[0] == "api": sys.exit(1 if flag("no-rights") and "POST" in a or flag("no-login") else 0)
     if a[:2] == ["release", "create"]: shutil.copy(a[-1], fake / "live.xml")
 ''' % (sys.executable, KEY)
 
-TOOLS = ("uname flutter ditto xattr plutil security lipo file codesign xcrun hdiutil spctl curl gh go xcodebuild").split()
+TOOLS = ("uname flutter ditto xattr plutil security lipo file codesign xcrun hdiutil spctl curl gh go xcodebuild dwarfdump atos").split()
 
 
 def git(cwd, *args):
@@ -131,6 +141,7 @@ class Release(unittest.TestCase):
             (self.bin / t).chmod(0o755)
         shutil.copytree(ROOT / "macos/scripts", self.repo / "macos/scripts",
                         ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copytree(ROOT / "macos/dmg", self.repo / "macos/dmg")
         (self.repo / "macos/Runner").mkdir()
         for e in ("Release", "Helper"):
             shutil.copy(ROOT / f"macos/Runner/{e}.entitlements", self.repo / "macos/Runner")
@@ -171,7 +182,8 @@ class Release(unittest.TestCase):
 
     def run_script(self, name, *args, stdin="", ref=False, **more):
         env = {**os.environ, "PATH": f"{self.bin}:{os.environ['PATH']}", "FAKE": str(self.fake),
-               "GUTTER_SERVER_DIR": str(self.server), "SPARKLE_BIN": str(self.bin), **more}
+               "GUTTER_SERVER_DIR": str(self.server), "SPARKLE_BIN": str(self.bin),
+               "LCS_DEBUG_FILES": str(self.tmp / "kept"), **more}
         for k in (() if ref else ("GUTTER_SERVER_REF",)) + ("LCS_SKIP_TESTS", "LCS_SIGN_IDENTITY", "LCS_ARCHS", "NOTARY_PROFILE"):
             env.pop(k, None)
         r = subprocess.run([str(self.repo / "macos/scripts" / name), *args], env=env, input=stdin,
@@ -183,13 +195,13 @@ class Release(unittest.TestCase):
         return [c for c in f.read_text().splitlines() if c.startswith(start)] if f.exists() else []
 
     def test_check_lists_everything_missing_at_once(self):
-        for f in ("no-cert", "no-profile", "no-key"):
+        for f in ("no-cert", "no-profile", "no-key", "no-login"):
             (self.fake / f).touch()
         (self.repo / "docs/lcs/releases/1.1.1.md").unlink()
         code, out = self.run_script("release.sh", "--check")
         self.assertEqual(code, 1, out)
         for s in ("uncommitted", "No release notes", "No Developer ID certificate", "notary login",
-                  "No update key", "Not ready: 5 to fix."):
+                  "No update key", "gh isn't signed in", "Not ready: 6 to fix."):
             self.assertIn(s, out)
         self.assertFalse(self.calls("flutter"))
 
@@ -238,7 +250,7 @@ class Release(unittest.TestCase):
         self.assertTrue((self.out / "LCS.dmg").exists())
         self.assertIn("releases/download/lcs-v1.1.1/LCS.dmg", (self.out / "appcast.xml").read_text())
         self.assertIn("local-comic-server/tree/", (self.out / "notes.md").read_text())
-        self.assertFalse(self.calls("gh"))
+        self.assertEqual({c.split()[1] for c in self.calls("gh")}, {"api"})
         order = [c.split()[0] + " " + c.split()[1] for c in self.calls("xcrun") if "history" not in c]
         self.assertEqual(order, ["xcrun notarytool", "xcrun stapler"] * 2)
         submitted = [c.split()[3] for c in self.calls("xcrun notarytool submit")]
@@ -257,6 +269,46 @@ class Release(unittest.TestCase):
         self.assertEqual([(c.rsplit("/", 1)[-1], Path(c.split()[c.split().index("--entitlements") + 1]).name)
                           for c in signs if "--entitlements" in c],
                          [("LCS Server", "Helper.entitlements"), ("LCS.app", "Release.entitlements")])
+
+    def test_an_account_that_may_not_publish_stops_it_before_the_build(self):
+        (self.fake / "no-rights").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("may not publish in rthaines211/spinrack", out)
+        self.assertIn("Not ready: 1 to fix.", out)
+        self.assertFalse(self.calls("flutter") + self.calls("go"))
+        self.assertEqual(self.run_script("release.sh", "--trial")[0], 0)  # never published
+
+    def test_debugging_files_are_of_this_build_and_kept_when_published(self):
+        for flag, said in (("no-names", "MacOS/LCS Server"), ("old-names", "MacOS/LCS of this build")):
+            (self.fake / flag).touch()
+            code, out = self.run_script("release.sh")
+            self.assertEqual(code, 1, out)
+            self.assertIn("No debugging file for " + said, out)
+            self.assertFalse(self.calls("xcrun notarytool submit"))
+            (self.fake / flag).unlink()
+        self.assertEqual(self.run_script("release.sh")[0], 0)
+        kept = self.tmp / "kept"
+        self.assertFalse(kept.exists())
+        code, out = self.run_script("publish.sh", stdin="1.1.1\n")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(p.name for p in (kept / "1.1.1 (16)").iterdir()),
+                         ["App.framework.dSYM", "LCS Server.names", "LCS.app.dSYM"])
+        self.assertNotIn("dSYM", " ".join(self.calls("gh release create")))
+
+        report = self.tmp / "LCS.ips"
+        report.write_text(json.dumps({"app_name": "LCS", "app_version": "1.1.1", "build_version": "16"}) + "\n" + json.dumps({
+            "usedImages": [{"uuid": "cccc-3", "base": 4096, "name": "LCS"}, {"uuid": "eeee-5", "base": 8192, "name": "AppKit"}],
+            "threads": [{"frames": []}, {"triggered": True, "frames": [
+                {"imageIndex": 1, "imageOffset": 1, "symbol": "-[NSApplication run]"}, {"imageIndex": 0, "imageOffset": 16}]}]}))
+        code, out = self.run_script("read_crash.py", str(report))
+        self.assertEqual(code, 0, out)
+        self.assertIn("-[NSApplication run]", out)
+        self.assertIn("name_of_0x1010", out)
+        shutil.rmtree(kept)
+        code, out = self.run_script("read_crash.py", str(report))
+        self.assertEqual(code, 1, out)
+        self.assertIn("aren't in", out)
 
     def rank(self):
         info = plistlib.loads((self.out / "work/LCS.app/Contents/Info.plist").read_bytes())
