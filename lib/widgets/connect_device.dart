@@ -10,6 +10,7 @@ import '../config/mac_window.dart';
 import '../config/server_url.dart';
 import '../config/scheme.dart';
 import '../config/shop_colors.dart';
+import '../config/spinrack_links.dart';
 import '../models/seen_device.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -21,6 +22,7 @@ import 'copy_button.dart';
 import 'drawn_steps.dart';
 import 'get_spinrack.dart';
 import 'mac_actions.dart';
+import 'mac_devices.dart';
 import 'server_problem.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
@@ -102,6 +104,12 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
 
   /// Running while a code that holds the password is on screen.
   Timer? _shown;
+
+  /// What lets the scanning device in: a key made for this code, or the
+  /// password with an LCS that has none. Kept while the code shows, so a new
+  /// address keeps the key.
+  Future<String>? _access;
+  String? _keyId;
   String? _qrFor;
   Future<Uint8List>? _qr;
 
@@ -156,7 +164,49 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
     _large = null;
   }
 
-  void _drawAgain() => setState(() => _qrFor = _qr = null);
+  void _drawAgain() => setState(_forget);
+
+  void _forget() {
+    _qrFor = _qr = null;
+    _access = null;
+    _keyId = null;
+  }
+
+  Future<String> _makeKey(String password) async {
+    final made = await ref.read(apiClientProvider).makeDeviceKey();
+    _keyId = made?.id;
+    return made?.key ?? password;
+  }
+
+  bool _sending = false;
+  String? _sendFailed;
+
+  /// A link with a key of its own. It has to be a new one: a code on screen
+  /// is for another device.
+  Future<void> _airDrop(String address) async {
+    final mac = ref.read(macServerClientProvider);
+    setState(() {
+      _sending = true;
+      _sendFailed = null;
+    });
+    String? failed;
+    try {
+      final made = await ref.read(apiClientProvider).makeDeviceKey();
+      if (made == null ||
+          !await mac.airDrop(serverCodeText(address, made.key,
+              name: widget.status.macName))) {
+        failed = "AirDrop isn't available. Turn on Wi-Fi and Bluetooth on this "
+            'Mac, then try again.';
+      }
+    } catch (_) {
+      failed = "Couldn't make the link. Try again.";
+    }
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _sendFailed = failed;
+    });
+  }
 
   /// The page is left: nothing secret stays on it.
   void _putAway() {
@@ -171,7 +221,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
     _shown?.cancel();
     setState(() {
       _shown = null;
-      _qrFor = _qr = null;
+      _forget();
     });
   }
 
@@ -184,7 +234,11 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
     ref.listen(connectedDevicesProvider, (before, now) {
       if (before == null || now == null) return;
       final known = {for (final d in before) d.id};
-      if (now.any((d) => !known.contains(d.id))) _hideCode();
+      // Or one it knew has taken the code's key, which is then no one else's.
+      if (now.any((d) =>
+          !known.contains(d.id) || d.keyId != null && d.keyId == _keyId)) {
+        _hideCode();
+      }
     });
     if (_getApp) {
       return GetSpinRack(
@@ -225,6 +279,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
     if (!s.isUp) {
       _shown?.cancel();
       _shown = null;
+      _forget();
       // While the server is off for a reason, Start Server alone does nothing
       // that shows. A drive that is out matters only when it's the only one.
       final problems = [
@@ -289,7 +344,10 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
           : address;
       if (text != _qrFor) {
         _qrFor = text;
-        _qr = mac.qrCode(text);
+        _qr = withPassword
+            ? (_access ??= _makeKey(s.password)).then((access) =>
+                mac.qrCode(serverCodeText(address, access, name: s.macName)))
+            : mac.qrCode(text);
       }
     }
 
@@ -318,9 +376,10 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
             child: const Column(children: [
               _CodeChoice(
                 value: true,
-                title: 'Code with the password',
-                line: 'One scan connects your device. Anyone who sees this '
-                    'code can get into your server.',
+                title: 'Code that lets a device in',
+                line: 'One scan connects one device, with a key of its own. '
+                    'Until then, anyone who sees this code can get into your '
+                    'server.',
               ),
               _CodeChoice(
                 value: false,
@@ -364,6 +423,22 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
             ]),
           ),
         ]),
+        if (spinRackLinks && s.password.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: Text(
+                  _sendFailed ??
+                      'No camera? Send the connection to your own iPad or '
+                          'iPhone. The link lets one device into your server, '
+                          'for 15 minutes.',
+                  style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+            ),
+            const SizedBox(width: 12),
+            ShopButton('AirDrop…',
+                onPressed: _sending ? null : () => _airDrop(address)),
+          ]),
+        ],
         const SizedBox(height: 14),
         // A new address or password: the last answer was about the old one.
         _CheckConnection(
@@ -761,12 +836,18 @@ class _Connected extends ConsumerWidget {
               ),
             ]),
           ),
-        if (more > 0)
-          Padding(
-            padding: const EdgeInsets.only(left: 26, top: 2),
-            child: Text('and $more more',
-                style: TextStyle(fontSize: 13, color: c.t2)),
-          ),
+        Padding(
+          padding: const EdgeInsets.only(left: 26, top: 2),
+          child: Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (more > 0)
+                  Text('and $more more',
+                      style: TextStyle(fontSize: 13, color: c.t2)),
+                ShopLink('All Devices…', onTap: () => showDevices(context)),
+              ]),
+        ),
       ]),
     );
   }
@@ -889,8 +970,14 @@ class _ScanCodePanel extends ConsumerWidget {
           const SizedBox(height: 6),
           if (changed != null) ...[
             Text(
-                'Every iPad and iPhone needs the new $changed. In SpinRack, go '
-                'to Servers, edit this server, and scan this code.',
+                changed == 'password'
+                    ? 'Devices that use the password need the new one. In '
+                        'SpinRack, go to Servers, edit this server, and scan '
+                        'this code. Devices with a key of their own stay '
+                        'connected.'
+                    : 'Every iPad and iPhone needs the new $changed. In '
+                        'SpinRack, go to Servers, edit this server, and scan '
+                        'this code.',
                 style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
             const SizedBox(height: 12),
           ],

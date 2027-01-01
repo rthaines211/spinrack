@@ -63,7 +63,9 @@
 		5A1E0000000000000000001E /* ClaudeExtensionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001D /* ClaudeExtensionTests.swift */; };
 		5A1E00000000000000000077 /* StartupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000076 /* StartupTests.swift */; };
 		5A1E00000000000000000020 /* Updater.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000001F /* Updater.swift */; };
+		5A1E0000000000000000E102 /* UpdateHold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000E101 /* UpdateHold.swift */; };
 		5A1E00000000000000000022 /* UpdaterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000021 /* UpdaterTests.swift */; };
+		5A1E0000000000000000E202 /* UpdateHoldTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E0000000000000000E201 /* UpdateHoldTests.swift */; };
 		5A1E00000000000000000024 /* ShopPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000023 /* ShopPalette.swift */; };
 		5A1E00000000000000000026 /* PanelFacts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000025 /* PanelFacts.swift */; };
 		5A1E00000000000000000028 /* MenuPanelModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A1E00000000000000000027 /* MenuPanelModel.swift */; };
@@ -186,7 +188,9 @@
 		5A1E00000000000000000072 /* ApplicationMover.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ApplicationMover.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000070 /* StopReason.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopReason.swift; sourceTree = "<group>"; };
 		5A1E0000000000000000001F /* Updater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Updater.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000E101 /* UpdateHold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateHold.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000021 /* UpdaterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdaterTests.swift; sourceTree = "<group>"; };
+		5A1E0000000000000000E201 /* UpdateHoldTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpdateHoldTests.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000023 /* ShopPalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShopPalette.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000025 /* PanelFacts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PanelFacts.swift; sourceTree = "<group>"; };
 		5A1E00000000000000000027 /* MenuPanelModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuPanelModel.swift; sourceTree = "<group>"; };
@@ -262,6 +266,7 @@
 				5A1E0000000000000000F00D /* PanelFinderTests.swift */,
 				5A1E0000000000000000E901 /* NeighborTests.swift */,
 				5A1E00000000000000000021 /* UpdaterTests.swift */,
+				5A1E0000000000000000E201 /* UpdateHoldTests.swift */,
 				5A1E0000000000000000002D /* MenuPanelTests.swift */,
 				5A1E0000000000000000000F /* PanelBridgeTests.swift */,
 			);
@@ -363,6 +368,7 @@
 				5A1E00000000000000000072 /* ApplicationMover.swift */,
 				5A1E00000000000000000070 /* StopReason.swift */,
 				5A1E0000000000000000001F /* Updater.swift */,
+				5A1E0000000000000000E101 /* UpdateHold.swift */,
 				5A1E00000000000000000017 /* main.swift */,
 				5A1E00000000000000000011 /* PanelBridge.swift */,
 				5A1E00000000000000000013 /* PanelDetector.mlpackage */,
@@ -707,6 +713,7 @@
 				5A1E00000000000000000077 /* StartupTests.swift in Sources */,
 				5A1E0000000000000000E902 /* NeighborTests.swift in Sources */,
 				5A1E00000000000000000022 /* UpdaterTests.swift in Sources */,
+				5A1E0000000000000000E202 /* UpdateHoldTests.swift in Sources */,
 				5A1E0000000000000000002E /* MenuPanelTests.swift in Sources */,
 				5A1E00000000000000000010 /* PanelBridgeTests.swift in Sources */,
 			);
@@ -751,6 +758,7 @@
 				5A1E00000000000000000073 /* ApplicationMover.swift in Sources */,
 				5A1E00000000000000000071 /* StopReason.swift in Sources */,
 				5A1E00000000000000000020 /* Updater.swift in Sources */,
+				5A1E0000000000000000E102 /* UpdateHold.swift in Sources */,
 				5A1E00000000000000000018 /* main.swift in Sources */,
 				5A1E00000000000000000012 /* PanelBridge.swift in Sources */,
 				5A1E00000000000000000014 /* PanelDetector.mlpackage in Sources */,

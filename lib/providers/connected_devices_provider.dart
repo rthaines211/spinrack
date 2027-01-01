@@ -28,6 +28,18 @@ class ConnectedDevicesNotifier extends Notifier<List<SeenDevice>?> {
   @override
   List<SeenDevice>? build() => null;
 
+  /// Takes a device's key away: its next request is refused, and it leaves
+  /// the list.
+  Future<void> remove(SeenDevice d) async {
+    await ref.read(apiClientProvider).removeDeviceKey(d.keyId!);
+    if (!ref.mounted) return;
+    _removed.add(d.keyId!);
+    state = [...?state?.where((o) => o.keyId != d.keyId)];
+  }
+
+  /// An answer that was on its way must not bring one back.
+  final _removed = <String>{};
+
   Future<void> refresh() async {
     if (_asking) return;
     _asking = true;
@@ -39,7 +51,11 @@ class ConnectedDevicesNotifier extends Notifier<List<SeenDevice>?> {
       final oldest = clock.now().subtract(keptFor);
       final here = [
         for (final d in all)
-          if (d.isSpinRack && d.id != own && d.lastSeen.isAfter(oldest)) d,
+          // One with a key can still get in, however long ago it came by.
+          if (d.isSpinRack &&
+              d.id != own &&
+              (d.keyId != null || d.lastSeen.isAfter(oldest)))
+            d,
       ];
       final asked = _askedReads;
       if (here.isNotEmpty &&
@@ -56,7 +72,10 @@ class ConnectedDevicesNotifier extends Notifier<List<SeenDevice>?> {
         }
         if (!ref.mounted) return;
       }
-      state = [for (final d in here) d.withRead(_reads[d.id])];
+      state = [
+        for (final d in here)
+          if (!_removed.contains(d.keyId)) d.withRead(_reads[d.id]),
+      ];
     } catch (e) {
       // The next try is seconds away; what's shown stays.
       debugPrint('connected devices failed: $e');

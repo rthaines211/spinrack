@@ -195,6 +195,7 @@ final class ServerChannel {
         case "share":
             share(args["url"] as? String ?? "", from: args["rect"] as? [Double] ?? [])
             result(nil)
+        case "airDrop": result(Self.airDrop(args["link"] as? String ?? ""))
         case "closeWindow": NSApp.mainWindow?.performClose(nil); result(nil)
         case "quit":
             result(nil)
@@ -375,6 +376,21 @@ final class ServerChannel {
         NSSharingServicePicker(items: [url])
             .show(relativeTo: Self.place(rect, in: page.bounds, flipped: page.isFlipped), of: page,
                   preferredEdge: page.isFlipped ? .maxY : .minY)
+    }
+
+    /// AirDrop's own window with LCS's link in it. The link carries a key: it goes nowhere
+    /// else, so not into the share menu, where Mail and Notes would keep it.
+    private static func airDrop(_ link: String) -> Bool {
+        guard let url = connectLink(link), let service = NSSharingService(named: .sendViaAirDrop),
+              service.canPerform(withItems: [url]) else { return false }
+        service.perform(withItems: [url])
+        return true
+    }
+
+    /// Only the link that connects a device (`serverCodeText` in lib/config/server_url.dart).
+    nonisolated static func connectLink(_ link: String) -> URL? {
+        guard let url = URL(string: link), url.scheme == "lcs", url.host == "connect" else { return nil }
+        return url
     }
 
     /// Dart counts from the top, a view that isn't flipped from the bottom.

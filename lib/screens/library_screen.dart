@@ -72,6 +72,7 @@ import '../widgets/look_motion.dart';
 import '../widgets/series_lock.dart';
 import '../widgets/series_shelves.dart';
 import '../widgets/shop_parts.dart';
+import '../widgets/connect_device.dart' show showScanCode;
 
 class LibraryScreen extends ConsumerStatefulWidget {
   const LibraryScreen({super.key});
@@ -732,7 +733,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
   Widget _underServerBanner(Widget body) => isMac
       ? Column(children: [
           const _ServerStoppedBanner(),
-          const _KeyCard(),
+          // One card at a time.
+          ref.watch(readyCardProvider) ? const _ReadyCard() : const _KeyCard(),
           Expanded(child: body),
         ])
       : body;
@@ -1799,6 +1801,41 @@ class _LookPlaceholder extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// The first scan is done: how the comics get onto the iPad, said once.
+class _ReadyCard extends ConsumerWidget {
+  const _ReadyCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final card = ref.read(readyCardProvider.notifier);
+    // This screen is built, out of sight, before anyone opens it.
+    if (ref.watch(navigationProvider) == NavDestination.library) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => card.seen());
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
+      child: ShopCard(
+        padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+        child: Row(children: [
+          Icon(Icons.tablet_mac_rounded, size: 16, color: context.scheme.t2),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text('Your comics are ready for your iPad and iPhone.',
+                style: TextStyle(fontSize: 13, color: context.scheme.tx)),
+          ),
+          const SizedBox(width: 8),
+          ShopButton('Show Scan Code…', primary: true, onPressed: () {
+            card.close();
+            showScanCode(context);
+          }),
+          ShopIconButton(Icons.close_rounded, 'Hide this',
+              onPressed: (_) => card.close()),
+        ]),
+      ),
+    );
+  }
 }
 
 /// Why series have no writers and dates, for someone without a ComicVine key.

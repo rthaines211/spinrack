@@ -208,7 +208,7 @@ const macShortcutGroups = [
       ('⌘[  ⌘]', 'Back and forward, as a sideways swipe with two fingers and a '
             "mouse's side buttons do"),
       ('⌥⌘1  ⌥⌘3', 'Server and Series'),
-      ('⌥⌘4  ⌥⌘5  ⌥⌘6', 'In Progress, Unread and Read'),
+      ('⌥⌘4  ⌥⌘5  ⌥⌘6  ⌥⌘7', 'In Progress, Unread, Read and New Issues'),
       ('⌃⌘S', 'Show or hide the sidebar'),
       ('⇧⌘O', 'Add a folder'),
       ('⌘R', 'Scan for new comics'),

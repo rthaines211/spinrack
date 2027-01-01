@@ -535,6 +535,30 @@ class ApiClient {
   /// The same devices with what each read last. More work for the server.
   Future<List<SeenDevice>> fetchReadingDevices() => _devices('/now');
 
+  /// A key of its own for one device, for a code or a link. It works until the
+  /// device is removed, or for a quarter of an hour when nobody uses it. Null
+  /// from an LCS that has no keys: then the password goes in the code. Like
+  /// every answer that is fine, it isn't logged.
+  Future<({String id, String key})?> makeDeviceKey() async {
+    try {
+      final data = await requestJson('POST', '/devices/keys',
+          timeout: const Duration(seconds: 10)) as Map<String, dynamic>;
+      return (id: data['id'] as String, key: data['key'] as String);
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  Future<void> removeDeviceKey(String id) async {
+    try {
+      await requestJson('DELETE', '/devices/keys/${Uri.encodeComponent(id)}',
+          timeout: const Duration(seconds: 10));
+    } on ApiException catch (e) {
+      if (e.statusCode != 404) rethrow; // gone already
+    }
+  }
+
   Future<List<SeenDevice>> _devices(String path) async {
     final response = await _request(
         method: 'GET',
@@ -1186,6 +1210,26 @@ class ApiClient {
   Future<void> setAnnualOf(String annualId, String? seriesId) =>
       _putNoContent('/library/${Uri.encodeComponent(annualId)}/annual-of',
           {'series_id': seriesId});
+
+  /// Shows the series [seriesId] as part of [into], or by itself again when
+  /// null. No file moves, and both keep their match. LCS only.
+  Future<void> setJoinedTo(String seriesId, String? into) {
+    final path = '/library/${Uri.encodeComponent(seriesId)}/joined-to';
+    return into == null
+        ? requestJson('DELETE', path)
+        : requestJson('PUT', path, body: {'series_id': into});
+  }
+
+  /// Makes the cover of [comicId] the series' own, or has LCS pick it again when
+  /// null. Answers the comic chosen before, or null. LCS only.
+  Future<String?> setSeriesCover(String seriesId, String? comicId) async {
+    final path = '/library/${Uri.encodeComponent(seriesId)}/cover';
+    final answer = comicId == null
+        ? await requestJson('DELETE', path)
+        : await requestJson('PUT', path, body: {'comic_id': comicId});
+    final was = answer is Map ? answer['was'] as String? : null;
+    return (was ?? '').isEmpty ? null : was;
+  }
 
   /// Puts an annual after another issue in the reading order: that issue's
   /// id, [SeriesIssue.atEnd], or '' to go by when it came out. LCS only.
