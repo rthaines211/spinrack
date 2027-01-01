@@ -54,6 +54,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [The reader: what happens around it](#the-reader-what-happens-around-it) | wheel, hidden window, quitting, failed pages |
 | [The reader: a layout per series](#the-reader-a-layout-per-series) | strips, Full zoom, speed |
 | [The reader: more that only the Mac has](#the-reader-more-that-only-the-mac-has) | the page menu, page width, what is left out |
+| [The clip and pictures of the Mac's reader](#the-clip-and-pictures-of-the-macs-reader) | `tools/lcs_clip/` |
 | [Claude](#claude) | the reading server, Connect… |
 | [What Claude may change](#what-claude-may-change) | queues and matches |
 | [Claude: the login](#claude-the-login) | environment, signing |
