@@ -51,6 +51,13 @@ final class Updater: NSObject, SPUStandardUserDriverDelegate {
     /// Sparkle keeps the answer, and then doesn't ask it itself.
     func setAutomatic(_ on: Bool) { controller?.updater.automaticallyChecksForUpdates = on }
 
+    /// Sparkle asks "Check for updates automatically?" at the second start. Somebody who quit in
+    /// the middle of first run gets it once that is done, not on top of it. The names are
+    /// `macFirstRunDonePref` and `macFirstRunStepPref` in mac_first_run_provider.dart.
+    nonisolated static func mayAskToCheck(_ prefs: UserDefaults) -> Bool {
+        prefs.bool(forKey: "flutter.mac_first_run_done") || prefs.string(forKey: "flutter.mac_first_run_step") == nil
+    }
+
     /// Checks now, or brings the update Sparkle already found to the front.
     func check() {
         NSApp.activate(ignoringOtherApps: true) // from the menu bar the app is in the background

@@ -21,6 +21,17 @@ final class UpdaterTests: XCTestCase {
                        ["automatic": false, "lastCheck": 5000])
     }
 
+    /// Not on top of first run: only once that is done, or for an LCS from before it.
+    func testAsksOnceFirstRunIsDone() {
+        let name = "lcs-updater-tests", prefs = UserDefaults(suiteName: name)!
+        defer { prefs.removePersistentDomain(forName: name) }
+        XCTAssertTrue(Updater.mayAskToCheck(prefs))
+        prefs.set("ipad", forKey: "flutter.mac_first_run_step")
+        XCTAssertFalse(Updater.mayAskToCheck(prefs))
+        prefs.set(true, forKey: "flutter.mac_first_run_done")
+        XCTAssertTrue(Updater.mayAskToCheck(prefs))
+    }
+
     func testSharePlace() {
         let page = NSRect(x: 0, y: 0, width: 400, height: 300)
         XCTAssertEqual(ServerChannel.place([10, 20, 80, 30], in: page, flipped: true), NSRect(x: 10, y: 20, width: 80, height: 30))

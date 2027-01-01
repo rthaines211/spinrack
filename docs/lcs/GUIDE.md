@@ -359,6 +359,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   release marked latest, and the address can't change once people have LCS.
 - Sparkle compares the build number (after `+` in `pubspec.yaml`, shared with SpinRack).
 - A waiting update shows in the menu bar item.
+- Sparkle's "Check for updates automatically?" waits until first run is done (`mayAskToCheck`).
 - **An update waits** (`UpdateHold.swift`): Sparkle asks before it restarts LCS, and `hold` lets it
   go on only once `GET /now` says it isn't `busy` (a page went to another device in the last 3
   minutes, or a scan runs), asked every 15 s.
