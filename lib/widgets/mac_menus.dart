@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/layout_breakpoint.dart';
+import '../config/mac_window.dart';
 import '../models/series.dart';
 import '../providers/series_selection.dart';
 
@@ -553,13 +554,21 @@ bool _onShelves(BuildContext context, WidgetRef ref) =>
 /// Runs [open] on whatever is in front.
 void _inFront(void Function(BuildContext) open) {
   final context = navigatorKey.currentContext;
-  if (context != null) open(context);
+  if (context == null) return;
+  _showWindow(ProviderScope.containerOf(context, listen: false));
+  open(context);
+}
+
+/// LCS can stay in the Dock with its window closed or put away. Its menus work
+/// then too, so what they open needs the window back.
+void _showWindow(ProviderContainer container) {
+  if (macWindowSeen.value) return;
+  unawaited(container.read(macServerClientProvider).showWindow());
 }
 
 /// Opens the editor for a new smart list.
 void _newSmartList() {
-  final context = navigatorKey.currentContext;
-  if (context != null && _atRoot()) editSmartList(context);
+  if (_atRoot()) _inFront(editSmartList);
 }
 
 /// What the Series menu does to the series that is open, with nothing over it.
@@ -619,6 +628,7 @@ SeriesActions _seriesActions(WidgetRef ref, {required bool serverUp}) {
 /// in its search.
 void _find(WidgetRef ref) {
   if (!_atRoot()) return;
+  _showWindow(ProviderScope.containerOf(ref.context, listen: false));
   if (ref.read(navigationProvider) == NavDestination.library &&
       ref.read(desktopSeriesProvider) != null &&
       LayoutBreakpoint.isDesktop(ref.context)) {
@@ -728,9 +738,9 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
       toggleSidebar: pages
           ? () => ref.read(sidebarVisibleProvider.notifier).toggle()
           : null,
-      go: pages ? (d) => _goTo(ref, d) : null,
+      go: pages ? (d) => _inFront((_) => _goTo(ref, d)) : null,
       view: !pages ? null : (status) {
-        if (_atRoot()) showSeries(ref, status: status);
+        if (_atRoot()) _inFront((_) => showSeries(ref, status: status));
       },
       hidden: ref.watch(hiddenDestinationsProvider),
     );

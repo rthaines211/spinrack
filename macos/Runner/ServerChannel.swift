@@ -209,6 +209,7 @@ final class ServerChannel {
             share(args["url"] as? String ?? "", from: args["rect"] as? [Double] ?? [])
             result(nil)
         case "airDrop": result(Self.airDrop(args["link"] as? String ?? ""))
+        case "showWindow": (NSApp.delegate as? AppDelegate)?.showMainWindow(); result(nil)
         case "closeWindow": NSApp.mainWindow?.performClose(nil); result(nil)
         case "quit":
             result(nil)

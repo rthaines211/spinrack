@@ -682,6 +682,8 @@ Needs the server of local-comic-server PR 124.
     `macShortcutGroups` too);
   - ⌘F opens Series and focuses `librarySearchFocusProvider` (closing an open detail).
 - ⌘1–⌘3 are the reader's layouts (see Mac reader).
+- LCS can stay in the Dock with no window: a new item opens its page through `_inFront`, which brings
+  the window back.
 - ⌘K is Quick Open (`quick_open.dart`; what fits best is `quickPlaces` in
   `lib/services/quick_open.dart`, pure): any series, collection, smart list or page.
 - ⌘R scans (File).
