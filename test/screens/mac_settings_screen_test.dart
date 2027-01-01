@@ -207,6 +207,9 @@ class _Api extends ApiClient {
 
   // What saves details in the comics.
   bool saving = false, writable = true;
+
+  /// The comics are written after the answer, as on a real server.
+  bool slowly = false;
   int waiting = 0, failedFiles = 0, copies = 0;
 
   @override
@@ -221,7 +224,7 @@ class _Api extends ApiClient {
     if (path == '/admin/writeback') {
       if (body is Map) {
         saving = body['enabled'] as bool;
-        if (saving) waiting = 0;
+        if (saving && !slowly) waiting = 0;
       }
       return {
         'enabled': saving,
@@ -795,6 +798,55 @@ void main() {
       await t.tap(find.text(box));
       await t.pumpAndSettle();
       expect(puts(api).single, 'PUT /admin/writeback {enabled: false}');
+    });
+
+    testWidgets('the count goes down by itself, and then nothing is asked',
+        (t) async {
+      final api = _Api()
+        ..waiting = 3
+        ..slowly = true;
+      await pump(t, section: SettingsSection.metadata, api: api);
+      int asked() =>
+          api.requests.where((r) => r == 'GET /admin/writeback').length;
+      // Off: comics wait, but nobody writes them.
+      var n = asked();
+      await t.pump(const Duration(seconds: 30));
+      expect(asked(), n);
+
+      await t.tap(find.text(box));
+      await t.pumpAndSettle();
+      await t.tap(find.text('Save 3 Comics'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('3 comics still to be written.'), findsOneWidget);
+      expect(find.text('Show Copies'), findsNothing);
+
+      Future<void> wait() async {
+        await t.pump(const Duration(seconds: 4));
+        await t.pump();
+      }
+
+      api
+        ..waiting = 1
+        ..copies = 2;
+      await wait();
+      expect(find.textContaining('1 comic still to be written.'), findsOneWidget);
+      expect(find.text('Show Copies'), findsOneWidget);
+
+      // A moment without an answer keeps the row, and doesn't end the asking.
+      api.fail = true;
+      await wait();
+      expect(find.textContaining('1 comic still to be written.'), findsOneWidget);
+      api
+        ..fail = false
+        ..waiting = 0
+        ..copies = 3;
+      await wait();
+      expect(find.textContaining('Every match and edit'), findsOneWidget);
+      expect(find.textContaining('3 comics kept as they were'), findsOneWidget);
+
+      n = asked();
+      await t.pump(const Duration(seconds: 30));
+      expect(asked(), n);
     });
 
     testWidgets("a folder that can't be written says so", (t) async {

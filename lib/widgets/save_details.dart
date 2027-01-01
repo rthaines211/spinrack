@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -21,6 +23,8 @@ class SavingState {
   /// Comics kept as they were, what they take, and the folders they are in.
   final int originals, originalBytes;
   final List<String> originalFolders;
+
+  bool get writing => on && waiting > 0;
 
   const SavingState({
     this.on = false,
@@ -53,14 +57,44 @@ class SavingState {
   }
 }
 
-final savingStateProvider = FutureProvider.autoDispose<SavingState>((ref) async {
-  final api = ref.watch(apiClientProvider);
-  final (state, originals) = await (
-    api.requestJson('GET', '/admin/writeback'),
-    api.requestJson('GET', '/admin/writeback/originals'),
-  ).wait;
-  return SavingState.fromJson(state as Map, originals as Map);
-}, retry: (_, _) => null);
+final savingStateProvider =
+    AsyncNotifierProvider.autoDispose<SavingStateNotifier, SavingState>(
+        SavingStateNotifier.new,
+        retry: (_, _) => null);
+
+/// Asks again by itself while comics are being written, for as long as it's shown.
+class SavingStateNotifier extends AsyncNotifier<SavingState> {
+  static const every = Duration(seconds: 3);
+
+  @override
+  Future<SavingState> build() async {
+    final api = ref.watch(apiClientProvider);
+    Timer? again;
+    var gone = false;
+    ref.onDispose(() {
+      gone = true;
+      again?.cancel();
+    });
+    void askAgain() {
+      if (!gone) again = Timer(every, ref.invalidateSelf);
+    }
+
+    final before = state.value;
+    try {
+      final (now, originals) = await (
+        api.requestJson('GET', '/admin/writeback'),
+        api.requestJson('GET', '/admin/writeback/originals'),
+      ).wait;
+      final s = SavingState.fromJson(now as Map, originals as Map);
+      if (s.writing) askAgain();
+      return s;
+    } catch (_) {
+      // A moment without an answer doesn't end it: the last count would stay.
+      if (before != null && before.writing) askAgain();
+      rethrow;
+    }
+  }
+}
 
 /// Only whether it is on. Null until the server said so.
 final savingOnProvider = FutureProvider.autoDispose<bool>((ref) async {
