@@ -189,6 +189,12 @@ final class ServerChannel {
                 ? nil
                 : FlutterError(code: "switch", message: "could not change the matches switch", details: nil))
         case "connectClaude": connectClaude(result)
+        case "tryClaude":
+            guard let lcs = Bundle.main.executableURL else { return result(nil) }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let got = ClaudeTry.ask(lcs)
+                DispatchQueue.main.async { result(got.map { ["ok": $0.ok, "text": $0.text] as [String: Any] }) }
+            }
         case "checkForUpdates": Updater.shared.check(); result(nil)
         case "updates": result(Updater.shared.settings)
         case "setUpdatesAutomatic": Updater.shared.setAutomatic(args["on"] as? Bool ?? true); result(nil)

@@ -1036,11 +1036,19 @@ Needs the server of local-comic-server PR 124.
   says inside Claude (gutter-server's `mcpserver/client.go`): keep the words the same.
 - **Use This Mac** saves this Mac's own server with nothing typed (`own`); `ReadingServer.follow`,
   called at each start of the server, then keeps the address and password right, with the switches
-  as they were.
+  as they were. An address of this Mac that was typed, with its password, counts as Use This Mac.
+  A helper that Claude runs already goes on with the new login by itself (`relogin.go` in
+  gutter-server's `mcpserver/`).
 - The row asks `/healthz` whether the server is on each time the tab opens (`_reachProvider`).
 - `claudeConnectedAt` and `claudeConnectedApp` are written when Claude opened the extension: the row
   says to press Install until Claude has used LCS, then offers `claudeQuestions`, and Connect Again…
   when LCS isn't where it was (`moved`).
+- **Update…** shows when the extension Claude has is an older one (`outdated`): add one to
+  `ClaudeExtension.revision` whenever the manifest or the launcher changes. New tools need no new
+  extension, because they come from the helper.
+- **Test** (`ClaudeTry` in `ClaudeExtension.swift`) starts `LCS --claude` and asks
+  `reading_overview` as the client `lcs-test`, which the helper doesn't note as Claude having used
+  LCS. What is wrong shows in the helper's own words, so each of its messages must say what to do.
 - Everything grey there says why.
 - Settings → Claude (`_ComicServerDialog` in `mac_settings_claude.dart`) runs `normalizeReadingUrl`
   and `checkReadingServer` (`lib/services/reading_server.dart`; one client per check from
@@ -1073,8 +1081,8 @@ Needs the server of local-comic-server PR 124.
   and `allow-matches` (`setMatchesAllowed`), which the helper checks on every call and right before
   writing; a new address or Remove deletes both.
 - **Matches** (`docs/superpowers/specs/2026-12-23-claude-match-metadata-design.md`): `save_match`
-  sends the exact source and id, never `confirm`, and only the server's own guess for a series that
-  has one, because the server keeps the issues it bound to that guess.
+  sends the exact source and id, never `confirm`. It may be the guess, another choice or one from a
+  search, also in the place of a match (`replaces` names the old one).
 - The prompt also carries the file warning: with writeback on, a saved match is written into the
   comic files, and unconfirm doesn't restore them.
 

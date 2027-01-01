@@ -12,6 +12,7 @@ const claudeSees =
 /// To ask Claude first. Each is answered from what LCS gives Claude.
 const claudeQuestions = [
   'What should I read next this weekend?',
+  'How was my comic year?',
   'Which series did I start and not finish?',
   "Which comics do I have that I haven't read, by a writer I like?",
 ];
@@ -45,6 +46,34 @@ final _reachProvider = FutureProvider.autoDispose
 final readingHttpProvider =
     Provider<http.Client Function()>((_) => http.Client.new);
 
+/// What the Test button says of the answer Claude would get (reading_overview's).
+String claudeAnswer(String json) {
+  String n(int count, String one, [String? more]) =>
+      '$count ${count == 1 ? one : more ?? '${one}s'}';
+  try {
+    final answer = jsonDecode(json) as Map;
+    final totals = answer['totals'] as Map;
+    final issues = totals['issues'] as int;
+    if (issues == 0) {
+      return 'It works, but the comic server has no comics yet. Add a folder '
+          'there first.';
+    }
+    final last = (answer['recent_sessions'] as List?)?.firstOrNull as Map?;
+    final name = [last?['series'], last?['issue']].nonNulls.join(', ');
+    return 'It works. Claude can see ${n(issues, 'comic')} in '
+        '${n(totals['series'] as int, 'series', 'series')}, '
+        '${totals['issues_finished']} finished.'
+        '${name.isEmpty ? '' : ' You last read $name.'}';
+  } catch (e) {
+    debugPrint('claude test: $e');
+    return claudeSilent;
+  }
+}
+
+/// When the helper said nothing that makes sense.
+const claudeSilent = "LCS's helper for Claude didn't answer. Quit LCS, open it "
+    'again, then press Test.';
+
 class _ClaudeRows extends ConsumerStatefulWidget {
   const _ClaudeRows();
 
@@ -55,6 +84,37 @@ class _ClaudeRows extends ConsumerStatefulWidget {
 class _ClaudeRowsState extends ConsumerState<_ClaudeRows> {
   /// Use This Mac is checking.
   bool _busy = false;
+
+  /// Test is asking, and what came of the last one.
+  bool _testing = false;
+  String? _tested;
+
+  /// The same question, the same way, as Claude asks.
+  Future<void> _test() async {
+    setState(() {
+      _testing = true;
+      _tested = null;
+    });
+    ({bool ok, String text})? got;
+    try {
+      got = await ref.read(macServerClientProvider).tryClaude();
+    } catch (e) {
+      debugPrint('mac settings: $e');
+    }
+    if (!mounted) return;
+    setState(() {
+      _testing = false;
+      _tested = switch (got) {
+        null => claudeSilent,
+        (ok: true, text: _)
+            when ref.read(_readingServerProvider).value?.moved ?? false =>
+          "LCS can answer, but Claude can't find it: LCS was moved. Press "
+              'Connect Again…, then Install in Claude.',
+        (ok: true, :final text) => claudeAnswer(text),
+        (ok: false, :final text) => text,
+      };
+    });
+  }
 
   void _say(String text) => ScaffoldMessenger.of(context)
     ..hideCurrentSnackBar()
@@ -85,6 +145,7 @@ class _ClaudeRowsState extends ConsumerState<_ClaudeRows> {
   }
 
   Future<void> _change(Future<void> Function() change, String failed) async {
+    setState(() => _tested = null);
     await MacSettingsScreen._run(context, change, failed: failed);
     if (mounted) ref.invalidate(_readingServerProvider);
   }
@@ -206,6 +267,9 @@ class _ClaudeRowsState extends ConsumerState<_ClaudeRows> {
           else if (server?.moved ?? false)
             "LCS isn't where it was when you connected Claude, so Claude can't "
                 'find it. Connect again, and press Install in Claude.'
+          else if (server?.outdated ?? false)
+            'LCS has something newer for Claude. Press Update, then Install in '
+                "Claude. Your choices here stay."
           else if (installing)
             'Claude has opened. Press Install in its window. Nothing there? '
                 'Press Connect… again.'
@@ -214,9 +278,30 @@ class _ClaudeRowsState extends ConsumerState<_ClaudeRows> {
           if (used != null) 'Claude last used this ${_when(context, used)}.',
         ].join('\n'),
         trailing: [
-          ShopButton(server?.moved ?? false ? 'Connect Again…' : 'Connect…',
-              primary: ready && (connected == null && used == null || server.moved),
+          ShopButton(
+              switch (server) {
+                MacReadingServer(moved: true) => 'Connect Again…',
+                MacReadingServer(outdated: true) => 'Update…',
+                _ => 'Connect…',
+              },
+              primary: ready &&
+                  (connected == null && used == null ||
+                      server.moved ||
+                      server.outdated),
               onPressed: ready ? _connect : null),
+        ],
+      ),
+      _Row(
+        label: 'Test',
+        live: true,
+        sub: why ??
+            (_testing
+                ? 'Asking what Claude would ask…'
+                : _tested ??
+                    'Asks LCS the way Claude does, and shows what it gets.'),
+        trailing: [
+          ShopButton(_testing ? 'Testing…' : 'Test',
+              onPressed: url == null || _testing ? null : _test),
         ],
       ),
       if (ready && (connected != null || used != null))
@@ -383,11 +468,17 @@ class _ComicServerDialogState extends ConsumerState<_ComicServerDialog> {
       _client = null;
       _saving = true;
     });
+    // This Mac's own server, by its address: then LCS keeps it right.
+    final mac = ref.read(macServerProvider);
+    final own = mac != null &&
+        password == mac.password &&
+        [mac.localUrl, 'http://localhost:${mac.port}', ...mac.urls]
+            .contains(url);
     var saved = false;
     try {
-      await ref
-          .read(macServerClientProvider)
-          .setReadingServer(url, password, result.issuesRead!);
+      await ref.read(macServerClientProvider).setReadingServer(
+          own ? mac.localUrl : url, password, result.issuesRead!,
+          own: own);
       saved = true;
     } catch (e) {
       debugPrint('mac settings: $e');

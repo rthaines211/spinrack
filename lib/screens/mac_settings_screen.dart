@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1219,7 +1221,14 @@ class _Row extends ConsumerWidget {
   final String label;
   final String? sub;
   final List<Widget> trailing;
-  const _Row({required this.label, this.sub, this.trailing = const []});
+
+  /// [sub] is the answer to a press: VoiceOver says it when it changes.
+  final bool live;
+  const _Row(
+      {required this.label,
+      this.sub,
+      this.trailing = const [],
+      this.live = false});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1255,8 +1264,12 @@ class _Row extends ConsumerWidget {
               if (sub case final sub?)
                 Padding(
                   padding: EdgeInsets.only(top: trailing.isEmpty ? 0 : 4),
-                  child: Text(sub,
-                      style: TextStyle(fontSize: 12, height: 1.45, color: c.t2)),
+                  child: Semantics(
+                    liveRegion: live,
+                    child: Text(sub,
+                        style:
+                            TextStyle(fontSize: 12, height: 1.45, color: c.t2)),
+                  ),
                 ),
             ],
           ),
