@@ -155,8 +155,11 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   - the supervisor never kills anything but the helper it spawned (the one other kill is the LCS
     migration's user-confirmed `terminate()` of a running LCS app) (SIGTERM, SIGKILL after 3 s,
     synchronous on quit).
-- It writes only `port`, `db_path`, `writeback_disabled: true` into `config.yaml` (other keys kept),
-  passes plain bookmark files as `-bookmark`, `GUTTER_PASSWORD` in the env, restarts a crashed
+- It writes only `port` and `db_path` into `config.yaml` (other keys kept). `writeback_disabled` is
+  the server's own, off unless Settings turned it on; the first start of an LCS with that switch
+  writes `true` once (`savingAskedKey`). `build-helper.sh` refuses a server without
+  `writeback_originals`.
+- It passes plain bookmark files as `-bookmark`, `GUTTER_PASSWORD` in the env, restarts a crashed
   helper with backoff (2^n s, max 60), at most five times in a row (then `gaveUp` in `status()`: the
   page offers Restore a Backup… and Copy Diagnostics, and only a restart, a changed setting or a
   drive that comes back tries again), polls `/library/refresh/status` every 5 s;
@@ -505,9 +508,14 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
     and `showScanCode(changed:)` opens after it, as after Use port under Needs attention),
   - Metadata (ComicVine key, "Editions in" via `/admin/language`, which an older server lacks and
     then isn't shown, scan schedule and quiet hours via `/admin/scan/schedule`, `''` = by
-    hand and sent as `off`, only while the server is up),
+    hand and sent as `off`, only while the server is up; "Save details in the comics", below),
   - Claude (reading server, Connect; see Claude), Reader (layout, direction),
   - Advanced (backup, matching data, disk space via `/library/storage`, logs, diagnostics).
+- "Save details in the comics" (`save_details.dart`) is off until `askSaving` said what it does, how
+  many comics wait and what changes in one. Turning it on always sends `keep_originals`, so each
+  comic is first kept in `.lcs-originals` in its library folder. `savingStateProvider` asks again
+  by itself while comics are being written. A line that promises the files stay as they are goes
+  through `matchLeavesAlone`.
 
 ## Series and its Filter panel
 

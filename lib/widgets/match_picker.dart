@@ -14,6 +14,7 @@ import '../providers/library_provider.dart';
 import 'data_file_problem.dart';
 import 'mac_details_editor.dart';
 import 'match_key_form.dart';
+import 'save_details.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
 
@@ -525,8 +526,7 @@ class MatchPickerState extends ConsumerState<MatchPicker> {
         const SizedBox(height: 10),
         Text(
             '${!_searched && hits != null ? 'Not here? Search with other words. ' : ''}'
-            "Your files, your place in each comic and details you typed in "
-            "don't change.",
+            '${matchLeavesAlone(ref, typed: true)}',
             style: quiet),
         if ([...?hits, ...?online].any((h) => h.source == 'comicvine')) ...[
           const SizedBox(height: 4),
