@@ -132,12 +132,12 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertTrue(report.contains("AC Power:"), report)
         XCTAssertNotNil(report.range(of: #"(?m)^\s*sleep\s+\d+"#, options: .regularExpression), report)
         let folder = "/System/Library/ExtensionKit/Extensions"
-        let ids = Set(((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
-            .compactMap { Bundle(path: "\(folder)/\($0)")?.bundleIdentifier })
-        let pages = ids.filter { $0.hasSuffix("-Settings.extension") }.sorted().joined(separator: "\n")
-        for id in ["com.apple.Battery-Settings.extension", "com.apple.Energy-Saver-Settings.extension"] {
-            XCTAssertTrue(ids.contains(id), "\(id) is not one of:\n\(pages)")
-        }
+        let all = ((try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [])
+            .compactMap { Bundle(path: "\(folder)/\($0)") }
+        let power = all.filter { "\($0.bundlePath) \($0.infoDictionary ?? [:])".range(
+            of: "energy|battery|powerpref", options: [.regularExpression, .caseInsensitive]) != nil }
+            .map { "\($0.bundlePath): \($0.infoDictionary ?? [:])" }.joined(separator: "\n")
+        XCTFail("ENERGY \(power)")
     }
 
     func testCarrierRange() {
