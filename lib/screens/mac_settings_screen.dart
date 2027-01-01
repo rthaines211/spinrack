@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:clock/clock.dart';
@@ -25,6 +26,7 @@ import '../providers/scheme_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/page_transform_calculator.dart' show macFit;
 import '../services/api_client.dart';
+import '../services/api_error.dart';
 import '../services/mac_server.dart';
 import '../services/reading_server.dart';
 import '../widgets/comicvine_key_dialog.dart';
@@ -79,6 +81,24 @@ final _storageProvider =
     return await ref
         .watch(apiClientProvider)
         .requestJson('GET', '/library/storage') as Map<String, dynamic>;
+  } on ApiException catch (e) {
+    if (e.statusCode == 404) return null;
+    rethrow;
+  }
+}, retry: (_, _) => null);
+
+/// The nightly copies' second place. Null from an older server.
+final _copiesProvider =
+    FutureProvider.autoDispose<Map<String, dynamic>?>((ref) async {
+  try {
+    final copies = await ref
+        .watch(apiClientProvider)
+        .requestJson('GET', '/library/copies') as Map<String, dynamic>;
+    if (copies['copying'] == true) {
+      final again = Timer(const Duration(seconds: 3), ref.invalidateSelf);
+      ref.onDispose(again.cancel);
+    }
+    return copies;
   } on ApiException catch (e) {
     if (e.statusCode == 404) return null;
     rethrow;
@@ -727,6 +747,7 @@ class _Section extends ConsumerWidget {
         ],
       SettingsSection.advanced => [
           const BackupRow(),
+          if (s?.isUp ?? false) const CopiesRow(),
           _Row(
             label: 'Matching data',
             sub: badFile?.text ??
@@ -1161,6 +1182,96 @@ class _BackupRowState extends ConsumerState<BackupRow> {
           ],
         ),
       );
+}
+
+/// The folder on another disk that gets the nightly copies too.
+class CopiesRow extends ConsumerStatefulWidget {
+  const CopiesRow({super.key});
+  static const label = 'Copies on another disk';
+
+  @override
+  ConsumerState<CopiesRow> createState() => _CopiesRowState();
+}
+
+class _CopiesRowState extends ConsumerState<CopiesRow> {
+  bool _busy = false;
+  String? _failed;
+
+  Future<void> _set(String dir) async {
+    setState(() {
+      _busy = true;
+      _failed = null;
+    });
+    String? failed;
+    try {
+      // The server makes the first copy before it answers.
+      await ref.read(apiClientProvider).requestJson('PUT', '/library/copies',
+          body: {'dir': dir}, timeout: const Duration(seconds: 40));
+    } catch (e) {
+      debugPrint('copies: $e');
+      failed = apiErrorText(e);
+    }
+    if (!mounted) return;
+    ref.invalidate(_copiesProvider);
+    setState(() {
+      _busy = false;
+      _failed = failed;
+    });
+  }
+
+  Future<void> _choose() async {
+    final dir = await ref.read(macServerClientProvider).chooseCopiesFolder();
+    if (dir != null && mounted) await _set(dir);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final copies = ref.watch(_copiesProvider);
+    if (copies.hasError) {
+      return _Row(
+        label: CopiesRow.label,
+        sub: "Couldn't load where they go.",
+        trailing: [
+          ShopButton('Retry', onPressed: () => ref.invalidate(_copiesProvider)),
+        ],
+      );
+    }
+    final c = copies.value;
+    if (c == null) return const SizedBox.shrink();
+    final dir = c['dir'] as String? ?? '';
+    final problem = c['problem'] as String? ?? '';
+    final last = DateTime.tryParse(c['last'] as String? ?? '')?.toLocal();
+    final words = MaterialLocalizations.of(context);
+    return _Row(
+      label: CopiesRow.label,
+      live: true,
+      sub: _busy
+          ? 'Making the first copy…'
+          : _failed ??
+              (dir.isEmpty
+                  ? 'If this disk breaks, its copies go with it. Choose a '
+                      'folder on another disk or in iCloud Drive, and each '
+                      "night's copy goes there too. It holds what you read, not "
+                      'your comics.'
+                  : [
+                      if (problem.isNotEmpty)
+                        problem
+                      else if (c['copying'] == true)
+                        'Copying now…',
+                      if (last != null)
+                        'Last copy ${words.formatShortMonthDay(last)}, '
+                            '${TimeOfDay.fromDateTime(last).format(context)}.',
+                      'LCS keeps seven, in “${c['folder']}” there.',
+                    ].join(' ')),
+      trailing: [
+        if (dir.isNotEmpty) _Value(dir),
+        ShopButton(dir.isEmpty ? 'Choose Folder…' : 'Change…',
+            onPressed: _busy ? null : _choose),
+        if (dir.isNotEmpty)
+          ShopButton('Turn Off', onPressed: _busy ? null : () => _set('')),
+      ],
+    );
+  }
 }
 
 /// Says what restoring does. Null on Cancel, else whether reading places newer

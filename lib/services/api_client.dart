@@ -550,6 +550,33 @@ class ApiClient {
     }
   }
 
+  /// Six digits that let one device in, for one that can't scan; they are typed
+  /// on the server's page `/connect`. Null from an LCS that has none. They are
+  /// as secret as a key.
+  Future<({String code, DateTime until})?> makeConnectCode() async {
+    try {
+      final data = await requestJson('POST', '/devices/code',
+          timeout: const Duration(seconds: 10)) as Map<String, dynamic>;
+      return (
+        code: data['code'] as String,
+        until: DateTime.parse(data['expires_at'] as String).toLocal()
+      );
+    } on ApiException catch (e) {
+      if (e.statusCode == 404 || e.statusCode == 405) return null;
+      rethrow;
+    }
+  }
+
+  /// What became of them: `waiting`, `used`, `too_many_tries`, `expired` or
+  /// `none`.
+  Future<String> connectCodeState() async =>
+      (await requestJson('GET', '/devices/code',
+          timeout: const Duration(seconds: 10)) as Map)['state'] as String;
+
+  /// They no longer show, so they no longer work.
+  Future<void> dropConnectCode() => requestJson('DELETE', '/devices/code',
+      timeout: const Duration(seconds: 10));
+
   Future<void> removeDeviceKey(String id) async {
     try {
       await requestJson('DELETE', '/devices/keys/${Uri.encodeComponent(id)}',

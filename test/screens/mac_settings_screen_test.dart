@@ -74,6 +74,9 @@ class _Mac extends MacServer {
   @override
   Future<void> openSettings(MacSettingsPane pane) =>
       _call('settings ${pane.name}');
+  String? picked;
+  @override
+  Future<String?> chooseCopiesFolder() async => picked;
   @override
   Future<void> chooseMatchingData() => _call('choose');
   @override
@@ -256,6 +259,10 @@ class _Api extends ApiClient {
     'limit_gb': 2,
   };
 
+  /// Null: a server that keeps its copies on one disk.
+  Map<String, dynamic>? copies = {'dir': '', 'folder': ''};
+  String? refuseCopies;
+
   List<SeenDevice> devices = [];
   @override
   Future<List<SeenDevice>> fetchSeenDevices() async => devices;
@@ -281,6 +288,22 @@ class _Api extends ApiClient {
           {'code': 'de', 'name': 'German'},
         ],
       };
+    }
+    if (path == '/library/copies') {
+      if (copies == null) throw ApiException(404, 'not found');
+      if (body is Map) {
+        if (refuseCopies case final why?) {
+          throw ApiException(400, jsonEncode({'error': why}));
+        }
+        final dir = body['dir'] as String;
+        copies = {
+          'dir': dir,
+          'folder': dir.isEmpty ? '' : 'LCS copies 999d2341',
+          if (dir.isNotEmpty)
+            'last': DateTime(2027, 1, 2, 3, 30).toUtc().toIso8601String(),
+        };
+      }
+      return copies;
     }
     if (path == '/library/storage') {
       if (storage == null) throw ApiException(404, 'not found');
@@ -956,6 +979,51 @@ void main() {
     await pump(t, section: SettingsSection.metadata, api: _Api()..quiet = null);
     expect(find.text('Every hour'), findsOneWidget);
     expect(find.text('Quiet hours:'), findsNothing);
+  });
+
+  testWidgets('advanced: nightly copies go to another disk too', (t) async {
+    final (mac, api, _) = await pump(t, section: SettingsSection.advanced);
+    expect(find.textContaining('If this disk breaks'), findsOneWidget);
+    await t.tap(find.text('Choose Folder…')); // and Cancel
+    await t.pumpAndSettle();
+    expect(api.requests.where((r) => r.startsWith('PUT')), isEmpty);
+
+    mac.picked = '/Volumes/Spare';
+    api.refuseCopies = "That disk isn't answering. Connect it again.";
+    await t.tap(find.text('Choose Folder…'));
+    await t.pumpAndSettle();
+    expect(find.text("That disk isn't answering. Connect it again."),
+        findsOneWidget);
+
+    api.refuseCopies = null;
+    await t.tap(find.text('Choose Folder…'));
+    await t.pumpAndSettle();
+    expect(api.requests, contains('PUT /library/copies {dir: /Volumes/Spare}'));
+    expect(find.text('/Volumes/Spare'), findsOneWidget);
+    expect(
+        find.text('Last copy Jan 2, 3:30 AM. LCS keeps seven, in “LCS copies '
+            '999d2341” there.'),
+        findsOneWidget);
+
+    await t.tap(find.text('Turn Off'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('If this disk breaks'), findsOneWidget);
+  });
+
+  testWidgets('advanced: a missing disk shows, an older server has no row',
+      (t) async {
+    await pump(t,
+        section: SettingsSection.advanced,
+        api: _Api()
+          ..copies = {
+            'dir': '/Volumes/Spare',
+            'folder': 'LCS copies 999d2341',
+            'problem': 'The disk with your copies is not connected.',
+          });
+    expect(find.textContaining('not connected. LCS keeps'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await pump(t, section: SettingsSection.advanced, api: _Api()..copies = null);
+    expect(find.text('Copies on another disk:'), findsNothing);
   });
 
   testWidgets('advanced: disk space has a limit and Clear', (t) async {

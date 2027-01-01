@@ -237,6 +237,10 @@ class _Server {
     '/library/storage': {
       'covers': 3 << 20, 'pages': 800 << 20, 'reading': 0, 'limit_gb': 2, //
     },
+    '/library/copies': {
+      'dir': '/Volumes/Spare', 'folder': 'LCS copies 4f1c22a9', //
+      'last': _scanned,
+    },
     '/library/hidden': {'series': <Object>[]},
     '/admin/scan/schedule': {'interval': '1h0m0s', 'quiet_hours': '22:00-07:00'},
     '/admin/match/data': <String, Object>{},
@@ -338,6 +342,10 @@ class _Mac extends FakeMacServer {
   _Mac(super.current);
   @override
   Future<String> firewall() async => '';
+  @override
+  Future<String> sleepSettings() async => current.problem == null
+      ? 'AC Power:\n sleep 0\n'
+      : 'Battery Power:\n sleep 1\nAC Power:\n sleep 1\n';
   @override
   Future<MacReadingServer> readingServer() async => MacReadingServer(
       url: 'http://shelf.example:8081',
@@ -516,6 +524,16 @@ void main() {
     'folders': [
       {'path': '/Volumes/Shelf/Comics', 'online': true, 'hasComics': true},
       {'path': '/Volumes/Attic/Comics', 'online': false, 'share': true, 'why': 'login'},
+    ],
+  });
+  page('away_from_home', (t, c) async {
+    await t.ensureVisible(find.text('Away from Home'));
+    await t.pump();
+    await t.tap(find.text('Away from Home'));
+  }, status: {
+    'networks': [
+      {'id': 'en0', 'name': 'Wi-Fi', 'url': 'http://192.168.1.20:18081', 'used': true},
+      {'id': 'utun4', 'name': 'VPN', 'url': 'http://100.101.2.3:18081', 'vpn': true},
     ],
   });
   page('inbox', (t, c) => go(c, NavDestination.review));

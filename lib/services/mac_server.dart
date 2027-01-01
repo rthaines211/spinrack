@@ -94,6 +94,21 @@ class MacNetwork {
       this.vpn = false,
       this.lasting = false,
       this.used = false});
+
+  /// A tunnel with one of the numbers Tailscale gives out (100.64.0.0/10). A
+  /// few other VPNs use them too, so what LCS says has to be right for those.
+  bool get tailscale {
+    final n = [for (final p in Uri.parse(url).host.split('.')) int.tryParse(p)];
+    return vpn &&
+        id.startsWith('utun') &&
+        n.length == 4 &&
+        n[0] == 100 &&
+        (n[1] ?? 0) >= 64 &&
+        (n[1] ?? 0) < 128;
+  }
+
+  /// [name], or Tailscale for its tunnel: Swift calls every tunnel "VPN".
+  String get shownName => tailscale ? 'Tailscale' : name;
 }
 
 /// Go's zero time means that there was no scan yet.
@@ -106,8 +121,9 @@ DateTime? _at(Object? ms) =>
     ms is num ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()) : null;
 
 /// The pages of System Settings that LCS sends people to: Login Items, Files &
-/// Folders, the firewall, and LCS's own under Notifications.
-enum MacSettingsPane { login, folders, firewall, notifications }
+/// Folders, the firewall, LCS's own under Notifications, and where a laptop
+/// ([battery]) or another Mac ([energy]) is told not to sleep.
+enum MacSettingsPane { login, folders, firewall, notifications, battery, energy }
 
 /// What LCS sends a notification about.
 enum MacNotice { problems, newComics, newDevices }
@@ -327,6 +343,14 @@ class MacServerStatus {
     return used;
   }
 
+  /// The address for a device that isn't at home; null without Tailscale.
+  MacNetwork? get awayAddress {
+    for (final n in networks) {
+      if (n.tailscale) return n;
+    }
+    return null;
+  }
+
   bool get isUp => state == 'running' || state == 'scanning';
 }
 
@@ -525,6 +549,10 @@ class MacServer {
   /// `firewallBlocks`.
   Future<String> firewall() async =>
       await _channel.invokeMethod<String>('firewall') ?? '';
+
+  /// What macOS says about when this Mac sleeps; see `macSleepOf`.
+  Future<String> sleepSettings() async =>
+      await _channel.invokeMethod<String>('sleepSettings') ?? '';
   /// Throws, with the reason, when another app has it; the server then goes on
   /// where it is.
   Future<void> setPort(int port) =>
@@ -603,6 +631,10 @@ class MacServer {
 
   /// The path of a comic or folder picked in a file panel; null on Cancel.
   Future<String?> chooseComic() => _channel.invokeMethod<String>('chooseComic');
+
+  /// The path of a folder picked for the nightly copies; null on Cancel.
+  Future<String?> chooseCopiesFolder() =>
+      _channel.invokeMethod<String>('chooseCopiesFolder');
 
   /// Selects [path] in Finder, or opens its folder when the file is gone.
   Future<void> revealInFinder(String path) => revealAllInFinder([path]);

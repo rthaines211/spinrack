@@ -14,6 +14,7 @@ import '../providers/providers.dart';
 import '../providers/scan_status_provider.dart';
 import '../screens/mac_settings_screen.dart' show askRestore;
 import '../services/mac_server.dart';
+import '../services/mac_sleep.dart';
 import 'comicvine_key_dialog.dart';
 import 'connect_device.dart';
 import 'shop_dialog.dart';
@@ -34,6 +35,7 @@ enum ServerProblemKind {
   password,
   missing,
   firewall,
+  sleep,
   settings,
   other,
   froze,
@@ -61,6 +63,9 @@ class ServerProblem {
   /// When it happened, said after [line].
   final DateTime? at;
 
+  /// This Mac has a battery: [ServerProblemKind.sleep]'s setting is there.
+  final bool laptop;
+
   /// A restart can help too.
   final bool restart;
   const ServerProblem(this.kind, this.title,
@@ -70,6 +75,7 @@ class ServerProblem {
       this.path,
       this.folder,
       this.at,
+      this.laptop = false,
       this.restart = false});
 }
 
@@ -114,7 +120,10 @@ String offlineAdvice(MacFolder f) => switch (f.why) {
 /// What needs fixing, most urgent first; empty when all is well. [scan] adds
 /// what the server itself says: a file it had to repair, a scan that failed.
 List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
-    {ScanStatus? scan, bool keyRefused = false, bool firewall = false}) {
+    {ScanStatus? scan,
+    bool keyRefused = false,
+    bool firewall = false,
+    MacSleep? sleep}) {
   final offline = [
     for (final f in s.folders)
       if (!f.online)
@@ -182,6 +191,12 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
           line: 'Open Firewall → Options and allow incoming connections for '
               'LCS and LCS Server. If “Block all incoming connections” is '
               'on, turn it off.'),
+    if (s.isUp && sleep != null && sleep.sleeps)
+      ServerProblem(ServerProblemKind.sleep,
+          'This Mac goes to sleep while plugged in',
+          line: "Your iPad and iPhone can't reach your comics then. "
+              '${stayAwakeAdvice(sleep)}',
+          laptop: sleep.laptop),
     if (s.settingsAside case final name?)
       ServerProblem(ServerProblemKind.settings,
           "LCS couldn't read its settings file",
@@ -212,6 +227,14 @@ List<ServerProblem> serverProblems(MacServerStatus s, int reviewCount,
               : '$reviewCount series need a look'),
   ];
 }
+
+/// The switch that keeps this Mac awake, by its name in System Settings.
+String stayAwakeAdvice(MacSleep sleep) => sleep.laptop
+    ? 'In Battery → Options, turn on “Prevent automatic sleeping on power '
+        'adapter when the display is off”. Closing the lid still puts it to '
+        'sleep.'
+    : 'In Energy, turn on “Prevent automatic sleeping when the display is '
+        'off”.';
 
 /// "at 2:10 AM", or "on Dec 28 at 2:10 AM" when that isn't today.
 String _when(BuildContext context, DateTime at,
@@ -402,6 +425,11 @@ class ServerProblemRow extends ConsumerWidget {
           'Open Settings',
           () => mac.openSettings(MacSettingsPane.firewall)
         ),
+      ServerProblemKind.sleep => (
+          'Open Settings',
+          () => mac.openSettings(
+              p.laptop ? MacSettingsPane.battery : MacSettingsPane.energy)
+        ),
       ServerProblemKind.password => (
           'New Password…',
           () => _newPassword(context, ref)
@@ -485,6 +513,11 @@ class ServerProblemRow extends ConsumerWidget {
       if (p.kind != ServerProblemKind.gaveUp) ...[
         const SizedBox(width: 12),
         ShopButton(label, onPressed: onPressed),
+      ],
+      if (p.kind == ServerProblemKind.sleep) ...[
+        const SizedBox(width: 8),
+        ShopButton('Let It Sleep',
+            onPressed: () => ref.read(sleepIsFineProvider.notifier).set(true)),
       ],
       if (p.restart) ...[
         const SizedBox(width: 8),

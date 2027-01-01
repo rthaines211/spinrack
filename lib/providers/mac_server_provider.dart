@@ -8,6 +8,7 @@ import '../config/platform.dart';
 import '../models/server_source.dart';
 import '../services/connection_check.dart';
 import '../services/mac_server.dart';
+import '../services/mac_sleep.dart';
 import 'mirror_provider.dart';
 import 'providers.dart';
 import 'scan_status_provider.dart';
@@ -181,6 +182,42 @@ final macFirewallBlocksProvider = FutureProvider<bool>((ref) async {
     return false;
   }
 }, retry: (_, _) => null);
+
+/// Whether this Mac goes to sleep while plugged in, looked at as the firewall is.
+final macSleepProvider = FutureProvider<MacSleep>((ref) async {
+  const fine = (sleeps: false, laptop: false);
+  final up = ref.watch(macServerProvider.select((s) => s?.isUp ?? false));
+  if (!up) return fine;
+  final back = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(back.dispose);
+  try {
+    final report = await ref.watch(macServerClientProvider).sleepSettings();
+    final sleep = macSleepOf(report);
+    // Changed since: if it ever sleeps again, that is news.
+    if (report.isNotEmpty && !sleep.sleeps) ref.read(sleepIsFineProvider.notifier).set(false);
+    return sleep;
+  } catch (e) {
+    debugPrint('sleep settings not read: $e');
+    return fine;
+  }
+}, retry: (_, _) => null);
+
+/// The user knows that this Mac sleeps, and wants it to.
+class SleepIsFineNotifier extends Notifier<bool> {
+  static const _pref = 'mac_sleep_is_fine';
+
+  @override
+  bool build() => ref.watch(sharedPrefsProvider).getBool(_pref) ?? false;
+
+  void set(bool on) {
+    if (on == state) return;
+    state = on;
+    ref.read(sharedPrefsProvider).setBool(_pref, on);
+  }
+}
+
+final sleepIsFineProvider =
+    NotifierProvider<SleepIsFineNotifier, bool>(SleepIsFineNotifier.new);
 
 /// Whether a ComicVine API key is saved. Invalidate it after changing the key.
 final macHasKeyProvider = FutureProvider<bool>(

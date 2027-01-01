@@ -32,6 +32,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [The arrows, back and forward](#the-arrows-back-and-forward) | `MacPlace`, `showSeries` |
 | [The Server page](#the-server-page) | the sign, Needs attention |
 | [The Server page: Read on your iPad](#the-server-page-read-on-your-ipad) | the scan code, networks, Check Connection |
+| [The Server page: other ways in](#the-server-page-other-ways-in) | six digits, away from home with Tailscale |
 | [The Server page: Folders, Just in](#the-server-page-folders-just-in) | scans, "Why?", what is new |
 | [The Server page: more helpful](#the-server-page-more-helpful) | the folded connect card, who reads, words |
 | [A key for each device](#a-key-for-each-device) | codes and links that let a device in, Remove… |
@@ -193,6 +194,9 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   documented by Apple.
 - `macFirewallBlocksProvider` asks about the firewall when the server starts and on coming back to
   the app.
+- `macSleepProvider` reads `pmset -g custom` at the same moments (`macSleepOf`): a Mac that sleeps
+  while plugged in is a row under Needs attention, until the setting changes or the user says Let It
+  Sleep (pref `mac_sleep_is_fine`, forgotten once the setting is right).
 - The questions macOS asks take their reasons from `Info.plist` (`NS…UsageDescription`).
 - **Why the helper stopped**: gutter-server ends its log with `stopped because: <sentence>`
   (`stopreason.go`), and `StopReason.swift` reads that, or knows the older words; give a new
@@ -275,7 +279,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - **Channel** `app.spinrack/server` (`ServerChannel.swift`): `status`, `setAnnounced`, `start`,
   `stop`, `restart`, `retry` (every offline folder: connects its share and looks again),
   `reconnect`, `connectInFinder` (Finder asks for the login), `dismissFroze`, `addFolders` (`paths`,
-  no panel), `takeDrops`, `showNetwork` (Finder's Network window), `addFolder` (folder panel, null
+  no panel), `takeDrops`, `sleepSettings`, `chooseCopiesFolder`, `showNetwork` (Finder's Network window), `addFolder` (folder panel, null
   on cancel;
   - `listed` = the picked folders that were here already, `refused` = title and text when some
     couldn't be added), `removeFolder`, `setPort`, `setPassword`, `setLaunchAtLogin`
@@ -302,6 +306,9 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   run of its own, `-backup <file>` also while serving, `-restore <file>` with the server stopped and
   `restoring` holding every start; its one line of output is shown as it is, so write those
   sentences in the server's `backup.go`.
+- **Copies on another disk** (`CopiesRow`): the folder that gets the nightly copies too, kept by the
+  server (`GET` and `PUT /library/copies`), which makes the first copy before it answers and says
+  itself when the disk is gone; no row with an older server.
 - Restoring keeps the replaced library in `db-backups` and, unless unticked, reading places newer
   than the backup's.
 - `LCS_APP=1` in the helper's environment turns `/_admin` into a page that says where things are in
@@ -573,6 +580,24 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
     or a browser), and the first-run step's heading turns to Connected;
   - SpinRack sends LCS its kind of device in `X-Device-Name`, `LayoutBreakpoint.deviceName`, never
     the owner's name for it; older ones show as SpinRack),
+
+## The Server page: other ways in
+
+`lib/widgets/other_ways_in.dart`, two links under the scan code. Needs the server of
+local-comic-server PR 130.
+
+- **No camera?** (`SixDigits`): digits the server makes (`POST /devices/code`) and its own page
+  `/connect` takes. That page gives a key, so it works with every SpinRack.
+  - They work once, for five minutes, for five wrong tries in all, and only while the panel is open
+    (closing it is `DELETE`). The server holds all of that, not the panel.
+  - Never log them or put them in a picture.
+- **Away from Home** (`AwayFromHome`): with Tailscale on this Mac, its address and a code with a key
+  of its own; without, how to get it.
+  - `MacNetwork.tailscale` is a `utun` tunnel with an address in 100.64.0.0/10. A few other VPNs
+    look the same, and the address works for those too.
+  - It only looks. It changes no network, no Tailscale setting, and not the address in use
+    (`useNetwork`), because a SpinRack before 1.3 loses its downloads with another address.
+  - What a Mac can't see (Tailscale on the iPad, its rules) is said there: keep that line true.
 
 ## The Server page: Folders, Just in
 
