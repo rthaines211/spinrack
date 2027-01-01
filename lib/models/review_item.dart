@@ -355,6 +355,10 @@ class DetailSources {
   /// A comic's exact issue can be picked by hand.
   final bool canPick;
 
+  /// The comic someone chose the series' cover from; empty while LCS picks it,
+  /// null from an older LCS, which can't be told.
+  final String? coverComic;
+
   DetailSources.fromJson(Map<String, dynamic> j)
       : url = j['url'] as String? ?? '',
         sameAs = [
@@ -363,6 +367,7 @@ class DetailSources {
         ],
         offeredName = j['name'] as String? ?? '',
         canPick = j['can_pick'] == true,
+        coverComic = j['cover_comic'] as String?,
         missing = [
           for (final n in j['missing'] as List? ?? const []) (n as num).toInt(),
         ],

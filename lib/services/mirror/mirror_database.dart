@@ -141,7 +141,7 @@ class BookmarkRows extends Table {
 
 /// When an issue came into the library, and "#12" or "Annual 1"; no name for one
 /// without a number.
-typedef NewIssue = ({DateTime at, String? name});
+typedef NewIssue = ({String id, DateTime at, String? name});
 
 /// A series plus progress-derived aggregates the Series payload can't carry.
 class MirrorSeries {
@@ -1007,7 +1007,7 @@ class MirrorDatabase extends _$MirrorDatabase {
   /// The issues LCS knows the day of, by series: those that came after its
   /// first scan. Other servers don't say.
   Stream<Map<String, List<NewIssue>>> watchNewIssues() => customSelect(
-        "SELECT series_id, json_extract(payload, '\$.added_at') AS added_at, "
+        "SELECT id, series_id, json_extract(payload, '\$.added_at') AS added_at, "
         "COALESCE(json_extract(payload, '\$.annual_number'), "
         "json_extract(payload, '\$.number'), '') AS number, "
         "COALESCE(json_extract(payload, '\$.annual'), 0) AS annual, "
@@ -1023,6 +1023,7 @@ class MirrorDatabase extends _$MirrorDatabase {
           if (at == null) continue;
           final number = r.read<String>('number');
           (out[r.read<String>('series_id')] ??= []).add((
+            id: r.read<String>('id'),
             at: at,
             name: r.read<bool>('annual')
                 ? annualNameOf(r.read<String>('name'), number)
@@ -1030,6 +1031,30 @@ class MirrorDatabase extends _$MirrorDatabase {
                     ? null
                     : '#$number',
           ));
+        }
+        return out;
+      });
+
+  /// Of [series]: how many issues each has, and when which were last read.
+  Stream<Map<String, ({int issues, Map<String, DateTime> read})>> watchReadIn(
+          Iterable<String> series) =>
+      customSelect(
+        'SELECT i.series_id, i.id, p.updated_at FROM issue_rows i '
+        'LEFT JOIN progress_rows p ON p.comic_id = i.id '
+        'WHERE i.series_id IN (SELECT value FROM json_each(?))',
+        variables: [Variable(jsonEncode([...series]))],
+        readsFrom: {issueRows, progressRows},
+      ).watch().map((rows) {
+        final out = <String, ({int issues, Map<String, DateTime> read})>{};
+        for (final r in rows) {
+          final id = r.read<String>('series_id');
+          final was = out[id];
+          final read = was?.read ?? <String, DateTime>{};
+          final at = r.read<String?>('updated_at');
+          if (at != null) {
+            read[r.read<String>('id')] = DateTime.tryParse(at) ?? DateTime(1970);
+          }
+          out[id] = (issues: (was?.issues ?? 0) + 1, read: read);
         }
         return out;
       });

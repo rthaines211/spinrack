@@ -1679,7 +1679,7 @@ void main() {
 
     testWidgets('a series with new issues is first and says which', (t) async {
       NewIssue issue(String name, String at) =>
-          (at: DateTime.parse(at), name: name);
+          (id: name, at: DateTime.parse(at), name: name);
       await _pump(t, _status(), library: [
         _series('Whole', added: '2026-12-20T00:00:00Z'),
         _series('One', added: '1970-01-01T00:00:00Z'),

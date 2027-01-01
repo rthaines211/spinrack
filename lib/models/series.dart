@@ -144,6 +144,10 @@ class SeriesDetail {
   /// The annual series LCS shows in this one, each of which can be taken out.
   final List<SeriesRef> annualSeries;
 
+  /// The series someone made part of this one, each of which can be taken out
+  /// again. Their issues are in [issues], with a [SeriesIssue.joinedSeriesId].
+  final List<SeriesRef> joined;
+
   /// This series is annuals shown by itself, and LCS can put it in another.
   final bool isAnnual;
 
@@ -171,6 +175,7 @@ class SeriesDetail {
     this.creators = const [],
     this.enrichmentStatus,
     this.annualSeries = const [],
+    this.joined = const [],
     this.isAnnual = false,
     this.annualSuggestion,
     this.countAnnuals = true,
@@ -213,6 +218,10 @@ class SeriesDetail {
       annualSeries: [
         for (final a in json['annual_series'] as List<dynamic>? ?? const [])
           ?_seriesRef(a),
+      ],
+      joined: [
+        for (final j in json['joined'] as List<dynamic>? ?? const [])
+          ?_seriesRef(j),
       ],
       isAnnual: json['is_annual'] as bool? ?? false,
       annualSuggestion: _seriesRef(json['annual_suggestion']),
@@ -272,6 +281,9 @@ class SeriesIssue {
   /// The annual's own series on LCS, when it isn't in this series' folder.
   final String? annualSeriesId;
 
+  /// The series its file is in, when someone joined that one to this.
+  final String? joinedSeriesId;
+
   /// Where the user put this annual in the reading order: the id of the issue
   /// it follows, or [atEnd]. Null goes by when it came out.
   final String? readAfter;
@@ -313,6 +325,7 @@ class SeriesIssue {
     this.annualName,
     this.movable = false,
     this.annualSeriesId,
+    this.joinedSeriesId,
     this.readAfter,
     this.filePages,
     this.libraryFolder,
@@ -344,6 +357,7 @@ class SeriesIssue {
         annualName: annualName ?? this.annualName,
         movable: movable,
         annualSeriesId: annualSeriesId,
+        joinedSeriesId: joinedSeriesId,
         readAfter: readAfter,
         filePages: filePages,
         libraryFolder: libraryFolder,
@@ -382,6 +396,7 @@ class SeriesIssue {
       annual: json['annual'] as bool? ?? false,
       movable: json['annual'] as bool? ?? false,
       annualSeriesId: json['annual_series_id'] as String?,
+      joinedSeriesId: json['joined_series_id'] as String?,
       readAfter: json['read_after'] as String?,
       filePages: json['file_pages'] as int?,
       libraryFolder: json['library_folder'] as String?,

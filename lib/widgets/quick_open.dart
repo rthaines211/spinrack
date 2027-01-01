@@ -77,7 +77,7 @@ class _QuickOpenState extends ConsumerState<_QuickOpen> {
     super.dispose();
   }
 
-  static const _rowHeight = 46.0;
+  double get _rowHeight => grown(context, 46);
 
   List<QuickPlace> _all() => [
         for (final m in ref.watch(mirrorLibraryProvider).value ?? const [])
@@ -98,6 +98,7 @@ class _QuickOpenState extends ConsumerState<_QuickOpen> {
         if (!ref.watch(hiddenDestinationsProvider).contains(NavDestination.review))
           const QuickPlace(QuickKind.page, 'inbox', 'Inbox'),
         const QuickPlace(QuickKind.page, 'all', 'Series', line: 'All of them'),
+        const QuickPlace(QuickKind.page, 'new_issues', 'New Issues'),
         const QuickPlace(QuickKind.page, 'in_progress', 'In Progress'),
         const QuickPlace(QuickKind.page, 'unread', 'Unread'),
         const QuickPlace(QuickKind.page, 'completed', 'Read'),
@@ -153,7 +154,7 @@ class _QuickOpenState extends ConsumerState<_QuickOpen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               SizedBox(
-                height: 34,
+                height: grown(context, 34),
                 child: ShopField(
                   controller: _words,
                   hint: 'Go to a series, a collection or a page',
