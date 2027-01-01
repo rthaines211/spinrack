@@ -1,47 +1,107 @@
-# Shipping LCS for other people
+# Shipping LCS
 
-How LCS becomes a download, and how installed copies update themselves. Written Dec 23, 2026.
+How LCS becomes a download, and how installed copies update themselves. Everything a release
+needs is here. As it is on January 1, 2027.
 
-## Where it stands
+| | |
+|---|---|
+| Out for everyone | Nothing yet. LCS 1.3.0 will be the first |
+| 1.3.0 | Made from app `8308bbe` and server `559d58d`, later code on purpose left out. Signed and accepted by Apple in a private trial on Dec 31, 2026. It waits for Ryan's yes. Its code has that day's scripts, without `macos/tool-versions`: run them with `GOTOOLCHAIN=go1.26.12` in front |
+| The one after | Everything in `roadmap-next` since then |
+| Never | LCS 1.2.0: it could match a series wrongly with no screen to fix it. 1.1.1 was never published either |
 
-The app works on Ryan's Macs. These are what it needs before anyone else can install it:
+**Three things only Ryan says yes to**, each time: what goes into `main`, `make lcs-release` (it sends
+the app to Apple), and `make lcs-publish` (it can't be taken back from people who got it).
 
-| # | What's missing | State |
-|---|---|---|
-| 1 | Signed with a Developer ID, hardened runtime, notarized by Apple | Done in the Dec 29 trial: app and disk image `source=Notarized Developer ID` |
-| 2 | Updates itself | Done in the Dec 29 trial: build 16 updated itself to 17, and refused a changed file |
-| 3 | A disk image to download | `make lcs-trial` made it on Dec 29 |
-| 4 | Shows the licenses of its server, the code inside it (unarr is LGPL) and Sparkle | Done: LCS > Licenses |
-| 5 | A privacy text that is true for LCS | Done: LCS > Privacy, `PRIVACY.md` |
-| 6 | Tried in a Mac account that never had it | Passed on Dec 29: see [Try it](#try-it). Not tried on another Mac |
-| 7 | A page to download it from | Built on a branch of the site ([spinrack-site#21](https://github.com/rthaines211/spinrack-site/pull/21)). Merge it after the first release: its button has no file until then |
-| 8 | PDFs open quickly in the signed app | Not tried: the server is signed with `Helper.entitlements` since the trial. Run `make lcs-trial` again and open a PDF |
+## A release, step by step
 
-The new look for LCS (#167, #168) is in, first run shows the LCS mark, and a series with no year shows
-none. Since December 30 LCS also has an App Store code for SpinRack, folders named in any script are series of
-their own, and comics loose in the chosen folder are grouped into series by their names.
+On the Mac mini, in `~/Projects/gutter`, with `~/Projects/gutter-server` beside it.
 
-**The first release is LCS 1.3.0**, made from this code (Ryan, December 30: "Yes, fix it", to making the newer LCS
-the public one). LCS 1.2.0 was built and never published: it could match a series wrongly with no screen to fix it,
-and its Licenses page showed only an error.
+1. **Say what it is**, in a pull request into `roadmap-next`:
+   - `pubspec.yaml`: the version, and the number after `+`, which must go up every time. SpinRack shares both.
+   - `docs/lcs/releases/<version>.md`: what is new, in plain words. People see it in the update window.
+     One line says for which Macs it is, as 1.3.0's does ("a Mac with Apple silicon (M1 or later) and macOS 13
+     or later, and SpinRack 1.2 or later"): the finished app and the download page are compared with it.
+   - `macos/server-version`: which server is inside. `macos/scripts/server-version.sh origin/roadmap-next` writes it.
+2. **Try it**: `make lcs-trial`, then ["Try it"](#try-it) and ["Rehearse it"](#rehearse-it).
+3. **To `main`**, on Ryan's yes: the server's repo first, then this one. Then, here:
 
-It doesn't wait for SpinRack 1.3. LCS tells people to tap "Scan the code in LCS", which SpinRack 1.2 has, and an annual's
-number goes in `annual_number`, so 1.2 lists it last under its file name and not as a second "#1".
+   ```sh
+   git switch main && git pull
+   git -C ~/Projects/gutter-server fetch origin
+   make lcs-release-check
+   ```
 
-The steps: `make lcs-trial` from `roadmap-next` and the tries below; then `roadmap-next` into `main` in both repos, on
-Ryan's yes; then `make lcs-release` and, on his next yes, `make lcs-publish`. Until SpinRack 1.3 is out, `main` is ahead of the
-SpinRack in the App Store: a fix for 1.2 starts from `fc2bc8d`, not from `main`. The two share the version in `pubspec.yaml`,
-but only LCS needs its build number to go up each time it is published.
+   It changes nothing and lists everything that is missing at once. A line that starts with "Note:" is no refusal: read it.
+4. **Make it**, on Ryan's yes: `make lcs-release`. It tests, builds, signs, has Apple look twice and writes
+   `build/lcs-release/LCS.dmg` with its update feed. Nothing is public yet.
+5. **Rehearse it**: `make lcs-rehearse` publishes that file to a made-up GitHub on this Mac and takes it back.
+6. **Publish it**, on Ryan's yes: `make lcs-publish` asks for the version, then it's out for everyone.
+7. **Look at it from outside**:
 
-Build loop entries (`tools/build-loop/roadmap.md`): 1 to 5 are merged. 6 is merged except ⌘K, which
-nobody has built; it isn't needed for a download. 7 is this. 8 (`gutter-server/macapp`) is still
-there and comes after 7.
+   ```sh
+   python3 macos/scripts/check_download.py --expect lcs-v<version>   # the links give this file
+   ```
+
+8. **The download page**, on Ryan's yes: run `python3 tools/lcs_release.py` in the site's repo, which writes the version, date
+   and size, and here `python3 macos/scripts/check_claims.py ../spinrack-site/lcs.html`. It names every line that isn't
+   true any more. When the page is live, run it again without a file.
+9. **For later**: add this release's library to the server's update tests, so every change is tried on it. Build the
+   released server and run, in the server's repo,
+   `OLD_SERVER=<program> OLD_VERSION=<version> go test ./internal/wholeserver -run MakeOldLibrary`.
+
+Something is wrong with it: ["Take a release back"](#take-a-release-back).
+
+## What stops a release
+
+`make lcs-release` stops at the first of these, with a sentence that says what to do. Each has a test
+(`python3 macos/scripts/test_release.py`, with stand-ins for Apple's, GitHub's and Flutter's tools).
+
+| When | What |
+|---|---|
+| Before anything | Not the newest `main`, changes that aren't committed, no notes or notes with TODO, notes that don't say for which Macs; a server that isn't on its `main` or needs a newer Go than the file names; no certificate, **two certificates** (set `LCS_SIGN_IDENTITY`), no notary login, another update key; a GitHub account that may not publish; **an update feed that can't be read**, or a build number that isn't higher |
+| Testing | The server's tests, the app's or the Mac app's fail. Only a trial can leave them out: `LCS_SKIP_TESTS=1 make lcs-trial` |
+| Building | **The build changed files in the repo**; the server was made with another Go than the file says |
+| Before Apple gets it | A program in LCS that isn't signed right or can be debugged, no licenses, a server from another commit, a test copy, covers without their sandbox; **the version, build, chip or oldest macOS isn't what the notes promise** (`check-promise.sh`); no debugging files; the finished server can't open one comic of each kind |
+| After | Apple says no (its reasons are shown), macOS wouldn't open it, **the update isn't signed** |
+
+`publish.sh` refuses a trial, a file that changed since it was made, and a version that is already out.
+
+## The tools it is made with
+
+`macos/tool-versions` names them exactly: Flutter, Go and Xcode. `make lcs-release-check` says when the Mac has
+another one, and each release writes its own in `build/lcs-release/release.env` and at the end of its notes on GitHub.
+
+- **Go is always the one in the file.** The release has Go fetch it (`GOTOOLCHAIN`), whatever is installed, and looks in
+  the finished server. On January 1, 2027, Go's own list had 19 known holes in 1.27.2 that 1.26.12 doesn't have.
+- **Flutter** is the one GitHub tests with (`FLUTTER_VERSION` in `.github/workflows`; a test keeps them alike). 3.41.9
+  repairs a fault with damaged animated PNGs that 3.41.6 has.
+- **Xcode** can't be had exactly on GitHub's Macs, so there it's whatever they have.
+- Before a release, look for newer ones of what GitHub's monthly update can't do: these three, Sparkle and the pods.
+
+## Worth knowing
+
+**Which server is inside** is `macos/server-version`: one commit, so the same LCS always has the same
+server. Commit the file with the app change that needs it. A release stops when `GUTTER_SERVER_REF` asks for another.
+
+**A crash can be read later.** `make lcs-publish` first keeps this LCS's debugging files in
+`~/Library/Developer/LCS Debug Files/<version> (<build>)`. They can't be made again, so include that folder in
+your backup. They name folders of this Mac: never put them on GitHub. With a report that someone sent, or one
+from `~/Library/Logs/DiagnosticReports`:
+
+```sh
+python3 macos/scripts/read_crash.py LCS-2027-01-20.ips   # where it crashed, with names of functions
+```
+
+**The window of LCS.dmg** (arrow, two large icons) is `macos/dmg`, drawn by `tools/make_dmg_window.py` and
+packed by `macos/scripts/make-dmg.sh`.
+
+**Size.** Only the Apple silicon half is in the server, without its debug tables. Someone reading a crash
+of the server still gets its function names.
 
 ## Once only (Ryan)
 
-Done on Dec 29, 2026, on the Mac mini. Kept for a new Mac.
-
-On the Mac mini, in `~/Projects/gutter`. No session should do these or see what you type.
+Done on Dec 29, 2026, on the Mac mini. Kept for a new Mac, in `~/Projects/gutter`. No session should do these or see what you type.
 
 1. **Developer ID certificate.** Xcode > Settings > Accounts > your team > Manage Certificates >
    **+** > **Developer ID Application**.
@@ -75,55 +135,6 @@ On the Mac mini, in `~/Projects/gutter`. No session should do these or see what 
    ```
 
 The public half goes in `macos/Runner/Info.plist` as `SUPublicEDKey` and is committed. It isn't secret.
-
-## Each release
-
-Before: raise the version in `pubspec.yaml` (LCS and SpinRack share it; the number after `+` must
-go up) and write `docs/lcs/releases/<version>.md`. People see it in the update window.
-
-```sh
-make lcs-release-check   # says what's missing
-make lcs-release         # tests, builds, signs, notarizes: build/lcs-release/LCS.dmg
-make lcs-rehearse        # publishes it to a made-up GitHub on this Mac, and takes it back
-make lcs-publish         # asks for the version, then puts it on GitHub for everyone
-python3 macos/scripts/check_download.py --expect lcs-v<version>
-```
-
-The last one downloads LCS through both site addresses and the update feed, and says GOOD or BAD for
-each. Run it again after the site changes. `make lcs-trial` makes the same thing from any branch, and
-`make lcs-publish` refuses it.
-
-**Tests come first.** `make lcs-release` runs the server's tests, the app's and the Mac app's before it
-builds anything, and stops at the first that fails. It then has the finished app's own server open one comic of
-every kind (`scripts/check-server.sh` in the server's repo, which works on any server or LCS.app). Only a trial can
-skip the first part: `LCS_SKIP_TESTS=1 make lcs-trial`.
-
-**Which server is inside** is `macos/server-version`: one commit, so the same LCS always has the same
-server. `macos/scripts/server-version.sh origin/roadmap-next` changes it; commit the file with the app change
-that needs it. A release stops when that commit isn't on the server's `main`, or when
-`GUTTER_SERVER_REF` asks for another.
-
-**GitHub is asked first too.** `make lcs-release-check` and `make lcs-release` stop before the build when `gh`
-isn't signed in, or its account may not publish in this repo. They make nothing on GitHub.
-
-**A crash can be read later.** `make lcs-publish` first keeps this LCS's debugging files in
-`~/Library/Developer/LCS Debug Files/<version> (<build>)`. They can't be made again, so include that folder in
-your backup. They name folders of this Mac: never put them on GitHub. With a report that someone sent, or one
-from `~/Library/Logs/DiagnosticReports`:
-
-```sh
-python3 macos/scripts/read_crash.py LCS-2027-01-20.ips   # where it crashed, with names of functions
-```
-
-**The window of LCS.dmg** (arrow, two large icons) is `macos/dmg`, drawn by `tools/make_dmg_window.py` and
-packed by `macos/scripts/make-dmg.sh`.
-
-**Size.** Only the Apple silicon half is in the server, without its debug tables. Someone reading a crash
-of the server still gets its function names.
-
-After each release, add its library to the server's update tests, so that every later change is
-tried on it: build the released server and run, in the server's repo,
-`OLD_SERVER=<program> OLD_VERSION=<version> go test ./internal/wholeserver -run MakeOldLibrary`.
 
 ## Rehearse it
 
@@ -161,13 +172,6 @@ update: [docs/GOING-BACK.md](https://github.com/rthaines211/local-comic-server/b
 in the server's repo. From the first version after 1.3.0 on, an older LCS that finds a newer
 library stops and changes nothing.
 
-## A test copy
-
-`make lcs-test-copy` builds this commit as "LCS Dev Test" and opens it beside your own LCS, with its own
-name, id, port (18090), library, settings and keychain items. `make lcs-test-copy-remove` quits it and deletes all of
-that; your comics stay. It never starts at login or updates itself. For a comics folder, run
-`macos/scripts/test-copy.sh open <folder>`.
-
 ## Try it
 
 Use a new macOS user account on the Mac mini, so nothing touches the real LCS, its keychain or
@@ -190,22 +194,21 @@ port 8081. With the real LCS running, the test also shows what a taken port look
 7. Change one byte of the served LCS.dmg (in `build/lcs-rehearsal/files`) and try again: Sparkle must refuse it. Do this before the
    good update in step 6: once that is installed, nothing newer is offered.
 
-**Passed on Dec 29, 2026**, by hand in a separate "LCS Test" account on the Mac mini, builds 16 and 17:
-
-| Time | Step | Result |
-|---|---|---|
-| 11:13 AM | 1, 2, 3 | Installed from the disk image and opened |
-| 11:14 AM | 3 | A comic opened on the iPad |
-| 11:16 AM | 5 | Licenses and Privacy are right |
-| 11:20 AM | 4, 7 | Reopening asked no keychain question. The update changed by one byte was refused with an error |
-| 11:22 AM | 6 | The good update installed |
-
-Not seen: a taken port, because the real LCS server was off. The rest of the trial (signing, Apple's
-check, tests) is in [#165](https://github.com/rthaines211/spinrack/pull/165).
+**Tried so far:** all of it on Dec 29, 2026, by hand in a separate account on the Mac mini, builds 16 and 17, a comic on an iPad
+and the changed update included ([#165](https://github.com/rthaines211/spinrack/pull/165)). Since January 1, 2027 the robot does
+most of it on GitHub's Macs. **Not tried yet:** how fast PDFs open in a signed build (open one in the next trial), a taken port,
+another person's Mac, and an update with Sparkle 2.10 and the real key.
 
 **The real LCS on the Mac mini** is signed with another certificate today. The first Developer ID
 build over it can ask for the keychain password once, or need the server's password saved again.
 Replace it only after the test account passes, and with Ryan's yes.
+
+## A test copy
+
+`make lcs-test-copy` builds this commit as "LCS Dev Test" and opens it beside your own LCS, with its own
+name, id, port (18090), library, settings and keychain items. `make lcs-test-copy-remove` quits it and deletes all of
+that; your comics stay. It never starts at login or updates itself. For a comics folder, run
+`macos/scripts/test-copy.sh open <folder>`.
 
 ## The robot
 
@@ -241,6 +244,7 @@ Three jobs on GitHub, free for a public repo. The first two run only once they a
 If the alarm comes: run `python3 macos/scripts/check_download.py` on the Mac. BAD at the site only: the site. BAD at
 GitHub: see githubstatus.com first, then the release's page. Before anything was ever published they say so and
 stay calm. GitHub stops a daily job after 60 days without a change in the repo, and mails about it.
+
 ## The two cover extensions
 
 `LCS.app/Contents/PlugIns` holds LCS Cover Thumbnail and LCS Cover Preview, which show a comic's first page in Finder and
