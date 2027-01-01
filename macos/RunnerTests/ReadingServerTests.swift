@@ -108,6 +108,37 @@ final class ReadingServerTests: XCTestCase {
         XCTAssertEqual(server.environment()["LCS_READING_PASSWORD"], "nas")
     }
 
+    /// Typed by hand, as on the iPad: it follows too, once the password shows it's this one.
+    func testAnAddressOfThisMacIsItsOwnServer() {
+        let here = ["http://192.168.1.20:8081", "http://mac.local:8081"]
+        for url in here + ["http://127.0.0.1:8081", "http://localhost:8081"] {
+            XCTAssertTrue(server.save(url: url, password: "one", issuesRead: 12))
+            XCTAssertTrue(server.setMatchesAllowed(true))
+            server.follow(port: 8081, password: "another", addresses: here)
+            XCTAssertNil(server.status()["own"], "another password, so perhaps another server")
+            server.follow(port: 8081, password: "one", addresses: here)
+            XCTAssertEqual(server.status()["own"] as? Bool, true)
+            server.follow(port: 9000, password: "two")
+            XCTAssertEqual(server.environment()["LCS_READING_URL"], "http://127.0.0.1:9000")
+            XCTAssertEqual(server.environment()["LCS_READING_PASSWORD"], "two")
+            XCTAssertTrue(matchesAllowed)
+        }
+        XCTAssertTrue(server.save(url: "http://192.168.1.30:8081", password: "one", issuesRead: 12))
+        server.follow(port: 8081, password: "one", addresses: here)
+        XCTAssertNil(server.status()["own"], "another computer")
+    }
+
+    func testOldExtensionIsNoticedUntilConnectedAgain() throws {
+        XCTAssertNil(server.status()["outdated"], "never connected")
+        let app = tmp.appendingPathComponent("LCS.app")
+        defaults.set(app.path, forKey: "claudeConnectedApp") // as an LCS before the number did
+        XCTAssertEqual(server.status()["outdated"] as? Bool, true)
+        server.connected(app: app)
+        XCTAssertNil(server.status()["outdated"])
+        defaults.set(ClaudeExtension.revision - 1, forKey: "claudeConnectedRevision")
+        XCTAssertEqual(server.status()["outdated"] as? Bool, true)
+    }
+
     func testConnectedAndMoved() throws {
         let app = tmp.appendingPathComponent("LCS.app")
         try FileManager.default.createDirectory(at: app.appendingPathComponent("Contents/MacOS"), withIntermediateDirectories: true)

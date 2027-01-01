@@ -357,8 +357,12 @@ class MacReadingServer {
 
   /// LCS isn't where it was then, so Claude can't start it.
   final bool moved;
+
+  /// What Claude has of LCS is from before an update, and a newer one is ready.
+  final bool outdated;
   const MacReadingServer(
       {this.own = false,
+      this.outdated = false,
       this.connectedAt,
       this.moved = false,
       this.url,
@@ -382,6 +386,7 @@ class MacReadingServer {
             ? null
             : DateTime.fromMillisecondsSinceEpoch(map['connectedAt'] as int),
         moved: map['moved'] as bool? ?? false,
+        outdated: map['outdated'] as bool? ?? false,
       );
 }
 
@@ -639,6 +644,13 @@ class MacServer {
   /// Has Claude open the extension that lets it ask LCS. Throws a [PlatformException] if Claude
   /// can't be set up (codes `noClaude`, `moveLCS`, `extension`).
   Future<void> connectClaude() => _channel.invokeMethod('connectClaude');
+
+  /// Starts LCS as Claude does and asks it what Claude asks first: the answer, as
+  /// JSON, or when not `ok` the sentence Claude would get. Null when none came.
+  Future<({bool ok, String text})?> tryClaude() async {
+    final m = await _channel.invokeMethod('tryClaude') as Map?;
+    return m == null ? null : (ok: m['ok'] as bool, text: m['text'] as String);
+  }
 
   /// Checks for a newer LCS, or shows the update already found.
   Future<void> checkForUpdates() => _channel.invokeMethod('checkForUpdates');
