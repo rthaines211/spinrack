@@ -9,6 +9,7 @@ import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:sqlite3/sqlite3.dart' as sql;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'package:comic_reader_app/models/series.dart';
@@ -234,8 +235,18 @@ Future<ReaderHarness> pumpReader(
     ...extraPrefs,
   });
   final prefs = await SharedPreferences.getInstance();
-  final db = mirrorDb ?? MirrorDatabase(NativeDatabase.memory());
-  if (mirrorDb == null) addTearDown(db.close);
+  final MirrorDatabase db;
+  if (mirrorDb != null) {
+    db = mirrorDb;
+  } else {
+    // Closed by hand. In a widget test drift's own close never gets its turn,
+    // and SQLite then calls back into Dart while Dart cleans up after it, which
+    // can end the whole test run.
+    final file = sql.sqlite3.openInMemory();
+    addTearDown(file.close);
+    db = MirrorDatabase(NativeDatabase.opened(file));
+    addTearDown(db.close);
+  }
   final queue =
       SyncQueue(queuePath: '${tempDir.path}/sync_queue_${_dbCounter++}.json');
 
