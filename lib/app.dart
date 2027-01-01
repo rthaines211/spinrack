@@ -14,6 +14,7 @@ import 'config/shop_theme.dart';
 import 'widgets/lcs_splash.dart';
 import 'widgets/mac_menus.dart';
 import 'widgets/mac_title_bar.dart';
+import 'widgets/whats_new.dart';
 import 'providers/accent_provider.dart';
 import 'providers/app_breadcrumbs.dart';
 import 'providers/free_shelf_provider.dart';
@@ -125,7 +126,7 @@ class ComicReaderApp extends ConsumerWidget {
       // one of its buttons (Android, with no local source, keeps the
       // server form). Saving a server or adding a comic rebuilds this
       // into the shell; anyone with a source set up lands there as before.
-      home: switch (isMac ? ref.watch(macFirstRunProvider) : false) {
+      home: _home(switch (isMac ? ref.watch(macFirstRunProvider) : false) {
         null => const Scaffold(),
         true => const MacFirstRunScreen(),
         false => needsServer
@@ -133,7 +134,9 @@ class ComicReaderApp extends ConsumerWidget {
                 ? const FreeShelfScreen(welcome: true)
                 : const OnboardingScreen())
             : const AppShell(),
-      },
+      }),
     );
   }
+
+  static Widget _home(Widget page) => isMac ? WhatsNewOnce(child: page) : page;
 }

@@ -1,6 +1,3 @@
-import 'package:flutter_secure_storage/flutter_secure_storage.dart'
-    show AppleOptions;
-
 import 'platform.dart';
 
 /// Which app this build is: the App Store app (the default) or the owner's
@@ -34,10 +31,12 @@ const macAppFullName =
 /// beside someone's own LCS; empty in the app people get.
 const macTestCopy = String.fromEnvironment('LCS_TEST_COPY');
 
-/// Where the Mac keeps saved logins in the keychain. The plugin's own name for
-/// it, except in a test copy: there the bundle id, or the two would share them.
+/// Where the Mac keeps saved logins in the keychain. macOS shows it when it asks
+/// about one, so it names LCS and not the plugin (its own server's login is
+/// saved anew on the first start after that name changed). In a test copy the
+/// bundle id, or the two would share them.
 const String macKeychainAccount = macTestCopy == ''
-    ? AppleOptions.defaultAccountName
+    ? 'LCS saved logins'
     : String.fromEnvironment('LCS_TEST_ID');
 
 /// The name as the wordmark beside the mark, written as is (SpinRack with

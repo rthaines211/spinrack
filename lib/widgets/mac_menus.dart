@@ -667,6 +667,12 @@ MacLook _look(WidgetRef ref, {required bool pages}) {
 MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
   final organizes =
       ref.watch(libraryFeaturesProvider) && ref.watch(connectivityProvider);
+  // A file panel left open over the window would sit on top of what opens.
+  void inFront(void Function(BuildContext) open) {
+    ref.read(macServerClientProvider).cancelFilePanel().ignore();
+    _inFront(open);
+  }
+
   final canGoBack =
       ref.watch(macHistoryProvider.select((h) => h.back.isNotEmpty));
   final canGoForward =
@@ -678,21 +684,21 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
               ScanPhase.scanning;
   return MacMenuActions(
       checkForUpdates: () => ref.read(macServerClientProvider).checkForUpdates(),
-      about: () => _inFront(openMacAbout),
-      settings: () => _inFront(openMacSettings),
-      privacy: () => _inFront(openMacPrivacy),
-      licenses: () => _inFront(openMacLicenses),
-      scanCode: () => _inFront(showScanCode),
+      about: () => inFront(openMacAbout),
+      settings: () => inFront(openMacSettings),
+      privacy: () => inFront(openMacPrivacy),
+      licenses: () => inFront(openMacLicenses),
+      scanCode: () => inFront(showScanCode),
       addFolder: () => _inFront(addComicsFolder),
-      newCollection: organizes && pages ? () => _atRoot() ? _inFront(newCollection) : null : null,
+      newCollection: organizes && pages ? () => _atRoot() ? inFront(newCollection) : null : null,
       newSmartList: organizes && pages ? _newSmartList : null,
-      hiddenSeries: organizes && pages ? () => _inFront(openMacHidden) : null,
-      missingDetails: organizes && pages ? () => _inFront(openMacMissing) : null,
-      changes: organizes && pages ? () => _inFront(openMacChanges) : null,
+      hiddenSeries: organizes && pages ? () => inFront(openMacHidden) : null,
+      missingDetails: organizes && pages ? () => inFront(openMacMissing) : null,
+      changes: organizes && pages ? () => inFront(openMacChanges) : null,
       saveTable: organizes && pages ? () => _inFront(saveLibraryTable) : null,
       saveHistory: organizes && pages ? () => _inFront(saveHistoryTable) : null,
-      bringPlaces: organizes && pages ? () => _inFront(openMacPlaces) : null,
-      comicList: organizes && pages ? () => _inFront(openMacComicList) : null,
+      bringPlaces: organizes && pages ? () => inFront(openMacPlaces) : null,
+      comicList: organizes && pages ? () => inFront(openMacComicList) : null,
       back: pages && canGoBack
           ? () => _atRoot() ? ref.read(macHistoryProvider.notifier).back() : null
           : null,
@@ -704,12 +710,12 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
       find: pages ? () => _find(ref) : null,
       quickOpen: pages
           ? () {
-              if (_atRoot()) _inFront((context) => openQuick(context, ref));
+              if (_atRoot()) inFront((context) => openQuick(context, ref));
             }
           : null,
       series: _seriesActions(ref, serverUp: organizes),
       look: _look(ref, pages: pages),
-      queues: pages ? () => _inFront(openMacQueues) : null,
+      queues: pages ? () => inFront(openMacQueues) : null,
       reader: atRootRoute.value ? null : ref.read(readerMenuProvider).value,
       edit: edit,
       covered: !atRootRoute.value,
@@ -721,10 +727,10 @@ MacMenuActions macMenuActions(WidgetRef ref, {Set<EditItem> edit = const {}}) {
             ? nav!.maybePop()
             : ref.read(macServerClientProvider).closeWindow();
       },
-      help: () => _inFront(openMacHelp),
-      shortcuts: () => _inFront(openMacShortcuts),
-      report: () => _inFront(openMacReport),
-      getSpinRack: () => _inFront(openGetSpinRack),
+      help: () => inFront(openMacHelp),
+      shortcuts: () => inFront(openMacShortcuts),
+      report: () => inFront(openMacReport),
+      getSpinRack: () => inFront(openGetSpinRack),
       toggleSidebar: pages
           ? () => ref.read(sidebarVisibleProvider.notifier).toggle()
           : null,

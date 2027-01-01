@@ -20,6 +20,8 @@ On the Mac mini, in `~/Projects/gutter`, with `~/Projects/gutter-server` beside 
 1. **Say what it is**, in a pull request into `roadmap-next`:
    - `pubspec.yaml`: the version, and the number after `+`, which must go up every time. SpinRack shares both.
    - `docs/lcs/releases/<version>.md`: what is new, in plain words. People see it in the update window.
+     After the update LCS shows a short list from it once: the lines under a heading that starts with "New" or
+     "What's new", else the first list (eight at most). So put what an update brings under such a heading.
      One line says for which Macs it is, as 1.3.0's does ("a Mac with Apple silicon (M1 or later) and macOS 13
      or later, and SpinRack 1.2 or later"): the finished app and the download page are compared with it.
    - `macos/server-version`: which server is inside. `macos/scripts/server-version.sh origin/roadmap-next` writes it.

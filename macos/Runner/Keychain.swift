@@ -11,6 +11,33 @@ enum Keychain {
     static let comicVineAccount = "GUTTER_COMICVINE_KEY"
     static let readingAccount = "LCS_READING_PASSWORD"
 
+    /// What Keychain Access calls each, and macOS when it asks about one.
+    static func label(_ account: String) -> String {
+        let what = [passwordAccount: "server password", guestAccount: "guest password",
+                    comicVineAccount: "ComicVine key", readingAccount: "reading server password"][account] ?? account
+        return "\(TestCopy.name ?? "LCS") \(what)"
+    }
+
+    /// Gives the items an earlier LCS saved their names. Never asks: one that this LCS may not
+    /// change keeps its old name.
+    static func nameItems(service: String) {
+        SecKeychainSetUserInteractionAllowed(false)
+        defer { SecKeychainSetUserInteractionAllowed(true) }
+        for account in [passwordAccount, guestAccount, comicVineAccount, readingAccount] {
+            guard let old = savedLabel(service: service, account: account), old != label(account) else { continue }
+            SecItemUpdate(base(service, account) as CFDictionary, [kSecAttrLabel as String: label(account)] as CFDictionary)
+        }
+    }
+
+    /// nil when there is no item. Its name isn't secret, so macOS doesn't ask.
+    static func savedLabel(service: String, account: String) -> String? {
+        var q = base(service, account)
+        q[kSecReturnAttributes as String] = true
+        var out: AnyObject?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess else { return nil }
+        return (out as? [String: Any])?[kSecAttrLabel as String] as? String ?? ""
+    }
+
     /// The service this copy of the app uses.
     // ponytail: dev runs set `keychainService` so a rebuilt (re-signed) app
     // doesn't hit the real item's access prompt at launch.
@@ -58,6 +85,7 @@ enum Keychain {
         guard status == errSecItemNotFound else { return status == errSecSuccess }
         var q = base(service, account)
         q[kSecValueData as String] = Data(v.utf8)
+        q[kSecAttrLabel as String] = label(account)
         return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
     }
 
@@ -66,7 +94,7 @@ enum Keychain {
     /// Takes the place of an item that can't be read: changing one asks for the same access as
     /// reading it, taking it away doesn't. False leaves the old one, or none: the next start then
     /// makes one.
-    static func replacePassword(_ value: String, service: String) -> Bool {
-        setPassword(nil, service: service) && setPassword(value, service: service)
+    static func replacePassword(_ value: String, service: String, account: String = passwordAccount) -> Bool {
+        setPassword(nil, service: service, account: account) && setPassword(value, service: service, account: account)
     }
 }

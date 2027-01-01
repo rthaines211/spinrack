@@ -173,6 +173,14 @@ final class MenuPanelTests: XCTestCase {
         XCTAssertEqual(keychain.warnings(series: [:]).map(\.button?.action), [.openServer], "a new password is made there")
     }
 
+    func testAFullDiskAndABlockedKeyAreSaidWhileItServes() {
+        let w = status(["state": "running", "lowSpace": "640 MB", "keyBlocked": true]).warnings(series: [:])
+        XCTAssertEqual(w.map(\.title), ["This Mac’s disk is almost full", "LCS can’t use your ComicVine key"])
+        XCTAssertEqual(w[0].line, "640 MB free. Once it’s full, LCS can’t save reading places or matches.")
+        XCTAssertEqual(w.map(\.button?.action), [.openServer, .openServer])
+        XCTAssertEqual(status(["state": "running", "keyBlocked": false]).warnings(series: [:]), [])
+    }
+
     // MARK: devices
 
     private let now = "2026-12-31T18:00:00Z"
