@@ -1,0 +1,99 @@
+# LCS's first start, and an update from one LCS to the next, walked through by a robot on a clean
+# Mac (macos/robot). When something they depend on changed, and by hand before a release, when it
+# can also start from an older LCS. Nothing here is a real release: both get a certificate and an
+# update key made on the spot.
+name: LCS robot
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/lcs-robot.yml
+      - macos/robot/**
+      - macos/scripts/make-dmg.sh
+      - macos/scripts/sign-app.sh
+      - macos/scripts/build-helper.sh
+      - macos/scripts/debug-files.sh
+      - macos/scripts/read_crash.py
+      - macos/Runner/Update*.swift
+      - macos/Runner/Keychain.swift
+      - macos/server-version
+      - lib/screens/mac_first_run_screen.dart
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      older_app:
+        description: The older LCS, a commit or tag of this repo. Empty for the same code twice
+        required: false
+      older_server:
+        description: The server in it, a commit of local-comic-server
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lcs-robot-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.41.9
+  FLUTTER_XCODE_ARCHS: arm64
+  GUTTER_SERVER_DIR: ${{ github.workspace }}/lcs-server
+  PICTURES: ${{ github.workspace }}/pictures
+
+jobs:
+  walk:
+    name: First start, and an update
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: ${{ inputs.older_app && '0' || '1' }}
+      - uses: actions/checkout@v4
+        with:
+          repository: rthaines211/local-comic-server
+          ref: roadmap-next
+          fetch-depth: 0
+          path: lcs-server
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: lcs-server/go.mod
+          cache-dependency-path: lcs-server/go.sum
+      - uses: ./.github/actions/flutter
+      - name: Build LCS
+        run: |
+          # The server LCS is built with, when the repo names one.
+          [ -f macos/server-version ] || export GUTTER_SERVER_REF=origin/roadmap-next
+          flutter build macos --release
+          ditto build/macos/Build/Products/Release/LCS.app new/LCS.app
+          macos/scripts/debug-files.sh gather new/LCS.app build/macos/Build/Products/Release "$RUNNER_TEMP/debug"
+      - name: Build the older LCS
+        if: inputs.older_app
+        env:
+          APP: ${{ inputs.older_app }}
+          SERVER: ${{ inputs.older_server }}
+        run: |
+          git worktree add -q --detach "$RUNNER_TEMP/old" "$APP"
+          cd "$RUNNER_TEMP/old"
+          flutter pub get
+          GUTTER_SERVER_REF="${SERVER:-origin/roadmap-next}" flutter build macos --release
+          ditto build/macos/Build/Products/Release/LCS.app "$GITHUB_WORKSPACE/old/LCS.app"
+      - name: Two stand-in releases
+        run: |
+          [ -d old ] || ln -s new old
+          macos/robot/stand-in.sh old/LCS.app 0.9.1 1 "$RUNNER_TEMP/older"
+          macos/robot/stand-in.sh new/LCS.app 0.9.2 2 "$RUNNER_TEMP/newer"
+      - name: Walk through the first start, then the update
+        env:
+          LCS_WHILE_UPDATING: macos/robot/stand-in.sh --trust "$RUNNER_TEMP/older" "$RUNNER_TEMP/newer"
+        run: macos/robot/update.sh "$RUNNER_TEMP/older/LCS.dmg" "$RUNNER_TEMP/newer"
+      - name: A crash can be read
+        run: macos/robot/crash.sh "$RUNNER_TEMP/newer/LCS.app" "$RUNNER_TEMP/debug"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: pictures
+          retention-days: 7
