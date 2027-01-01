@@ -493,7 +493,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
   changes): General (login item, theme, accent, updates),
   - Server (password, guest password, port; the dialog warns that every device needs the new value,
     and `showScanCode(changed:)` opens after it, as after Use port under Needs attention),
-  - Metadata (ComicVine key, scan schedule and quiet hours via `/admin/scan/schedule`, `''` = by
+  - Metadata (ComicVine key, "Editions in" via `/admin/language`, which an older server lacks and
+    then isn't shown, scan schedule and quiet hours via `/admin/scan/schedule`, `''` = by
     hand and sent as `off`, only while the server is up),
   - Claude (reading server, Connect; see Claude), Reader (layout, direction),
   - Advanced (backup, matching data, disk space via `/library/storage`, logs, diagnostics).
