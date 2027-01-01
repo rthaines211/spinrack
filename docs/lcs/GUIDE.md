@@ -267,8 +267,8 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 - **Opening**: what the first page doesn't need goes in `whenMacUsable` (Dart) or
   `AppDelegate.afterOpening` (Swift). helper.log says how long each start took (`LaunchClock`);
   `tools/measure_launch.sh` measures cold and warm.
-- **Panel finder**: `PanelFinderTests` runs the real model on the sample comic. A new model needs its
-  boxes looked at, and then written there.
+- **Panel finder**: `PanelFinderTests` runs the real model on the sample comic and compares its boxes
+  with the panels as measured on the pages.
 
 ## The channel between Swift and Dart
 

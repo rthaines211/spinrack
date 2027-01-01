@@ -4,21 +4,25 @@ import XCTest
 @testable import SpinRack
 
 /// Guided view's panel finder, on the comic LCS comes with: the model that is in the app, on
-/// this Mac, has to find the panels it found before. The cutoff and the overlap are those of
+/// this Mac, has to find its panels where they are. The cutoff and the overlap are those of
 /// lib/services/panel_detector.dart, which has its own tests for what follows (reading order).
 final class PanelFinderTests: XCTestCase {
     /// Left, top, right, bottom in thousandths of the page.
-    /// Looked at on the pages: the cover and the last page are one picture each, so nothing.
+    /// Measured on the pages, not what the model says: the same model draws its boxes up to a
+    /// fiftieth of the page apart on macOS 15 and 26. The cover and the last page are one
+    /// picture each, so nothing.
     private let known: [Int: [[Int]]] = [
-        1: [[49, 0, 946, 317], [42, 333, 950, 634], [45, 662, 948, 960]],
-        2: [[49, 0, 944, 307], [44, 323, 949, 614], [46, 658, 945, 979]],
+        1: [[42, 10, 960, 329], [42, 349, 960, 648], [42, 667, 960, 970]],
+        2: [[42, 10, 960, 319], [42, 339, 960, 630], [42, 649, 960, 970]],
     ]
+    /// Both Macs reach 0.88. A box that is a fortieth of the page too high or too low doesn't.
+    private static let enough = 0.85
 
     func testAPanelThatMovedIsNoticed() {
-        let panel = CGRect(x: 0.045, y: 0.33, width: 0.9, height: 0.3)
-        XCTAssertGreaterThan(Self.overlap(panel, panel.offsetBy(dx: 0.002, dy: 0.002)), 0.95)
-        XCTAssertLessThan(Self.overlap(panel, panel.offsetBy(dx: 0, dy: 0.02)), 0.95)
-        XCTAssertLessThan(Self.overlap(panel, panel.insetBy(dx: 0.03, dy: 0)), 0.95)
+        let panel = CGRect(x: 0.042, y: 0.349, width: 0.918, height: 0.299)
+        XCTAssertGreaterThan(Self.overlap(panel, panel.offsetBy(dx: 0, dy: 0.01)), Self.enough)
+        XCTAssertLessThan(Self.overlap(panel, panel.offsetBy(dx: 0, dy: 0.03)), Self.enough)
+        XCTAssertLessThan(Self.overlap(panel, panel.insetBy(dx: 0.08, dy: 0)), Self.enough)
     }
 
     func testThePanelsOfTheSampleComic() throws {
@@ -38,8 +42,7 @@ final class PanelFinderTests: XCTestCase {
             }
             XCTAssertEqual(found.count, want.count, "page \(n): \(boxes)")
             for w in want {
-                // 0.95: an edge may move by about a hundredth of the page.
-                XCTAssertGreaterThan(found.map { Self.overlap($0, w) }.max() ?? 0, 0.95, "page \(n), \(w): \(boxes)")
+                XCTAssertGreaterThan(found.map { Self.overlap($0, w) }.max() ?? 0, Self.enough, "page \(n), \(w): \(boxes)")
             }
         }
     }
