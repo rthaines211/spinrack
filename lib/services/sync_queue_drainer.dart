@@ -187,6 +187,13 @@ class SyncQueueDrainer {
         payload['series_id'] as String,
         (payload['fields'] as Map).cast<String, dynamic>(),
       );
+    } else if (type == 'series_reading') {
+      await client.putSeriesReading(
+        payload['series_id'] as String,
+        direction: payload['direction'] as String?,
+        stars: payload['stars'] as int?,
+        at: payload['at'] as int,
+      );
     } else if (type == 'bubble_order') {
       await client.putBubbleOrder(
         payload['comic_id'] as String,
