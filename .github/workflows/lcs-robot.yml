@@ -90,7 +90,7 @@ jobs:
           LCS_WHILE_UPDATING: macos/robot/stand-in.sh --trust "$RUNNER_TEMP/older" "$RUNNER_TEMP/newer"
         run: macos/robot/update.sh "$RUNNER_TEMP/older/LCS.dmg" "$RUNNER_TEMP/newer"
       - name: A crash can be read
-        run: macos/robot/crash.sh "$RUNNER_TEMP/newer/LCS.app" "$RUNNER_TEMP/debug"
+        run: macos/robot/crash.sh "$RUNNER_TEMP/debug"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
