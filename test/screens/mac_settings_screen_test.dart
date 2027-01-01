@@ -624,6 +624,9 @@ void main() {
     await t.tap(find.text('Start Over…'));
     await t.pumpAndSettle();
     expect(find.textContaining('on your iPad and iPhone too'), findsOneWidget);
+    // As wide as LCS's other questions, whatever it says.
+    expect(t.getSize(find.descendant(of: find.byType(AlertDialog), matching: find.byType(Material)).first).width,
+        lessThanOrEqualTo(460));
     expect(find.textContaining('Your comics stay as they are, and'), findsOneWidget);
     await t.tap(find.text('Cancel'));
     await t.pumpAndSettle();

@@ -401,8 +401,8 @@ class _Section extends ConsumerWidget {
               'other lists, its folders and settings, and where you are in '
               'each comic, on your iPad and iPhone too.\n\n'
               'Your comics stay as they are, and so do your password and '
-              'ComicVine key. LCS keeps a copy of the rest, which you can '
-              'bring back with Restore…. Then it opens again.',
+              'ComicVine key. LCS keeps a copy of the rest, and Restore '
+              'brings it back. LCS then opens again, empty.',
           action: 'Start Over')) {
         return;
       }

@@ -64,6 +64,9 @@ Future<T?> showShopPanel<T>(BuildContext context,
       ),
     );
 
+/// A long text goes on more lines, instead of making its box as wide as the window.
+const _questionWidth = BoxConstraints(minWidth: 280, maxWidth: 460);
+
 /// Asks before something that can't be taken back; true for [action].
 Future<bool> confirmShop(BuildContext context,
         {required String title,
@@ -75,6 +78,7 @@ Future<bool> confirmShop(BuildContext context,
       overWindow: overWindow,
       builder: (ctx) => AlertDialog(
         backgroundColor: ctx.scheme.s1,
+        constraints: _questionWidth,
         title: Text(title),
         content: Text(body),
         actions: [
@@ -95,6 +99,7 @@ Future<void> tellShop(BuildContext context,
       context,
       builder: (ctx) => AlertDialog(
         backgroundColor: ctx.scheme.s1,
+        constraints: _questionWidth,
         title: Text(title),
         content: Text(body),
         actions: [
