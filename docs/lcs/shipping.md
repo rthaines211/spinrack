@@ -161,7 +161,7 @@ Terminal must be allowed under System Settings > Privacy & Security > Accessibil
 
 On GitHub's Macs nothing needs to be allowed: **Actions > LCS robot > Run workflow**, from any branch. It runs by
 itself when a pull request changes what it walks through. For an update from an older LCS, give it that LCS's
-commit and its server's. Both get a certificate and an update key made on the spot (`stand-in.sh`), so two things
+commit and its server's (1.3.0: `8308bbe` and `559d58d`; on January 1, 2027 its update to `roadmap-next` lost nothing). Both get a certificate and an update key made on the spot (`stand-in.sh`), so two things
 are only seen with a real release: macOS's own verdict, and that no keychain question comes.
 
 ## Watch it
