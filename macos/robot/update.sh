@@ -18,6 +18,8 @@ NEW="${2:-}"
 swiftc -O -o "$TMP/robot" "$HERE/robot.swift"
 n=20 # after start.sh's pictures
 before="$(version)"
+served='' meanwhile=''
+trap 'kill $served $meanwhile 2>/dev/null || true' EXIT
 
 step "Using it for a while"
 closed
@@ -35,7 +37,6 @@ facts() {
 	echo "$(password | shasum -a 256) $(defaults read "$ID" port)" >"$TMP/$1.login"
 }
 facts before
-[ -z "${LCS_BEFORE_UPDATE:-}" ] || bash -c "$LCS_BEFORE_UPDATE" # stand-in.sh --trust
 
 step "The update"
 if [ -n "$NEW" ]; then
@@ -43,7 +44,7 @@ if [ -n "$NEW" ]; then
 	at="$(sed -n 's|^http://127\.0\.0\.1:\([0-9]*\)/.*|\1|p' <<<"$address")"
 	[ -n "$at" ] || { echo "The feed's download is at $address, not on this Mac. Use one from make lcs-trial." >&2; exit 1; }
 	python3 "$HERE/serve.py" "$at" "$NEW" >"$TMP/served" 2>&1 &
-	trap 'kill %1 2>/dev/null || true' EXIT
+	served=$!
 	defaults write "$ID" SUFeedURL "http://127.0.0.1:$at/appcast.xml"
 	closed; open "$APP"; serving # Sparkle reads the address as it starts
 fi
@@ -51,7 +52,11 @@ lcs press "^Check for Updates" 30
 lcs see "new version of LCS|LCS .* is now available" 60
 picture update
 lcs press "^Install Update"
-lcs press "Install and Relaunch" 180
+lcs see "Install and Relaunch" 180
+# LCS saves its login again as its server stops, so stand-in.sh --trust has to go on meanwhile.
+[ -z "${LCS_WHILE_UPDATING:-}" ] || while sleep 0.3; do bash -c "$LCS_WHILE_UPDATING" || true; done >"$TMP/meanwhile" 2>&1 &
+meanwhile=$!
+lcs press "Install and Relaunch"
 
 step "LCS comes back"
 for _ in $(seq 90); do
@@ -64,6 +69,7 @@ echo "LCS $before is now LCS $after"
 codesign --verify --deep --strict "$APP"
 serving
 lcs see "/Robot Comics|^Series" 60 # its window too: no question of the keychain is in the way
+kill "$meanwhile" 2>/dev/null || true
 sleep 3
 facts after
 picture after

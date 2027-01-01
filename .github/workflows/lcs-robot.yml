@@ -83,7 +83,7 @@ jobs:
           macos/robot/stand-in.sh new/LCS.app 0.9.2 2 "$RUNNER_TEMP/newer"
       - name: Walk through the first start, then the update
         env:
-          LCS_BEFORE_UPDATE: macos/robot/stand-in.sh --trust "$RUNNER_TEMP/older" "$RUNNER_TEMP/newer"
+          LCS_WHILE_UPDATING: macos/robot/stand-in.sh --trust "$RUNNER_TEMP/older" "$RUNNER_TEMP/newer"
         run: macos/robot/update.sh "$RUNNER_TEMP/older/LCS.dmg" "$RUNNER_TEMP/newer"
       - uses: actions/upload-artifact@v4
         if: always()

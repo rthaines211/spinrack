@@ -3,7 +3,7 @@
 # there is no Developer ID, no notary and not the real update key:
 #
 #   stand-in.sh <LCS.app> <version> <build> <folder>      LCS.app, LCS.dmg and appcast.xml
-#   stand-in.sh --trust <folder> <folder>...              once LCS made its password (LCS_BEFORE_UPDATE of update.sh)
+#   stand-in.sh --trust <folder> <folder>...              again and again as LCS updates (LCS_WHILE_UPDATING of update.sh)
 #
 # The apps get a certificate and an update key made on the spot. With Apple's certificate
 # macOS knows two versions as one app by its team; here --trust tells it which two belong
