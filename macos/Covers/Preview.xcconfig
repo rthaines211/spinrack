@@ -1,0 +1,8 @@
+// CoverPreview.swift, in LCS.app/Contents/PlugIns. Its id has to start with the app's, whatever
+// that is (a test copy has another one).
+#include "../Runner/Configs/AppInfo.xcconfig"
+
+PRODUCT_BUNDLE_IDENTIFIER = $(inherited).preview
+PRODUCT_NAME = LCS Cover Preview
+PRODUCT_MODULE_NAME = LCSCoverPreview
+LCS_COVERS_NAME = LCS comic covers

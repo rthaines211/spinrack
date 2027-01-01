@@ -36,6 +36,9 @@ def app():
     for p in ["Sparkle", "Autoupdate", "Updater.app/Contents/MacOS/Updater",
               "XPCServices/Installer.xpc/Contents/MacOS/Installer", "XPCServices/Downloader.xpc/Contents/MacOS/Downloader"]:
         (sp / p).parent.mkdir(parents=True, exist_ok=True); (sp / p).write_text("MACHO")
+    for n in ["Thumbnail", "Preview"]:
+        x = b / f"PlugIns/LCS Cover {n}.appex/Contents/MacOS/LCS Cover {n}"
+        x.parent.mkdir(parents=True, exist_ok=True); x.write_text("MACHO")
     h = b / "MacOS/LCS Server"
     h.write_text("#!/bin/sh\n# MACHO\necho ' -bookmark x'; echo ' -offline x'; echo ' -mcp'; echo ' -unpack'\n"); h.chmod(0o755)
     info = plistlib.loads(Path("macos/Runner/Info.plist").read_bytes())
@@ -75,6 +78,8 @@ elif name == "codesign":
         if not any(s and t.startswith(s) for s in done): sys.exit(1)
         if "--entitlements" in a and t.endswith("LCS Server") and not flag("no-ents"):
             print("<key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>")
+        if "--entitlements" in a and t.endswith(".appex") and not flag("no-sandbox"):
+            print("<key>com.apple.security.app-sandbox</key><true/>")
         if "--entitlements" not in a:
             print("CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1\nAuthority=Developer ID Application: Test (TEAM123456)\nTimestamp=today\nTeamIdentifier=TEAM123456", file=sys.stderr)
 elif name == "xcrun":
@@ -214,7 +219,7 @@ class Release(unittest.TestCase):
     def test_makes_a_release_and_publishes_nothing(self):
         code, out = self.run_script("release.sh")
         self.assertEqual(code, 0, out)
-        self.assertIn("PASS: 9 programs, team TEAM123456", out)
+        self.assertIn("PASS: 11 programs, team TEAM123456", out)
         self.assertTrue((self.out / "LCS.dmg").exists())
         self.assertIn("releases/download/lcs-v1.1.1/LCS.dmg", (self.out / "appcast.xml").read_text())
         self.assertIn("local-comic-server/tree/", (self.out / "notes.md").read_text())
@@ -230,13 +235,22 @@ class Release(unittest.TestCase):
         names = [c.rsplit("/", 1)[-1] for c in signs]
         self.assertEqual(names, ["Installer.xpc", "Downloader.xpc", "Autoupdate", "Updater.app",
                                  "sqlite3.dylib", "App.framework", "Sparkle.framework",
+                                 "LCS Cover Preview.appex", "LCS Cover Thumbnail.appex",
                                  "LCS Server", "LCS.app", "LCS.dmg"])
         for c in signs[:-1]:
             self.assertIn("--options runtime --timestamp", c)
             self.assertNotIn("--deep", c)
         self.assertEqual([(c.rsplit("/", 1)[-1], Path(c.split()[c.split().index("--entitlements") + 1]).name)
                           for c in signs if "--entitlements" in c],
-                         [("LCS Server", "Helper.entitlements"), ("LCS.app", "Release.entitlements")])
+                         [("LCS Cover Preview.appex", "Covers.entitlements"), ("LCS Cover Thumbnail.appex", "Covers.entitlements"),
+                          ("LCS Server", "Helper.entitlements"), ("LCS.app", "Release.entitlements")])
+
+    def test_covers_without_their_sandbox_stop_it(self):
+        (self.fake / "no-sandbox").touch()
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 1, out)
+        self.assertIn("LCS Cover Thumbnail has no sandbox", out)
+        self.assertFalse(self.calls("xcrun notarytool submit"))
 
     def rank(self):
         info = plistlib.loads((self.out / "work/LCS.app/Contents/Info.plist").read_bytes())
