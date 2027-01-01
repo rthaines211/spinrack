@@ -12,14 +12,7 @@ import 'smart_filter_provider.dart';
 typedef MacPlace = ({
   NavDestination dest,
   String? series,
-  String status,
-  String query,
-  String? publisher,
-  String? genre,
-  String? writer,
-  String? penciller,
-  int? yearMin,
-  int? yearMax,
+  LibraryFilter filter,
   int? collection,
   String smart,
 });
@@ -33,32 +26,14 @@ final macPlaceProvider = Provider<MacPlace>((ref) {
   return (
     dest: dest,
     series: inSeries ? ref.watch(desktopSeriesProvider) : null,
-    status: f.status,
-    query: f.query,
-    publisher: f.publisher,
-    genre: f.genre,
-    writer: f.writer,
-    penciller: f.penciller,
-    yearMin: f.yearMin,
-    yearMax: f.yearMax,
+    filter: f.copyWith(sort: 'name', order: 'asc'),
     collection: inSeries ? ref.watch(activeCollectionProvider) : null,
     smart: inSeries ? ref.watch(librarySmartFilterProvider) : 'all',
   );
 });
 
 /// The shelves [p] lists: everything but the open series.
-Object shelvesOf(MacPlace p) => (
-      p.status,
-      p.query,
-      p.publisher,
-      p.genre,
-      p.writer,
-      p.penciller,
-      p.yearMin,
-      p.yearMax,
-      p.collection,
-      p.smart,
-    );
+Object shelvesOf(MacPlace p) => (p.filter, p.collection, p.smart);
 
 typedef MacHistory = ({List<MacPlace> back, List<MacPlace> forward});
 
@@ -109,9 +84,13 @@ class MacHistoryNotifier extends Notifier<MacHistory> {
       b.dest == NavDestination.library &&
       a.series == null &&
       b.series == null &&
-      a.status == b.status &&
+      a.filter.status == b.filter.status &&
       a.collection == b.collection &&
       a.smart == b.smart;
+
+  /// Where [back] leads; null when nowhere.
+  MacPlace? get backTo =>
+      state.back.reversed.where((p) => p != _now && _exists(p)).firstOrNull;
 
   void back() => _go(-1);
   void forward() => _go(1);
@@ -154,18 +133,7 @@ class MacHistoryNotifier extends Notifier<MacHistory> {
     if (p.dest != NavDestination.library) return;
     final filters = ref.read(libraryFilterProvider.notifier);
     final sorted = ref.read(libraryFilterProvider);
-    filters.show(LibraryFilter(
-      sort: sorted.sort,
-      order: sorted.order,
-      status: p.status,
-      query: p.query,
-      publisher: p.publisher,
-      genre: p.genre,
-      writer: p.writer,
-      penciller: p.penciller,
-      yearMin: p.yearMin,
-      yearMax: p.yearMax,
-    ));
+    filters.show(p.filter.copyWith(sort: sorted.sort, order: sorted.order));
     ref.read(activeCollectionProvider.notifier).select(p.collection);
     final smart = ref.read(librarySmartFilterProvider.notifier);
     final list = int.tryParse(p.smart.replaceFirst('smart:', ''));

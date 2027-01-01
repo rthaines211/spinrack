@@ -46,7 +46,8 @@ class _FakeQueue extends ReviewQueueNotifier {
       );
 }
 
-Future<ProviderContainer> _pump(WidgetTester t, int n) async {
+Future<ProviderContainer> _pump(WidgetTester t, int n,
+    {bool inbox = false}) async {
   _queueSize = n;
   await t.pumpWidget(ProviderScope(
     overrides: [
@@ -54,6 +55,7 @@ Future<ProviderContainer> _pump(WidgetTester t, int n) async {
       scanStatusProvider.overrideWith(_FakeScan.new),
       reviewQueueProvider.overrideWith(_FakeQueue.new),
       macServerProvider.overrideWith(_NoMatching.new),
+      if (inbox) hiddenDestinationsProvider.overrideWithValue(const {}),
     ],
     child: const MaterialApp(home: Scaffold(body: ScanBanner())),
   ));
@@ -89,10 +91,37 @@ void main() {
     isMac = true;
     addTearDown(() => isMac = false);
     await _pump(t, 2);
-    expect(find.textContaining('Scan complete'), findsOneWidget);
-    expect(find.text('Review'), findsNothing);
+    expect(find.text('Scan done. No series came or went.'), findsOneWidget);
+    expect(find.text('Open Inbox'), findsNothing);
     await t.pump(const Duration(seconds: 4));
     await t.pump(const Duration(milliseconds: 300));
+  });
+
+  testWidgets('on the Mac it says Inbox, and has a way to close it', (t) async {
+    isMac = true;
+    addTearDown(() => isMac = false);
+    final c = await _pump(t, 2, inbox: true);
+    expect(find.text('2 need a match'), findsOneWidget);
+    expect(find.textContaining('eview'), findsNothing);
+    await t.pump(const Duration(seconds: 5));
+    expect(find.text('2 need a match'), findsOneWidget); // stays
+    await t.tap(find.byTooltip('Close this message'));
+    await t.pumpAndSettle();
+    expect(find.text('2 need a match'), findsNothing);
+    (c.read(scanStatusProvider.notifier) as _FakeScan).finish();
+    for (var i = 0; i < 4; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    await t.tap(find.text('Open Inbox'));
+    await t.pumpAndSettle();
+    expect(c.read(navigationProvider), NavDestination.review);
+    expect(c.read(scanStatusProvider).phase, ScanPhase.idle);
+    (c.read(scanStatusProvider.notifier) as _FakeScan).fail();
+    await t.pumpAndSettle();
+    expect(find.textContaining("LCS can't read /Volumes/Comics."), findsOneWidget);
+    await t.tap(find.byTooltip('Close this message'));
+    await t.pumpAndSettle();
+    expect(find.textContaining('/Volumes/Comics'), findsNothing);
   });
 
   testWidgets('a failed scan says why and stays until it is tapped', (t) async {

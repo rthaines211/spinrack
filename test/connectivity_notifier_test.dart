@@ -10,6 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:comic_reader_app/config/mac_window.dart';
+import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/server_source.dart';
 import 'package:comic_reader_app/providers/cache_providers.dart';
 import 'package:comic_reader_app/providers/connectivity_provider.dart';
@@ -383,6 +385,36 @@ void main() {
     );
     final notifier = container.read(connectivityProvider.notifier);
     expect(notifier.syncTimerActiveForTesting, isTrue);
+  });
+
+  test('Mac: nothing is asked by a clock while the window is closed', () async {
+    isMac = true;
+    addTearDown(() {
+      isMac = false;
+      macWindowSeen.value = true;
+    });
+    var asked = 0;
+    final container = makeContainer(httpHandler: (_) async {
+      asked++;
+      return http.Response('[]', 200);
+    });
+    final notifier = container.read(connectivityProvider.notifier);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    macWindowSeen.value = false;
+    expect(notifier.pollTimerActiveForTesting, isFalse);
+    expect(notifier.syncTimerActiveForTesting, isFalse);
+    // The server going away and coming back doesn't start them either.
+    for (final up in [false, false, false, true]) {
+      notifier.reportOutcome(up);
+    }
+    expect(notifier.pollTimerActiveForTesting, isFalse);
+    final before = asked;
+    macWindowSeen.value = true;
+    expect(notifier.pollTimerActiveForTesting, isTrue);
+    expect(notifier.syncTimerActiveForTesting, isTrue);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(asked, greaterThan(before), reason: 'up to date at once');
+    if (notifier.drainInFlightForTesting case final drain?) await drain;
   });
 
   test('hide cancels, resume restarts', () async {

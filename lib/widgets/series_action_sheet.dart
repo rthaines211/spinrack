@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show ProviderListenable;
 import '../config/app_theme.dart';
+import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../models/series.dart';
 import '../providers/cache_providers.dart';
@@ -17,6 +18,7 @@ import 'look_controls.dart';
 import 'look_theme.dart';
 import 'metadata_edit_sheet.dart';
 import 'rename_preview_sheet.dart';
+import 'shop_dialog.dart';
 
 /// Shows the long-press action sheet for an issue (mark read/unread, rename).
 void showIssueActionSheet({
@@ -312,20 +314,23 @@ SavedPlace savedPlace(SeriesIssue i, int page) =>
 Future<void> writePlaces(ProviderReader reader,
     {required List<SavedPlace> save, required List<SeriesIssue> clear}) async {
   final db = reader(mirrorDbProvider);
-  for (final p in save) {
-    await switch (p.at) {
-      null => db.saveProgressLocal(
-          comicId: p.comicId, currentPage: p.page, totalPages: p.pages),
-      final at => db.restoreProgressLocal(
-          comicId: p.comicId,
-          currentPage: p.page,
-          totalPages: p.pages,
-          updatedAt: at),
-    };
-  }
-  for (final i in clear) {
-    await db.deleteProgressLocal(i.id);
-  }
+  // All at once: what lists the comics is told once, not for each of them.
+  await db.transaction(() async {
+    for (final p in save) {
+      await switch (p.at) {
+        null => db.saveProgressLocal(
+            comicId: p.comicId, currentPage: p.page, totalPages: p.pages),
+        final at => db.restoreProgressLocal(
+            comicId: p.comicId,
+            currentPage: p.page,
+            totalPages: p.pages,
+            updatedAt: at),
+      };
+    }
+    for (final i in clear) {
+      await db.deleteProgressLocal(i.id);
+    }
+  });
 }
 
 /// Sends what [writePlaces] wrote, or queues it, then syncs. Never throws.
@@ -339,23 +344,22 @@ Future<void> pushPlaces(ProviderReader reader,
   try {
     if (updates.isNotEmpty) await client.batchUpdateProgress(updates);
   } catch (_) {
-    final queue = reader(syncQueueProvider);
-    for (final u in updates) {
-      await queue?.enqueue({'type': 'progress', 'payload': u});
-    }
+    await reader(syncQueueProvider)?.enqueueAll([
+      for (final u in updates) {'type': 'progress', 'payload': u},
+    ]);
   }
   try {
     if (clear.isNotEmpty) {
       await client.batchDeleteProgress([for (final i in clear) i.id]);
     }
   } catch (_) {
-    final queue = reader(syncQueueProvider);
-    for (final i in clear) {
-      await queue?.enqueue({
-        'type': 'progress_delete',
-        'payload': {'comic_id': i.id}
-      });
-    }
+    await reader(syncQueueProvider)?.enqueueAll([
+      for (final i in clear)
+        {
+          'type': 'progress_delete',
+          'payload': {'comic_id': i.id}
+        },
+    ]);
   }
   try {
     await reader(syncEngineProvider)?.sync();
@@ -612,7 +616,7 @@ void _askNewName(
       onSave: onSave);
   lookOn(context)
       ? showLookSheet<void>(context, box)
-      : showDialog<void>(context: context, builder: box);
+      : showBox<void>(context, builder: box);
 }
 
 class _NewName extends StatefulWidget {
@@ -706,12 +710,9 @@ class _NewNameState extends State<_NewName> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: Text('Cancel', style: TextStyle(color: s.t2)),
+          child: Text('Cancel', style: isMac ? null : TextStyle(color: s.t2)),
         ),
-        TextButton(
-          onPressed: _save,
-          child: Text('Save', style: TextStyle(color: widget.accent)),
-        ),
+        boxAction('Save', _save, style: TextStyle(color: widget.accent)),
       ],
     );
   }

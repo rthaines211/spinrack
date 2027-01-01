@@ -70,6 +70,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   bool _askUser = false;
   // The address came from a scanned code and hasn't been edited since.
   bool _scanned = false;
+
+  /// What the scanned code calls the server: the Mac's name.
+  String? _scannedName;
+  String get _gutterName => _scannedName ?? 'My Server';
   // The same address over plain http, to offer under the error: https got no
   // answer, and only the person may send a login unencrypted.
   String? _httpUrl;
@@ -140,7 +144,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   ServerSource _noLogin(String url) => ServerSource(
         id: 'default',
-        name: 'My Server',
+        name: _gutterName,
         type: _type,
         baseUrl: url,
         authType: AuthType.none,
@@ -165,7 +169,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       if (!its) return _noLogin(url);
       return ServerSource(
         id: 'default',
-        name: 'My Server',
+        name: _gutterName,
         type: _type,
         baseUrl: url,
         authType: current.authType,
@@ -195,7 +199,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     final basic = !_komga || !_useKey;
     return ServerSource(
       id: 'default',
-      name: _komga ? _type.label : 'My Server',
+      name: _komga ? _type.label : _gutterName,
       type: _type,
       baseUrl: url,
       authType: basic ? AuthType.basic : AuthType.apiKey,
@@ -268,6 +272,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     _urlCtrl.text = server.url;
     _scanned = true;
+    _scannedName = server.name;
     _authUrl = null;
     if (server.password case final password?) {
       _passCtrl.text = password;
@@ -444,6 +449,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         _cameraOff = false;
         _authUrl = null;
         _scanned = false;
+        _scannedName = null;
       });
 
   /// From look D's welcome: the form, saved as the first launch always did.
@@ -530,6 +536,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// from the last one.
   void _newUrl(String _) {
     _scanned = false;
+    _scannedName = null;
     if (_authUrl == null && _error == null) return;
     setState(() {
       _authUrl = null;

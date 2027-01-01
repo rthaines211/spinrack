@@ -32,6 +32,9 @@ class SmartFilter {
   final String icon;
   final String color;
   final List<FilterCondition> conditions;
+
+  /// Whether one fitting rule is enough; else every rule has to fit.
+  final bool any;
   final int position;
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -42,6 +45,7 @@ class SmartFilter {
     required this.icon,
     required this.color,
     required this.conditions,
+    this.any = false,
     required this.position,
     required this.createdAt,
     required this.updatedAt,
@@ -69,6 +73,7 @@ class SmartFilter {
       icon: json['icon'] as String? ?? 'filter_list',
       color: json['color'] as String? ?? '#64B5F6',
       conditions: conditions,
+      any: json['match'] == 'any',
       position: json['position'] as int? ?? 0,
       createdAt: DateTime.tryParse(json['created_at'] as String? ?? '') ??
           DateTime.now(),
@@ -89,6 +94,7 @@ class SmartFilter {
         'name': name,
         'icon': icon,
         'color': color,
+        'match': any ? 'any' : 'all',
         'conditions': conditions.map((c) => c.toJson()).toList(),
       };
 }

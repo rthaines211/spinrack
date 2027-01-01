@@ -34,6 +34,10 @@ final class ReportNamesTests: XCTestCase {
              "[app] addresses: http://192.168.1.20:8081 http://‹name›.local:8081 http://‹name›.ts.net:8081"),
             ("Detail: Waiting for Café Shelf. Connect it, then retry.", "Detail: Waiting for ‹folder›. Connect it, then retry."),
             ("a device: Ryan's iPad, RYANHAINES, Haines", "a device: ‹name›'s iPad, ‹name›, ‹name›"),
+            ("Detail: LCS already runs in Ella van Dyk’s account on this Mac, on port 8081.",
+             "Detail: LCS already runs in ‹name›’s account on this Mac, on port 8081."),
+            ("[app] comics folder /Users/ryanhaines/Dirty Laundry/Comics is /Volumes/Ella/Comics now",
+             "[app] comics folder ‹folder 1› is /Volumes/‹drive›"),
             ("write to ryan@example.com", "write to ‹email›"),
         ] {
             XCTAssertEqual(names.hide(line), want)

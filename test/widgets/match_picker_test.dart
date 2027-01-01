@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/review_item.dart';
 import 'package:comic_reader_app/models/series.dart';
+import 'package:comic_reader_app/providers/mac_data_file_provider.dart';
 import 'package:comic_reader_app/providers/mac_library_provider.dart';
 import 'package:comic_reader_app/providers/mac_server_provider.dart';
 import 'package:comic_reader_app/providers/mirror_provider.dart';
@@ -65,10 +66,9 @@ class _Server extends ApiClient {
   }
 
   @override
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() async => (
+  Future<ReviewAnswer> fetchReviewQueue() async => (
             count: inbox.length, items: inbox, waiting: waiting,
-            problem: problem);
+            problem: problem, setAside: 0, matching: null);
   @override
   Future<SeriesMatch> fetchSeriesMatch(String id) async {
     if (fail case final e?) throw e;
@@ -351,7 +351,7 @@ void main() {
       final w = await _panel(t, key: '');
       expect(find.text('Finding its match needs a free key.'), findsOneWidget);
       expect(w.server.did, isEmpty);
-      await t.tap(find.text('Get a Key'));
+      await t.tap(find.text('Open ComicVine'));
       expect(w.mac.opened, ['https://comicvine.gamespot.com/api/']);
 
       await t.enterText(find.byType(TextField), ' abc ');
@@ -445,15 +445,185 @@ void main() {
       await t.tap(find.text('Use This').first);
       await t.pumpAndSettle();
       expect(w.server.did,
-          ['pick 12 for nc, replacing', 'search Paper Moons for pm']);
+          ['pick 12 for nc, replacing', 'search Three Books for tb']);
       expect(find.text('2 series need you to pick their match.'), findsOneWidget);
-      expect(find.widgetWithText(ShopHeading, 'Paper Moons'), findsOneWidget);
+      expect(find.widgetWithText(ShopHeading, 'Three Books'), findsOneWidget);
       await _undo(t);
       expect(w.server.did.last, 'reset nc');
       s.inbox = [nc, ...s.inbox];
       w.c.invalidate(reviewQueueProvider);
       await t.pumpAndSettle();
       expect(find.text('3 series need you to pick their match.'), findsOneWidget);
+      await _end(t);
+    });
+
+    List<String> rows(WidgetTester t, List<String> names) => [
+          for (final n in names)
+            if (find.text(n).evaluate().isNotEmpty) n,
+        ]..sort((a, b) => t
+            .getTopLeft(find.text(a).first)
+            .dy
+            .compareTo(t.getTopLeft(find.text(b).first).dy));
+    String chosen(WidgetTester t) =>
+        t.widget<MatchPicker>(find.byType(MatchPicker)).name;
+    Future<void> press(WidgetTester t, LogicalKeyboardKey k) async {
+      await t.sendKeyEvent(k);
+      await t.pumpAndSettle();
+    }
+
+    /// Opened from the sidebar, as people do.
+    Future<_World> opened(WidgetTester t, _Server s) async {
+      final w = await _pump(t, (_) => const MacInbox(), server: s);
+      final nav = w.c.read(navigationProvider.notifier);
+      nav.go(NavDestination.library);
+      await t.pump();
+      nav.go(NavDestination.review);
+      await t.pumpAndSettle();
+      return w;
+    }
+
+    testWidgets('clear ones first, then unsure ones, then nothing found',
+        (t) async {
+      final s = _Server()
+        ..inbox = [
+          _item('a', 'Nothing A', state: 'no_match'),
+          _item('b', 'Unsure B', could: const [_old]),
+          _item('c', 'Books C', state: 'collection'),
+          _item('d', 'Clear D', could: const [_new, _old]),
+          _item('e', 'Clear E', could: const [_old], likely: true),
+        ];
+      await _pump(t, (_) => const MacInbox(), server: s);
+      expect(rows(t, ['Nothing A', 'Unsure B', 'Books C', 'Clear D', 'Clear E']),
+          ['Clear D', 'Clear E', 'Unsure B', 'Books C', 'Nothing A']);
+      expect(chosen(t), 'Clear D');
+    });
+
+    testWidgets('twenty series are decided without the mouse', (t) async {
+      final s = _Server()
+        ..inbox = [
+          for (var i = 0; i < 20; i++)
+            _item('s$i', 'Series $i', could: const [_new, _old]),
+        ];
+      final w = await opened(t, s);
+      for (var i = 0; i < 20; i++) {
+        await press(
+            t,
+            i.isEven
+                ? LogicalKeyboardKey.digit2
+                : i == 7
+                    ? LogicalKeyboardKey.digit0
+                    : LogicalKeyboardKey.digit1);
+      }
+      expect(w.server.did.where((d) => !d.startsWith('search')), [
+        for (var i = 0; i < 20; i++)
+          i == 7
+              ? 'no match s7'
+              : 'pick ${i.isEven ? 11 : 12} for s$i, replacing',
+      ]);
+      expect(find.textContaining('Every series has been decided'),
+          findsOneWidget);
+      await _end(t);
+    });
+
+    testWidgets('arrows go through the list; other keys pick nothing',
+        (t) async {
+      final w = await opened(
+          t,
+          _Server()
+            ..inbox = [
+              for (var i = 0; i < 40; i++)
+                _item('s$i', 'Series $i', could: const [_new]),
+            ]);
+      await press(t, LogicalKeyboardKey.arrowUp);
+      expect(chosen(t), 'Series 0');
+      for (var i = 0; i < 30; i++) {
+        await press(t, LogicalKeyboardKey.arrowDown);
+      }
+      expect(chosen(t), 'Series 30');
+      expect(find.text('Series 30').hitTestable(), findsWidgets);
+      // One choice, so 2 is nobody's; S is for a folder of books.
+      await press(t, LogicalKeyboardKey.digit2);
+      await press(t, LogicalKeyboardKey.keyS);
+      await t.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await press(t, LogicalKeyboardKey.digit1);
+      await t.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+      // Another page is in front, with the keyboard still here.
+      w.c.read(navigationProvider.notifier).go(NavDestination.library);
+      await t.pump();
+      await press(t, LogicalKeyboardKey.digit1);
+      expect(w.server.did, isEmpty);
+    });
+
+    testWidgets('a second press while one is saved decides nothing else',
+        (t) async {
+      final s = _Server()
+        ..gate = Completer()
+        ..inbox = [
+          _item('a', 'A', could: const [_new]),
+          _item('b', 'B', could: const [_new]),
+        ];
+      final w = await opened(t, s);
+      await t.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await t.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await t.pump();
+      expect(w.server.did, ['pick 12 for a, replacing']);
+      s.gate!.complete();
+      await t.pumpAndSettle();
+      expect(chosen(t), 'B');
+      await _end(t);
+    });
+
+    testWidgets('a digit typed in the search is only typed; Return gives the '
+        'keys back', (t) async {
+      final w = await opened(
+          t, _Server()..inbox = [_item('a', 'A', could: const [_old])]);
+      await t.tap(find.byType(TextField));
+      await t.pump();
+      await press(t, LogicalKeyboardKey.digit1);
+      expect(w.server.did, isEmpty);
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      await press(t, LogicalKeyboardKey.digit1);
+      expect(w.server.did, ['search A for a', 'pick 12 for a, replacing']);
+      await _end(t);
+    });
+
+    testWidgets('S keeps a folder of books separate', (t) async {
+      final w = await opened(
+          t, _Server()..inbox = [_item('tb', 'Three', state: 'collection')]);
+      await press(t, LogicalKeyboardKey.keyS);
+      expect(w.server.did.last, 'confirm tb');
+      await _end(t);
+    });
+
+    testWidgets('more than twenty can be searched; Esc clears', (t) async {
+      final s = _Server()
+        ..inbox = [
+          for (var i = 0; i < 20; i++)
+            _item('s$i', 'Series $i', could: const [_new]),
+        ];
+      final w = await opened(t, s);
+      final field = find.widgetWithText(TextField, 'Search the Inbox');
+      expect(field, findsNothing);
+      s.inbox = [...s.inbox, _item('e', 'Étoile-Rouge', could: const [_new])];
+      w.c.invalidate(reviewQueueProvider);
+      await t.pumpAndSettle();
+      expect(field, findsOneWidget);
+      await t.enterText(field, 'etoile r');
+      await t.pumpAndSettle();
+      expect(chosen(t), 'Étoile-Rouge');
+      expect(find.text('Series 0'), findsNothing);
+      await t.enterText(field, 'zzz');
+      await t.pumpAndSettle();
+      expect(find.text('Nothing in the Inbox has that in its name.'),
+          findsOneWidget);
+      expect(find.byType(MatchPicker), findsNothing);
+      await press(t, LogicalKeyboardKey.escape);
+      expect(find.text('Series 0'), findsWidgets);
+      expect(find.byType(MatchPicker), findsOneWidget);
+      // And the keys work again.
+      await press(t, LogicalKeyboardKey.digit1);
+      expect(w.server.did.length, 1);
       await _end(t);
     });
 
@@ -614,7 +784,7 @@ void main() {
       await t.tap(find.text('open'));
       await t.pumpAndSettle();
       expect(named, findsOneWidget);
-      expect(find.text('Get a Key'), findsNothing);
+      expect(find.text('Open ComicVine'), findsNothing);
       w.mac.fail = PlatformException(code: 'x', message: 'Not a data file.');
       await t.tap(find.text('Choose Again…'));
       await t.pumpAndSettle();
@@ -648,14 +818,30 @@ void main() {
       await t.pumpAndSettle();
       expect(find.textContaining('Every series has been decided.'), findsOneWidget);
     });
+
+    testWidgets('its drive comes back: nobody has to do a thing', (t) async {
+      final s = _BadQueue()..dataFile = bad().dataFile;
+      await _pump(t, (_) => const MacInbox(),
+          server: s, key: '', file: '/Volumes/Data/localcv.db');
+      expect(named, findsOneWidget);
+      await t.pump(dataFileAskAgain);
+      await t.pumpAndSettle();
+      expect(named, findsOneWidget);
+      s
+        ..works = true
+        ..dataFile = {'path': '/Volumes/Data/localcv.db'};
+      await t.pump(dataFileAskAgain);
+      await t.pumpAndSettle();
+      expect(named, findsNothing);
+      expect(find.textContaining('Every series has been decided.'), findsOneWidget);
+    });
   });
 }
 
 class _BadQueue extends _Server {
   bool works = false;
   @override
-  Future<({int count, List<ReviewItem> items, int waiting, String? problem})>
-      fetchReviewQueue() => works
+  Future<ReviewAnswer> fetchReviewQueue() => works
           ? super.fetchReviewQueue()
           : throw ApiException(412, '{"error":"no file"}');
 }

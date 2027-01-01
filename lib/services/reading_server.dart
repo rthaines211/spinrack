@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
-/// `homelab:8080` and `http://homelab:8080/` both give `http://homelab:8080`.
+/// `nas:8080` and `http://nas:8080/` both give `http://nas:8080`.
 /// Null when the text can't be used: not http(s), no host, or a login, query or
 /// fragment in it (the helper hides such addresses, so they must never be saved).
 String? normalizeReadingUrl(String input) {
@@ -34,6 +34,21 @@ class ReadingCheck {
   final int? issuesRead;
   final ReadingProblem? problem;
   const ReadingCheck({this.issuesRead, this.problem});
+}
+
+/// Whether [url] is a comic server that is on: `/healthz`, without the login.
+/// Never throws.
+Future<bool> comicServerAnswers(http.Client client, String url,
+    {Duration limit = const Duration(seconds: 10)}) async {
+  try {
+    final req = http.Request('GET', Uri.parse('$url/healthz'))
+      ..followRedirects = false;
+    final res =
+        await http.Response.fromStream(await client.send(req)).timeout(limit);
+    return res.statusCode == 200 && res.body.trimRight().startsWith('ok');
+  } catch (_) {
+    return false;
+  }
 }
 
 const _unreachable = ReadingCheck(problem: ReadingProblem.unreachable);

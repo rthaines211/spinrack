@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import '../config/platform.dart';
 import '../config/scheme.dart';
 import '../services/chapter_merge.dart';
 import 'look_controls.dart';
 import 'look_reader.dart' show LookChapterList;
 import 'look_theme.dart';
+import 'mac_side_panel.dart';
+import 'shop_dialog.dart';
 
 /// Modal sheet listing merged chapters. Callbacks delegate mutations and
 /// navigation to the reader. Returns when dismissed.
@@ -31,19 +34,23 @@ Future<void> showChapterListSheet(
       ),
     );
   }
+  Widget sheet(BuildContext context) => _ChapterListSheet(
+        chapters: chapters,
+        currentPage: currentPage,
+        onJump: onJump,
+        onAdd: onAdd,
+        onRename: onRename,
+        onDelete: onDelete,
+        onDetect: onDetect,
+      );
+  if (isMac) {
+    return showMacSidePanel(context, title: 'Chapters', builder: sheet);
+  }
   return showModalBottomSheet<void>(
     context: context,
     backgroundColor: context.scheme.s1,
     isScrollControlled: true,
-    builder: (ctx) => _ChapterListSheet(
-      chapters: chapters,
-      currentPage: currentPage,
-      onJump: onJump,
-      onAdd: onAdd,
-      onRename: onRename,
-      onDelete: onDelete,
-      onDetect: onDetect,
-    ),
+    builder: sheet,
   );
 }
 
@@ -68,8 +75,8 @@ class _ChapterListSheet extends StatelessWidget {
 
   Future<String?> _promptName(BuildContext context, {String initial = ''}) {
     final controller = TextEditingController(text: initial);
-    return showDialog<String>(
-      context: context,
+    return showBox<String>(
+      context,
       builder: (ctx) => AlertDialog(
         backgroundColor: ctx.scheme.s2,
         title: const Text('Chapter name'),
@@ -81,13 +88,17 @@ class _ChapterListSheet extends StatelessWidget {
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, controller.text),
-              child: const Text('Save')),
+          boxAction('Save', () => Navigator.pop(ctx, controller.text)),
         ],
       ),
     );
   }
+
+  /// The Mac's panel is narrow: two buttons that don't fit go under each other.
+  Widget _head(List<Widget> parts) => isMac
+      ? Align(
+          alignment: Alignment.centerLeft, child: Wrap(children: parts))
+      : Row(children: parts);
 
   @override
   Widget build(BuildContext context) {
@@ -99,10 +110,12 @@ class _ChapterListSheet extends StatelessWidget {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 8, 8),
-              child: Row(
-                children: [
-                  const Text('Chapters', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
-                  const Spacer(),
+              child: _head([
+                  // The Mac's panel has it.
+                  if (!isMac) ...const [
+                    Text('Chapters', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+                    Spacer(),
+                  ],
                   if (onDetect != null)
                     TextButton.icon(
                       icon: const Icon(Icons.auto_awesome),
@@ -119,8 +132,7 @@ class _ChapterListSheet extends StatelessWidget {
                       if (context.mounted) Navigator.pop(context);
                     },
                   ),
-                ],
-              ),
+                ]),
             ),
             if (chapters.isEmpty)
               Padding(

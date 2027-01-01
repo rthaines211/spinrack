@@ -11,31 +11,48 @@ import Foundation
 /// RGBA letterbox in, PanelDetector's raw rows (cx, cy, w, h, objectness, panel
 /// score) out as Float32. Cutoff, NMS and reading order stay in Dart.
 final class PanelBridge {
-    private static let size = 640
     private let channel: FlutterMethodChannel
     private let queue = DispatchQueue(label: "app.comic_reader.panels", qos: .userInitiated)
+    private let panels = PanelModel()
+
+    init(messenger: FlutterBinaryMessenger) {
+        channel = FlutterMethodChannel(name: "app.comic_reader/panels", binaryMessenger: messenger)
+        channel.setMethodCallHandler { [weak self] call, result in
+            // A comic opened with guided view on (the Mac): its first page shouldn't wait for the model.
+            if call.method == "warm", let self {
+                self.queue.async { self.panels.warm() }
+                return result(nil)
+            }
+            guard call.method == "detect", let rgba = (call.arguments as? FlutterStandardTypedData)?.data,
+                  rgba.count == PanelModel.inputBytes, let self else {
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            self.queue.async {
+                let out = self.panels.detect(rgba)
+                DispatchQueue.main.async { result(out) }
+            }
+        }
+    }
+}
+
+/// The model itself. Not thread safe: PanelBridge asks it on one queue.
+final class PanelModel {
+    private static let size = 640
+    static let inputBytes = size * size * 4
     // Loaded on first use (off the main thread); nil if the model is missing or fails to load.
     private lazy var model: MLModel? = {
         guard let url = Bundle.main.url(forResource: "PanelDetector", withExtension: "mlmodelc") else { return nil }
         return try? MLModel(contentsOf: url, configuration: MLModelConfiguration())
     }()
 
-    init(messenger: FlutterBinaryMessenger) {
-        channel = FlutterMethodChannel(name: "app.comic_reader/panels", binaryMessenger: messenger)
-        channel.setMethodCallHandler { [weak self] call, result in
-            guard call.method == "detect", let rgba = (call.arguments as? FlutterStandardTypedData)?.data,
-                  rgba.count == Self.size * Self.size * 4, let self else {
-                result(FlutterMethodNotImplemented)
-                return
-            }
-            self.queue.async {
-                let out = self.detect(rgba)
-                DispatchQueue.main.async { result(out) }
-            }
-        }
+    /// Core ML gets the model ready for this device at the first prediction, not when it is
+    /// loaded, so this makes one of an empty picture.
+    func warm() {
+        _ = detect(Data(count: Self.inputBytes))
     }
 
-    private func detect(_ rgba: Data) -> Any {
+    func detect(_ rgba: Data) -> Any {
         guard let model else {
             return FlutterError(code: "NO_MODEL", message: "PanelDetector didn't load", details: nil)
         }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../config/shop_colors.dart';
+import '../config/string_utils.dart';
 import '../models/scan_status.dart';
 import '../providers/mac_library_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -71,18 +72,20 @@ const _months = [
   'July', 'August', 'September', 'October', 'November', 'December',
 ];
 
-String _comics(int n) => n == 1 ? '1 comic' : '$n comics';
+String _comics(int n) => n == 1 ? '1 comic' : '${thousands(n)} comics';
 
 /// How the check goes, or went; null when there is nothing to say.
 String? pageCheckLine(PageCheck c) {
-  final far = '${c.checked} of ${_comics(c.total)}';
+  final far = '${thousands(c.checked)} of ${_comics(c.total)}';
   switch (c.state) {
     case 'running':
       return 'Checking every page: $far.';
     case 'waiting':
-      return c.waitingFor == 'scan'
-          ? 'The page check goes on after the scan: $far.'
-          : 'The page check goes on when nobody is reading: $far.';
+      return switch (c.waitingFor) {
+        'scan' => 'The page check goes on after the scan: $far.',
+        'quiet_hours' => 'The page check goes on after the quiet hours: $far.',
+        _ => 'The page check goes on when nobody is reading: $far.',
+      };
     case 'stopped':
       return 'The page check stopped at $far.';
     case 'done':

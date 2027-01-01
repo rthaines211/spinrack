@@ -48,7 +48,7 @@ const _rim = 0.006;
 
 /// Taller than this (height / width) is a webtoon strip, whose empty space is
 /// the pause between pictures.
-const _strip = 2.2;
+const stripAspect = 2.2;
 
 /// The borders to cut from a page [pageWidth] x [pageHeight], found on a small
 /// copy of it: [rgba] from byte [offset], [w] x [h], [stride] pixels a row.
@@ -67,7 +67,7 @@ Borders? findBorders(
   required int pageWidth,
   required int pageHeight,
 }) {
-  if (w < 60 || h < 60 || pageHeight > _strip * pageWidth) return null;
+  if (w < 60 || h < 60 || pageHeight > stripAspect * pageWidth) return null;
 
   // Each side reads as lines running along it, from the edge inward.
   _Side side(int lines, int length, int first, int along, int inward) =>

@@ -590,13 +590,33 @@ final class ServerSupervisorTests: XCTestCase {
         try await until("tried again") { count() > 5 }
     }
 
-    func testProblemOtherForAnyOtherFailedStart() throws {
+    func testProblemMissingWithoutTheHelper() throws {
         let s = ServerSupervisor(support: tmp.appendingPathComponent("support"), defaults: defaults,
                                  helperURL: nil, keychainService: service)
         sup = s
         try s.addFolder(try folder("comics"))
         s.boot()
-        XCTAssertEqual(problem(s), "other")
+        XCTAssertEqual(problem(s), "missing")
+        XCTAssertEqual(s.status()["detail"] as? String, ServerSupervisor.partMissing)
+    }
+
+    /// Claude reads from this Mac's own server: a new port or password goes to it too.
+    func testClaudesCopyFollowsThePortAndThePassword() throws {
+        let s = make()
+        let claude = ReadingServer(defaults: defaults, keychainService: service,
+                                   dir: tmp.appendingPathComponent("support/claude"))
+        defer { Keychain.setPassword(nil, service: service, account: Keychain.readingAccount) }
+        XCTAssertTrue(claude.save(url: "http://127.0.0.1:1", password: "old", issuesRead: 3, own: true))
+        XCTAssertTrue(claude.setQueuesAllowed(true))
+        try s.addFolder(try folder("comics"))
+        XCTAssertTrue(s.setPassword("new words"))
+        s.boot()
+        XCTAssertNotNil(s.helperPID)
+        let port = try XCTUnwrap(s.status()["activePort"] as? Int)
+        XCTAssertEqual(claude.environment()["LCS_READING_URL"], "http://127.0.0.1:\(port)")
+        XCTAssertEqual(claude.environment()["LCS_READING_PASSWORD"], "new words")
+        XCTAssertEqual(claude.status()["queuesAllowed"] as? Bool, true)
+        XCTAssertEqual(claude.status()["issuesRead"] as? Int, 3)
     }
 
     func testProblemNilWithoutFolders() {
@@ -1034,6 +1054,391 @@ final class ServerSupervisorTests: XCTestCase {
         XCTAssertNotNil(s.helperPID)
     }
 
+    // MARK: folders and ports that change
+
+    func testSeveralFoldersAreOneChange() async throws {
+        let counter = tmp.appendingPathComponent("starts")
+        try "#!/bin/sh\necho x >> '\(counter.path)'\nexec sleep 600\n".write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        let starts = { ((try? String(contentsOf: counter, encoding: .utf8)) ?? "").split(separator: "\n").count }
+        let s = make()
+        try s.addFolder(try folder("first"))
+        s.boot()
+        try await until("the first start") { starts() == 1 }
+        let picked = s.addFolders(try ["a", "b", "c", "d", "e"].map(folder))
+        XCTAssertEqual(picked.added.count, 5)
+        try await until("the restart") { starts() == 2 }
+        try await Task.sleep(nanoseconds: 700_000_000)
+        XCTAssertEqual(starts(), 2)
+        XCTAssertEqual(folders(s).count, 6)
+    }
+
+    func testOneBadFolderDoesntKeepTheOthersOut() throws {
+        let s = make()
+        let picked = s.addFolders([try folder("a"), tmp.appendingPathComponent("gone"), try folder("b"), try folder("c")])
+        XCTAssertEqual(picked.added.count, 3)
+        XCTAssertEqual(picked.refused.map(\.name), ["gone"])
+        XCTAssertEqual(folders(s).count, 3)
+        let said = try XCTUnwrap(ServerChannel.say(picked))
+        XCTAssertEqual(said.title, "One folder couldn’t be added")
+        XCTAssertTrue(said.text.hasPrefix("gone: ") && said.text.hasSuffix("The other 3 folders were added."), said.text)
+        XCTAssertNil(ServerChannel.say(.init(added: ["/a"])))
+    }
+
+    /// A stand-in for the server: idle, and it notes what it's told about the folders.
+    private final class FakeServer: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _told: [[String: Any]] = [], _keys: [String] = []
+        var told: [[String: Any]] { lock.lock(); defer { lock.unlock() }; return _told }
+        var keys: [String] { lock.lock(); defer { lock.unlock() }; return _keys }
+        private var _asked = 0
+        /// How often it was asked for its state.
+        var asked: Int { lock.lock(); defer { lock.unlock() }; return _asked }
+
+        init(_ fd: Int32, folders code: Int) {
+            Thread.detachNewThread { [self] in
+                while true {
+                    let c = accept(fd, nil, nil)
+                    guard c >= 0 else { return }
+                    var got = Data(), buf = [UInt8](repeating: 0, count: 65536)
+                    var text = "", length = 0
+                    repeat {
+                        let n = read(c, &buf, buf.count)
+                        guard n > 0 else { break }
+                        got.append(contentsOf: buf[..<n])
+                        text = String(decoding: got, as: UTF8.self)
+                        length = text.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("content-length:") }
+                            .flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
+                    } while text.range(of: "\r\n\r\n").map { text[$0.upperBound...].utf8.count < length } ?? true
+                    let change = text.hasPrefix("PUT /library/folders ")
+                    if change, let body = text.range(of: "\r\n\r\n"),
+                       let json = try? JSONSerialization.jsonObject(with: Data(text[body.upperBound...].utf8)) as? [String: Any] {
+                        let key = text.components(separatedBy: "\r\n").first { $0.lowercased().hasPrefix("x-lcs-app-key:") } ?? ""
+                        lock.lock(); _told.append(json); _keys.append(String(key.dropFirst(14)).trimmingCharacters(in: .whitespaces)); lock.unlock()
+                    }
+                    if text.hasPrefix("GET /library/refresh/status ") { lock.lock(); _asked += 1; lock.unlock() }
+                    let body = change ? "" : #"{"is_scanning":false,"scanned":0,"total":0}"#
+                    let r = "HTTP/1.1 \(change ? code : 200) X\r\n" + (change && code == 204 ? "" : "Content-Length: \(body.utf8.count)\r\n")
+                        + "Connection: close\r\n\r\n\(body)"
+                    _ = r.withCString { write(c, $0, strlen($0)) }
+                    close(c)
+                }
+            }
+        }
+    }
+
+    /// Started, and it has answered.
+    private func running(_ s: ServerSupervisor, folders code: Int = 204) async throws -> FakeServer {
+        s.boot()
+        listener = try listen(try XCTUnwrap(s.status()["port"] as? Int))
+        let server = FakeServer(listener, folders: code)
+        try await until("it answers", 12) { s.status()["state"] as? String == "running" }
+        return server
+    }
+
+    func testARunningServerTakesFoldersWithoutARestart() async throws {
+        let s = make()
+        s.patience.poll = 0.2
+        try s.addFolder(try folder("a"))
+        let server = try await running(s)
+        let pid = s.helperPID
+        s.addFolders([try folder("b"), try folder("c")])
+        try await until("it is told") { server.told.count == 1 }
+        XCTAssertEqual((server.told[0]["bookmarks"] as? [String])?.count, 3)
+        XCTAssertEqual(server.told[0]["offline"] as? [String], [])
+        XCTAssertEqual(server.keys, [s.helperEnvironment()["LCS_APP_KEY"]])
+        s.removeFolder(path: try XCTUnwrap(folders(s).last?["path"] as? String))
+        try await until("it is told again") { server.told.count == 2 }
+        XCTAssertEqual((server.told[1]["bookmarks"] as? [String])?.count, 2)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(s.helperPID, pid)
+        XCTAssertEqual(server.told.count, 2)
+    }
+
+    /// Only the menu bar icon is there: it is asked less often, and at once when someone looks.
+    func testNobodyLookingMeansFewerQuestions() async throws {
+        let s = make()
+        s.patience.poll = 0.2
+        s.patience.pollHidden = 600
+        s.patience.mindHidden = 600
+        try s.addFolder(try folder("a"))
+        let server = try await running(s)
+        XCTAssertTrue(s.isWatched)
+        s.sees(.panel, true)
+        s.sees(.window, false)
+        XCTAssertTrue(s.isWatched, "the panel is open")
+        s.sees(.panel, false)
+        try await Task.sleep(nanoseconds: 500_000_000) // one that was on its way
+        let before = server.asked
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertEqual(server.asked, before)
+        s.sees(.window, true)
+        try await until("it's asked at once, and goes on") { server.asked > before + 2 }
+    }
+
+    func testNotificationAndDockSettings() throws {
+        let s = make()
+        XCTAssertEqual(s.noticeFacts.offline, [])
+        XCTAssertNil(s.noticeFacts.server)
+        for key in ["notifyProblems", "notifyNewComics"] {
+            XCTAssertEqual(s.status()[key] as? Bool, true)
+            s.setNotify(key, false)
+            XCTAssertEqual(s.status()[key] as? Bool, false)
+        }
+        XCTAssertEqual(s.status()["keepDockIcon"] as? Bool, false)
+        s.setKeepDockIcon(true)
+        XCTAssertEqual(s.status()["keepDockIcon"] as? Bool, true)
+    }
+
+    func testAServerThatWontTakeThemIsStartedAgain() async throws {
+        let s = make()
+        s.patience.poll = 0.2
+        s.patience.mind = 0.2
+        try s.addFolder(try folder("a"))
+        let server = try await running(s, folders: 503)
+        let pid = s.helperPID
+        s.addFolders([try folder("b")])
+        try await until("it is told") { server.told.count == 1 }
+        // The stand-in lets go of the port, as a server that is stopped does.
+        shutdown(listener, SHUT_RDWR)
+        close(listener)
+        listener = -1
+        try await until("another one") { s.helperPID != nil && s.helperPID != pid }
+        XCTAssertEqual(server.told.count, 1)
+    }
+
+    func testARenamedFolderIsFollowed() async throws {
+        let s = make()
+        s.patience.poll = 0.2
+        s.patience.mind = 0.3
+        let dir = try folder("Comics")
+        try Data().write(to: dir.appendingPathComponent("a.cbz"))
+        try s.addFolder(dir)
+        let server = try await running(s)
+        let pid = s.helperPID
+        let was = try XCTUnwrap(folders(s).first?["path"] as? String)
+        try FileManager.default.moveItem(at: dir, to: tmp.appendingPathComponent("My Comics"))
+        try await until("the server knows") { server.told.count == 1 }
+        let moved = try XCTUnwrap(server.told[0]["moved"] as? [[String: String]])
+        XCTAssertTrue(moved.contains { $0["from"] == was && $0["to"]?.hasSuffix("/My Comics") == true }, "\(moved)")
+        try await until("it's shown") { (self.folders(s).first?["path"] as? String)?.hasSuffix("/My Comics") == true }
+        XCTAssertEqual(folders(s).first?["online"] as? Bool, true)
+        XCTAssertEqual(s.helperPID, pid)
+    }
+
+    /// Renamed while LCS was closed: the start says so.
+    func testAFolderRenamedMeanwhileIsToldAtTheStart() throws {
+        let dir = try folder("Comics")
+        let first = make()
+        try first.addFolder(dir)
+        XCTAssertEqual(folders(first).first?["online"] as? Bool, true)
+        try FileManager.default.moveItem(at: dir, to: tmp.appendingPathComponent("My Comics"))
+        let s = make()
+        XCTAssertTrue((folders(s).first?["path"] as? String)?.hasSuffix("/My Comics") == true)
+        let env = try XCTUnwrap(s.helperEnvironment()["LCS_MOVED"])
+        let moved = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(env.utf8)) as? [String: String])
+        XCTAssertTrue(moved.contains { $0.key.hasSuffix("/Comics") && $0.value.hasSuffix("/My Comics") }, env)
+    }
+
+    /// As an update of macOS or a restored Mac can leave them.
+    private func breakBookmarks() {
+        let paths = defaults.dictionary(forKey: "folderPaths") as? [String: Data] ?? [:]
+        let bad = Data("not a bookmark".utf8)
+        defaults.set([bad], forKey: "folderBookmarks")
+        defaults.set(paths.mapValues { _ in bad }, forKey: "folderPaths")
+    }
+
+    func testADamagedBookmarkIsMadeAgain() throws {
+        let dir = try folder("comics")
+        try Data().write(to: dir.appendingPathComponent("a.cbz"))
+        try make().addFolder(dir)
+        breakBookmarks()
+        let s = make()
+        s.boot()
+        XCTAssertNotNil(s.helperPID)
+        XCTAssertEqual(folders(s).first?["online"] as? Bool, true)
+        XCTAssertNotEqual((defaults.array(forKey: "folderBookmarks") as? [Data])?.first, Data("not a bookmark".utf8))
+    }
+
+    func testAFolderWithADamagedBookmarkKeepsItsName() async throws {
+        try recordArguments()
+        let dir = try folder("comics") // empty, as what a lost drive leaves
+        try make().addFolder(dir)
+        breakBookmarks()
+        let s = make()
+        try s.addFolder(try folder("local"))
+        s.boot()
+        XCTAssertTrue((folders(s).first?["path"] as? String)?.hasSuffix("/comics") == true)
+        XCTAssertNotNil(s.helperPID, "a folder with a name doesn't hold the others")
+        let args = try await helperArgs()
+        XCTAssertEqual(values("-offline", args).count, 1)
+    }
+
+    func testEveryKindOfPortHolderIsSeen() throws {
+        for (family, address) in [(AF_INET, "127.0.0.1"), (AF_INET, "0.0.0.0"), (AF_INET6, "::1"), (AF_INET6, "::")] {
+            let port = ServerSupervisor.nextFreePort(after: 18600)
+            XCTAssertTrue(Ports.free(port))
+            let fd = try hold(port, family, address)
+            XCTAssertFalse(Ports.free(port), address)
+            let s = make()
+            if folders(s).isEmpty { try s.addFolder(try folder("comics")) }
+            s.setPort(port)
+            s.boot()
+            XCTAssertEqual(problem(s), "port", address)
+            XCTAssertNil(s.helperPID)
+            XCTAssertTrue((s.status()["detail"] as? String)?.contains("\(port)") == true)
+            s.stop()
+            close(fd)
+        }
+    }
+
+    func testTheAppOnAPortIsReadFromLsof() {
+        let found = Ports.listeners("p501\ncDocker\\x20Desktop\nf12\np77\ncnode\nf3\nf4\n")
+        XCTAssertEqual(found.map(\.pid), [501, 77])
+        XCTAssertEqual(found.map(\.command), ["Docker Desktop", "node"])
+        XCTAssertTrue(Ports.listeners("").isEmpty)
+        XCTAssertEqual(ServerSupervisor.taken(8081, by: .app("Docker Desktop")), "Docker Desktop uses port 8081.")
+    }
+
+    func testAnotherAppOnThePortIsNamed() throws {
+        let port = ServerSupervisor.nextFreePort(after: 18800)
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/nc")
+        p.arguments = ["-lk", "127.0.0.1", "\(port)"]
+        try p.run()
+        defer { p.terminate() }
+        for _ in 0..<50 where Ports.free(port) { usleep(50_000) }
+        XCTAssertEqual(Ports.holder(of: port), .app("nc"))
+    }
+
+    func testASlowStartIsSaidUntilTheServerAnswers() async throws {
+        try recordArguments() // it never answers
+        let s = make()
+        s.patience.poll = 0.1
+        s.patience.slowStart = 0.3
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        XCTAssertTrue(s.status()["slowStart"] is NSNull)
+        for _ in 0..<100 where s.status()["slowStart"] is NSNull { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(s.status()["slowStart"] as? String, "silent")
+        s.stop()
+        XCTAssertTrue(s.status()["slowStart"] is NSNull)
+    }
+
+    private func hold(_ port: Int, _ family: Int32, _ address: String) throws -> Int32 {
+        let fd = socket(family, SOCK_STREAM, 0)
+        var bound: Int32 = -1
+        if family == AF_INET {
+            var a = sockaddr_in()
+            a.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            a.sin_family = sa_family_t(AF_INET)
+            a.sin_port = in_port_t(port).bigEndian
+            a.sin_addr.s_addr = inet_addr(address)
+            bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        } else {
+            var a = sockaddr_in6()
+            a.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+            a.sin6_family = sa_family_t(AF_INET6)
+            a.sin6_port = in_port_t(port).bigEndian
+            a.sin6_addr = address == "::" ? in6addr_any : in6addr_loopback
+            bound = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in6>.size)) } }
+        }
+        XCTAssertEqual(bound, 0)
+        XCTAssertEqual(Darwin.listen(fd, 4), 0)
+        return fd
+    }
+
+    func testStartsByItselfOnceThePortIsFree() async throws {
+        let port = ServerSupervisor.nextFreePort(after: 18700)
+        listener = try listen(port)
+        let s = make()
+        s.patience.mind = 0.2
+        try s.addFolder(try folder("comics"))
+        s.setPort(port)
+        s.boot()
+        XCTAssertEqual(problem(s), "port")
+        try await Task.sleep(nanoseconds: 600_000_000)
+        XCTAssertNil(s.helperPID)
+        close(listener)
+        listener = -1
+        try await until("it starts") { s.helperPID != nil }
+        XCTAssertNil(problem(s))
+        XCTAssertEqual(s.status()["port"] as? Int, port)
+    }
+
+    /// Held by someone LCS's own check can't see: the server says so, and isn't started in a loop.
+    func testAPortTheServerIsRefusedIsNamed() async throws {
+        let counter = tmp.appendingPathComponent("starts")
+        try "#!/bin/sh\necho x >> '\(counter.path)'\necho 'stopped because: Another app uses port 1. Quit it.'\nexit 1\n"
+            .write(to: helper, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: helper.path)
+        let s = make()
+        s.patience.mind = 0.2
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        try await until("it is known") { self.problem(s) == "port" }
+        XCTAssertTrue(s.status()["suggestedPort"] is Int)
+        try await Task.sleep(nanoseconds: 2_500_000_000) // a crash would be tried again by now
+        XCTAssertEqual(try String(contentsOf: counter, encoding: .utf8), "x\n")
+    }
+
+    func testABusyPortIsRefusedAndTheServerGoesOn() throws {
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        let pid = s.helperPID, was = s.status()["port"] as? Int
+        let port = ServerSupervisor.nextFreePort(after: 18800)
+        listener = try listen(port)
+        XCTAssertThrowsError(try s.choosePort(port)) { XCTAssertTrue($0.localizedDescription.contains("\(port)")) }
+        XCTAssertEqual(s.helperPID, pid)
+        XCTAssertEqual(s.status()["port"] as? Int, was)
+    }
+
+    func testTheNewPortShowsWhileTheServerIsOff() throws {
+        let s = make()
+        try s.addFolder(try folder("comics"))
+        s.boot()
+        s.stop()
+        let port = ServerSupervisor.nextFreePort(after: 18900)
+        try s.choosePort(port)
+        XCTAssertEqual(s.status()["activePort"] as? Int, port)
+        XCTAssertTrue((s.status()["urls"] as? [String] ?? []).allSatisfy { $0.hasSuffix(":\(port)") })
+    }
+
+    func testAnotherLCSIsRecognized() {
+        XCTAssertTrue(Ports.isLCS(health: "OK\nserver_id: abc\n"))
+        XCTAssertTrue(Ports.isLCS(health: "LCS is starting"))
+        XCTAssertFalse(Ports.isLCS(health: "OK"))
+        XCTAssertEqual(ServerSupervisor.taken(8081, by: .account("Sam")), "LCS already runs in Sam’s account on this Mac, on port 8081.")
+        // launchd runs as root, whoever is logged in.
+        XCTAssertTrue(Ports.otherUsers(running: "launchd").contains(0))
+        XCTAssertEqual(Ports.otherUsers(running: "no-such-program"), [])
+    }
+
+    func testBroadFolders() {
+        let ask = { (path: String, disk: String?) in BroadFolder(path, home: "/Users/sam", diskName: disk) }
+        XCTAssertEqual(ask("/Users/sam/", nil), .home)
+        XCTAssertEqual(ask("/", "Macintosh HD"), .disk("Macintosh HD"))
+        XCTAssertEqual(ask("/Volumes/USB", "USB"), .disk("USB"))
+        XCTAssertEqual(ask("/Users", nil), .homes)
+        XCTAssertEqual(ask("/Applications", nil), .system)
+        for fine in ["/Users/sam/Comics", "/Volumes/Comics", "/Users/sam/Documents"] { XCTAssertNil(ask(fine, nil), fine) }
+        XCTAssertEqual(BroadFolder.comics(among: ["Music", "Old Comics", ".comics", "comics"]), "comics")
+        XCTAssertEqual(BroadFolder.comics(among: ["Music", "Webcomics"]), "Webcomics")
+        XCTAssertNil(BroadFolder.comics(among: ["Music"]))
+    }
+
+    func testOnlyOneCopyHasTheLock() throws {
+        let file = tmp.appendingPathComponent("lcs.lock")
+        let other = open(file.path, O_RDWR | O_CREAT, 0o600)
+        XCTAssertEqual(flock(other, LOCK_EX | LOCK_NB), 0)
+        XCTAssertFalse(OneCopy.take(file))
+        close(other)
+        XCTAssertTrue(OneCopy.take(file))
+        XCTAssertTrue(OneCopy.take(file), "its own")
+        OneCopy.letGo()
+    }
+
     func testReconnectingAfterAnErrorNumber() {
         XCTAssertNil(Drives.trouble(0))
         XCTAssertNil(Drives.trouble(EEXIST), "connected already")
@@ -1305,6 +1710,9 @@ final class ServerSupervisorTests: XCTestCase {
     /// A listening socket on 127.0.0.1:port, like another app holding it.
     private func listen(_ port: Int) throws -> Int32 {
         let fd = socket(AF_INET, SOCK_STREAM, 0)
+        // As the server has it: closed connections of an earlier test don't hold the port.
+        var on: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &on, socklen_t(MemoryLayout<Int32>.size))
         var addr = sockaddr_in()
         addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
         addr.sin_family = sa_family_t(AF_INET)

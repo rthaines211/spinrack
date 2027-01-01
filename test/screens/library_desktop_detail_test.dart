@@ -17,7 +17,7 @@ import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
 import 'package:comic_reader_app/widgets/desktop_series_detail.dart';
-import 'package:comic_reader_app/widgets/facet_picker_sheet.dart';
+import 'package:comic_reader_app/widgets/mac_filter_panel.dart';
 import 'package:comic_reader_app/widgets/series_detail_panel.dart';
 import 'package:comic_reader_app/widgets/series_grid_tile.dart';
 import 'package:comic_reader_app/widgets/series_shelves.dart';
@@ -51,6 +51,9 @@ class _Mac extends MacServerNotifier {
             {'path': '/Users/me/Comics', 'online': true},
           ],
       });
+
+  void now(String is0, {String? problem}) =>
+      state = MacServerStatus.fromMap({'state': is0, 'problem': ?problem});
 }
 
 class _Adds extends FakeMacServer {
@@ -63,10 +66,19 @@ class _Adds extends FakeMacServer {
   }
 }
 
-class _FakeApi extends ApiClient {
-  _FakeApi() : super(baseUrl: 'http://t', deviceId: 'd');
+class _Starts extends MacServer {
+  final VoidCallback onStart;
+  _Starts(this.onStart);
   @override
-  Future<ScanStatus> getScanStatus() async => const ScanStatus();
+  Future<void> start() async => onStart();
+}
+
+class _FakeApi extends ApiClient {
+  _FakeApi([this.scan = const ScanStatus()])
+      : super(baseUrl: 'http://t', deviceId: 'd');
+  final ScanStatus scan;
+  @override
+  Future<ScanStatus> getScanStatus() async => scan;
   @override
   Future<List<SmartFilter>> fetchSmartFilters() async => const [];
   @override
@@ -92,6 +104,9 @@ void main() {
       int count = 1,
       Size size = const Size(1280, 800),
       List<MirrorSeries> mirror = const [],
+      List<Series>? library,
+      MacServer? client,
+      ScanStatus scan = const ScanStatus(),
       List<Object> extra = const []}) async {
     t.view.physicalSize = size;
     t.view.devicePixelRatio = 1;
@@ -99,11 +114,14 @@ void main() {
     final overrides = await d.detailOverrides(d.series(d.threeIssues), extra: [
       connectivityProvider.overrideWith(() => _Connectivity(online)),
       isCustomSourceProvider.overrideWithValue(true),
-      apiClientProvider.overrideWithValue(_FakeApi()),
+      apiClientProvider.overrideWithValue(_FakeApi(scan)),
       macServerProvider.overrideWith(() => _Mac(state)),
+      macServerClientProvider.overrideWith((ref) => client ?? _Starts(
+          () => (ref.read(macServerProvider.notifier) as _Mac).now('running'))),
       syncEngineProvider.overrideWithValue(null),
       mirrorLibraryProvider.overrideWith((ref) => Stream.value(mirror)),
-      libraryProvider.overrideWith((ref) => Stream.value([
+      if (library != null) allSeriesProvider.overrideWithValue(library),
+      libraryProvider.overrideWith((ref) => Stream.value(library ?? [
             Series.fromJson({'id': 's1', 'name': 'Saga', 'cover_url': ''}),
             for (var i = 2; i <= count; i++)
               Series.fromJson({'id': 's$i', 'name': 'Series $i', 'cover_url': ''}),
@@ -125,8 +143,15 @@ void main() {
       expect(find.text(_bars[state]!), findsOneWidget);
       final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
       c.read(navigationProvider.notifier).go(NavDestination.library);
-      await t.tap(find.text('Server'));
-      expect(c.read(navigationProvider), NavDestination.server);
+      if (state == 'stopped') {
+        // One click starts it, and the bar goes with it.
+        await t.tap(find.text('Start Server'));
+        await t.pump();
+        expect(find.text(_bars[state]!), findsNothing);
+      } else {
+        await t.tap(find.text('Server'));
+        expect(c.read(navigationProvider), NavDestination.server);
+      }
       await t.pumpWidget(const SizedBox());
     });
   }
@@ -143,8 +168,15 @@ void main() {
           findsOneWidget);
       final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
       c.read(navigationProvider.notifier).go(NavDestination.library);
-      await t.tap(find.text('Server'));
-      expect(c.read(navigationProvider), NavDestination.server);
+      if (state == 'stopped') {
+        // One click starts it, and the bar goes with it.
+        await t.tap(find.text('Start Server'));
+        await t.pump();
+        expect(find.text(_bars[state]!), findsNothing);
+      } else {
+        await t.tap(find.text('Server'));
+        expect(c.read(navigationProvider), NavDestination.server);
+      }
       await t.pumpWidget(const SizedBox());
     });
   }
@@ -310,17 +342,17 @@ void main() {
     expect(find.byType(BottomSheet), findsNothing);
     expect(
         find.descendant(
-            of: find.byType(Dialog), matching: find.byType(FacetPickerSheet)),
+            of: find.byType(Dialog), matching: find.byType(MacFilterPanel)),
         findsOneWidget);
     expect(find.text('Publisher'), findsOneWidget);
     await t.tap(find.text('Done'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 300));
-    expect(find.byType(FacetPickerSheet), findsNothing);
+    expect(find.byType(MacFilterPanel), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 
-  testWidgets('Filter… lists every name, and switches from one to another',
+  testWidgets('Filter… lists every name, and takes more than one',
       (t) async {
     final writers = [
       for (var i = 0; i < 2000; i++)
@@ -341,7 +373,7 @@ void main() {
     await t.pump();
     await t.pump();
     final list = find.descendant(
-        of: find.byType(FacetPickerSheet), matching: find.byType(CustomScrollView));
+        of: find.byType(MacFilterPanel), matching: find.byType(CustomScrollView));
     expect(find.text('Writer 0000'), findsOneWidget);
     // Only the rows in sight are built.
     expect(find.textContaining('Writer 0').evaluate().length, lessThan(60));
@@ -361,11 +393,11 @@ void main() {
     await t.pump();
     await t.pump();
     expect(c.read(libraryFilterProvider).writer, 'Writer 1999');
-    // Still there, with the rest to switch to.
+    // Still there, with the rest to add to it.
     expect(find.text('Writer 1998'), findsOneWidget);
     await t.tap(find.text('Writer 1998'));
     await t.pump();
-    expect(c.read(libraryFilterProvider).writer, 'Writer 1998');
+    expect(c.read(libraryFilterProvider).writers, ['Writer 1999', 'Writer 1998']);
     // The heading stays in reach; another kind closes this one.
     await toEnd();
     expect(find.text('Writer').hitTestable(), findsOneWidget);
@@ -388,14 +420,14 @@ void main() {
     await t.pump();
     expect(
         find.textContaining('your search for “sag” and the filters '
-            'Publisher: DC, Years: 1990.'),
+            'Publisher: DC, Year: 1990.'),
         findsOneWidget);
     await t.tap(find.text('Clear Search and Filters'));
     await t.pump();
     final f = c.read(libraryFilterProvider);
     expect((f.narrows, f.sort), (false, 'recent'));
     // Sorted, not filtered: the library itself is empty.
-    expect(find.text('No comics yet'), findsOneWidget);
+    expect(find.text('No comics found'), findsOneWidget);
 
     c.read(libraryFilterProvider.notifier).setQuery('x');
     await t.pump();
@@ -445,9 +477,8 @@ void main() {
   testWidgets('no folders yet: Add Folder… opens the folder chooser',
       (t) async {
     final mac = _Adds();
-    await pumpLibrary(t, count: 0, extra: [
+    await pumpLibrary(t, count: 0, client: mac, extra: [
       macNoFoldersProvider.overrideWithValue(true),
-      macServerClientProvider.overrideWithValue(mac),
       macHasKeyProvider.overrideWith((ref) => true),
     ]);
     // Not even a search left from before hides the button.
@@ -485,7 +516,7 @@ void main() {
     await t.tap(find.text('Add a Key…'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
-    expect(find.text('Get a Key'), findsOneWidget);
+    expect(find.text('Open ComicVine'), findsOneWidget);
     await t.tap(find.text('Close'));
     await t.pump();
     await t.pump(const Duration(milliseconds: 400));
@@ -524,6 +555,111 @@ void main() {
     expect(FocusManager.instance.primaryFocus?.debugLabel, 'shelves');
     attachment.detach();
     sidebar.dispose();
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the server could not start: the bar leads to why', (t) async {
+    await pumpLibrary(t, state: 'stopped');
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    (c.read(macServerProvider.notifier) as _Mac).now('stopped', problem: 'port');
+    await t.pump();
+    expect(find.text('Start Server'), findsNothing);
+    expect(find.text('Server'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('the first scan shows how far it is, sorted any way', (t) async {
+    await pumpLibrary(t,
+        count: 0,
+        scan: const ScanStatus(isScanning: true, scanned: 120, total: 583),
+        extra: [macNoFoldersProvider.overrideWithValue(false)]);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    for (final sort in ['name', 'recent', 'year']) {
+      c.read(libraryFilterProvider.notifier).setSort(sort);
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 100));
+      expect(find.text('120 of 583'), findsWidgets, reason: sort);
+      expect(find.textContaining('fits'), findsNothing);
+    }
+    await t.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a search that finds nothing in a view looks in all series',
+      (t) async {
+    await pumpLibrary(t,
+        count: 0, extra: [macNoFoldersProvider.overrideWithValue(false)]);
+    final c = ProviderScope.containerOf(t.element(find.byType(LibraryScreen)));
+    final filters = c.read(libraryFilterProvider.notifier);
+    filters
+      ..setStatus('unread')
+      ..setQuery('batman');
+    await t.pump();
+    await t.tap(find.text('Search All Series'));
+    await t.pump();
+    expect(c.read(libraryFilterProvider).status, 'all');
+    expect(c.read(libraryFilterProvider).query, 'batman');
+    // In all of them already, there is nowhere else to look.
+    expect(find.text('Search All Series'), findsNothing);
+    expect(find.text('Clear Search'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(milliseconds: 1)); // the mirror closes
+  });
+
+  testWidgets('VoiceOver hears how many were found, once typing stops',
+      (t) async {
+    final h = t.ensureSemantics();
+    final heard = <String>[];
+    t.binding.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<dynamic>(SystemChannels.accessibility,
+            (m) async {
+      if ((m as Map)['type'] == 'announce') {
+        heard.add((m['data'] as Map)['message'] as String);
+      }
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger
+        .setMockDecodedMessageHandler<dynamic>(
+            SystemChannels.accessibility, null));
+    await pumpLibrary(t, count: 14);
+    for (final typed in ['s', 'se', 'ser']) {
+      await t.enterText(find.byType(TextField), typed);
+      await t.pump(const Duration(milliseconds: 300));
+    }
+    expect(heard, isEmpty);
+    await t.pump(const Duration(seconds: 1));
+    expect(heard, ['14 series']);
+    await t.pumpWidget(const SizedBox());
+    h.dispose();
+  });
+
+  testWidgets('a series added lately has a New label, not a whole new library',
+      (t) async {
+    final now = DateTime.now();
+    Series added(String id, Duration ago, {int read = 0}) => Series.fromJson({
+          'id': id,
+          'name': id,
+          'cover_url': '',
+          'issue_count': 3,
+          'read_count': read,
+          'created_at': now.subtract(ago).toUtc().toIso8601String(),
+        });
+    final all = [
+      added('First', const Duration(days: 40)),
+      added('Fresh', const Duration(days: 13)),
+      added('Older', const Duration(days: 15)),
+      added('Begun', const Duration(days: 2), read: 1),
+    ];
+    await pumpLibrary(t, library: all);
+    expect(find.text('New'), findsOneWidget);
+    expect(find.bySemanticsLabel('Fresh, new, 3 issues'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+
+    // The first scan, two days ago: nothing stands out.
+    final same = [
+      for (var i = 0; i < 4; i++) added('S$i', Duration(days: 2, minutes: i)),
+    ];
+    await pumpLibrary(t, library: same);
+    expect(find.text('New'), findsNothing);
     await t.pumpWidget(const SizedBox());
   });
 

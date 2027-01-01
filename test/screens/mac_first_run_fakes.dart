@@ -76,6 +76,35 @@ class FakeMacServer extends MacServer {
   }
 
   @override
+  Future<MacServerStatus?> addFolders(List<String> paths) async {
+    calls.add('add ${paths.join(', ')}');
+    push(macStatus(state: current.state, urls: current.urls, folders: [
+      ...current.folders,
+      for (final p in paths) MacFolder(path: p, online: true, hasComics: true),
+    ]));
+    return current;
+  }
+
+  /// Drags from Finder, and whether the page in front takes them.
+  final dragging = StreamController<MacDrag>.broadcast();
+  bool takesDrops = false;
+
+  @override
+  Stream<MacDrag> get drags => dragging.stream;
+
+  @override
+  Future<void> takeDrops(bool on) async => takesDrops = on;
+
+  /// Whether this macOS has a Network window.
+  bool network = true;
+
+  @override
+  Future<bool> showNetwork() async {
+    calls.add('network');
+    return network;
+  }
+
+  @override
   Future<void> removeFolder(String path) async {
     removed.add(path);
     push(macStatus(

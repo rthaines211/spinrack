@@ -254,6 +254,7 @@ class SeriesIssue {
   final String? writer;
   final String? penciller;
   final List<String> characters;
+  final List<String> teams;
   final String? writebackStatus;
   final String? writebackError;
 
@@ -282,6 +283,10 @@ class SeriesIssue {
   /// The folder its file is in, when that isn't in its series' folder.
   final String? libraryFolder;
 
+  /// When LCS first saw it; null for what its first scan found, which could
+  /// have been there for years.
+  final DateTime? addedAt;
+
   static const atEnd = 'end';
 
   const SeriesIssue({
@@ -299,6 +304,7 @@ class SeriesIssue {
     this.writer,
     this.penciller,
     this.characters = const [],
+    this.teams = const [],
     this.writebackStatus,
     this.writebackError,
     this.seriesId,
@@ -310,6 +316,7 @@ class SeriesIssue {
     this.readAfter,
     this.filePages,
     this.libraryFolder,
+    this.addedAt,
   });
 
   SeriesIssue copyWith({String? coverUrl, bool? annual, String? annualName}) =>
@@ -328,6 +335,7 @@ class SeriesIssue {
         writer: writer,
         penciller: penciller,
         characters: characters,
+        teams: teams,
         writebackStatus: writebackStatus,
         writebackError: writebackError,
         seriesId: seriesId,
@@ -339,6 +347,7 @@ class SeriesIssue {
         readAfter: readAfter,
         filePages: filePages,
         libraryFolder: libraryFolder,
+        addedAt: addedAt,
       );
 
   factory SeriesIssue.fromJson(Map<String, dynamic> json) {
@@ -362,6 +371,10 @@ class SeriesIssue {
         for (final c in json['characters'] as List<dynamic>? ?? const [])
           if (c is String) c,
       ],
+      teams: [
+        for (final t in json['teams'] as List<dynamic>? ?? const [])
+          if (t is String) t,
+      ],
       writebackStatus: json['writeback_status'] as String?,
       writebackError: json['writeback_error'] as String?,
       seriesId: json['series_id'] as String?,
@@ -372,6 +385,7 @@ class SeriesIssue {
       readAfter: json['read_after'] as String?,
       filePages: json['file_pages'] as int?,
       libraryFolder: json['library_folder'] as String?,
+      addedAt: DateTime.tryParse(json['added_at'] as String? ?? '')?.toLocal(),
     );
   }
 

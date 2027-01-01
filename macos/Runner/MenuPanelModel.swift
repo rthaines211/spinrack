@@ -40,6 +40,9 @@ final class MenuPanelModel: ObservableObject {
     /// Turns over with every answer, so "Up for" and "Reading" follow the clock.
     @Published private(set) var now = Date()
     @Published private(set) var codeShown = false
+    /// What lets the scanning device in, for the code that shows: a key made for it.
+    @Published private var access: String?
+    @Published private(set) var codeFailed = false
     @Published private(set) var scanAsked = false
     /// The height of the screen it opens on.
     @Published var room: CGFloat = 800
@@ -52,6 +55,7 @@ final class MenuPanelModel: ObservableObject {
     private let defaults: UserDefaults
     private var timer: Timer?
     private var codeTimer: Timer?
+    private var codeRound = 0
     private var open = false
     private var asking = false
     private var askedCovers: Set<String> = []
@@ -60,9 +64,13 @@ final class MenuPanelModel: ObservableObject {
     init(supervisor: ServerSupervisor, defaults: UserDefaults = .standard) {
         self.supervisor = supervisor
         self.defaults = defaults
-        palette = ShopPalette(defaults: defaults)
+        palette = Self.palette(defaults)
         status = PanelStatus(supervisor.status())
         schedule()
+    }
+
+    private static func palette(_ defaults: UserDefaults) -> ShopPalette {
+        ShopPalette(defaults: defaults, firm: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
     }
 
     // MARK: what it shows
@@ -86,7 +94,8 @@ final class MenuPanelModel: ObservableObject {
     var code: String? {
         guard status.isUp, let url = status.urls.first else { return nil }
         guard passwordInCode else { return url }
-        return codeShown ? PanelWords.code(url: url, password: password) : nil
+        guard codeShown, let access else { return nil }
+        return PanelWords.code(url: url, password: access, name: status.macName)
     }
 
     /// The server forgets its last scan when it restarts; the window keeps it.
@@ -102,7 +111,7 @@ final class MenuPanelModel: ObservableObject {
         switch action {
         case .start: supervisor.restart() // also clears the failure count
         case .retry: supervisor.retry()
-        case .stop: supervisor.stop()
+        case .stop: stop()
         case .usePort(let p):
             supervisor.usePort(p)
             tab = .devices // the code there has the new address
@@ -114,6 +123,21 @@ final class MenuPanelModel: ObservableObject {
         }
     }
 
+    /// Asks first while someone reads, as the window does.
+    private func stop() {
+        if let question = PanelWords.stopQuestion(devices) {
+            close()
+            let alert = NSAlert()
+            alert.messageText = "Stop the server?"
+            alert.informativeText = question
+            alert.addButton(withTitle: "Stop")
+            alert.addButton(withTitle: "Cancel")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        supervisor.stop()
+    }
+
     func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
@@ -123,7 +147,7 @@ final class MenuPanelModel: ObservableObject {
         close()
         NSApp.activate(ignoringOtherApps: true) // else the folder panel opens behind other apps
         ServerChannel.chooseFolders { [supervisor] urls in
-            for url in urls { ServerChannel.addAndSay(url, to: supervisor) }
+            ServerChannel.addAndSay(urls, to: supervisor)
         }
     }
 
@@ -159,19 +183,46 @@ final class MenuPanelModel: ObservableObject {
         codeTimer = Timer.scheduledTimer(withTimeInterval: Self.showCodeFor, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.hideCode() }
         }
+        access = nil
+        codeFailed = false
+        codeRound += 1
+        let round = codeRound
+        Task {
+            let made = await makeAccess()
+            guard codeShown, codeRound == round else { return } // hidden, or asked again
+            access = made
+            codeFailed = made == nil
+        }
+    }
+
+    private func makeAccess() async -> String? {
+        guard let req = supervisor.localRequest("devices/keys", method: "POST", timeout: 10),
+              let (data, resp) = try? await URLSession.shared.data(for: req) else { return nil }
+        return Self.access(data, status: (resp as? HTTPURLResponse)?.statusCode ?? 0, password: password)
+    }
+
+    /// The key in the answer of `POST /devices/keys`; the password with a server that has no
+    /// keys; nil when it went wrong.
+    nonisolated static func access(_ data: Data, status: Int, password: String) -> String? {
+        struct Made: Decodable { let key: String }
+        if status == 404 || status == 405 { return password }
+        guard (200..<300).contains(status) else { return nil }
+        return (try? JSONDecoder().decode(Made.self, from: data))?.key
     }
 
     func hideCode() {
         codeTimer?.invalidate()
         codeTimer = nil
         if codeShown { codeShown = false }
+        access = nil
+        codeFailed = false
     }
 
     // MARK: keeping up
 
     func opened() {
         open = true
-        palette = ShopPalette(defaults: defaults) // Settings may have changed it
+        palette = Self.palette(defaults) // Settings may have changed it
         now = Date()
         schedule()
         Task { await ask() }
@@ -205,6 +256,7 @@ final class MenuPanelModel: ObservableObject {
                 Task { await self.ask() }
             }
         }
+        timer?.tolerance = open ? 0 : Self.askEveryClosed / 5
     }
 
     func ask() async {

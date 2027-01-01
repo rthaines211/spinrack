@@ -5,6 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../config/shop_colors.dart';
 import '../providers/mac_data_file_provider.dart';
 import '../providers/mac_server_provider.dart';
+import '../screens/mac_settings_screen.dart' show SettingsSection;
+import 'mac_actions.dart';
 import 'shop_parts.dart';
 
 /// Says which matching data file can't be read and why, where a match needs it.
@@ -54,10 +56,12 @@ class _DataFileProblemState extends ConsumerState<DataFileProblem> {
         const SizedBox(height: 12),
         ShopButton('Choose Again…', primary: true, onPressed: _choose),
         const SizedBox(height: 12),
-        Text(
-            'To go on without the file, take it off in Settings, under '
-            'Metadata.',
+        Text('To go on without the file, remove it in Settings.',
             style: TextStyle(fontSize: 12.5, height: 1.35, color: c.t2)),
+        const SizedBox(height: 4),
+        ShopLink('Open Settings',
+            onTap: () =>
+                openMacSettings(context, section: SettingsSection.advanced)),
       ],
     );
   }

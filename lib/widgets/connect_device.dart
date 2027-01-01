@@ -2,12 +2,15 @@ import 'dart:async';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 
+import '../config/mac_window.dart';
 import '../config/server_url.dart';
+import '../config/scheme.dart';
 import '../config/shop_colors.dart';
+import '../config/spinrack_links.dart';
 import '../models/seen_device.dart';
 import '../providers/connected_devices_provider.dart';
 import '../providers/mac_server_provider.dart';
@@ -15,16 +18,14 @@ import '../providers/navigation_provider.dart';
 import '../providers/providers.dart';
 import '../services/connection_check.dart';
 import '../services/mac_server.dart';
+import 'copy_button.dart';
+import 'drawn_steps.dart';
 import 'get_spinrack.dart';
 import 'mac_actions.dart';
+import 'mac_devices.dart';
 import 'server_problem.dart';
 import 'shop_dialog.dart';
 import 'shop_parts.dart';
-
-/// How to use the code, for the line above it.
-const scanCodeSteps = 'On your iPad or iPhone, open SpinRack, pick LCS and tap '
-    'Scan the code in LCS. If SpinRack already has a server, tap Add server '
-    'first.';
 
 /// What a new address does to a device whose SpinRack can't tell yet that it's
 /// the same LCS.
@@ -71,17 +72,22 @@ class ConnectDevice extends ConsumerStatefulWidget {
 
   final MacServerStatus status;
 
-  /// Whether [scanCodeSteps] go above the code. Off where the page says them.
+  /// Whether [ScanSteps] go above the code. Off where the page says them.
   final bool steps;
 
   /// Whether the page itself lists what keeps the server from starting. Else
   /// it shows here, with the button that helps.
   final bool problemsAbove;
+
+  /// Shows one line instead: the device that read last, and the button that
+  /// opens the rest.
+  final bool folded;
   const ConnectDevice(
       {super.key,
       required this.status,
       this.steps = true,
-      this.problemsAbove = false});
+      this.problemsAbove = false,
+      this.folded = false});
 
   @override
   ConsumerState<ConnectDevice> createState() => _ConnectDeviceState();
@@ -93,8 +99,17 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   /// Whether the App Store's code is up instead of the server's.
   bool _getApp = false;
 
+  /// For someone whose SpinRack is too old to scan, with [_getApp].
+  bool _update = false;
+
   /// Running while a code that holds the password is on screen.
   Timer? _shown;
+
+  /// What lets the scanning device in: a key made for this code, or the
+  /// password with an LCS that has none. Kept while the code shows, so a new
+  /// address keeps the key.
+  Future<String>? _access;
+  String? _keyId;
   String? _qrFor;
   Future<Uint8List>? _qr;
 
@@ -110,6 +125,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   /// Not while another page is in front or the window is closed.
   void _ask() {
     if (!mounted || !widget.status.isUp || !Visibility.of(context)) return;
+    if (!macWindowSeen.value) return;
     final app = WidgetsBinding.instance.lifecycleState;
     if (app == AppLifecycleState.hidden || app == AppLifecycleState.paused) {
       return;
@@ -129,17 +145,83 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
         _shown = Timer(ConnectDevice.showFor, _hideCode);
       });
 
-  void _setGetApp(bool on) {
+  void _setGetApp(bool on, {bool update = false}) {
     _hideCode();
-    setState(() => _getApp = on);
+    setState(() {
+      _getApp = on;
+      _update = update;
+    });
+  }
+
+  /// The code large, over the page. It closes when the code hides.
+  BuildContext? _large;
+
+  Future<void> _showLarge(String address) async {
+    await showShopDialog<void>(context, plain: true, builder: (dialog) {
+      _large = dialog;
+      return _LargeCode(qr: _qr!, address: address);
+    });
+    _large = null;
+  }
+
+  void _drawAgain() => setState(_forget);
+
+  void _forget() {
+    _qrFor = _qr = null;
+    _access = null;
+    _keyId = null;
+  }
+
+  Future<String> _makeKey(String password) async {
+    final made = await ref.read(apiClientProvider).makeDeviceKey();
+    _keyId = made?.id;
+    return made?.key ?? password;
+  }
+
+  bool _sending = false;
+  String? _sendFailed;
+
+  /// A link with a key of its own. It has to be a new one: a code on screen
+  /// is for another device.
+  Future<void> _airDrop(String address) async {
+    final mac = ref.read(macServerClientProvider);
+    setState(() {
+      _sending = true;
+      _sendFailed = null;
+    });
+    String? failed;
+    try {
+      final made = await ref.read(apiClientProvider).makeDeviceKey();
+      if (made == null ||
+          !await mac.airDrop(serverCodeText(address, made.key,
+              name: widget.status.macName))) {
+        failed = "AirDrop isn't available. Turn on Wi-Fi and Bluetooth on this "
+            'Mac, then try again.';
+      }
+    } catch (_) {
+      failed = "Couldn't make the link. Try again.";
+    }
+    if (!mounted) return;
+    setState(() {
+      _sending = false;
+      _sendFailed = failed;
+    });
+  }
+
+  /// The page is left: nothing secret stays on it.
+  void _putAway() {
+    _hideCode();
+    if (_showPassword) setState(() => _showPassword = false);
   }
 
   void _hideCode() {
+    if (_large case final large? when large.mounted) Navigator.pop(large);
+    _large = null;
     if (_shown == null) return;
     _shown?.cancel();
     setState(() {
       _shown = null;
-      _qrFor = _qr = null;
+      _forget();
     });
   }
 
@@ -147,24 +229,31 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
   Widget build(BuildContext context) {
     // The page stays mounted behind the others: don't come back to a code
     // left open.
-    ref.listen(navigationProvider, (_, _) => _hideCode());
+    ref.listen(navigationProvider, (_, _) => _putAway());
     // The code has done its work once a device it hadn't seen is in.
     ref.listen(connectedDevicesProvider, (before, now) {
       if (before == null || now == null) return;
       final known = {for (final d in before) d.id};
-      if (now.any((d) => !known.contains(d.id))) _hideCode();
+      // Or one it knew has taken the code's key, which is then no one else's.
+      if (now.any((d) =>
+          !known.contains(d.id) || d.keyId != null && d.keyId == _keyId)) {
+        _hideCode();
+      }
     });
-    if (_getApp) return GetSpinRack(onBack: () => _setGetApp(false));
+    if (_getApp) {
+      return GetSpinRack(
+          onBack: () => _setGetApp(false), update: _update);
+    }
     final c = ShopColors.watch(ref, context);
     final devices = ref.watch(connectedDevicesProvider) ?? const [];
+    if (widget.folded) return _Folded(devices: devices);
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
       if (widget.status.isUp && devices.isNotEmpty) ...[
         _Connected(devices: devices),
         const SizedBox(height: 14),
       ],
       if (widget.steps && widget.status.isUp) ...[
-        Text(scanCodeSteps,
-            style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+        ScanSteps(onUpdate: () => _setGetApp(true, update: true)),
         const SizedBox(height: 12),
       ],
       _connect(context),
@@ -190,6 +279,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
     if (!s.isUp) {
       _shown?.cancel();
       _shown = null;
+      _forget();
       // While the server is off for a reason, Start Server alone does nothing
       // that shows. A drive that is out matters only when it's the only one.
       final problems = [
@@ -249,10 +339,15 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
     final withPassword = ref.watch(passwordInCodeProvider) && s.password.isNotEmpty;
     final hidden = withPassword && _shown == null;
     if (!hidden) {
-      final text = withPassword ? serverCodeText(address, s.password) : address;
+      final text = withPassword
+          ? serverCodeText(address, s.password, name: s.macName)
+          : address;
       if (text != _qrFor) {
         _qrFor = text;
-        _qr = mac.qrCode(text);
+        _qr = withPassword
+            ? (_access ??= _makeKey(s.password)).then((access) =>
+                mac.qrCode(serverCodeText(address, access, name: s.macName)))
+            : mac.qrCode(text);
       }
     }
 
@@ -268,9 +363,6 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
             Wrap(spacing: 6, runSpacing: 6, children: actions),
           ],
         );
-    ShopButton copy(String v) => ShopButton('Copy',
-        onPressed: () => Clipboard.setData(ClipboardData(text: v)));
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -284,9 +376,10 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
             child: const Column(children: [
               _CodeChoice(
                 value: true,
-                title: 'Code with the password',
-                line: 'One scan connects your device. Anyone who sees this '
-                    'code can get into your server.',
+                title: 'Code that lets a device in',
+                line: 'One scan connects one device, with a key of its own. '
+                    'Until then, anyone who sees this code can get into your '
+                    'server.',
               ),
               _CodeChoice(
                 value: false,
@@ -300,7 +393,12 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
         ],
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Column(children: [
-            CodeBox(qr: hidden ? null : _qr, onShow: _showCode),
+            CodeBox(
+                qr: hidden ? null : _qr,
+                onShow: _showCode,
+                onLarger: () => _showLarge(address),
+                onRetry: _drawAgain,
+                instead: 'Try again, or type the address in SpinRack.'),
             if (withPassword && !hidden) ...[
               const SizedBox(height: 6),
               ShopButton('Hide Code', onPressed: _hideCode),
@@ -310,7 +408,7 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
           Expanded(
             child:
                 Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              field('Address', address, [copy(address)]),
+              field('Address', address, [CopyButton(address)]),
               if (s.networks.length > 1) ...[
                 const SizedBox(height: 8),
                 _Networks(networks: s.networks, used: s.address!),
@@ -320,16 +418,33 @@ class _ConnectDeviceState extends ConsumerState<ConnectDevice> {
                 ShopButton(_showPassword ? 'Hide' : 'Show',
                     onPressed: () =>
                         setState(() => _showPassword = !_showPassword)),
-                copy(s.password),
+                CopyButton(s.password),
               ]),
             ]),
           ),
         ]),
+        if (spinRackLinks && s.password.isNotEmpty) ...[
+          const SizedBox(height: 14),
+          Row(children: [
+            Expanded(
+              child: Text(
+                  _sendFailed ??
+                      'No camera? Send the connection to your own iPad or '
+                          'iPhone. The link lets one device into your server, '
+                          'for 15 minutes.',
+                  style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+            ),
+            const SizedBox(width: 12),
+            ShopButton('AirDrop…',
+                onPressed: _sending ? null : () => _airDrop(address)),
+          ]),
+        ],
         const SizedBox(height: 14),
         // A new address or password: the last answer was about the old one.
         _CheckConnection(
             key: ValueKey((address, s.password)),
             address: s.numericAddress?.url ?? address,
+            shown: address,
             password: s.password),
       ],
     );
@@ -379,8 +494,14 @@ class _Networks extends ConsumerWidget {
 /// wrong; "Can't connect?" beside it has what only the device can tell.
 class _CheckConnection extends ConsumerStatefulWidget {
   final String address, password;
+
+  /// The address people see, for "Use Another App".
+  final String shown;
   const _CheckConnection(
-      {super.key, required this.address, required this.password});
+      {super.key,
+      required this.address,
+      required this.shown,
+      required this.password});
 
   @override
   ConsumerState<_CheckConnection> createState() => _CheckConnectionState();
@@ -425,6 +546,11 @@ class _CheckConnectionState extends ConsumerState<_CheckConnection> {
           ShopLink("Can't connect?",
               onTap: () => showShopPanel<void>(context,
                   width: 440, child: const _CantConnect())),
+          ShopLink('Use Another App',
+              tooltip: 'The address for KOReader and other reading apps',
+              onTap: () => showShopPanel<void>(context,
+                  width: 440,
+                  child: _OtherApps(address: '${widget.shown}/opds/'))),
         ],
       ),
       if (_done)
@@ -519,6 +645,156 @@ class _CantConnect extends ConsumerWidget {
   }
 }
 
+/// What a reading app other than SpinRack needs.
+class _OtherApps extends ConsumerWidget {
+  final String address;
+  const _OtherApps({required this.address});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    Widget row(String label, String value, {bool copy = false}) => Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Row(children: [
+            Expanded(
+              child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(label, style: TextStyle(fontSize: 12, color: c.t2)),
+                    const SizedBox(height: 1),
+                    SelectableText(value,
+                        style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: c.tx)),
+                  ]),
+            ),
+            if (copy) ...[const SizedBox(width: 12), CopyButton(value)],
+          ]),
+        );
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(22),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const ShopHeading('Use Another App', size: 20),
+          const SizedBox(height: 6),
+          Text(
+              'KOReader and other apps that read OPDS catalogs can use LCS too. '
+              'Add a catalog there with:',
+              style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
+          row('Address', address, copy: true),
+          row('Username', macServerUsername, copy: true),
+          row('Password', 'The one LCS shows, or your guest password'),
+          const SizedBox(height: 18),
+          Align(
+            alignment: Alignment.centerRight,
+            child: ShopButton('Close', onPressed: () => Navigator.pop(context)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The scan code as large as the window lets it be, for a camera that can't
+/// read the small one.
+class _LargeCode extends StatelessWidget {
+  final Future<Uint8List> qr;
+  final String address;
+  const _LargeCode({required this.qr, required this.address});
+
+  @override
+  Widget build(BuildContext context) {
+    final window = MediaQuery.sizeOf(context);
+    // Under it: the address and Close.
+    final side = (window.shortestSide - 170).clamp(156.0, 520.0);
+    return Dialog(
+      backgroundColor: context.scheme.s1,
+      insetPadding: const EdgeInsets.all(24),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      child: Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          CodeBox(qr: qr, onShow: () {}, side: side),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: side,
+            child: Row(children: [
+              Expanded(
+                child: Text(address,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 13, color: context.scheme.t2)),
+              ),
+              const SizedBox(width: 12),
+              ShopButton('Close', onPressed: () => Navigator.pop(context)),
+            ]),
+          ),
+        ]),
+      ),
+    );
+  }
+}
+
+/// "3:14 PM" today, "Dec 22" before that.
+String _shortWhen(BuildContext context, DateTime at) =>
+    DateUtils.isSameDay(at, clock.now())
+        ? TimeOfDay.fromDateTime(at).format(context)
+        : MaterialLocalizations.of(context).formatShortMonthDay(at);
+
+/// What a device reads or read last: "Reading Saga #12", "Last read 3:14 PM",
+/// or when it connected, for one that hasn't read.
+String lastReadLine(BuildContext context, SeenDevice d) => switch (d.read) {
+      null => lastConnectedLine(context, d.lastSeen),
+      (:final title, reading: true, at: _) => 'Reading $title',
+      (:final at, reading: false, title: _) =>
+        'Last read ${_shortWhen(context, at)}',
+    };
+
+/// Devices by when they last read, those that never did last.
+List<SeenDevice> byLastRead(List<SeenDevice> devices) {
+  final never = DateTime(0);
+  return [...devices]..sort((a, b) {
+      final c = (b.read?.at ?? never).compareTo(a.read?.at ?? never);
+      return c != 0 ? c : b.lastSeen.compareTo(a.lastSeen);
+    });
+}
+
+/// The connect card once it has done its work.
+class _Folded extends ConsumerWidget {
+  final List<SeenDevice> devices;
+  const _Folded({required this.devices});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final last = byLastRead(devices).firstOrNull;
+    final more = devices.length - 1;
+    return Row(children: [
+      Icon(Icons.check_circle_rounded, size: 18, color: c.accent),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text.rich(
+            TextSpan(children: [
+              TextSpan(
+                  text: last?.shownName ?? 'Your devices are connected',
+                  style: TextStyle(fontWeight: FontWeight.w600, color: c.tx)),
+              if (last != null) TextSpan(text: '  ${lastReadLine(context, last)}'),
+              if (more > 0) TextSpan(text: ', and $more more'),
+            ]),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13, color: c.t2)),
+      ),
+      const SizedBox(width: 12),
+      ShopButton('Connect a Device',
+          onPressed: ref.read(connectFoldedProvider.notifier).open),
+    ]);
+  }
+}
+
 /// "Connected just now", "Last connected 3:14 PM" today, "Last connected
 /// Dec 22" before that.
 String lastConnectedLine(BuildContext context, DateTime at) {
@@ -527,7 +803,7 @@ String lastConnectedLine(BuildContext context, DateTime at) {
   if (now.difference(at) < const Duration(minutes: 2)) {
     return 'Connected just now';
   }
-  return 'Last connected ${DateUtils.isSameDay(at, now) ? TimeOfDay.fromDateTime(at).format(context) : MaterialLocalizations.of(context).formatShortMonthDay(at)}';
+  return 'Last connected ${_shortWhen(context, at)}';
 }
 
 /// The devices that have connected, the last one first.
@@ -560,12 +836,18 @@ class _Connected extends ConsumerWidget {
               ),
             ]),
           ),
-        if (more > 0)
-          Padding(
-            padding: const EdgeInsets.only(left: 26, top: 2),
-            child: Text('and $more more',
-                style: TextStyle(fontSize: 13, color: c.t2)),
-          ),
+        Padding(
+          padding: const EdgeInsets.only(left: 26, top: 2),
+          child: Wrap(
+              spacing: 12,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (more > 0)
+                  Text('and $more more',
+                      style: TextStyle(fontSize: 13, color: c.t2)),
+                ShopLink('All Devices…', onTap: () => showDevices(context)),
+              ]),
+        ),
       ]),
     );
   }
@@ -688,8 +970,14 @@ class _ScanCodePanel extends ConsumerWidget {
           const SizedBox(height: 6),
           if (changed != null) ...[
             Text(
-                'Every iPad and iPhone needs the new $changed. In SpinRack, go '
-                'to Servers, edit this server, and scan this code.',
+                changed == 'password'
+                    ? 'Devices that use the password need the new one. In '
+                        'SpinRack, go to Servers, edit this server, and scan '
+                        'this code. Devices with a key of their own stay '
+                        'connected.'
+                    : 'Every iPad and iPhone needs the new $changed. In '
+                        'SpinRack, go to Servers, edit this server, and scan '
+                        'this code.',
                 style: TextStyle(fontSize: 13, height: 1.4, color: c.t2)),
             const SizedBox(height: 12),
           ],

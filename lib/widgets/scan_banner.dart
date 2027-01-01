@@ -2,12 +2,15 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../config/platform.dart';
 import '../config/scheme.dart';
+import '../config/shop_colors.dart';
 import '../providers/mirror_provider.dart';
 import '../providers/navigation_provider.dart';
 import '../providers/new_look_provider.dart';
 import '../providers/review_provider.dart';
 import '../providers/scan_status_provider.dart';
+import 'shop_parts.dart';
 import 'sync_progress_view.dart';
 
 class ScanBanner extends ConsumerStatefulWidget {
@@ -88,7 +91,16 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
 
     return AnimatedSwitcher(
       duration: const Duration(milliseconds: 200),
-      child: _buildBanner(context, scanState),
+      child: isMac
+          ? _MacScan(
+              key: ValueKey(scanState.phase),
+              scan: scanState,
+              inbox: _reviewCount,
+              onClose: () {
+                _autoDismiss?.cancel();
+                ref.read(scanStatusProvider.notifier).dismiss();
+              })
+          : _buildBanner(context, scanState),
     );
   }
 
@@ -218,6 +230,129 @@ class _ScanBannerState extends ConsumerState<ScanBanner> {
         borderRadius: BorderRadius.circular(12),
       ),
       child: content,
+    );
+  }
+}
+
+/// The same on the Mac, in the look of its cards: how far the scan is, then what
+/// it found, with a way to the Inbox and to close it.
+class _MacScan extends ConsumerWidget {
+  final ScanStatusState scan;
+
+  /// How many series wait in the Inbox.
+  final int inbox;
+  final VoidCallback onClose;
+  const _MacScan(
+      {super.key,
+      required this.scan,
+      required this.inbox,
+      required this.onClose});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    final s = scan.status;
+    final scanning = scan.phase == ScanPhase.scanning;
+    final failed = scan.phase == ScanPhase.error;
+    final found = [
+      if (s.newCount > 0) '${s.newCount} new series',
+      if (s.removedCount > 0) '${s.removedCount} removed',
+    ].join(', ');
+    final line = scanning
+        ? !s.isScanning && s.pipelineRunning
+            ? 'Matching new comics…'
+            : s.total > 0
+                ? 'Scanning, ${s.scanned} of ${s.total} series…'
+                : 'Scanning your comics folders…'
+        : failed
+            ? scan.errorMessage ?? "Couldn't scan. Try again."
+            : found.isEmpty
+                ? 'Scan done. No series came or went.'
+                : 'Scan done: $found.';
+    return Center(
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Material(
+            color: c.card,
+            elevation: 4,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: BorderSide(color: c.hair),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Row(children: [
+                  Icon(
+                      scanning
+                          ? Icons.sync_rounded
+                          : failed
+                              ? Icons.warning_amber_rounded
+                              : Icons.check_circle_outline_rounded,
+                      size: 16,
+                      color: c.t2),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Semantics(
+                      liveRegion: !scanning,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 28),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          heightFactor: 1,
+                          child: Text(line,
+                              // Room for the server's reason, a folder's path in it.
+                              maxLines: 5,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 13, height: 1.35, color: c.tx)),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (!scanning && !failed && inbox > 0) ...[
+                    const SizedBox(width: 12),
+                    Text(inbox == 1 ? '1 needs a match' : '$inbox need a match',
+                        style: TextStyle(fontSize: 13, color: c.t2)),
+                    const SizedBox(width: 10),
+                    ShopButton('Open Inbox', onPressed: () {
+                      ref
+                          .read(navigationProvider.notifier)
+                          .go(NavDestination.review);
+                      onClose();
+                    }),
+                  ],
+                  if (!scanning)
+                    IconButton(
+                      tooltip: 'Close this message',
+                      padding: EdgeInsets.zero,
+                      constraints:
+                          const BoxConstraints.tightFor(width: 28, height: 28),
+                      style: IconButton.styleFrom(
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+                      icon: Icon(Icons.close_rounded, size: 15, color: c.t2),
+                      onPressed: onClose,
+                    ),
+                ]),
+                if (scanning)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6, bottom: 4),
+                    child: LinearProgressIndicator(
+                      value: s.total > 0 ? s.progress : null,
+                      minHeight: 4,
+                      color: c.accent,
+                      backgroundColor: c.well,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+              ]),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

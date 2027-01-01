@@ -130,4 +130,28 @@ final class StartupTests: XCTestCase {
             XCTAssertTrue(why?.contains("iPad") == true, place)
         }
     }
+
+    /// Dropped things: folders are added, and a file, or an app that only looks like one, gets
+    /// an answer instead.
+    func testDroppedFoldersApartFromFiles() throws {
+        let fm = FileManager.default
+        let folder = tmp.appendingPathComponent("My Comics"), app = tmp.appendingPathComponent("Reader.app")
+        let comic = tmp.appendingPathComponent("Saga 001.cbz")
+        for d in [folder, app] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
+        try Data("x".utf8).write(to: comic)
+        let found = FolderDrop.sort([comic, folder, app, tmp.appendingPathComponent("gone")])
+        XCTAssertEqual(found.folders, [folder.path])
+        XCTAssertEqual(found.files.map { ($0 as NSString).lastPathComponent }, ["Saga 001.cbz", "Reader.app", "gone"])
+    }
+
+    @MainActor
+    func testDropsAreReadFromThePasteboardAndClicksPassThrough() {
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        board.writeObjects([URL(fileURLWithPath: "/tmp/A") as NSURL, URL(string: "https://example.com")! as NSURL])
+        XCTAssertEqual(FolderDrop.files(board).map(\.path), ["/tmp/A"])
+        let drop = FolderDrop(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+        XCTAssertNil(drop.hitTest(NSPoint(x: 50, y: 50)))
+        XCTAssertEqual(drop.registeredDraggedTypes, [.fileURL])
+    }
 }

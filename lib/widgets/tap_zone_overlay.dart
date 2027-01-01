@@ -137,7 +137,11 @@ class _TapZoneOverlayState extends State<TapZoneOverlay> {
   Widget build(BuildContext context) {
     return Semantics(
       container: true,
-      label: 'Comic page',
+      // The Mac's VoiceOver only presses, and doesn't say hints.
+      label: isMac
+          ? 'Comic page. The arrow keys turn pages, Space reads on. '
+              'Press to ${widget.chromeVisible() ? 'hide' : 'show'} the controls.'
+          : 'Comic page',
       value: _spoken(widget.page),
       increasedValue: _spoken(widget.page + 1),
       decreasedValue: _spoken(widget.page - 1),
@@ -146,7 +150,9 @@ class _TapZoneOverlayState extends State<TapZoneOverlay> {
       onTap: () => widget.chromeVisible()
           ? widget.onHideChrome()
           : widget.onShowChrome(),
-      hint: widget.chromeVisible()
+      hint: isMac
+          ? null
+          : widget.chromeVisible()
           ? 'Double tap to hide the controls'
           : 'Double tap to show the controls',
       child: _zones(),

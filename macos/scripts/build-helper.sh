@@ -1,7 +1,7 @@
 #!/bin/sh
 # Xcode build phase: builds gutter-server from the commit in macos/server-version, in the
 # repo at GUTTER_SERVER_DIR (never its working tree), for the same kinds of Mac as the app
-# (ARCHS), puts it in Contents/MacOS and signs it (hardened runtime, Helper.entitlements).
+# (ARCHS), puts it in Contents/MacOS as "LCS Server" and signs it (hardened runtime, Helper.entitlements).
 # GUTTER_SERVER_REF builds another server, for trying one out; a release refuses that.
 set -eu
 export PATH="/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin:$PATH"
@@ -31,10 +31,12 @@ for carch in ${ARCHS:-arm64 x86_64}; do
 		-o "$OUT/gutter-server-$arch" .
 	set -- "$@" "$OUT/gutter-server-$arch"
 done
-DEST="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/gutter-server"
+# "LCS Server" is what the firewall's question and Activity Monitor show.
+DEST="$TARGET_BUILD_DIR/$EXECUTABLE_FOLDER_PATH/LCS Server"
 mkdir -p "$(dirname "$DEST")"
+rm -f "$(dirname "$DEST")/gutter-server" # its name before, left by an older build
 lipo -create "$@" -output "$DEST"
-codesign -f -s "${EXPANDED_CODE_SIGN_IDENTITY:--}" -o runtime --timestamp=none \
+codesign -f -s "${EXPANDED_CODE_SIGN_IDENTITY:--}" -i "$PRODUCT_BUNDLE_IDENTIFIER.server" -o runtime --timestamp=none \
 	--entitlements "$SRCROOT/Runner/Helper.entitlements" "$DEST"
 
 # What the app must show for the code it bundles (LCS > Licenses).

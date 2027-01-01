@@ -805,7 +805,9 @@ class _LookSummaryState extends State<LookSummary> {
       )..layout(maxWidth: box.maxWidth);
       final more = painter.didExceedMaxLines;
       painter.dispose();
-      final text = Text(widget.text,
+      // Two lines hold more of the story without the empty ones between.
+      final text = Text(
+          more && !_open ? onOneLine(widget.text) : widget.text,
           maxLines: _open ? null : 2,
           overflow: _open ? null : TextOverflow.ellipsis,
           style: style);
@@ -1625,6 +1627,8 @@ class LookIssueMenu extends ConsumerWidget {
               LookFact(label, splitCreators(names!).join(', ')),
           if (issue.characters.isNotEmpty)
             LookFact('Characters', issue.characters.join(', ')),
+          if (issue.teams.isNotEmpty)
+            LookFact('Teams', issue.teams.join(', ')),
           const SizedBox(height: 8),
           const LookRule(),
           if (onPrivate case final open?)

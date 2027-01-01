@@ -1,10 +1,13 @@
+import 'package:flutter/widgets.dart' show Navigator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:rxdart/rxdart.dart';
 
 import '../config/sort_title.dart';
 import '../models/library_filter.dart';
 import '../models/scan_status.dart';
 import '../models/series.dart';
 import '../services/mirror/mirror_database.dart' show NewIssue;
+import '../widgets/series_over_reader.dart';
 import 'collection_provider.dart';
 import 'library_provider.dart';
 import 'mac_server_provider.dart';
@@ -28,13 +31,17 @@ class DesktopSeriesNotifier extends Notifier<String?> {
 final desktopSeriesProvider =
     NotifierProvider<DesktopSeriesNotifier, String?>(DesktopSeriesNotifier.new);
 
-/// Whether a series page lists its issues as covers or as files; kept while
-/// LCS runs.
+const _filesKey = 'mac_series_files';
+
+/// Whether a series page lists its issues as covers or as files.
 class SeriesFilesNotifier extends Notifier<bool> {
   @override
-  bool build() => false;
+  bool build() => ref.watch(sharedPrefsProvider).getBool(_filesKey) ?? false;
 
-  void show(bool files) => state = files;
+  void show(bool files) {
+    state = files;
+    ref.read(sharedPrefsProvider).setBool(_filesKey, files);
+  }
 }
 
 final seriesFilesProvider =
@@ -74,11 +81,53 @@ class KeyCardNotifier extends Notifier<bool> {
 final keyCardProvider =
     NotifierProvider<KeyCardNotifier, bool>(KeyCardNotifier.new);
 
+const _sameNumberKey = 'mac_same_number_ok';
+
+/// The comics with the same number whose line on their series' page was
+/// closed: two covers of one issue can be meant that way. Another file with
+/// that number brings the line back.
+class SameNumberOkNotifier extends Notifier<Set<String>> {
+  @override
+  Set<String> build() =>
+      {...?ref.watch(sharedPrefsProvider).getStringList(_sameNumberKey)};
+
+  void add(String key) {
+    state = {...state, key};
+    ref.read(sharedPrefsProvider).setStringList(_sameNumberKey, [...state]);
+  }
+}
+
+final sameNumberOkProvider =
+    NotifierProvider<SameNumberOkNotifier, Set<String>>(
+        SameNumberOkNotifier.new);
+
 /// Every series in the library, whatever Series is filtered to.
 final allSeriesProvider = Provider<List<Series>>((ref) => [
       for (final m in ref.watch(mirrorLibraryProvider).value ?? const [])
         m.series,
     ]);
+
+/// The comic read last and not finished, on any device; null without one.
+typedef Continue = ({SeriesDetail series, SeriesIssue issue});
+
+final continueProvider = StreamProvider.autoDispose<Continue?>((ref) {
+  if (ref.watch(macNoFoldersProvider)) return Stream.value(null);
+  final db = ref.watch(mirrorDbProvider);
+  return db
+      .watchReadingList(listedOnly: true)
+      // Opened and closed at the cover isn't reading yet.
+      .map((all) => all
+          .where((p) => p.currentPage > 0 && p.seriesId != null)
+          .firstOrNull)
+      .switchMap<Continue?>((p) => p == null
+          ? Stream.value(null)
+          : db.watchSeriesDetail(p.seriesId!).map((series) {
+              final issue = series?.inReadingOrder
+                  .where((i) => i.id == p.comicId)
+                  .firstOrNull;
+              return issue == null ? null : (series: series!, issue: issue);
+            }));
+});
 
 /// A series that came in, or got new issues: [news] says which, "#12" or
 /// "3 new". Null when the series itself is the news.
@@ -135,6 +184,10 @@ void showSeries(WidgetRef ref,
   ref.read(activeCollectionProvider.notifier).select(collection);
   final smart = ref.read(librarySmartFilterProvider.notifier);
   smartList == null ? smart.clear() : smart.select(smartList);
+  // From a series page over a comic: both close, to show the shelves.
+  if (SeriesOverReader.of(ref.context) != null) {
+    Navigator.of(ref.context).popUntil((route) => route.isFirst);
+  }
 }
 
 /// Opens Series on every series by a [publisher], [writer] or [penciller], or
@@ -146,10 +199,10 @@ void showSeriesBy(WidgetRef ref,
   ref.read(libraryFilterProvider.notifier).show(LibraryFilter(
       sort: sorted.sort,
       order: sorted.order,
-      publisher: publisher,
-      genre: genre,
-      writer: writer,
-      penciller: penciller));
+      publishers: [?publisher],
+      genres: [?genre],
+      writers: [?writer],
+      pencillers: [?penciller]));
 }
 
 /// The last scan the server told of, in ms: it forgets when it restarts.

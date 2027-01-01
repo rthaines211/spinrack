@@ -21,6 +21,7 @@ import 'services/bundled_licenses.dart';
 import 'services/crash_detector.dart';
 import 'services/error_capture.dart';
 import 'services/heartbeat_writer.dart';
+import 'services/mac_memory.dart';
 import 'services/memory_pressure_watcher.dart';
 import 'providers/widget_sync.dart';
 import 'services/widgets/widget_links.dart';
@@ -29,6 +30,7 @@ import 'config/flavor.dart';
 import 'config/platform.dart';
 import 'services/opened_comics.dart';
 import 'services/purchase_intent_service.dart';
+import 'widgets/reduce_motion.dart';
 import 'services/push_service.dart';
 
 void main() async {
@@ -68,7 +70,9 @@ void main() async {
   // Tuned for iPad memory budget. Prefetcher only holds ~5-8 pages ahead;
   // the rest is LRU-cached recently-viewed pages which can be evicted safely.
   PaintingBinding.instance.imageCache.maximumSize = 100;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 256 * 1024 * 1024; // 256 MB
+  // The Mac has more memory, and shows larger scans.
+  PaintingBinding.instance.imageCache.maximumSizeBytes =
+      isMac ? macPageCacheBytes(macMemoryBytes()) : 256 * 1024 * 1024;
   // Every CachedNetworkImage fetches through the source's credentials.
   CachedNetworkImageProvider.defaultCacheManager = SourceImageCacheManager();
 
@@ -117,12 +121,23 @@ void main() async {
     },
   ).init();
 
+  if (isMac) {
+    // The pictures on screen stay, so the window comes back without blanks.
+    onMacWindowClosed = PaintingBinding.instance.imageCache.clear;
+    await followMacDisplay();
+  }
+
   runApp(
     UncontrolledProviderScope(
       container: container,
       child: const ComicReaderApp(),
     ),
   );
+
+  if (isMac) {
+    WidgetsBinding.instance.addPostFrameCallback((_) => deleteOldPageCopies(
+        prefs, CachedNetworkImageProvider.defaultCacheManager));
+  }
 
   // Instantiate connectivity so launch sync + queue draining run even before
   // any screen watches it.

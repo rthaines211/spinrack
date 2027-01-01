@@ -14,6 +14,7 @@ final class ServerChannel {
     /// has been shown, so a place asked for from the menu bar waits in `held`.
     private var listening = false
     private var held: [String: String]?
+    private let unpacker = ComicUnpacker()
 
     init(messenger: FlutterBinaryMessenger, supervisor: ServerSupervisor) {
         channel = FlutterMethodChannel(name: "app.spinrack/server", binaryMessenger: messenger)
@@ -32,6 +33,13 @@ final class ServerChannel {
     func open(_ place: MenuPanelModel.Place) {
         var args = ["place": place.name]
         if case .series(let id) = place { args["id"] = id }
+        ask(args)
+    }
+
+    /// Opens a comic file in the reader. Dart asks for its pages with `unpackComic`.
+    func openComic(_ path: String) { ask(["place": "comic", "id": path]) }
+
+    private func ask(_ args: [String: String]) {
         guard listening else { return held = args }
         channel.invokeMethod("open", arguments: args)
     }
@@ -57,17 +65,26 @@ final class ServerChannel {
             if let path = args["path"] as? String { Self.connectInFinder(path, supervisor: supervisor) }
             result(nil)
         case "dismissFroze": supervisor.dismissFroze(); result(nil)
-        case "addFolder": pickFolders(result)
+        case "addFolder": Self.chooseFolders { [weak self] in self?.add($0, result) }
+        case "addFolders":
+            add((args["paths"] as? [String] ?? []).map { URL(fileURLWithPath: $0) }, result)
+        case "takeDrops": takesDrops = args["on"] as? Bool ?? false; result(nil)
+        case "showNetwork": Self.showNetwork(result)
         case "removeFolder":
             if let path = args["path"] as? String { supervisor.removeFolder(path: path) }
             result(nil)
         case "setPort":
-            if let port = args["port"] as? Int { supervisor.setPort(port) }
-            result(nil)
+            do {
+                if let port = args["port"] as? Int { try supervisor.choosePort(port) }
+                result(nil)
+            } catch {
+                result(FlutterError(code: "port", message: error.localizedDescription, details: nil))
+            }
         case "setPassword":
             result(supervisor.setPassword(args["password"] as? String ?? "")
                 ? nil
                 : FlutterError(code: "keychain", message: "could not save the password", details: nil))
+        case "suggestPassword": result(Keychain.newPassword())
         case "useNetwork":
             if let id = args["id"] as? String { supervisor.useNetwork(id) }
             result(nil)
@@ -112,6 +129,25 @@ final class ServerChannel {
             }
         case "chooseMatchingData": pickMatchingData(result)
         case "chooseComic": pickComic(result)
+        case "unpackComic":
+            unpacker.unpack(supervisor.helperURL, path: args["path"] as? String ?? "", into: args["dir"] as? String ?? "") {
+                [channel] in channel.invokeMethod("unpacked", arguments: ["done": $0, "total": $1])
+            } done: {
+                switch $0 {
+                case .success(let details): result(details)
+                case .failure(let e): result(FlutterError(code: "unpackComic", message: e.errorDescription, details: nil))
+                }
+            }
+        case "stopUnpacking": unpacker.stop(); result(nil)
+        case "setKeepDockIcon": supervisor.setKeepDockIcon(args["on"] as? Bool ?? false); result(nil)
+        case "setNotify":
+            let key = switch args["about"] as? String {
+            case "newComics": Notifier.newComicsKey
+            case "newDevices": Notifier.newDevicesKey
+            default: Notifier.problemsKey
+            }
+            supervisor.setNotify(key, args["on"] as? Bool ?? true)
+            result(nil)
         case "clearMatchingData":
             do { try supervisor.setMatchingData(nil); result(nil) } catch { result(Self.matchingError(error)) }
         case "copyDiagnostics":
@@ -125,7 +161,7 @@ final class ServerChannel {
             }
             result(FlutterStandardTypedData(bytes: png))
         case "revealInFinder":
-            if let path = args["path"] as? String { Self.reveal(path) }
+            Self.reveal(args["paths"] as? [String] ?? [])
             result(nil)
         case "setComicVineKey":
             // A FlutterError makes first run show "Couldn't save the key".
@@ -137,12 +173,13 @@ final class ServerChannel {
         case "setReadingServer":
             let ok = ReadingServer.standard.save(url: args["url"] as? String ?? "",
                                                  password: args["password"] as? String ?? "",
-                                                 issuesRead: args["issuesRead"] as? Int ?? 0)
-            result(ok ? nil : FlutterError(code: "keychain", message: "could not save the reading server", details: nil))
+                                                 issuesRead: args["issuesRead"] as? Int ?? 0,
+                                                 own: args["own"] as? Bool ?? false)
+            result(ok ? nil : FlutterError(code: "keychain", message: "could not save the comic server", details: nil))
         case "removeReadingServer":
             result(ReadingServer.standard.remove()
                 ? nil
-                : FlutterError(code: "keychain", message: "could not remove the reading server", details: nil))
+                : FlutterError(code: "keychain", message: "could not remove the comic server", details: nil))
         case "setQueuesAllowed":
             result(ReadingServer.standard.setQueuesAllowed(args["on"] as? Bool ?? false)
                 ? nil
@@ -153,6 +190,12 @@ final class ServerChannel {
                 : FlutterError(code: "switch", message: "could not change the matches switch", details: nil))
         case "connectClaude": connectClaude(result)
         case "checkForUpdates": Updater.shared.check(); result(nil)
+        case "updates": result(Updater.shared.settings)
+        case "setUpdatesAutomatic": Updater.shared.setAutomatic(args["on"] as? Bool ?? true); result(nil)
+        case "share":
+            share(args["url"] as? String ?? "", from: args["rect"] as? [Double] ?? [])
+            result(nil)
+        case "airDrop": result(Self.airDrop(args["link"] as? String ?? ""))
         case "closeWindow": NSApp.mainWindow?.performClose(nil); result(nil)
         case "quit":
             result(nil)
@@ -190,7 +233,9 @@ final class ServerChannel {
         do {
             let file = try ClaudeExtension.write(app: app, version: version, to: ReadingServer.standard.dir)
             try ClaudeExtension.open(file) { error in
-                if let error { fail("extension", error.localizedDescription) } else { result(nil) }
+                if let error { return fail("extension", error.localizedDescription) }
+                ReadingServer.standard.connected(app: app)
+                result(nil)
             }
         } catch ClaudeExtension.Failure.noClaude {
             fail("noClaude", "Claude isn't installed.")
@@ -206,6 +251,8 @@ final class ServerChannel {
         case "login": SMAppService.openSystemSettingsLoginItems()
         case "folders": open("com.apple.preference.security?Privacy_FilesAndFolders")
         case "firewall": open("com.apple.Network-Settings.extension?Firewall")
+        case "notifications":
+            open("com.apple.Notifications-Settings.extension?id=\(Bundle.main.bundleIdentifier ?? "")")
         default: break
         }
         func open(_ page: String) {
@@ -223,11 +270,21 @@ final class ServerChannel {
         return NSBitmapImageRep(ciImage: img).representation(using: .png, properties: [:])
     }
 
-    /// Selects the file in Finder, or opens its folder when the file is gone.
-    static func reveal(_ path: String) {
-        let u = URL(fileURLWithPath: path)
-        let target = FileManager.default.fileExists(atPath: path) ? u : u.deletingLastPathComponent()
-        NSWorkspace.shared.activateFileViewerSelecting([target])
+    /// Selects the files in Finder, all of them at once. Asks for them off the main thread:
+    /// on a drive that is gone that waits.
+    static func reveal(_ paths: [String]) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let targets = finderTargets(paths) { FileManager.default.fileExists(atPath: $0) }
+            guard !targets.isEmpty else { return }
+            DispatchQueue.main.async { NSWorkspace.shared.activateFileViewerSelecting(targets) }
+        }
+    }
+
+    /// The ones that are there; when none is, the folder the first was in.
+    nonisolated static func finderTargets(_ paths: [String], exists: (String) -> Bool) -> [URL] {
+        let there = paths.filter(exists).map { URL(fileURLWithPath: $0) }
+        if !there.isEmpty { return there }
+        return paths.prefix(1).map { URL(fileURLWithPath: $0).deletingLastPathComponent() }
     }
 
     /// Finder connects the share and asks for the login; it can keep it for the next time.
@@ -235,45 +292,122 @@ final class ServerChannel {
         if let share = supervisor.shareURL(path: path) { NSWorkspace.shared.open(share) }
     }
 
-    /// Adds a folder from outside the window: the menu bar, Finder. Says so when it was here
-    /// already, or nothing would seem to happen.
-    static func addAndSay(_ url: URL, to supervisor: ServerSupervisor) {
-        do {
-            guard case .listed(let path, let online) = try supervisor.addFolder(url) else { return }
+    /// Adds folders from outside the window: the menu bar, Finder. Says so, once for all of
+    /// them, when one was here already or couldn't be added, or nothing would seem to happen.
+    static func addAndSay(_ urls: [URL], to supervisor: ServerSupervisor) {
+        guard !urls.isEmpty else { return }
+        BroadFolder.ask(urls) { urls in
+            let picked = supervisor.addFolders(urls)
+            guard let (title, text) = say(picked) else { return }
+            let offline = picked.listed.filter { !$0.online }.map(\.path)
             let alert = NSAlert()
-            alert.messageText = "This folder is already in LCS"
-            alert.informativeText = online ? path : "\(path)\n\nIts drive is offline."
-            if !online { alert.addButton(withTitle: "Reconnect") }
+            alert.messageText = title
+            alert.informativeText = text
+            if !offline.isEmpty { alert.addButton(withTitle: "Reconnect") }
             alert.addButton(withTitle: "OK")
-            if alert.runModal() == .alertFirstButtonReturn, !online { supervisor.reconnect(path: path) }
-        } catch {
-            NSAlert(error: error).runModal()
+            if alert.runModal() == .alertFirstButtonReturn { offline.forEach(supervisor.reconnect) }
         }
     }
 
-    /// Directories only, several at once. Null when cancelled, else the new status, with the
-    /// folders among them that were here already as `listed`.
-    private func pickFolders(_ result: @escaping FlutterResult) {
-        Self.chooseFolders { [weak self] urls in
+    /// What isn't as someone who picked folders expects. The window has the same words
+    /// (addComicsFolder in mac_actions.dart).
+    static func say(_ p: ServerSupervisor.Picked) -> (title: String, text: String)? {
+        let offline = p.listed.filter { !$0.online }.map(\.path)
+        var parts: [String] = []
+        if !p.refused.isEmpty { parts.append(p.refused.map { "\($0.name): \($0.why)" }.joined(separator: "\n")) }
+        if !p.refused.isEmpty, !p.added.isEmpty {
+            parts.append(p.added.count == 1 ? "The other folder was added." : "The other \(p.added.count) folders were added.")
+        }
+        if !p.listed.isEmpty {
+            parts.append((p.refused.isEmpty ? "" : "Already in LCS:\n") + p.listed.map(\.path).joined(separator: "\n"))
+        }
+        if !offline.isEmpty { parts.append(offline.count == 1 ? "Its drive is offline." : "\(offline.count) of them are offline.") }
+        let title: String
+        switch (p.refused.count, p.listed.count) {
+        case (0, 0): return nil
+        case (0, 1): title = "This folder is already in LCS"
+        case (0, _): title = "These folders are already in LCS"
+        case (1, _): title = "One folder couldn’t be added"
+        default: title = "\(p.refused.count) folders couldn’t be added"
+        }
+        return (title, parts.joined(separator: "\n\n"))
+    }
+
+    /// Adds `urls`, picked or dropped. Null when there are none, else the new status, with the
+    /// folders that were here already as `listed`, and in `refused` what to say when some
+    /// couldn't be added.
+    private func add(_ urls: [URL], _ result: @escaping FlutterResult) {
+        BroadFolder.ask(urls) { [weak self] urls in
             guard let self, !urls.isEmpty else { return result(nil) }
-            // One that is refused doesn't keep the others out.
-            var refused: [String] = []
-            var listed: [[String: Any]] = []
-            // ponytail: each folder restarts a running helper; batch if picking many hurts.
-            for url in urls {
-                do {
-                    if case .listed(let path, let online) = try self.supervisor.addFolder(url) {
-                        listed.append(["path": path, "online": online])
-                    }
-                } catch {
-                    refused.append("\(url.lastPathComponent): \(error.localizedDescription)")
+            let picked = self.supervisor.addFolders(urls)
+            result(self.supervisor.status().merging([
+                "added": picked.added.count,
+                "listed": picked.listed.map { ["path": $0.path, "online": $0.online] as [String: Any] },
+                "refused": picked.refused.isEmpty ? NSNull()
+                    : Self.say(picked).map { ["title": $0.title, "text": $0.text] as Any } ?? NSNull(),
+            ]) { a, _ in a })
+        }
+    }
+
+    /// Whether the page in front takes folders from Finder.
+    private var takesDrops = false
+
+    /// The view that catches folders dropped on `view`; Dart's `FolderDrop` hears of them.
+    func catchDrops(over view: NSView) {
+        page = view
+        let drop = FolderDrop(frame: view.bounds)
+        drop.takes = { [weak self] in self?.takesDrops ?? false }
+        drop.dragging = { [weak self] in self?.channel.invokeMethod("dragging", arguments: $0) }
+        drop.dropped = { [weak self] urls in
+            Asking { FolderDrop.sort(urls) }.then { found in
+                MainActor.assumeIsolated {
+                    self?.channel.invokeMethod("dropped", arguments: ["folders": found.folders, "files": found.files])
                 }
             }
-            guard refused.isEmpty else {
-                return result(FlutterError(code: "addFolder", message: refused.joined(separator: "\n"), details: nil))
-            }
-            result(self.supervisor.status().merging(["listed": listed]) { a, _ in a })
         }
+        view.addSubview(drop)
+    }
+
+    /// Flutter's view.
+    private weak var page: NSView?
+
+    /// The Mac's share menu with a web address in it, under the button that `rect` (left,
+    /// top, width, height, from the page's top left) is the place of.
+    private func share(_ address: String, from rect: [Double]) {
+        guard let page, let url = URL(string: address), url.scheme == "https" else { return }
+        NSSharingServicePicker(items: [url])
+            .show(relativeTo: Self.place(rect, in: page.bounds, flipped: page.isFlipped), of: page,
+                  preferredEdge: page.isFlipped ? .maxY : .minY)
+    }
+
+    /// AirDrop's own window with LCS's link in it. The link carries a key: it goes nowhere
+    /// else, so not into the share menu, where Mail and Notes would keep it.
+    private static func airDrop(_ link: String) -> Bool {
+        guard let url = connectLink(link), let service = NSSharingService(named: .sendViaAirDrop),
+              service.canPerform(withItems: [url]) else { return false }
+        service.perform(withItems: [url])
+        return true
+    }
+
+    /// Only the link that connects a device (`serverCodeText` in lib/config/server_url.dart).
+    nonisolated static func connectLink(_ link: String) -> URL? {
+        guard let url = URL(string: link), url.scheme == "lcs", url.host == "connect" else { return nil }
+        return url
+    }
+
+    /// Dart counts from the top, a view that isn't flipped from the bottom.
+    nonisolated static func place(_ r: [Double], in bounds: NSRect, flipped: Bool) -> NSRect {
+        guard r.count == 4 else { return NSRect(x: bounds.midX, y: bounds.midY, width: 1, height: 1) }
+        return NSRect(x: r[0], y: flipped ? r[1] : bounds.height - r[1] - r[3], width: r[2], height: r[3])
+    }
+
+    /// Finder's Network window, which lists NASes and other computers. It is an app of its own
+    /// inside Finder. Answers false when this macOS has none: then Finder comes to the front.
+    private static func showNetwork(_ result: @escaping FlutterResult) {
+        let network = "/System/Library/CoreServices/Finder.app/Contents/Applications/Network.app"
+        let found = FileManager.default.fileExists(atPath: network)
+        NSWorkspace.shared.open(URL(fileURLWithPath: found ? network : NSHomeDirectory()))
+        result(found)
     }
 
     private func pickMatchingData(_ result: @escaping FlutterResult) {

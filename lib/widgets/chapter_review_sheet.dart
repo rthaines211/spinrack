@@ -5,6 +5,7 @@ import '../config/scheme.dart';
 import '../models/chapter_candidate.dart';
 import 'look_controls.dart';
 import 'look_theme.dart';
+import 'shop_dialog.dart';
 
 Future<List<ChapterCandidate>?> showChapterReviewSheet(
   BuildContext context, {
@@ -169,15 +170,15 @@ class _ReviewSheetState extends State<_ReviewSheet> {
 
   Future<String?> _editTitle(String initial) {
     final ctrl = TextEditingController(text: initial);
-    return showDialog<String>(
-      context: context,
+    return showBox<String>(
+      context,
       builder: (ctx) => AlertDialog(
         backgroundColor: ctx.scheme.s2,
         title: const Text('Chapter name'),
         content: TextField(controller: ctrl, autofocus: true),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(ctx, ctrl.text), child: const Text('Save')),
+          boxAction('Save', () => Navigator.pop(ctx, ctrl.text)),
         ],
       ),
     );

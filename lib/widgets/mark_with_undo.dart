@@ -49,8 +49,9 @@ Future<void> markWithUndo(ProviderContainer container,
   try {
     final db = container.read(mirrorDbProvider);
     final places = <SavedPlace>[], unread = <SeriesIssue>[];
+    final now = await db.placesOf([for (final i in changed) i.id]);
     for (final i in changed) {
-      final was = await db.progressForComic(i.id);
+      final was = now[i.id];
       was == null
           ? unread.add(i)
           : places.add((

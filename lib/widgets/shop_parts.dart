@@ -69,6 +69,18 @@ class ShopButton extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = ShopColors.watch(ref, context);
+    if (onPressed == null) {
+      // Flat, without color or outline, and its word still reads.
+      return ShopBareButton(
+        label: label,
+        onPressed: null,
+        height: height,
+        fill: c.well,
+        ink: c.t2,
+        focus: c.accent,
+        fades: false,
+      );
+    }
     return ShopBareButton(
       label: label,
       onPressed: onPressed,
@@ -88,6 +100,9 @@ class ShopBareButton extends StatelessWidget {
   final double height, borderWidth;
   final Color fill, ink, focus;
   final Color? border;
+
+  /// Half as strong while it can't be used.
+  final bool fades;
   const ShopBareButton({
     super.key,
     required this.label,
@@ -98,11 +113,12 @@ class ShopBareButton extends StatelessWidget {
     this.border,
     this.height = 28,
     this.borderWidth = 1,
+    this.fades = true,
   });
 
   @override
   Widget build(BuildContext context) => Opacity(
-        opacity: onPressed == null ? 0.5 : 1,
+        opacity: onPressed == null && fades ? 0.5 : 1,
         child: TextButton(
           onPressed: onPressed,
           style: ButtonStyle(
@@ -194,8 +210,14 @@ class ShopField extends ConsumerWidget {
   final ValueChanged<String>? onChanged, onSubmitted;
   final int maxLines;
   final List<TextInputFormatter>? formatters;
+  final FocusNode? focusNode;
+
+  /// What it is for, for VoiceOver, when nothing beside it is read with it.
+  final String? semanticLabel;
   const ShopField({
     super.key,
+    this.focusNode,
+    this.semanticLabel,
     required this.controller,
     required this.hint,
     this.icon,
@@ -215,8 +237,9 @@ class ShopField extends ConsumerWidget {
           borderRadius: BorderRadius.circular(7),
           borderSide: BorderSide(color: color, width: width),
         );
-    return TextField(
+    final field = TextField(
       controller: controller,
+      focusNode: focusNode,
       enabled: enabled,
       autofocus: autofocus,
       autocorrect: false,
@@ -240,6 +263,54 @@ class ShopField extends ConsumerWidget {
       ),
       onChanged: onChanged,
       onSubmitted: onSubmitted,
+    );
+    return semanticLabel == null
+        ? field
+        : Semantics(label: semanticLabel, child: field);
+  }
+}
+
+/// Something picked, and an x that drops it.
+class ShopChip extends ConsumerWidget {
+  final String label, semanticLabel;
+  final VoidCallback onRemove;
+  const ShopChip(
+      {super.key,
+      required this.label,
+      required this.semanticLabel,
+      required this.onRemove});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = ShopColors.watch(ref, context);
+    return Semantics(
+      container: true,
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      onTap: onRemove,
+      child: Material(
+        color: c.button,
+        shape: StadiumBorder(side: BorderSide(color: c.buttonBorder)),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          focusColor: c.accent.withValues(alpha: 0.25),
+          onTap: onRemove,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(11, 4, 7, 4),
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              Flexible(
+                child: Text(label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12.5, color: c.tx)),
+              ),
+              const SizedBox(width: 5),
+              Icon(Icons.close_rounded, size: 14, color: c.t2),
+            ]),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -270,8 +341,12 @@ class ShopPopup<T> extends ConsumerWidget {
   final List<ShopMenuItem<T>> items;
   final Set<T> checked;
   final ValueChanged<T> onSelected;
+
+  /// As wide as its place, with the arrows at the end, not only its [label].
+  final bool wide;
   const ShopPopup({
     super.key,
+    this.wide = false,
     required this.label,
     required this.semanticLabel,
     required this.items,
@@ -338,8 +413,18 @@ class ShopPopup<T> extends ConsumerWidget {
               height: 28,
               child: Padding(
                 padding: const EdgeInsets.only(left: 12, right: 7),
-                child: Row(mainAxisSize: MainAxisSize.min, children: [
-                  Text(label, style: TextStyle(fontSize: 13, color: c.tx)),
+                child: Row(
+                    mainAxisSize: wide ? MainAxisSize.max : MainAxisSize.min,
+                    children: [
+                  if (wide)
+                    Expanded(
+                      child: Text(label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 13, color: c.tx)),
+                    )
+                  else
+                    Text(label, style: TextStyle(fontSize: 13, color: c.tx)),
                   const SizedBox(width: 8),
                   Icon(Icons.unfold_more_rounded, size: 15, color: c.t2),
                 ]),
@@ -513,11 +598,15 @@ class ShelfItem extends ConsumerStatefulWidget {
 
   /// A ⌘-click, or a ⇧-click: then up to here ([range]). Null: both open it.
   final void Function({required bool range})? onSelect;
+
+  /// Space: a look at it without opening it. Null: Space opens it too.
+  final VoidCallback? onPreview;
   const ShelfItem({
     super.key,
     this.focusNode,
     this.selected = false,
     this.onSelect,
+    this.onPreview,
     required this.cover,
     required this.semanticLabel,
     required this.onOpen,
@@ -652,8 +741,14 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
         ),
       ),
     );
-    return ShopMenuTarget(
+    final target = ShopMenuTarget(
         name: w.title ?? w.semanticLabel, onMenu: w.onMenu, child: item);
+    final preview = w.onPreview;
+    return preview == null
+        ? target
+        : CallbackShortcuts(
+            bindings: {const SingleActivator(LogicalKeyboardKey.space): preview},
+            child: target);
   }
 }
 
@@ -661,6 +756,10 @@ class _ShelfItemState extends ConsumerState<ShelfItem> {
 /// [file] when it's there, else [url]. As wide as its slot without a [width].
 class ShelfCover extends ConsumerWidget {
   final double? width;
+
+  /// Without a [width], the widest its slot gets: a shelf's covers stay under
+  /// this ([shelfFit]).
+  final double upTo;
   final ImageProvider? file;
   final String url;
 
@@ -669,6 +768,7 @@ class ShelfCover extends ConsumerWidget {
   const ShelfCover(
       {super.key,
       this.width,
+      this.upTo = 160,
       this.file,
       required this.url,
       this.dimmed = false});
@@ -696,9 +796,11 @@ class ShelfCover extends ConsumerWidget {
       ),
     );
     Widget image(ImageProvider provider, Widget fallback) => Image(
-          // The same decode width as elsewhere, so CoverSyncer's eviction of a
-          // replaced cover reaches this one too.
-          image: ResizeImage.resizeIfNeeded(coverDecodeWidth, null, provider),
+          image: ResizeImage.resizeIfNeeded(
+              coverPixels(this.width ?? upTo,
+                  MediaQuery.devicePixelRatioOf(context)),
+              null,
+              provider),
           width: width,
           fit: BoxFit.contain,
           alignment: Alignment.bottomCenter,

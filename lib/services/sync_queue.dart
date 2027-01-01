@@ -22,13 +22,17 @@ class SyncQueue {
     return next;
   }
 
-  Future<void> enqueue(Map<String, dynamic> entry) => _locked(() async {
+  Future<void> enqueue(Map<String, dynamic> entry) => enqueueAll([entry]);
+
+  /// Several with one write of the file.
+  Future<void> enqueueAll(List<Map<String, dynamic>> added) =>
+      _locked(() async {
         final entries = await readAll();
-        entries.add({
-          ...entry,
-          // UTC: it can be sent from another time zone than it was read in.
-          'queued_at': DateTime.now().toUtc().toIso8601String(),
-        });
+        // UTC: it can be sent from another time zone than it was read in.
+        final at = DateTime.now().toUtc().toIso8601String();
+        for (final entry in added) {
+          entries.add({...entry, 'queued_at': at});
+        }
         await _write(entries);
       });
 

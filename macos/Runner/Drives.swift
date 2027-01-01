@@ -24,9 +24,13 @@ struct FoundFolder {
 /// own (`Asking`), never on the main one. Tests put their own in place.
 struct Drives {
     var find: (Data) -> FoundFolder = Drives.find
+    /// When that finds nothing: the folder at the path it had, if it is really there.
+    var repair: (_ bookmark: Data, _ path: String) -> FoundFolder? = Drives.repair
     var answers: (String) -> Bool = Drives.answers
     /// Connects a share: 0, or an error number. It may take minutes.
     var connect: (_ share: URL?, _ bookmark: Data) -> Int32 = Drives.connect
+    /// Whether a folder is still where it was: false only when its drive says that it isn't.
+    var there: (String) -> Bool = Drives.there
 
     /// Resolves a bookmark without a window and without connecting anything.
     static func find(_ bookmark: Data) -> FoundFolder {
@@ -34,6 +38,8 @@ struct Drives {
         guard let u = try? URL(resolvingBookmarkData: bookmark, options: [.withSecurityScope, .withoutUI, .withoutMounting],
                                bookmarkDataIsStale: &stale),
               FileManager.default.fileExists(atPath: u.path) else { return away(bookmark) }
+        // Deleted, not moved: its comics go when the Trash is emptied.
+        if inTrash(u.path) { return away(bookmark) }
         let recorded = URL.resourceValues(forKeys: [.volumeURLKey], fromBookmarkData: bookmark)?.volume
         let now = try? u.resourceValues(forKeys: [.volumeURLKey, .volumeIsLocalKey, .volumeURLForRemountingKey])
         // An unmounted share can leave its empty mount point behind: same path, other volume.
@@ -51,6 +57,32 @@ struct Drives {
             found.fresh = try? u.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
         }
         return found
+    }
+
+    /// The folder at `path`, where it was the last time, when its bookmark no longer leads to it:
+    /// the bookmark can be damaged, or the folder was put back from a copy. nil when what is
+    /// there may be something else, such as the empty folder a lost drive leaves behind.
+    static func repair(_ bookmark: Data, at path: String) -> FoundFolder? {
+        let u = URL(fileURLWithPath: path)
+        guard path.hasPrefix("/"), !inTrash(path), let entries = try? FileManager.default.contentsOfDirectory(atPath: path),
+              entries.contains(where: { !$0.hasPrefix(".") }),
+              let volume = try? u.resourceValues(forKeys: [.volumeURLKey]).volume else { return nil }
+        let recorded = URL.resourceValues(forKeys: [.volumeURLKey], fromBookmarkData: bookmark)?.volume
+        guard !leftoverMountPoint(recorded: recorded, current: volume, path: u),
+              !(inside(path, "/Volumes") && volume.resolvingSymlinksInPath().path == "/"),
+              let fresh = try? u.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        else { return nil }
+        var found = find(fresh)
+        guard found.url != nil else { return nil }
+        found.fresh = found.fresh ?? fresh
+        return found
+    }
+
+    static func inTrash(_ path: String) -> Bool { path.contains("/.Trash/") || path.contains("/.Trashes/") }
+
+    static func there(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 || ![ENOENT, ENOTDIR].contains(errno)
     }
 
     /// The folder as its bookmark remembers it. Asks no drive.

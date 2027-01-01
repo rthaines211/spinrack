@@ -250,7 +250,11 @@ class SourceListNotifier extends Notifier<List<ServerSource>> {
         if (s.isDefault)
           ServerSource(
             id: s.id,
-            name: server.type == SourceType.custom ? s.name : server.type.label,
+            name: server.type != SourceType.custom
+                ? server.type.label
+                : server.name == 'My Server'
+                    ? s.name
+                    : server.name, // the Mac's, from a scanned code
             type: server.type,
             baseUrl: server.baseUrl,
             authType: server.authType,

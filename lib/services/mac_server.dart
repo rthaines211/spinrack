@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 
@@ -31,6 +32,10 @@ class MacFolder {
   /// 'permissions' (the folder's own). Null when it can be read, and until the
   /// Mac has looked.
   final String? denied;
+
+  /// While it is offline: since when, and when it last answered. Null when LCS
+  /// doesn't know.
+  final DateTime? offlineSince, lastSeen;
   const MacFolder({
     required this.path,
     required this.online,
@@ -41,6 +46,8 @@ class MacFolder {
     this.why,
     this.loose = false,
     this.denied,
+    this.offlineSince,
+    this.lastSeen,
   });
 
   /// The folder this one is in, or null where that is no place for a comics
@@ -95,9 +102,15 @@ DateTime? _scanTime(String? text) {
   return at == null || at.year < 2000 ? null : at;
 }
 
+DateTime? _at(Object? ms) =>
+    ms is num ? DateTime.fromMillisecondsSinceEpoch(ms.toInt()) : null;
+
 /// The pages of System Settings that LCS sends people to: Login Items, Files &
-/// Folders, and the firewall.
-enum MacSettingsPane { login, folders, firewall }
+/// Folders, the firewall, and LCS's own under Notifications.
+enum MacSettingsPane { login, folders, firewall, notifications }
+
+/// What LCS sends a notification about.
+enum MacNotice { problems, newComics, newDevices }
 
 /// The bundled server's state, as `ServerSupervisor.status()` reports it.
 class MacServerStatus {
@@ -120,6 +133,22 @@ class MacServerStatus {
   /// Whether other devices can find this Mac's LCS by name on the network.
   final bool announced;
 
+  /// Whether LCS stays in the Dock when its window is closed.
+  final bool keepDockIcon;
+
+  final bool notifyProblems, notifyNewComics, notifyNewDevices;
+
+  /// What this Mac is called; empty when macOS doesn't say.
+  final String macName;
+
+  /// Why the server is still starting after a minute: 'silent' (no answer yet)
+  /// or 'preparing' (it says so itself, as after an update). Else null.
+  final String? slowStart;
+
+  /// macOS doesn't show LCS's notifications: turned off in System Settings, or
+  /// refused when it asked.
+  final bool notificationsDenied;
+
   /// When the server last finished a scan; null until it has.
   final DateTime? lastScan;
 
@@ -132,8 +161,16 @@ class MacServerStatus {
   final String? settingsAside;
   final int? suggestedPort;
 
+  /// Who has the port, when that is another LCS on this Mac: the person in
+  /// whose account it runs, or '' when that isn't known.
+  final String? portHolder;
+
+  /// The other app that has it, when macOS says which.
+  final String? portApp;
+
   /// Why comics can't be served: 'offline', 'port', 'crash',
-  /// 'password' (the keychain won't give it) or 'other'; null
+  /// 'password' (the keychain won't give it), 'missing' (a part of LCS isn't in
+  /// the app) or 'other'; null
   /// when they can, or when the user stopped the server.
   final String? problem;
 
@@ -151,6 +188,10 @@ class MacServerStatus {
   /// After [MacServer.addFolder]: the picked folders LCS had already.
   final List<({String path, bool online})> listed;
 
+  /// After [MacServer.addFolder]: what to say when some couldn't be added. The
+  /// others were.
+  final ({String title, String text})? refused;
+
   const MacServerStatus({
     required this.state,
     required this.detail,
@@ -164,15 +205,25 @@ class MacServerStatus {
     required this.total,
     required this.launchAtLogin,
     this.announced = false,
+    this.keepDockIcon = false,
+    this.notifyProblems = true,
+    this.notifyNewComics = true,
+    this.notifyNewDevices = true,
+    this.macName = '',
+    this.slowStart,
+    this.notificationsDenied = false,
     this.lastScan,
     this.loginNeedsApproval = false,
     this.settingsAside,
     required this.suggestedPort,
+    this.portHolder,
+    this.portApp,
     this.problem,
     this.gaveUp = false,
     this.matchingData,
     this.frozeAt,
     this.listed = const [],
+    this.refused,
   });
 
   factory MacServerStatus.fromMap(Map<Object?, Object?> m) => MacServerStatus(
@@ -208,22 +259,40 @@ class MacServerStatus {
               why: f['why'] as String?,
               loose: f['loose'] as bool? ?? false,
               denied: f['denied'] as String?,
+              offlineSince: _at(f['offlineSince']),
+              lastSeen: _at(f['lastSeen']),
             ),
         ],
         scanned: m['scanned'] as int? ?? 0,
         total: m['total'] as int? ?? 0,
         launchAtLogin: m['launchAtLogin'] as bool? ?? false,
         announced: m['announced'] as bool? ?? false,
+        keepDockIcon: m['keepDockIcon'] as bool? ?? false,
+        notifyProblems: m['notifyProblems'] as bool? ?? true,
+        notifyNewComics: m['notifyNewComics'] as bool? ?? true,
+        notifyNewDevices: m['notifyNewDevices'] as bool? ?? true,
+        macName: m['macName'] as String? ?? '',
+        slowStart: m['slowStart'] as String?,
+        notificationsDenied: m['notificationsDenied'] as bool? ?? false,
         lastScan: _scanTime(m['lastScan'] as String?),
         loginNeedsApproval: m['loginNeedsApproval'] as bool? ?? false,
         settingsAside: m['settingsAside'] as String?,
         suggestedPort: m['suggestedPort'] as int?,
+        portHolder: m['portHolder'] as String?,
+        portApp: m['portApp'] as String?,
         problem: m['problem'] as String?,
         gaveUp: m['gaveUp'] as bool? ?? false,
         matchingData: m['matchingData'] as String?,
         frozeAt: m['frozeAt'] == null
             ? null
             : DateTime.fromMillisecondsSinceEpoch((m['frozeAt'] as num).toInt()),
+        refused: switch (m['refused']) {
+          {'title': final String title, 'text': final String text} => (
+              title: title,
+              text: text
+            ),
+          _ => null,
+        },
         listed: [
           for (final f in m['listed'] as List? ?? const [])
             (
@@ -261,7 +330,7 @@ class MacServerStatus {
   bool get isUp => state == 'running' || state == 'scanning';
 }
 
-/// What the Mac has saved of the reading server Claude suggests from; the
+/// What the Mac has saved of the comic server Claude reads from; the
 /// password stays in the keychain. All null when none is saved.
 class MacReadingServer {
   final String? url;
@@ -278,8 +347,21 @@ class MacReadingServer {
 
   /// Whether Claude may save matches on it.
   final bool matchesAllowed;
+
+  /// It is this Mac's own server. The Mac then keeps the saved address and
+  /// password right when they change.
+  final bool own;
+
+  /// When Connect… last had Claude open LCS's extension.
+  final DateTime? connectedAt;
+
+  /// LCS isn't where it was then, so Claude can't start it.
+  final bool moved;
   const MacReadingServer(
-      {this.url,
+      {this.own = false,
+      this.connectedAt,
+      this.moved = false,
+      this.url,
       this.issuesRead,
       this.lastUsed,
       this.passwordReadable = true,
@@ -295,12 +377,22 @@ class MacReadingServer {
         passwordReadable: map['passwordReadable'] as bool? ?? true,
         queuesAllowed: map['queuesAllowed'] as bool? ?? false,
         matchesAllowed: map['matchesAllowed'] as bool? ?? false,
+        own: map['own'] as bool? ?? false,
+        connectedAt: map['connectedAt'] == null
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(map['connectedAt'] as int),
+        moved: map['moved'] as bool? ?? false,
       );
 }
 
 /// A place in the window that the menu bar panel asks for: `settings`, `about`,
-/// `inbox`, `series` with its [id], or `scan`, a scan started there.
+/// `inbox`, `series` with its [id], or `scan`, a scan started there; or
+/// `comic`, a file opened with LCS, whose path is the [id].
 typedef MacPlaceAsked = ({String place, String? id});
+
+/// Something dragged from Finder: [over] the window now, or, with [folders] or
+/// [files], dropped on it.
+typedef MacDrag = ({bool over, List<String> folders, List<String> files});
 
 /// The `app.spinrack/server` channel to `ServerChannel.swift`.
 class MacServer {
@@ -312,6 +404,17 @@ class MacServer {
         final m = call.arguments as Map;
         final a = (place: m['place'] as String, id: m['id'] as String?);
         _asked.hasListener ? _asked.add(a) : _early = a;
+      } else if (call.method == 'dragging') {
+        _drags.add((over: call.arguments as bool, folders: const [], files: const []));
+      } else if (call.method == 'dropped') {
+        final m = call.arguments as Map;
+        List<String> paths(String key) =>
+            [for (final p in m[key] as List? ?? const []) p as String];
+        _drags.add(
+            (over: false, folders: paths('folders'), files: paths('files')));
+      } else if (call.method == 'unpacked') {
+        final m = call.arguments as Map;
+        _unpacked.add((m['done'] as int) / (m['total'] as int));
       }
     });
   }
@@ -325,11 +428,26 @@ class MacServer {
     _early = null;
   });
 
+  final _unpacked = StreamController<double>.broadcast();
+
+  /// How far [unpackComic] is, up to 1.
+  Stream<double> get unpacked => _unpacked.stream;
+
   /// Asked for before the window's first page was there to listen.
   MacPlaceAsked? _early;
 
   /// What the menu bar panel opens in the window.
   Stream<MacPlaceAsked> get asked => _asked.stream;
+
+  final _drags = StreamController<MacDrag>.broadcast();
+
+  /// Files and folders dragged over the window, and dropped on it, while
+  /// [takeDrops] is on.
+  Stream<MacDrag> get drags => _drags.stream;
+
+  /// Whether the page in front does something with a dropped folder; Finder
+  /// shows it beside the pointer.
+  Future<void> takeDrops(bool on) => _channel.invokeMethod('takeDrops', {'on': on});
 
   /// Every status the Swift side pushes (state, folders, scan progress).
   Stream<MacServerStatus> get changes => _changes.stream;
@@ -339,6 +457,8 @@ class MacServer {
     _channel.setMethodCallHandler(null);
     _changes.close();
     _asked.close();
+    _drags.close();
+    _unpacked.close();
   }
 
   Future<MacServerStatus> status() async =>
@@ -349,6 +469,18 @@ class MacServer {
     final m = await _channel.invokeMethod('addFolder');
     return m == null ? null : MacServerStatus.fromMap(m as Map);
   }
+
+  /// Adds folders without a picker, as [addFolder] does with the picked ones:
+  /// dropped ones, or the sample's.
+  Future<MacServerStatus?> addFolders(List<String> paths) async {
+    final m = await _channel.invokeMethod('addFolders', {'paths': paths});
+    return m == null ? null : MacServerStatus.fromMap(m as Map);
+  }
+
+  /// Opens Finder's Network window, where a NAS and other computers are listed.
+  /// False when macOS has none; Finder is in front then.
+  Future<bool> showNetwork() async =>
+      await _channel.invokeMethod<bool>('showNetwork') ?? false;
 
   Future<void> start() => _channel.invokeMethod('start');
   Future<void> stop() => _channel.invokeMethod('stop');
@@ -383,11 +515,17 @@ class MacServer {
   /// `firewallBlocks`.
   Future<String> firewall() async =>
       await _channel.invokeMethod<String>('firewall') ?? '';
+  /// Throws, with the reason, when another app has it; the server then goes on
+  /// where it is.
   Future<void> setPort(int port) =>
       _channel.invokeMethod('setPort', {'port': port});
   /// Throws a [PlatformException] if the keychain refused; the old one stays.
   Future<void> setPassword(String password) =>
       _channel.invokeMethod('setPassword', {'password': password});
+
+  /// A password that is easy to type and hard to guess. Nothing is saved.
+  Future<String> suggestPassword() async =>
+      (await _channel.invokeMethod<String>('suggestPassword'))!;
 
   /// The password that only reads; empty turns it off. Throws when it couldn't
   /// be saved.
@@ -438,11 +576,30 @@ class MacServer {
   Future<Uint8List> qrCode(String text) async =>
       (await _channel.invokeMethod<Uint8List>('qrCode', {'text': text}))!;
 
-  /// Selects [path] in Finder, or opens its folder when the file is gone.
+  /// Writes the pages of the comic file at [path] into the folder [dir], and
+  /// says what the comic is. Throws a [PlatformException] with the reason in
+  /// words. One at a time.
+  Future<Map<String, dynamic>> unpackComic(String path, String dir) async =>
+      jsonDecode((await _channel.invokeMethod<String>(
+          'unpackComic', {'path': path, 'dir': dir}))!) as Map<String, dynamic>;
+
+  Future<void> setKeepDockIcon(bool on) =>
+      _channel.invokeMethod('setKeepDockIcon', {'on': on});
+
+  Future<void> setNotify(MacNotice about, bool on) =>
+      _channel.invokeMethod('setNotify', {'about': about.name, 'on': on});
+
+  Future<void> stopUnpacking() => _channel.invokeMethod('stopUnpacking');
+
   /// The path of a comic or folder picked in a file panel; null on Cancel.
   Future<String?> chooseComic() => _channel.invokeMethod<String>('chooseComic');
-  Future<void> revealInFinder(String path) =>
-      _channel.invokeMethod('revealInFinder', {'path': path});
+
+  /// Selects [path] in Finder, or opens its folder when the file is gone.
+  Future<void> revealInFinder(String path) => revealAllInFinder([path]);
+
+  /// Selects every one of [paths] in Finder, a window for each folder.
+  Future<void> revealAllInFinder(List<String> paths) =>
+      _channel.invokeMethod('revealInFinder', {'paths': paths});
 
   /// Saved in the keychain; empty deletes it. Restarts a running server.
   Future<void> setComicVineKey(String key) =>
@@ -455,10 +612,16 @@ class MacServer {
 
   /// [url] comes from `normalizeReadingUrl`. Throws a [PlatformException] if the
   /// keychain or the folder refused. After a failure the old server can still be
-  /// listed without a working password; save again.
-  Future<void> setReadingServer(String url, String password, int issuesRead) =>
-      _channel.invokeMethod('setReadingServer',
-          {'url': url, 'password': password, 'issuesRead': issuesRead});
+  /// listed without a working password; save again. [own]: see
+  /// [MacReadingServer.own].
+  Future<void> setReadingServer(String url, String password, int issuesRead,
+          {bool own = false}) =>
+      _channel.invokeMethod('setReadingServer', {
+        'url': url,
+        'password': password,
+        'issuesRead': issuesRead,
+        'own': own,
+      });
 
   /// Throws a [PlatformException] if it couldn't all be removed; try again.
   Future<void> removeReadingServer() =>
@@ -473,12 +636,40 @@ class MacServer {
   Future<void> setMatchesAllowed(bool on) =>
       _channel.invokeMethod('setMatchesAllowed', {'on': on});
 
-  /// Adds the LCS reading server to Claude. Throws a [PlatformException] if Claude
+  /// Has Claude open the extension that lets it ask LCS. Throws a [PlatformException] if Claude
   /// can't be set up (codes `noClaude`, `moveLCS`, `extension`).
   Future<void> connectClaude() => _channel.invokeMethod('connectClaude');
 
   /// Checks for a newer LCS, or shows the update already found.
   Future<void> checkForUpdates() => _channel.invokeMethod('checkForUpdates');
+
+  /// Whether LCS looks for updates by itself, and when it last looked; null in
+  /// a copy that doesn't update itself.
+  Future<({bool automatic, DateTime? lastCheck})?> updates() async {
+    final m = await _channel.invokeMethod('updates') as Map?;
+    if (m == null) return null;
+    final last = m['lastCheck'] as int?;
+    return (
+      automatic: m['automatic'] as bool? ?? false,
+      lastCheck:
+          last == null ? null : DateTime.fromMillisecondsSinceEpoch(last)
+    );
+  }
+
+  Future<void> setUpdatesAutomatic(bool on) =>
+      _channel.invokeMethod('setUpdatesAutomatic', {'on': on});
+
+  /// The Mac's share menu for [url], under the button at [from] (in the
+  /// window's own coordinates).
+  Future<void> share(String url, Rect from) => _channel.invokeMethod('share', {
+        'url': url,
+        'rect': [from.left, from.top, from.width, from.height],
+      });
+
+  /// Opens AirDrop with [link] (`lcs://connect?…`), for one's own iPad. False
+  /// when this Mac can't send by AirDrop now.
+  Future<bool> airDrop(String link) async =>
+      await _channel.invokeMethod<bool>('airDrop', {'link': link}) ?? false;
 
   /// Closes the window; the server keeps running.
   Future<void> closeWindow() => _channel.invokeMethod('closeWindow');

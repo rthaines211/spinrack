@@ -3,6 +3,7 @@
 import 'package:comic_reader_app/app.dart' show navigatorKey;
 import 'package:comic_reader_app/config/platform.dart';
 import 'package:comic_reader_app/models/collection.dart';
+import 'package:comic_reader_app/models/hidden_series.dart';
 import 'package:comic_reader_app/models/reading_queue.dart';
 import 'package:comic_reader_app/models/series.dart';
 import 'package:comic_reader_app/models/smart_filter.dart';
@@ -21,7 +22,7 @@ import 'package:comic_reader_app/screens/library_screen.dart';
 import 'package:comic_reader_app/services/api_client.dart';
 import 'package:comic_reader_app/services/mac_server.dart';
 import 'package:comic_reader_app/services/mirror/mirror_database.dart';
-import 'package:comic_reader_app/widgets/facet_picker_sheet.dart';
+import 'package:comic_reader_app/widgets/mac_filter_panel.dart';
 import 'package:comic_reader_app/widgets/mac_menus.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
@@ -59,6 +60,21 @@ class _Starts extends FakeMacServer {
 class _Api extends ApiClient {
   _Api() : super(baseUrl: 'http://t', deviceId: 'd');
   bool off = false;
+  final calls = <String>[];
+  @override
+  Future<List<HiddenSeriesEntry>> fetchHiddenSeries() async => const [];
+  @override
+  Future<void> setSeriesHidden(List<String> ids, bool hidden) async {
+    if (off) throw Exception('off');
+    calls.add('${hidden ? 'hide' : 'show'} ${ids.join(',')}');
+  }
+
+  @override
+  Future<void> reorderCollectionSeries(int id, List<String> ids) async {
+    if (off) throw Exception('off');
+    calls.add('order $id ${ids.join(',')}');
+  }
+
   @override
   Future<List<SmartFilter>> fetchSmartFilters() async => const [];
   @override
@@ -96,12 +112,28 @@ class _Collections extends CollectionsNotifier {
   Future<void> removeAll(int collectionId, List<String> seriesIds) async =>
       _did('remove $collectionId ${seriesIds.join(',')}');
   @override
-  Future<void> delete(int id) async => _did('delete $id');
+  Future<Map<String, dynamic>?> delete(int id) async {
+    _did('delete $id');
+    return null;
+  }
 }
 
 class _Queues extends QueueActions {
   _Queues(MirrorDatabase db) : super(db: db, outbox: null, syncEngine: null);
   final calls = <String>[];
+  @override
+  Future<ReadingQueue> create(String name,
+      {List<String> seriesIds = const []}) async {
+    calls.add('new $name ${seriesIds.join(',')}');
+    return ReadingQueue(
+        id: 'new',
+        name: name,
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026));
+  }
+
+  @override
+  Future<void> delete(ReadingQueue q) async => calls.add('delete ${q.id}');
   @override
   Future<void> addAll(ReadingQueue q, List<String> ids) async =>
       calls.add('add ${q.id} ${ids.join(',')}');
@@ -154,6 +186,7 @@ void main() {
       List<Collection> inCollections = const [],
       List<ReadingQueue> inQueues = const [],
       String state = 'running',
+      Map<String, int> years = const {},
       bool off = false}) async {
     t.view.physicalSize = const Size(1000, 760);
     t.view.devicePixelRatio = 1;
@@ -184,6 +217,7 @@ void main() {
                 'name': n,
                 'cover_url': '',
                 'publisher': n == 'Batman' ? 'DC' : 'Image',
+                'year': years[n],
               })),
           ])),
       libraryProvider
@@ -344,7 +378,7 @@ void main() {
       await choose(t, 'Collections');
       await choose(t, 'Favorites');
       expect(collections.calls, ['add 1 ${_names.sublist(1, 10).join(',')}']);
-      expect(find.text('Added 10 series to Favorites.'), findsOneWidget);
+      expect(find.text('Added 9 more series to Favorites.'), findsOneWidget);
       await choose(t, 'Undo');
       expect(collections.calls.last,
           'remove 1 ${_names.sublist(1, 10).join(',')}');
@@ -366,7 +400,9 @@ void main() {
       await click(t, 'Bone', cmd);
       await t.tap(cover('Bone'), buttons: kSecondaryButton);
       await settle(t);
-      expect(find.text('Edit Details…'), findsNothing);
+      expect(find.text('Hide 2 Series'), findsOneWidget);
+      expect(find.text('Edit Details…'), findsOneWidget); // of both at once
+      expect(find.text('Rescan'), findsNothing); // only for one
       await choose(t, 'Queues');
       expect(find.byIcon(Icons.check_rounded), findsNWidgets(3)); // two covers
       await choose(t, 'Next');
@@ -420,6 +456,37 @@ void main() {
       expect(find.text("Couldn't add Bone to Favorites. Try again."),
           findsOneWidget);
       expect(find.text('Undo'), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('a new queue takes the series, and Undo drops it', (t) async {
+      await pump(t);
+      await t.tap(cover('Bone'), buttons: kSecondaryButton);
+      await settle(t);
+      await choose(t, 'New Queue…');
+      await t.enterText(find.byType(TextField).last, 'Next');
+      await choose(t, 'Create');
+      expect(queues.calls, ['new Next Bone']);
+      expect(find.text('Added Bone to Next.'), findsOneWidget);
+      await choose(t, 'Undo');
+      expect(queues.calls.last, 'delete new');
+      await close(t);
+    });
+
+    testWidgets('with queues there, New Queue… comes after them', (t) async {
+      await pump(t, inQueues: [
+        ReadingQueue(
+            id: 'q',
+            name: 'Later',
+            createdAt: DateTime(2026),
+            updatedAt: DateTime(2026)),
+      ]);
+      await t.tap(cover('Bone'), buttons: kSecondaryButton);
+      await settle(t);
+      expect(find.text('New Queue…'), findsNothing);
+      await choose(t, 'Queues');
+      expect(t.getTopLeft(find.text('New Queue…')).dy,
+          greaterThan(t.getTopLeft(find.text('Later')).dy));
       await close(t);
     });
 
@@ -520,6 +587,101 @@ void main() {
     await close(t);
   });
 
+  testWidgets('several names of a kind: a chip each, one rule', (t) async {
+    await pump(t);
+    final filters = c.read(libraryFilterProvider.notifier)
+      ..toggleValue('publisher', 'DC')
+      ..toggleValue('publisher', 'Image')
+      ..setYearRange(1986, 1986);
+    await t.pump();
+    expect(find.text('Filter (3)…'), findsOneWidget);
+    expect(find.text('Publisher: DC'), findsOneWidget);
+    expect(find.text('Publisher: Image'), findsOneWidget);
+    expect(find.text('Year: 1986'), findsOneWidget);
+    await t.tap(find.text('Save as Smart List…'));
+    await settle(t);
+    await choose(t, 'Save');
+    expect([
+      for (final r in lists.saved.single.conditions)
+        '${r.field} ${r.op} ${r.value}'
+    ], ['publisher any_of DC | Image', 'year eq 1986']);
+
+    filters
+      ..toggleValue('publisher', 'DC')
+      ..toggleValue('publisher', 'Image');
+    await t.pump();
+    await t.tap(find.text('Publisher: DC'));
+    await t.pump();
+    expect(c.read(libraryFilterProvider).publishers, ['Image']);
+    await close(t);
+  });
+
+  testWidgets('Filter… speaks of artists, and years go by the decade',
+      (t) async {
+    await pump(t, years: {'Batman': 1986, 'Bone': 1991, 'Saga': 2012, 'Akira': 1982});
+    await t.tap(find.text('Filter…'));
+    await settle(t);
+    expect(find.text('Artist'), findsOneWidget);
+    expect(find.text('Penciller'), findsNothing);
+    final semantics = t.ensureSemantics();
+    ({int? from, int? to}) years() {
+      final f = c.read(libraryFilterProvider);
+      return (from: f.yearMin, to: f.yearMax);
+    }
+
+    await choose(t, 'Year');
+    expect(find.bySemanticsLabel('1980s, 2 series'), findsOneWidget);
+    expect(find.text('1986'), findsNothing);
+    await choose(t, '1980s');
+    expect(years(), (from: 1980, to: 1989));
+    expect(c.read(libraryFilterProvider).chipCount, 1);
+    expect(find.text('1980–1989'), findsOneWidget);
+    // What there is to switch to stays, with its counts.
+    expect(find.bySemanticsLabel('1990s, 1 series'), findsOneWidget);
+    // The decade shows its years; one of them, and back.
+    await choose(t, '1986');
+    expect(years(), (from: 1986, to: 1986));
+    await t.tap(find.bySemanticsLabel('1986, 1 series, selected'));
+    await settle(t);
+    expect(years(), (from: 1980, to: 1989));
+
+    // Typed, also the wrong way around.
+    final fields = find.descendant(
+        of: find.byType(MacFilterPanel), matching: find.byType(TextField));
+    expect(t.widget<TextField>(fields.first).controller!.text, '1980');
+    await t.enterText(fields.first, '2012');
+    await t.enterText(fields.last, '1990');
+    await settle(t);
+    expect(years(), (from: 1990, to: 2012));
+    await t.enterText(fields.last, '');
+    await settle(t);
+    expect(years(), (from: 2012, to: null));
+    await choose(t, 'Clear All');
+    expect(years(), (from: null, to: null));
+    expect(t.widget<TextField>(fields.first).controller!.text, '');
+    semantics.dispose();
+    await close(t);
+  });
+
+  testWidgets('a ticked name that fits nothing else stays to untick',
+      (t) async {
+    await pump(t, years: {'Batman': 1986});
+    c.read(libraryFilterProvider.notifier)
+      ..setPublisher('DC')
+      ..setYearRange(2020, 2020);
+    await t.pump();
+    await t.tap(find.text('Filter (2)…'));
+    await settle(t);
+    final semantics = t.ensureSemantics();
+    await choose(t, 'Publisher');
+    expect(find.bySemanticsLabel('DC, 0 series, selected'), findsOneWidget);
+    await t.tap(find.bySemanticsLabel('DC, 0 series, selected'));
+    await settle(t);
+    expect(c.read(libraryFilterProvider).publishers, isEmpty);
+    semantics.dispose();
+    await close(t);
+  });
+
   testWidgets('a smart list with the server off: Start Server brings it up',
       (t) async {
     await pump(t, state: 'stopped', off: true);
@@ -566,7 +728,7 @@ void main() {
         if (here.evaluate().length == 1 &&
             find.descendant(
                     of: find.byElementPredicate((e) => e == at),
-                    matching: find.byType(FacetPickerSheet))
+                    matching: find.byType(MacFilterPanel))
                 .evaluate()
                 .isEmpty) {
           return;
@@ -587,5 +749,186 @@ void main() {
     expect(find.bySemanticsLabel('DC, 1 series, selected'), findsOneWidget);
     semantics.dispose();
     await close(t);
+  });
+
+  testWidgets('hiding series, with Undo, and when it fails', (t) async {
+    await pump(t);
+    await t.tap(cover('Bone'), buttons: kSecondaryButton);
+    await settle(t);
+    await choose(t, 'Hide Series');
+    expect(find.text('Hid Bone. It is under Hidden in the sidebar.'),
+        findsOneWidget);
+    await choose(t, 'Undo');
+    expect(api.calls, ['hide Bone', 'show Bone']);
+    await click(t, 'Batman', cmd);
+    await click(t, 'Bone', cmd);
+    await t.tap(find.text('Actions…'));
+    await settle(t);
+    await choose(t, 'Hide 2 Series');
+    expect(api.calls.last, 'hide Batman,Bone');
+    api.off = true;
+    await t.tap(find.text('Actions…'));
+    await settle(t);
+    await choose(t, 'Hide 2 Series');
+    await settle(t);
+    expect(find.text("Couldn't hide 2 series. Try again."), findsOneWidget);
+    await close(t);
+  });
+
+  group('a collection in its own order', () {
+    const mine = ['Saga', 'Akira', 'gone', 'Nana', 'Bone', 'Y'];
+
+    Future<void> openIt(WidgetTester t) async {
+      await pump(t, inCollections: [
+        _collection(1, 'Mine', mine),
+        _collection(2, 'Other', ['Y', 'Akira']),
+      ]);
+      showSeries(t.element(find.byType(LibraryScreen)) as WidgetRef,
+          collection: 1);
+      await settle(t);
+    }
+
+    List<String> shown() =>
+        [for (final s in c.read(shelfSeriesProvider)!) s.id];
+
+    /// On the shelf, left to right.
+    List<String> seen(WidgetTester t) {
+      final all = [for (final n in shown()) (n, t.getTopLeft(cover(n)))];
+      all.sort((a, b) => a.$2.dy != b.$2.dy
+          ? a.$2.dy.compareTo(b.$2.dy)
+          : a.$2.dx.compareTo(b.$2.dx));
+      return [for (final (n, _) in all) n];
+    }
+
+    Future<void> own(WidgetTester t) async {
+      await t.tap(find.text('Name'));
+      await settle(t);
+      await choose(t, 'Custom Order');
+    }
+
+    Future<TestGesture> drag(WidgetTester t, String from, Offset to) async {
+      final g = await t.startGesture(t.getCenter(cover(from)),
+          kind: PointerDeviceKind.mouse);
+      await g.moveBy(const Offset(10, 0));
+      await t.pump();
+      await g.moveTo(to);
+      await t.pump();
+      return g;
+    }
+
+    testWidgets('is a way to sort only there, and is remembered', (t) async {
+      await openIt(t);
+      expect(seen(t), ['Akira', 'Bone', 'Nana', 'Saga', 'Y']);
+      await own(t);
+      expect(find.text('Custom Order'), findsOneWidget);
+      expect(seen(t), ['Saga', 'Akira', 'Nana', 'Bone', 'Y']);
+      expect(c.read(sharedPrefsProvider).getStringList('mac_own_order'), ['1']);
+      final w = t.element(find.byType(LibraryScreen)) as WidgetRef;
+      showSeries(w, collection: 2);
+      await settle(t);
+      expect(seen(t), ['Akira', 'Y']);
+      showSeries(w);
+      await settle(t);
+      await t.tap(find.text('Name'));
+      await settle(t);
+      expect(find.text('Custom Order'), findsNothing);
+      await choose(t, 'Name');
+      showSeries(w, collection: 1);
+      await settle(t);
+      await t.tap(find.text('Custom Order'));
+      await settle(t);
+      expect(find.text('Ascending'), findsNothing);
+      await choose(t, 'Name');
+      expect(seen(t), ['Akira', 'Bone', 'Nana', 'Saga', 'Y']);
+      expect(c.read(sharedPrefsProvider).getStringList('mac_own_order'), isEmpty);
+      await close(t);
+    });
+
+    testWidgets('a cover is dropped before or after another', (t) async {
+      await openIt(t);
+      await own(t);
+      final nana = t.getRect(cover('Nana'));
+      var g = await drag(t, 'Saga', nana.center + const Offset(20, 0));
+      final bar = find.byKey(const ValueKey('order-bar'));
+      expect(t.getCenter(bar).dx, greaterThan(nana.right));
+      await g.moveTo(nana.center - const Offset(20, 0));
+      await t.pump();
+      expect(t.getCenter(bar).dx, lessThan(nana.left));
+      await g.up();
+      await t.pump();
+      expect(bar, findsNothing);
+      // The one that isn't here now keeps its place too.
+      expect(api.calls, ['order 1 Akira,gone,Saga,Nana,Bone,Y']);
+      await settle(t);
+
+      // Two that are selected go together, in the order they had.
+      await click(t, 'Akira', cmd);
+      await click(t, 'Bone', cmd);
+      g = await drag(
+          t, 'Bone', t.getCenter(cover('Y')) + const Offset(20, 0));
+      await g.up();
+      await t.pump();
+      expect(api.calls.last, endsWith('Y,Akira,Bone'));
+      await close(t);
+    });
+
+    testWidgets('sorted by name, a drop on a cover does nothing', (t) async {
+      await openIt(t);
+      final g = await drag(t, 'Akira', t.getCenter(cover('Nana')));
+      expect(find.byKey(const ValueKey('order-bar')), findsNothing);
+      await g.up();
+      await t.pump();
+      expect(api.calls, isEmpty);
+      await close(t);
+    });
+
+    testWidgets('the menu moves one, and says when it fails', (t) async {
+      await openIt(t);
+      await own(t);
+      Future<void> menu(String name, String line) async {
+        await t.tap(cover(name), buttons: kSecondaryButton);
+        await settle(t);
+        await choose(t, line);
+      }
+
+      await t.tap(cover('Saga'), buttons: kSecondaryButton);
+      await settle(t);
+      expect(find.text('Move Earlier'), findsNothing); // the first
+      await choose(t, 'Move Later');
+      expect(api.calls.last, 'order 1 Akira,Saga,gone,Nana,Bone,Y');
+      await menu('Bone', 'Move to Front');
+      expect(api.calls.last, 'order 1 Bone,Saga,Akira,gone,Nana,Y');
+      api.off = true;
+      await menu('Bone', 'Move to End');
+      await settle(t);
+      expect(find.text("Couldn't move Bone. Try again."), findsOneWidget);
+      expect(seen(t).first, 'Saga'); // as the server has it
+      await close(t);
+    });
+
+    testWidgets('holding a cover near the bottom scrolls', (t) async {
+      final many = [for (var i = 0; i < 80; i++) 'S${'$i'.padLeft(2, '0')}'];
+      await pump(t, names: many, inCollections: [_collection(1, 'Mine', many)]);
+      showSeries(t.element(find.byType(LibraryScreen)) as WidgetRef,
+          collection: 1);
+      await settle(t);
+      await own(t);
+      final g = await drag(t, 'S00', const Offset(400, 750));
+      double at() => t
+          .state<ScrollableState>(find.descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable)).first)
+          .position
+          .pixels;
+      for (var i = 0; i < 60; i++) {
+        await t.pump(const Duration(milliseconds: 16));
+      }
+      final far = at();
+      expect(far, greaterThan(400));
+      await g.up();
+      await t.pump(const Duration(milliseconds: 200));
+      expect(at(), far);
+      await close(t);
+    });
   });
 }

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
+import 'package:path/path.dart' as p;
 
 import '../../config/platform.dart';
 
@@ -11,8 +13,9 @@ import '../../models/reading_progress.dart';
 import '../../models/reading_queue.dart';
 import '../../models/series.dart';
 import '../../models/sync_response.dart';
-import '../library_search.dart' show IssueText;
+import '../library_search.dart' show IssueTexts;
 import '../reading_order.dart';
+import 'mirror_rescue.dart';
 
 part 'mirror_database.g.dart';
 
@@ -172,11 +175,28 @@ String serverTimestamp(DateTime t) {
 class MirrorDatabase extends _$MirrorDatabase {
   MirrorDatabase(super.e);
 
-  factory MirrorDatabase.open(String sourceId) =>
-      MirrorDatabase(driftDatabase(
-          name: 'mirror_$sourceId',
-          // drift_flutter defaults to the documents directory (~/Documents on the Mac).
+  factory MirrorDatabase.open(String sourceId) {
+    final name = 'mirror_$sourceId';
+    if (!isMac) {
+      return MirrorDatabase(driftDatabase(
+          name: name,
+          // drift_flutter defaults to the documents directory.
           native: const DriftNativeOptions(databaseDirectory: appDataDirectory)));
+    }
+    // LCS's server has everything in its mirror but the bookmarks, so a damaged
+    // one is made again. Other sources keep reading places only there.
+    late final MirrorDatabase db;
+    return db = MirrorDatabase(driftDatabase(
+        name: name,
+        native: DriftNativeOptions(databasePath: () async {
+          final path = p.join((await appDataDirectory()).path, '$name.sqlite');
+          db._rescued = await setAsideIfDamaged(path);
+          return path;
+        })));
+  }
+
+  /// Bookmarks out of a damaged file, for the new one.
+  List<Map<String, Object?>> _rescued = const [];
 
   @override
   int get schemaVersion => 9;
@@ -238,6 +258,17 @@ class MirrorDatabase extends _$MirrorDatabase {
           if (from < 9) {
             await m.createTable(bookmarkRows);
           }
+        },
+        beforeOpen: (_) async {
+          for (final r in _rescued) {
+            await customInsert(
+                'INSERT OR IGNORE INTO bookmark_rows '
+                '(comic_id, page_num, note, created_at) VALUES (?, ?, ?, ?)',
+                variables: [
+                  for (final c in rescuedBookmarkColumns) Variable(r[c]),
+                ]);
+          }
+          _rescued = const [];
         },
       );
 
@@ -709,6 +740,27 @@ class MirrorDatabase extends _$MirrorDatabase {
     );
   }
 
+  /// Where each of [comicIds] is, and when it was read; without the unread ones.
+  Future<Map<String, ({int currentPage, int totalPages, String updatedAt})>>
+      placesOf(List<String> comicIds) async {
+    final out =
+        <String, ({int currentPage, int totalPages, String updatedAt})>{};
+    // SQLite takes only so many values at once.
+    for (var i = 0; i < comicIds.length; i += 500) {
+      final some = comicIds.skip(i).take(500);
+      for (final r in await (select(progressRows)
+            ..where((t) => t.comicId.isIn(some)))
+          .get()) {
+        out[r.comicId] = (
+          currentPage: r.currentPage,
+          totalPages: r.totalPages,
+          updatedAt: r.updatedAt,
+        );
+      }
+    }
+    return out;
+  }
+
   /// Decodes the stored chapters JSON for [comicId]; empty list if none.
   Future<List<Map<String, dynamic>>> chaptersForComic(String comicId) async {
     final row = await (select(progressRows)
@@ -772,8 +824,20 @@ class MirrorDatabase extends _$MirrorDatabase {
   /// timestamps. Single SQL statement so drift re-emits on any change to
   /// series, issues, or progress. Without [countAnnuals] a series' annuals
   /// are left out of its counts.
-  Stream<List<MirrorSeries>> watchLibrary({bool countAnnuals = true}) {
-    final query = customSelect('''
+  ///
+  /// On the Mac a read page doesn't count the whole library again: only the
+  /// series it is in ([_LibraryWatch]).
+  Stream<List<MirrorSeries>> watchLibrary({bool countAnnuals = true}) => isMac
+      ? (_libraryWatches[countAnnuals] ??= _LibraryWatch(this, countAnnuals))
+          .stream
+      : _library().watch().map((rows) => [
+            for (final r in rows) _mirrorSeries(r, countAnnuals: countAnnuals)
+          ]);
+
+  final _libraryWatches = <bool, _LibraryWatch>{};
+
+  /// Every series, or those in [ids], as [watchLibrary] needs them.
+  Selectable<QueryRow> _library([Iterable<String>? ids]) => customSelect('''
       SELECT s.payload AS payload,
         (SELECT COUNT(*) FROM issue_rows i
            JOIN progress_rows p ON p.comic_id = i.id
@@ -813,32 +877,34 @@ class MirrorDatabase extends _$MirrorDatabase {
                      WHERE i.series_id = s.id ORDER BY i.position) a)
         END AS issues
       FROM series_rows s
-    ''', readsFrom: {seriesRows, issueRows, progressRows});
-    return query.watch().map((rows) => rows.map((r) {
-          final map =
-              jsonDecode(r.read<String>('payload')) as Map<String, dynamic>;
-          map['read_count'] = r.read<int>('read_count');
-          map['started'] = r.read<bool>('started');
-          final lastRead = r.read<String?>('last_read_at');
-          var next = r.read<String?>('next_unread_issue_id');
-          final issues = _withAnnuals(r.read<String?>('issues'));
-          if (issues != null) {
-            next = nextUnreadOf(issues)?.id;
-            if (!countAnnuals) {
-              int read(bool annual) => issues
-                  .where((i) => i.annual == annual && i.status == 'completed')
-                  .length;
-              map['issue_count'] = issues.where((i) => !i.annual).length;
-              map['read_count'] = read(false);
-              map['uncounted_read'] = read(true);
-            }
-          }
-          return MirrorSeries(
-            series: Series.fromJson(map),
-            lastReadAt: lastRead == null ? null : DateTime.tryParse(lastRead),
-            nextUnreadIssueId: next,
-          );
-        }).toList());
+      ${ids == null ? '' : 'WHERE s.id IN (SELECT value FROM json_each(?))'}
+    ''',
+          variables: [if (ids != null) Variable.withString(jsonEncode([...ids]))],
+          readsFrom: {seriesRows, issueRows, progressRows});
+
+  static MirrorSeries _mirrorSeries(QueryRow r, {required bool countAnnuals}) {
+    final map = jsonDecode(r.read<String>('payload')) as Map<String, dynamic>;
+    map['read_count'] = r.read<int>('read_count');
+    map['started'] = r.read<bool>('started');
+    final lastRead = r.read<String?>('last_read_at');
+    var next = r.read<String?>('next_unread_issue_id');
+    final issues = _withAnnuals(r.read<String?>('issues'));
+    if (issues != null) {
+      next = nextUnreadOf(issues)?.id;
+      if (!countAnnuals) {
+        int read(bool annual) => issues
+            .where((i) => i.annual == annual && i.status == 'completed')
+            .length;
+        map['issue_count'] = issues.where((i) => !i.annual).length;
+        map['read_count'] = read(false);
+        map['uncounted_read'] = read(true);
+      }
+    }
+    return MirrorSeries(
+      series: Series.fromJson(map),
+      lastReadAt: lastRead == null ? null : DateTime.tryParse(lastRead),
+      nextUnreadIssueId: next,
+    );
   }
 
   /// The issues of a series that has annuals among them, from
@@ -917,37 +983,25 @@ class MirrorDatabase extends _$MirrorDatabase {
     });
   }
 
-  /// What search looks in, for every issue. Read from the payloads, so there is
-  /// no table to fill or keep in step. Locked series are in here too: give
+  /// What search looks in, for every issue: a row per series, for
+  /// `IssueIndex.of` to take apart. Read from the payloads, so there is no table
+  /// to fill or keep in step. Locked series are in here too: give
   /// `LibrarySearch` only the series that may show.
-  Stream<List<IssueText>> watchIssueTexts() => customSelect(
-        "SELECT id, series_id, position, "
+  Stream<List<IssueTexts>> watchIssueTexts() => customSelect(
+        // number: an annual's own, or the issue's.
+        'SELECT series_id, json_group_array(json_array(id, position, '
         "COALESCE(json_extract(payload, '\$.annual_number'), "
-        "json_extract(payload, '\$.number')) AS number, "
-        "COALESCE(json_extract(payload, '\$.annual'), 0) AS annual, "
-        "json_extract(payload, '\$.title') AS title, "
-        "json_extract(payload, '\$.name') AS name, "
-        "json_extract(payload, '\$.writer') AS writer, "
-        "json_extract(payload, '\$.penciller') AS penciller, "
-        "json_extract(payload, '\$.own_series') AS own_series "
-        "FROM issue_rows",
+        "json_extract(payload, '\$.number')), "
+        "COALESCE(json_extract(payload, '\$.annual'), 0), "
+        "json_extract(payload, '\$.title'), json_extract(payload, '\$.name'), "
+        "json_extract(payload, '\$.writer'), "
+        "json_extract(payload, '\$.penciller'), "
+        "json_extract(payload, '\$.own_series'))) AS issues "
+        'FROM issue_rows GROUP BY series_id',
         readsFrom: {issueRows},
       ).watch().map((rows) => [
             for (final r in rows)
-              IssueText(
-                id: r.read<String>('id'),
-                seriesId: r.read<String>('series_id'),
-                position: r.read<int>('position'),
-                number: r.read<String?>('number'),
-                annual: r.read<bool>('annual'),
-                title: r.read<String?>('title'),
-                name: r.read<String?>('name') ?? '',
-                people: [
-                  ?r.read<String?>('writer'),
-                  ?r.read<String?>('penciller'),
-                ].join(', '),
-                ownSeries: r.read<String?>('own_series'),
-              ),
+              IssueTexts(r.read<String>('series_id'), r.read<String>('issues')),
           ]);
 
   /// The issues LCS knows the day of, by series: those that came after its
@@ -1290,5 +1344,152 @@ class MirrorDatabase extends _$MirrorDatabase {
       updated.add(next);
     }
     return updated;
+  }
+}
+
+/// [MirrorDatabase.watchLibrary] on the Mac. SQLite itself notes whose progress
+/// was written, whoever writes it, so a page turned in a library of 30,000
+/// comics reads one series again. A changed series or issue reads all.
+class _LibraryWatch {
+  final MirrorDatabase db;
+  final bool countAnnuals;
+  _LibraryWatch(this.db, this.countAnnuals);
+
+  /// More changed series than this at once (a sync): all are read, in one go.
+  static const _few = 200;
+
+  final _listeners = <MultiStreamController<List<MirrorSeries>>>{};
+  StreamSubscription<void>? _updates;
+  List<MirrorSeries>? _last;
+
+  /// Where each series is in [_last].
+  var _places = <String, int>{};
+
+  /// The last change of progress that is in [_last].
+  int _seen = 0;
+  bool _all = true, _some = false, _reading = false;
+
+  /// For every listener, what there is now and then each change.
+  late final stream = Stream<List<MirrorSeries>>.multi((c) {
+    _listeners.add(c);
+    c.onCancel = () {
+      _listeners.remove(c);
+      if (_listeners.isEmpty) _stop();
+    };
+    if (_updates == null) {
+      _start();
+    } else if (_last case final last? when !_reading) {
+      c.add(last);
+    }
+    // While it reads, the answer goes to this one too.
+  });
+
+  void _start() {
+    _all = true;
+    _updates = db
+        .tableUpdates(TableUpdateQuery.onAllTables(
+            [db.seriesRows, db.issueRows, db.progressRows]))
+        .listen((tables) {
+      tables.every((t) => t.table == db.progressRows.actualTableName)
+          ? _some = true
+          : _all = true;
+      _read();
+    });
+    _read();
+  }
+
+  void _stop() {
+    _updates?.cancel();
+    _updates = null;
+    _last = null;
+    _places = {};
+  }
+
+  Future<void> _read() async {
+    if (_reading) return; // it looks again when it's done
+    _reading = true;
+    try {
+      while (_updates != null && (_all || _some)) {
+        final all = _all;
+        _all = _some = false;
+        try {
+          final list = await _look(all);
+          if (_updates == null) break;
+          _last = list;
+          for (final c in [..._listeners]) {
+            c.add(list);
+          }
+        } catch (e, st) {
+          _last = null; // so the next change reads all
+          for (final c in [..._listeners]) {
+            c.addError(e, st);
+          }
+        }
+      }
+    } finally {
+      _reading = false;
+    }
+  }
+
+  Future<List<MirrorSeries>> _look(bool all) async {
+    if (all || _last == null) await _noteChanges();
+    final before = _last;
+    // Before the reading: a change during it is then read once more.
+    final now = (await db
+            .customSelect('SELECT COALESCE(MAX(n), 0) AS n FROM progress_changes')
+            .getSingle())
+        .read<int>('n');
+    if (!all && before != null) {
+      final ids = [
+        for (final r in await db.customSelect(
+            'SELECT DISTINCT i.series_id AS id FROM progress_changes c '
+            'JOIN issue_rows i ON i.id = c.comic_id WHERE c.n > ? LIMIT ?',
+            variables: [
+              Variable.withInt(_seen),
+              Variable.withInt(_few + 1),
+            ]).get())
+          r.read<String>('id')
+      ];
+      if (ids.length <= _few) {
+        final list = [...before];
+        for (final m in await _get(ids)) {
+          final at = _places[m.series.id];
+          if (at != null) list[at] = m;
+        }
+        _seen = now;
+        return list;
+      }
+    }
+    final list = await _get();
+    _places = {for (final (i, m) in list.indexed) m.series.id: i};
+    _seen = now;
+    return list;
+  }
+
+  Future<List<MirrorSeries>> _get([List<String>? ids]) async => [
+        if (ids == null || ids.isNotEmpty)
+          for (final r in await db._library(ids).get())
+            MirrorDatabase._mirrorSeries(r, countAnnuals: countAnnuals)
+      ];
+
+  /// The comics whose progress was written, newest last, one row each. It and
+  /// its triggers are this connection's own and go with it.
+  Future<void> _noteChanges() async {
+    await db.customStatement('CREATE TEMP TABLE IF NOT EXISTS progress_changes '
+        '(n INTEGER PRIMARY KEY AUTOINCREMENT, comic_id TEXT NOT NULL)');
+    await db.customStatement('CREATE INDEX IF NOT EXISTS '
+        'temp.progress_changes_comic ON progress_changes (comic_id)');
+    for (final (what, row) in [
+      ('INSERT', 'NEW'),
+      ('UPDATE', 'NEW'),
+      ('DELETE', 'OLD'),
+    ]) {
+      await db.customStatement(
+          'CREATE TEMP TRIGGER IF NOT EXISTS progress_noted_$what '
+          'AFTER $what ON main.progress_rows BEGIN '
+          'DELETE FROM progress_changes WHERE comic_id = $row.comic_id; '
+          'INSERT INTO progress_changes (comic_id) VALUES ($row.comic_id); '
+          'END');
+    }
   }
 }

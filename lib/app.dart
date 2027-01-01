@@ -9,6 +9,9 @@ import 'config/flavor.dart';
 import 'config/layout_breakpoint.dart';
 import 'config/platform.dart';
 import 'config/scheme.dart';
+import 'config/shop_colors.dart';
+import 'config/shop_theme.dart';
+import 'widgets/lcs_splash.dart';
 import 'widgets/mac_menus.dart';
 import 'widgets/mac_title_bar.dart';
 import 'providers/accent_provider.dart';
@@ -69,7 +72,9 @@ class ComicReaderApp extends ConsumerWidget {
       // No server yet (every fresh store install) reads as offline: skip the
       // offline strip while onboarding.
       builder: (context, child) {
-        final splash = SpinRackSplash(child: child ?? const SizedBox.shrink());
+        final shown = child ?? const SizedBox.shrink();
+        final splash =
+            isMac ? LcsSplash(child: shown) : SpinRackSplash(child: shown);
         // On the Mac the Server page and Series' banner say it instead.
         final page = needsServer || isMac
             ? splash
@@ -104,11 +109,14 @@ class ComicReaderApp extends ConsumerWidget {
           );
         }
         // Above the Navigator, so the menus and ⌘F work on every route.
+        if (!isMac) return ReduceMotion(child: app);
         return ReduceMotion(
-            child: isMac
-                ? MacWindowClass(
-                    child: MacMenus(child: MacTitleBar(child: app)))
-                : app);
+          child: Theme(
+            data: lcsTheme(Theme.of(context), ShopColors.watch(ref, context)),
+            child: MacWindowClass(
+                child: MacMenus(child: MacTitleBar(child: app))),
+          ),
+        );
       },
       // A first launch on iOS opens on the free shelf, with server setup as
       // one of its buttons (Android, with no local source, keeps the

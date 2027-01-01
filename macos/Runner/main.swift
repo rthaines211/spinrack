@@ -12,9 +12,9 @@ if CommandLine.arguments.contains("--claude") {
     let env = ProcessInfo.processInfo.environment
         .filter { !$0.key.hasPrefix("GUTTER_") && !$0.key.hasPrefix("LCS_") }
         .merging(ReadingServer.standard.environment()) { $1 }
-    let argv: [UnsafeMutablePointer<CChar>?] = [strdup("gutter-server"), strdup("-mcp"), nil]
+    let argv: [UnsafeMutablePointer<CChar>?] = [strdup(ServerSupervisor.helperName), strdup("-mcp"), nil]
     let envp: [UnsafeMutablePointer<CChar>?] = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
-    if let helper = Bundle.main.url(forAuxiliaryExecutable: "gutter-server") {
+    if let helper = Bundle.main.url(forAuxiliaryExecutable: ServerSupervisor.helperName) {
         execve(helper.path, argv, envp)
     } else {
         errno = ENOENT

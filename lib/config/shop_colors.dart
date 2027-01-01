@@ -11,6 +11,9 @@ import 'scheme.dart';
 /// `docs/superpowers/specs/2026-12-23-lcs-comic-shop-design.md`.
 @immutable
 class ShopColors {
+  /// For the dark theme.
+  final bool dark;
+
   /// The sidebar, ink in both themes, and what sits on it.
   final Color side;
   static const onSide = Color(0xFFF8F0DD);
@@ -21,6 +24,8 @@ class ShopColors {
   final Color sideAccent;
 
   final Color bg, card, tx, t2, hair, well;
+  /// [buttonBorder] outlines whatever can be clicked or typed in: at least 3:1
+  /// on the page, a card and the thing's own fill.
   final Color button, buttonBorder, field;
 
   /// Shelf edge labels and the shelf itself.
@@ -37,7 +42,16 @@ class ShopColors {
   /// The accent as text, a bar or a button on [card], and what goes on it.
   final Color accent, onAccent;
 
+  /// What takes something away: white reads on it, and it stands out on paper
+  /// and on ink.
+  static const danger = Color(0xFFC62828);
+  static final dangerButton = ButtonStyle(
+    backgroundColor: const WidgetStatePropertyAll(danger),
+    foregroundColor: const WidgetStatePropertyAll(Colors.white),
+  );
+
   const ShopColors._({
+    required this.dark,
     required this.side,
     required this.sideSelected,
     required this.sideAccent,
@@ -61,49 +75,53 @@ class ShopColors {
   });
 
   factory ShopColors.of(Scheme scheme, Color accent) {
-    final sideAccent = _readable(accent, onDark: const Color(0xFF3A3243), min: 5);
+    final firm = scheme.firm;
+    final sideAccent = _readable(accent,
+        onDark: const Color(0xFF3A3243), min: firm ? 7 : 5);
     if (scheme.dark) {
       const card = Color(0xFF2A2530);
-      final lit = _readable(accent, onDark: card, min: 6.5);
+      final lit = _readable(accent, onDark: card, min: firm ? 8 : 6.5);
       return ShopColors._(
+        dark: true,
         side: const Color(0xFF100D14),
         sideSelected: const Color(0xFF2E2735),
         sideAccent: sideAccent,
         bg: scheme.bg,
         card: card,
-        tx: const Color(0xFFF4ECDC),
-        t2: const Color(0xFFC6BCAE),
-        hair: const Color(0xFF3C3543),
+        tx: Color(firm ? 0xFFFFFFFF : 0xFFF4ECDC),
+        t2: Color(firm ? 0xFFEDE5D6 : 0xFFC6BCAE),
+        hair: Color(firm ? 0xFF9489A3 : 0xFF3C3543),
         well: const Color(0xFF322C38),
         button: const Color(0xFF3B3543),
-        buttonBorder: const Color(0xFF524A5C),
+        buttonBorder: Color(firm ? 0xFFC9C0D4 : 0xFF8D829A),
         field: card,
         strip: const Color(0xFF322C38),
-        stripBorder: const Color(0xFF463E4F),
+        stripBorder: Color(firm ? 0xFF9489A3 : 0xFF463E4F),
         plank: const Color(0xFF6E5233),
         plankEdge: const Color(0xFF4C3820),
-        sign: _board(accent, min: 7.4),
+        sign: _board(accent, min: firm ? 8 : 7.4),
         closedSign: const Color(0xFF3B3543),
         accent: lit,
         onAccent: Scheme.onAccent(lit),
       );
     }
-    final board = _board(accent, min: 5.7);
+    final board = _board(accent, min: firm ? 8 : 5.7);
     return ShopColors._(
+      dark: false,
       side: const Color(0xFF1B1720),
       sideSelected: const Color(0xFF3A3243),
       sideAccent: sideAccent,
       bg: scheme.bg,
       card: const Color(0xFFFAF3E2),
-      tx: const Color(0xFF2A2116),
-      t2: const Color(0xFF584C39),
-      hair: const Color(0xFFD6C8A6),
+      tx: Color(firm ? 0xFF140F08 : 0xFF2A2116),
+      t2: Color(firm ? 0xFF362C19 : 0xFF584C39),
+      hair: Color(firm ? 0xFF8A7647 : 0xFFD6C8A6),
       well: const Color(0xFFDFD2B3),
       button: const Color(0xFFFFFBF0),
-      buttonBorder: const Color(0xFFC6B690),
+      buttonBorder: Color(firm ? 0xFF5A4A2C : 0xFF857145),
       field: const Color(0xFFFFFBF0),
       strip: const Color(0xFFFFFBF0),
-      stripBorder: const Color(0xFFD6C8A6),
+      stripBorder: Color(firm ? 0xFF8A7647 : 0xFFD6C8A6),
       plank: const Color(0xFFC9A66B),
       plankEdge: const Color(0xFFA98549),
       sign: board,
