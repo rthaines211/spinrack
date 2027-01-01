@@ -38,14 +38,15 @@ final class WindowClosedTip: NSObject {
         title.font = .boldSystemFont(ofSize: NSFont.systemFontSize)
         let text = NSTextField(wrappingLabelWithString: Self.text)
         text.preferredMaxLayoutWidth = 260
-        // Without a width of its own the fitting size squeezes it, and the words are cut off.
-        text.widthAnchor.constraint(equalToConstant: 260).isActive = true
         ok.keyEquivalent = "\r"
         let stack = NSStackView(views: [title, text, ok])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 8
         stack.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 14, right: 16)
+        // Without widths of its own the fitting size squeezes it, and the words are cut off.
+        NSLayoutConstraint.activate([text.widthAnchor.constraint(equalToConstant: 260),
+                                     stack.widthAnchor.constraint(equalToConstant: 292)])
         return stack
     }
 
