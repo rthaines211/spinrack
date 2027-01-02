@@ -484,7 +484,7 @@ final class ServerChannel {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
-        panel.message = "Choose the matching data file (localcv.db)."
+        panel.message = "Choose the matching data file: the Grand Comics Database's, or a copy of ComicVine's (localcv.db)."
         FilePanel.show(panel) { [supervisor] chosen in
             do {
                 try Self.useMatchingData(chosen ? panel.url : nil, supervisor: supervisor)

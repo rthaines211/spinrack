@@ -805,8 +805,9 @@ class _Section extends ConsumerWidget {
             sub: badFile?.text ??
                 [
                   'Most people don\'t need this. It is a copy of a comics '
-                      'database in one file. If you have one, LCS finds out '
-                      'what your series are without the internet or a key.',
+                      'database in one file, such as the Grand Comics '
+                      'Database\'s, free from comics.org. With one, LCS finds '
+                      'out what your series are without the internet or a key.',
                   ?s?.matchingData,
                 ].join('\n'),
             trailing: [

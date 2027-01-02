@@ -18,6 +18,8 @@ import '../providers/providers.dart';
 import '../providers/stats_provider.dart';
 import '../models/reader_settings.dart';
 import '../services/opened_comic.dart';
+import '../services/handoff.dart';
+import '../services/lcs_identity.dart';
 import '../services/page_sound.dart';
 import '../models/series.dart';
 import '../widgets/cover_flight_route.dart';
@@ -574,6 +576,20 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
       queue: ref.read(syncQueueProvider),
       mirror: ref.read(mirrorDbProvider),
     );
+    if (isMac && !_private && !isOpenedComic(_comicId)) {
+      ref.listenManual(readerProvider(_readerKey), (_, next) {
+        final now = next.value;
+        if (now == null) return;
+        Handoff.show(
+            this,
+            HandoffPage.of(
+                server: ref.read(sharedPrefsProvider).getString(lcsIdKey(ref.read(activeSourceProvider).id)),
+                comic: _comicId,
+                info: now.info,
+                // Before the first page is in place, the page here is still 0.
+                page: _initialPageApplied || _scrollReported ? now.currentPage : _startPage));
+      });
+    }
     // Fires at once when settings are already loaded (every reader after the first),
     // and again when they arrive or change. Only bubble-relevant changes act.
     ref.listenManual<AsyncValue<ReaderSettings>>(settingsProvider, (prev, next) {
@@ -702,6 +718,7 @@ class ReaderScreenState extends ConsumerState<ReaderScreen>
     _progressWatch?.cancel();
     // Not now: it rebuilds the menus while this screen is being taken down.
     if (isMac) {
+      Handoff.leave(this);
       final menu = _menuBar, window = _window;
       scheduleMicrotask(() {
         menu.leave(this);

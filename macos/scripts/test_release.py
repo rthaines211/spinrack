@@ -133,7 +133,13 @@ elif name == "generate_keys":
 elif name == "generate_appcast":
     pre = a[a.index("--download-url-prefix") + 1]
     build = Path("pubspec.yaml").read_text().split("+")[1].split()[0]
-    Path(a[a.index("-o") + 1]).write_text('<item><sparkle:version>%%s</sparkle:version><enclosure url="%%sLCS-update.dmg" %%s/></item>' %% (build, pre, "" if flag("no-signature") else 'sparkle:edSignature="x"'))
+    marks = ""
+    if "--critical-update-version" in a:
+        v = a[a.index("--critical-update-version") + 1]
+        marks += '<sparkle:criticalUpdate%%s></sparkle:criticalUpdate>' %% (' sparkle:version="%%s"' %% v if v else "")
+    if "--phased-rollout-interval" in a and not flag("old-sparkle"):
+        marks += "<sparkle:phasedRolloutInterval>%%s</sparkle:phasedRolloutInterval>" %% a[a.index("--phased-rollout-interval") + 1]
+    Path(a[a.index("-o") + 1]).write_text('<item>' + marks + '<sparkle:version>%%s</sparkle:version><enclosure url="%%sLCS-update.dmg" %%s/></item>' %% (build, pre, "" if flag("no-signature") else 'sparkle:edSignature="x"'))
 elif name == "curl":
     out = a[a.index("-o") + 1]; live = fake / "live.xml"
     if live.exists(): shutil.copy(live, out)
@@ -294,6 +300,58 @@ class Release(unittest.TestCase):
         self.assertEqual(order, ["xcrun notarytool", "xcrun stapler"] * 2)
         submitted = [c.split()[3] for c in self.calls("xcrun notarytool submit")]
         self.assertEqual([Path(s).name for s in submitted], ["LCS.zip", "LCS.dmg"])
+
+    def feed(self):
+        return (self.out / "appcast.xml").read_text()
+
+    def live(self, build, mark=""):
+        (self.fake / "live.xml").write_text(f"<item>{mark}<sparkle:version>{build}</sparkle:version></item>")
+
+    def test_an_ordinary_release_has_no_marks(self):
+        self.live(15)
+        code, out = self.run_script("release.sh")
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("critical", self.feed())
+        self.assertNotIn("phased", self.feed())
+
+    def test_an_urgent_release_is_urgent_for_everyone(self):
+        self.live(15, '<sparkle:criticalUpdate sparkle:version="9"></sparkle:criticalUpdate>')
+        code, out = self.run_script("release.sh", "--urgent")
+        self.assertEqual(code, 0, out)
+        self.assertIn("<sparkle:criticalUpdate></sparkle:criticalUpdate>", self.feed())
+        self.assertNotIn("phased", self.feed())
+        code, out = self.run_script("publish.sh", stdin="no\n")
+        self.assertIn("as urgent", out)
+
+    def test_a_gradual_release_takes_seven_days(self):
+        code, out = self.run_script("release.sh", "--gradual")
+        self.assertEqual(code, 0, out)
+        self.assertIn("<sparkle:phasedRolloutInterval>86400</sparkle:phasedRolloutInterval>", self.feed())
+        self.assertNotIn("critical", self.feed())
+        code, out = self.run_script("publish.sh", stdin="no\n")
+        self.assertIn("over 7 days", out)
+
+    def test_whoever_missed_an_urgent_one_still_needs_it(self):
+        """The feed has one release: the next one has to say it for the urgent one before it."""
+        for mark, build in (("<sparkle:criticalUpdate></sparkle:criticalUpdate>", 15),
+                            ('<sparkle:criticalUpdate sparkle:version="12"></sparkle:criticalUpdate>', 12)):
+            self.live(15, mark)
+            code, out = self.run_script("release.sh", "--gradual")
+            self.assertEqual(code, 0, out)
+            self.assertIn(f'<sparkle:criticalUpdate sparkle:version="{build}">', self.feed())
+            self.assertIn("phasedRolloutInterval", self.feed())
+            self.assertIn(f"before build {build} this is urgent", out)
+
+    def test_a_feed_without_its_mark_is_refused(self):
+        (self.fake / "old-sparkle").touch()
+        code, out = self.run_script("release.sh", "--gradual")
+        self.assertEqual(code, 1, out)
+        self.assertIn("doesn't say how the update reaches people (gradual)", out)
+
+    def test_urgent_and_gradual_is_refused(self):
+        code, out = self.run_script("release.sh", "--urgent", "--gradual")
+        self.assertEqual(code, 2, out)
+        self.assertFalse(self.calls())
 
     def test_signs_inside_out_with_runtime_and_timestamp(self):
         self.run_script("release.sh")

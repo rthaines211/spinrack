@@ -55,6 +55,7 @@ longer fits on one screen is split in two (`test/lcs_guide_test.dart` says when)
 | [The reader: its own look](#the-reader-its-own-look) | the bar, side panel, Rotate Page, sharp PDFs |
 | [The reader: keys, mouse and bars](#the-reader-keys-mouse-and-bars) | keys, clicks, right to left |
 | [The reader: what happens around it](#the-reader-what-happens-around-it) | wheel, hidden window, quitting, failed pages |
+| [The reader: Handoff](#the-reader-handoff) | the open comic in the iPad's Dock |
 | [The reader: a layout per series](#the-reader-a-layout-per-series) | strips, Full zoom, speed |
 | [The reader: more that only the Mac has](#the-reader-more-that-only-the-mac-has) | the page menu, page width, what is left out |
 | [GitHub's pictures](#githubs-pictures) | `tools/lcs_pictures/` |
@@ -1120,6 +1121,16 @@ Needs the server of local-comic-server PR 124.
   server answers; the tap zones leave that button alone (`TapZoneOverlay.isButton`).
 - "Another device is on page N." with Jump: `watchComicProgress` on the mirror, a change ≥2 pages
   from the current page that this reader didn't write.
+
+## The reader: Handoff
+
+- The comic open in the window is offered to the person's other devices (`Handoff.swift`,
+  `lib/services/handoff.dart`): macOS shows SpinRack in the iPad's Dock, which opens it at the same page.
+  Only once SpinRack knows the activity `com.ryanhaines.gutter.reading`; until then nothing shows anywhere.
+  It carries `v` (1), `server` (`server_id` of LCS), `comic`, `page` (from 0), `pages` and `title`. Add
+  fields; never rename one: a SpinRack that is out reads them.
+- One activity while pages turn. Not in private reading, not for a comic opened from Finder, and not before
+  a sync has said who this LCS is. The type isn't in LCS's own Info.plist: LCS takes nothing over.
 
 ## The reader: a layout per series
 

@@ -37,7 +37,8 @@ On the Mac mini, in `~/Projects/gutter`, with `~/Projects/gutter-server` beside 
    It changes nothing and lists everything that is missing at once. A line that starts with "Note:" is no refusal: read it.
 4. **Make it**, on Ryan's yes: `make lcs-release`. It tests, builds, signs, has Apple look twice and writes
    `build/lcs-release/LCS.dmg` with its update feed, and the text for GitHub (`notes.md`): your notes, then the file's
-   fingerprint and how anyone can compare it. Nothing is public yet.
+   fingerprint and how anyone can compare it. Nothing is public yet. Who has LCS already is offered it at their next
+   check, unless you say otherwise ([How fast it reaches people](#how-fast-it-reaches-people)).
 5. **Rehearse it**: `make lcs-rehearse` publishes that file to a made-up GitHub on this Mac and takes it back.
 6. **Publish it**, on Ryan's yes: `make lcs-publish` asks for the version, then it's out for everyone.
 7. **Look at it from outside**:
@@ -54,6 +55,19 @@ On the Mac mini, in `~/Projects/gutter`, with `~/Projects/gutter-server` beside 
    `OLD_SERVER=<program> OLD_VERSION=<version> go test ./internal/wholeserver -run MakeOldLibrary`.
 
 Something is wrong with it: ["Take a release back"](#take-a-release-back).
+
+## How fast it reaches people
+
+| | Who is offered it |
+|---|---|
+| `make lcs-release` | Everyone, at their next check |
+| `make lcs-release REACH=gradual` | A seventh of them each day, for 7 days. For a big change: if it is bad, [take it back](#take-a-release-back) before most have it |
+| `make lcs-release REACH=urgent` | Everyone, and nobody can skip it. Only for a fix of something that loses data or lets a stranger in |
+
+The download page and Check for Updates have a gradual one from the first minute. The next releases stay urgent, by
+themselves, for anyone who still has an LCS from before the urgent one: the feed holds one release, so it has to say
+that. Urgent goes before gradual. The marks are Sparkle's (`criticalUpdate`, `phasedRolloutInterval`), and only
+LCS that were updated with Sparkle 2 know them: all of them do. An urgent one waits for people who are reading too.
 
 ## What stops a release
 

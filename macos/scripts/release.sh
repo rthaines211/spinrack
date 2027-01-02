@@ -9,6 +9,12 @@
 #                        Its feed says that LCS-update.dmg is where rehearse.sh serves it, or at
 #                        LCS_DOWNLOAD_PREFIX. LCS_SKIP_TESTS=1 leaves the tests out.
 #
+# How it reaches people who have LCS already, beside any of these:
+#   --urgent    a safety fix: LCS says so and can't skip it. Later releases stay urgent for who
+#               still has an older LCS, by themselves.
+#   --gradual   offered to a seventh of them a day, so that a bad one reaches few: take-back.sh
+#               stops it. "Check for Updates" and the download page have it at once.
+#
 # The tests run first: the server's, the app's and the Mac's own. One that fails stops it
 # before anything is made.
 #
@@ -26,8 +32,15 @@ PATH="$PATH:/opt/homebrew/bin:/usr/local/go/bin:/usr/local/bin" # for go, last
 # Apple silicon only while Flutter can't build both with Xcode 27 (CLAUDE.md, Build & Run).
 ARCHS="${LCS_ARCHS:-arm64}"
 
-MODE="${1:-make}"
-case "$MODE" in make | --check | --trial) ;; *) echo "usage: release.sh [--check | --trial]" >&2; exit 2 ;; esac
+MODE=make REACH=everyone
+usage() { echo "usage: release.sh [--check | --trial] [--urgent | --gradual]" >&2; exit 2; }
+for a in "$@"; do
+	case "$a" in
+	--check | --trial) [ "$MODE" = make ] || usage; MODE="$a" ;;
+	--urgent | --gradual) [ "$REACH" = everyone ] || usage; REACH="${a#--}" ;;
+	*) usage ;;
+	esac
+done
 step() { echo; echo "== $*"; }
 
 # --- What is missing, all of it at once ---------------------------------------------
@@ -44,7 +57,11 @@ FEED="$(plist SUFeedURL)"
 NOTES="docs/lcs/releases/$VERSION.md"
 TAG="lcs-v$VERSION"
 
-echo "LCS $VERSION ($BUILD)"
+case "$REACH" in
+urgent) echo "LCS $VERSION ($BUILD), urgent: nobody can skip it" ;;
+gradual) echo "LCS $VERSION ($BUILD), offered to everyone over 7 days" ;;
+*) echo "LCS $VERSION ($BUILD)" ;;
+esac
 git fetch --quiet origin main || need "Can't reach the app's repo." "Check: git fetch origin main"
 git -C "$SERVER_DIR" fetch --quiet origin main || need "Can't reach the server's repo at $SERVER_DIR." "Check: git -C $SERVER_DIR fetch origin main"
 [ -z "$(git status --porcelain)" ] || need "There are uncommitted changes." "See: git status"
@@ -112,6 +129,16 @@ case "$(curl -sSL -o "$LIVE" -w '%{http_code}' "$FEED" || true)" in
 404) echo "Nothing is published yet: this is the first LCS." ;;
 *) need "Can't read the published feed." "$FEED" ;;
 esac
+
+# The last urgent build: who has an older one still needs the fix, whatever came after it.
+# "" is for an urgent one now, which is urgent for all.
+URGENT=none
+if grep -q '<sparkle:criticalUpdate' "$LIVE"; then
+	URGENT="$(sed -n 's/.*<sparkle:criticalUpdate[^>]*sparkle:version="\([0-9]*\)".*/\1/p' "$LIVE" | head -1)"
+	URGENT="${URGENT:-$last}"
+fi
+[ "$REACH" != urgent ] || URGENT=""
+[ "${URGENT:-none}" = none ] || echo "For LCS before build $URGENT this is urgent, as that one was."
 
 # Other tools can be fine, but never by accident.
 TOOLS="$(mktemp -d)"; trap 'rm -rf "$LIVE" "$TOOLS"' EXIT
@@ -230,13 +257,20 @@ grep -q 'source=Notarized Developer ID' "$OUT/work/spctl-dmg.txt" || { echo "mac
 step "Writing the signed update feed (allow it to use the key if macOS asks)"
 cp "$DMG" "$OUT/feed/LCS-update.dmg"
 cp "$NOTES" "$OUT/feed/LCS-update.md"
-"$SPARKLE_BIN/generate_appcast" --maximum-deltas 0 --embed-release-notes \
+marks=()
+[ "$URGENT" = none ] || marks+=(--critical-update-version "$URGENT")
+[ "$REACH" != gradual ] || marks+=(--phased-rollout-interval 86400) # seconds, and there are 7 groups
+"$SPARKLE_BIN/generate_appcast" ${marks[@]+"${marks[@]}"} --maximum-deltas 0 --embed-release-notes \
 	--download-url-prefix "$PREFIX" \
 	--link "https://github.com/$REPO/releases/tag/$TAG" \
 	-o "$OUT/feed/appcast.xml" "$OUT/feed"
 for want in 'sparkle:edSignature="' "<sparkle:version>$BUILD<" "${PREFIX}LCS-update.dmg\""; do
 	grep -qF "$want" "$OUT/feed/appcast.xml" || { echo "appcast.xml has no $want" >&2; exit 1; }
 done
+marked() { ! grep -qF "<sparkle:$1" "$OUT/feed/appcast.xml" || echo yes; }
+[ "$(marked criticalUpdate)" = "$([ "$URGENT" = none ] || echo yes)" ] &&
+	[ "$(marked phasedRolloutInterval)" = "$([ "$REACH" != gradual ] || echo yes)" ] ||
+	{ echo "appcast.xml doesn't say how the update reaches people ($REACH)." >&2; exit 1; }
 
 mv "$DMG" "$OUT/feed/LCS-update.dmg" "$OUT/feed/appcast.xml" "$OUT/"
 DMG_SHA256="$(shasum -a 256 "$OUT/LCS.dmg" | cut -d' ' -f1)"
@@ -269,6 +303,7 @@ EOF
 } >"$OUT/notes.md"
 cat >"$OUT/release.env" <<EOF
 MODE=${MODE#--}
+REACH=$REACH
 VERSION=$VERSION
 BUILD=$BUILD
 TAG=$TAG
