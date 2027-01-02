@@ -1,10 +1,28 @@
-# SpinRack
+# SpinRack and LCS
 
-A comic reader for iPad and iPhone for self-hosted comic libraries. Built with
-Flutter. An Android build is in preparation. The same code builds the Mac app,
-LCS: Local Comic Server, which serves your comics and reads them on the Mac.
+Two apps from one code: **LCS** shares the comics on your Mac, and **SpinRack** reads
+them on your iPad and iPhone. Both are free to download, with no account, and nothing is uploaded.
 
-[SpinRack on the App Store](https://apps.apple.com/app/id6831270255). SpinRack was
+## LCS: Local Comic Server, for your Mac
+
+<a href="https://github.com/rthaines211/spinrack/releases/latest/download/LCS.dmg"><img alt="Download LCS for Mac" src="https://img.shields.io/badge/Download-LCS%20for%20Mac-0A84FF?logo=apple&logoColor=white&style=for-the-badge"></a>
+
+![LCS on a Mac: shelves with covers of made-up comics, and the list of pages beside them](docs/images/lcs-window.png)
+
+1. [Download LCS](https://github.com/rthaines211/spinrack/releases/latest/download/LCS.dmg), drag it to
+   Applications and open it.
+2. Pick the folders your comics are in.
+3. On your iPad, open SpinRack, pick **LCS** and tap **Scan the code in LCS**.
+
+It needs a Mac with Apple silicon (M1 or later) and macOS 13 or later. You can read on the Mac too.
+[What it does](https://getspinrack.app/lcs) · [Help](https://getspinrack.app/lcs-help) ·
+[Something is wrong](https://github.com/rthaines211/spinrack/issues/new?template=lcs-problem.yml) ·
+[For a NAS, a PC or Docker](https://github.com/rthaines211/local-comic-server)
+
+## SpinRack, for your iPad and iPhone
+
+A comic reader for self-hosted comic libraries.
+[Get SpinRack on the App Store](https://apps.apple.com/app/id6831270255). It was
 called Gutter before version 1.0.9. The bundle id, Pro purchase and storage
 keys keep the old name, so installs and purchases carry over.
 
@@ -19,6 +37,8 @@ keys keep the old name, so installs and purchases carry over.
   Panels are found on the device, so guided zoom works with Komga and Kavita
 
 ## Build
+
+Both are built with Flutter. An Android build is in preparation.
 
 ```sh
 flutter pub get
